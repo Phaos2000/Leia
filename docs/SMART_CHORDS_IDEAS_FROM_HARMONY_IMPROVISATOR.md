@@ -1,6 +1,6 @@
 # SMART chords: ideas taken from Harmony Improvisator
 
-Harmony Improvisator is a commercial chord plugin. We looked only at what it does as a user would (its published description and behaviour). No code, tables, text, names or artwork were copied, and the plugin binary was never disassembled or examined. Everything below is described and built in our own words, using our own music rules (`include\SmartChordMap.h`, `include\ChordFunctionLabel.h`).
+Harmony Improvisator is a commercial chord plugin. These are design ideas taken from a private study of how it works. No code, tables, text, names or artwork were copied. Everything below is described and built in our own words, using our own music rules (`include\SmartChordMap.h`, `include\ChordFunctionLabel.h`).
 
 ## Adopted in MPK225 Chords
 
