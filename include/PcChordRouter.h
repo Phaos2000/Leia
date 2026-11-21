@@ -217,6 +217,8 @@ struct ChordRouter {
     bool resetHeld = false, resetFired = false;
     uint64_t resetAt = 0;
     int knobLast[4] = {-1, -1, -1, -1};
+    int knobTravel[4] = {0, 0, 0, 0};       // knob values moved since the last step
+    static constexpr int kKnobStepSize = 8;  // knob values per step (about 16 steps per full turn)
 
     void note(const std::string& line) {
         log.push_back(line);
@@ -462,11 +464,25 @@ struct ChordRouter {
 
     template <typename Send>
     void handleKnob(unsigned k, uint8_t value, uint64_t now, Send& send) {
-        // Absolute knob: one step per message, direction from the last value.
+        // Absolute knob: one step per kKnobStepSize values of travel, so a small turn (which sends
+        // many messages) moves one chord, not several. Turning back starts the count again. At the
+        // ends of travel (0 or 127, where the knob sends no further change) one message is one step.
         int delta = 0;
         const int v = value;
-        if (knobLast[k] < 0 || v == knobLast[k]) delta = v == 0 ? -1 : (v == 127 ? 1 : 0);
-        else delta = v > knobLast[k] ? 1 : -1;
+        if (knobLast[k] < 0 || v == knobLast[k]) {
+            delta = v == 0 ? -1 : (v == 127 ? 1 : 0);
+            knobTravel[k] = 0;
+        } else {
+            const int moved = v - knobLast[k];
+            if ((moved > 0) != (knobTravel[k] > 0) && knobTravel[k] != 0) knobTravel[k] = 0;
+            knobTravel[k] += moved;
+            delta = knobTravel[k] / kKnobStepSize;
+            knobTravel[k] -= delta * kKnobStepSize;
+            if (!delta && (v == 0 || v == 127)) {
+                delta = v == 0 ? -1 : 1;
+                knobTravel[k] = 0;
+            }
+        }
         knobLast[k] = v;
         if (!delta) return;
         dirty = true;

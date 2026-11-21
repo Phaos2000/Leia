@@ -125,11 +125,16 @@ int main() {
         SmartChordMap::Selection before, after;
         CHECK(r.map.select(2, before));
         const size_t n = s.shortMsgs.size();
-        r.consume(pack(0xB0, 15, 10), 0, s);
-        r.consume(pack(0xB0, 15, 11), 0, s);                 // one step richer
+        for (uint8_t v = 10; v <= 25; ++v) r.consume(pack(0xB0, 15, v), 0, s);  // 15 values of travel
         CHECK(s.shortMsgs.size() == n);                      // knob not forwarded
         CHECK(r.map.select(2, after));
+        CHECK(after.index == before.index + 1);              // one step, not fifteen
+        for (uint8_t v = 25; v >= 22; --v) r.consume(pack(0xB0, 15, v), 0, s);  // small turn back: no step
+        CHECK(r.map.select(2, after));
         CHECK(after.index == before.index + 1);
+        for (uint8_t v = 21; v >= 14; --v) r.consume(pack(0xB0, 15, v), 0, s);  // keep turning back: one step
+        CHECK(r.map.select(2, after));
+        CHECK(after.index == before.index);
         setChordKnob(r, 0);
         CHECK(passesUnchanged(r, pack(0xB0, 15, 64)));
         setChordKnob(r, 1);
