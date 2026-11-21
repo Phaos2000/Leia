@@ -509,7 +509,7 @@ void setScale(unsigned s) {
 // A picker's choice i (same order as choicesFor).
 void setChoice(int ctl, int i) {
     ChordRouter& r = g.router;
-    const int n = static_cast<int>(choicesFor(ctl).size());
+    const int n = static_cast<int>(choicesFor(ctl, &r).size());
     if (i < 0 || i >= n) return;
     switch (ctl) {
         case C_KEY: setTonic(static_cast<unsigned>(i)); break;
@@ -519,6 +519,10 @@ void setChoice(int ctl, int i) {
         case C_RANGE: noteMissing(r.map.setRange(static_cast<ChordRange>(i)), "range"); break;
         case C_VOICING: r.style = static_cast<VoicingStyle>(i); r.previous = VoicedChord{}; break;
         case C_FAMILY: r.family = static_cast<ChordFamily>(i); r.shape = 0; break;
+        case C_TARGET:
+            (void)r.map.setTarget(i == 0 ? kNoLeadTarget : static_cast<uint8_t>(i - 1));
+            r.note(i == 0 ? std::string("Lead-to chords off") : "Lead-to chords aim at " + choicesFor(ctl, &r)[static_cast<size_t>(i)]);
+            break;
         default: return;
     }
     r.dirty = true;
@@ -768,7 +772,8 @@ void act(int id) {
         case C_SMART: setMode(1); break;
         case C_FREE: setMode(2); break;
         case C_KEY: case C_SCALE: case C_LAYOUT: case C_COLOUR: case C_RANGE: case C_VOICING: case C_FAMILY:
-            setChoice(id, popupUnder(c, choicesFor(id), currentChoice(id, r)));
+        case C_TARGET:
+            setChoice(id, popupUnder(c, choicesFor(id, &r), currentChoice(id, r)));
             break;
         case C_SNAP: r.snap = !r.snap; break;
         case C_LIST: applyCursorRow(); break;
@@ -887,7 +892,7 @@ void onWheel(int x, int y, int notches) {
     if (id == C_LIST) {
         v.listTop = listTopFor(v.listTop - 3 * notches, -1, static_cast<int>(v.rows.size()));
     } else if (cs[static_cast<size_t>(id)].kind == Kind::Picker && id != C_INPUT && id != C_OUTPUT) {
-        const int n = static_cast<int>(choicesFor(id).size());
+        const int n = static_cast<int>(choicesFor(id, &g.router).size());
         const int cur = currentChoice(id, g.router);
         setChoice(id, std::max(0, std::min(n - 1, cur - notches)));  // wheel up = the choice above
     } else {
@@ -1182,6 +1187,37 @@ int selftest() {
         onShortIn(pack(0x80, 60, 0));
         r.bassNote = false;
         setChoice(C_VOICING, static_cast<int>(VoicingStyle::Smooth));
+        sent.clear();
+    }
+    // 21. LEAD TO vi: E's list gains chords that lead into Am; choosing E7b9 sends its F; Off plays E's default.
+    {
+        const std::vector<std::string> ts = choicesFor(C_TARGET, &r);
+        if (ts.size() < 7 || ts[0] != "Off" || ts[6] != "vi (Am)") return fail(21, "LEAD TO choices wrong");
+        setChoice(C_TARGET, 6);
+        refreshAll();  // the keys played in step 20 move the list first; then the tile click picks E
+        act(C_TILE0 + 4);
+        if (v.target != "vi (Am)") return fail(21, "LEAD TO not shown");
+        int leadRow = -1;
+        for (size_t i = 0; i < v.rows.size(); ++i)
+            if (!v.rows[i].header && v.rows[i].numeral == "V7b9/vi" && v.rows[i].purpose == "pulls into Am")
+                leadRow = static_cast<int>(i);
+        if (leadRow < 0) return fail(21, "E's list has no V7b9/vi");
+        g.view.listCursor = leadRow;
+        act(C_LIST);
+        if (v.tiles[4].chord.find(" *") == std::string::npos) return fail(21, "choosing the lead chord did not change E");
+        auto sendsF = [&]() {
+            sent.clear();
+            onShortIn(pack(0x90, 64, 100));
+            bool f = false;
+            for (uint32_t m : sent) f = f || ((m & 0xF0u) == 0x90u && ((m >> 8) & 0x7Fu) % 12u == 5u);
+            onShortIn(pack(0x80, 64, 0));
+            return f;
+        };
+        if (!sendsF()) return fail(21, "E7b9 did not send F");
+        setChoice(C_TARGET, 0);
+        refreshAll();
+        if (v.target != "Off" || sendsF()) return fail(21, "with LEAD TO off, E should play its default");
+        act(C_RESET_NOTE);
         sent.clear();
     }
     // 7-8. Modes.

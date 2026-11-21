@@ -86,6 +86,15 @@ inline std::string targetNumeral(const SmartChordSettings& s, uint8_t pc) {
     return out;
 }
 
+// Name of the in-key triad on a pitch class, e.g. "Am", "C", "Bdim".
+inline std::string targetChordName(const SmartChordSettings& s, uint8_t pc) {
+    ChordType t = ChordType::Major;
+    (void)SmartChordMap::diatonicType(SmartChordMap::scaleMask(s), pc, ChordColour::Triads, t);
+    char name[24];
+    formatChordName(name, sizeof(name), pc, t, pc);
+    return name;
+}
+
 inline std::string chordNumeral(const SmartChordSettings& s, uint8_t root, ChordType t) {
     const unsigned interval = (root + 12u - s.tonic % 12u) % 12u;
     return numeralText(interval, lowerCase(qualityOf(t))) + suffixOf(t);
@@ -126,6 +135,7 @@ inline const char* candidateGroupName(CandidateKind k) {
         case CandidateKind::Root: return "Main";
         case CandidateKind::Slash: return "Bass";
         case CandidateKind::Spice: return "Spice";
+        case CandidateKind::Lead: return "Lead";
         default: return "Other";
     }
 }
@@ -137,6 +147,29 @@ inline ChordFunctionText describeFunction(const SmartChordSettings& s, const Cho
     const unsigned interval = (c.root + 12u - s.tonic % 12u) % 12u;
     const Quality q = qualityOf(c.type);
     const std::string slash = c.bass != c.root ? bassText(c.root, c.bass, c.type) : std::string();
+    if (c.kind == CandidateKind::Lead) {
+        switch (c.tag) {
+            case SpiceTag::Secondary: {
+                const uint8_t target = static_cast<uint8_t>((c.root + 5u) % 12u);
+                out.numeral = "V" + suffixOf(c.type) + "/" + targetNumeral(s, target) + slash;
+                out.purpose = "pulls into " + targetChordName(s, target);
+                return out;
+            }
+            case SpiceTag::TritoneSub: {
+                const uint8_t target = static_cast<uint8_t>((c.root + 11u) % 12u);
+                out.numeral = "subV" + suffixOf(c.type) + "/" + targetNumeral(s, target) + slash;
+                out.purpose = "slides down into " + targetChordName(s, target);
+                return out;
+            }
+            case SpiceTag::Passing: {
+                const uint8_t target = static_cast<uint8_t>((c.root + 1u) % 12u);
+                out.numeral = "vii" + suffixOf(c.type) + "/" + targetNumeral(s, target) + slash;
+                out.purpose = "steps up into " + targetChordName(s, target);
+                return out;
+            }
+            default: break;
+        }
+    }
     if (c.kind == CandidateKind::Spice) {
         switch (c.tag) {
             case SpiceTag::Secondary: {

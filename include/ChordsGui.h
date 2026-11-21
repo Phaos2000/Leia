@@ -226,7 +226,7 @@ inline void drawIcon(Canvas& c, int x, int y, int mode, int size, int scale = 1,
 enum Ctl : int {
     C_LOGO, C_THEME, C_ZOOM, C_HIDE, C_INPUT, C_OUTPUT, C_OFF, C_SMART, C_FREE, C_KEY, C_SCALE, C_LAYOUT,
     C_COLOUR, C_RANGE, C_VOICING, C_FAMILY, C_SNAP, C_TILE0, C_LIST = C_TILE0 + 12, C_RESET_NOTE, C_RESET_ALL,
-    C_PANIC, C_SHORTCUT, C_PADS, C_LEARN, C_CLEAR, C_BASS, C_LATCH, C_STRUM, C_COUNT
+    C_PANIC, C_SHORTCUT, C_TARGET, C_PADS, C_LEARN, C_CLEAR, C_BASS, C_LATCH, C_STRUM, C_COUNT
 };
 enum class Kind : uint8_t { Button, Toggle, Radio, Picker, Tile, List, Logo };
 
@@ -249,7 +249,7 @@ struct View {
     int mode = 1;  // 0 OFF, 1 SMART, 2 FREE
     std::string input, output, status;
     bool statusOk = true, inOk = true, outOk = true;
-    std::string tonic, scale, layout, layoutShort, colour, range, voicing, family;
+    std::string tonic, scale, layout, layoutShort, colour, range, voicing, family, target;
     bool snap = false, pads = false, bass = false, latch = false, strum = false;
     Tile tiles[12];
     int selKey = 0, tonicPc = 0;
@@ -311,6 +311,9 @@ inline std::vector<Control> controls(const View& v) {
     put(C_RESET_ALL, Kind::Button, 88, 432, 70, 16, "RESET ALL");
     put(C_PANIC, Kind::Button, 162, 432, 48, 16, "PANIC");
     put(C_SHORTCUT, Kind::Button, 214, 432, 64, 16, "SHORTCUT");
+    Control& target = put(C_TARGET, Kind::Picker, 338, 432, 96, 16, "LEAD TO");
+    target.value = v.target;
+    target.enabled = !free;
     put(C_PADS, Kind::Toggle, 8, 454, 130, 16, "PAD CONTROLS").on = v.pads;
     put(C_LEARN, Kind::Button, 366, 454, 48, 16, "LEARN").on = v.learning;
     put(C_CLEAR, Kind::Button, 418, 454, 48, 16, "CLEAR");
@@ -345,6 +348,7 @@ inline const char* controlHelp(int id) {
         case C_RESET_ALL: return "Every note plays its default chord again";
         case C_PANIC: return "Stop every sounding note";
         case C_SHORTCUT: return "Make a desktop shortcut to this app";
+        case C_TARGET: return "SMART: add chords that lead into this chord of the key to each note's list";
         case C_PADS: return "Pads 1-8 control chords instead of going to your music program";
         case C_LEARN: return "Press, then turn a knob: that knob steps the last note's chord";
         case C_CLEAR: return "No chord knob: every knob goes to your music program";
@@ -556,6 +560,7 @@ inline void render(const View& v, Canvas& c) {
     drawText(c, 286, 170, "VOICING", R_TEXT_DIM);
     drawText(c, 420, 170, "FAMILY", R_TEXT_DIM);
     drawText(c, 146, 458, "KNOB", R_TEXT_DIM);
+    drawText(c, 290, 436, "LEAD TO", R_TEXT_DIM);
     // Status line.
     const Rect led{8, 51, 7, 7};
     c.fill(led, v.statusOk ? R_OK : R_ERR);
@@ -661,7 +666,13 @@ inline int currentRow(const std::vector<Row>& rows) {
 }
 
 // ---- pickers ---------------------------------------------------------------------------------------
-inline std::vector<std::string> choicesFor(int ctl) {
+// Lead-to choices: "Off", then each scale degree as numeral and chord, e.g. "vi (Am)".
+inline std::string targetChoiceText(const SmartChordSettings& s, unsigned degree) {
+    const uint8_t pc = SmartChordMap::degreePc(s, degree);
+    if (pc > 11) return std::string();
+    return function_detail::targetNumeral(s, pc) + " (" + function_detail::targetChordName(s, pc) + ")";
+}
+inline std::vector<std::string> choicesFor(int ctl, const ChordRouter* r = nullptr) {
     std::vector<std::string> out;
     auto add = [&](const char* const* names, unsigned n) {
         for (unsigned i = 0; i < n; ++i) out.push_back(names[i]);
@@ -674,6 +685,15 @@ inline std::vector<std::string> choicesFor(int ctl) {
         case C_RANGE: add(kRangeNames, static_cast<unsigned>(ChordRange::Count)); break;
         case C_VOICING: add(kVoicingNames, static_cast<unsigned>(VoicingStyle::Count)); break;
         case C_FAMILY: add(kChordFamilyNames, static_cast<unsigned>(ChordFamily::Count)); break;
+        case C_TARGET:
+            out.push_back("Off");
+            if (r)
+                for (unsigned d = 0; d < kMaxLeadTarget; ++d) {
+                    const std::string t = targetChoiceText(r->map.settings(), d);
+                    if (t.empty()) break;
+                    out.push_back(t);
+                }
+            break;
         default: break;
     }
     return out;
@@ -688,6 +708,10 @@ inline int currentChoice(int ctl, const ChordRouter& r) {
         case C_RANGE: return static_cast<int>(s.range);
         case C_VOICING: return static_cast<int>(r.style);
         case C_FAMILY: return static_cast<int>(r.family);
+        case C_TARGET: {
+            if (s.target == kNoLeadTarget) return 0;
+            return targetChoiceText(s, s.target).empty() ? -1 : s.target + 1;
+        }
         default: return -1;
     }
 }
@@ -705,6 +729,8 @@ inline void fillFromRouter(View& v, ChordRouter& r, int selKey, const KnobLearn&
     v.range = kRangeNames[static_cast<unsigned>(s.range)];
     v.voicing = kVoicingNames[static_cast<unsigned>(r.style)];
     v.family = kChordFamilyNames[static_cast<unsigned>(r.family)];
+    v.target = s.target == kNoLeadTarget ? std::string("Off") : targetChoiceText(s, s.target);
+    if (v.target.empty()) v.target = "Off";
     v.snap = r.snap;
     v.pads = r.padsEnabled;
     v.bass = r.bassNote;

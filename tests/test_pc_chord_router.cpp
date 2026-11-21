@@ -262,6 +262,50 @@ int main() {
         CHECK(loadIni(saveIni(d), e) == 0 && e.style == VoicingStyle::Drop2);
     }
 
+    // ---- Lead-to target: off by default (no lead chords anywhere); target=6 aims at vi ----
+    {
+        ChordRouter a = appRouter();
+        CHECK(loadIni("mode=smart\ntonic=C\nscale=major\n", a) == 0);
+        CHECK(a.map.settings().target == kNoLeadTarget);
+        CHECK(saveIni(a).find("target=off\n") != std::string::npos);
+        ChordCandidate out[SmartChordMap::kMaxCandidates];
+        for (unsigned sc = 0; sc < static_cast<unsigned>(ScaleMode::Count); ++sc)
+            for (unsigned rg = 0; rg < static_cast<unsigned>(ChordRange::Count); ++rg)
+                for (uint8_t pc = 0; pc < 12; ++pc) {
+                    SmartChordSettings s = a.map.settings();
+                    s.scale = static_cast<ScaleMode>(sc);
+                    s.range = static_cast<ChordRange>(rg);
+                    const size_t n = SmartChordMap::build(s, pc, out, SmartChordMap::kMaxCandidates);
+                    for (size_t i = 0; i < n; ++i) CHECK(out[i].kind != CandidateKind::Lead);
+                }
+        ChordRouter b = appRouter();
+        CHECK(loadIni("mode=smart\ntonic=C\nscale=major\ntarget=6\n", b) == 0);
+        CHECK(b.map.settings().target == 5 && SmartChordMap::leadTargetPc(b.map.settings()) == 9);
+        CHECK(saveIni(b).find("target=6\n") != std::string::npos);
+        ChordRouter c = appRouter();
+        CHECK(loadIni(saveIni(b), c) == 0 && c.map.settings().target == 5);
+        CHECK(loadIni("target=8\n", c) != 0 && loadIni("target=0\n", c) != 0 && c.map.settings().target == 5);
+        auto has = [&](const SmartChordSettings& st, uint8_t key, uint8_t root, ChordType t, SpiceTag tag) {
+            const size_t n = SmartChordMap::build(st, key, out, SmartChordMap::kMaxCandidates);
+            for (size_t i = 0; i < n; ++i)
+                if (out[i].root == root && out[i].bass == key && out[i].type == t && out[i].kind == CandidateKind::Lead &&
+                    out[i].tag == tag)
+                    return true;
+            return false;
+        };
+        const SmartChordSettings vi = b.map.settings();
+        CHECK(has(vi, 4, 4, ChordType::Dominant7, SpiceTag::Secondary));       // E7 into Am
+        CHECK(has(vi, 4, 4, ChordType::DominantFlat9, SpiceTag::Secondary));   // E7b9: Am is minor
+        CHECK(!has(vi, 4, 4, ChordType::Dominant9, SpiceTag::Secondary));
+        CHECK(has(vi, 11, 4, ChordType::Dominant7, SpiceTag::Secondary));      // E7/B
+        CHECK(has(vi, 10, 10, ChordType::Dominant7, SpiceTag::TritoneSub));    // Bb7 slides into Am
+        CHECK(has(vi, 8, 8, ChordType::Diminished7, SpiceTag::Passing));       // G#dim7 steps up into Am
+        CHECK(!has(vi, 0, 0, ChordType::Dominant7, SpiceTag::Secondary));
+        CHECK(loadIni("target=5\n", c) == 0);                                  // G is major: V9/V is D9
+        CHECK(has(c.map.settings(), 2, 2, ChordType::Dominant9, SpiceTag::Secondary));
+        CHECK(!has(c.map.settings(), 2, 2, ChordType::DominantFlat9, SpiceTag::Secondary));
+    }
+
     // ---- settings file round trip, including ports and the new switches ----
     {
         ChordRouter a = appRouter();

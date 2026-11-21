@@ -8,6 +8,9 @@
 // off-scale key comes from a fixed table of standard moves (borrowed from the
 // parallel major/minor, secondary dominants, Neapolitan, tritone substitute,
 // diminished passing chords). Nothing here infers what the music is doing.
+// With a lead-to target set, each key also lists the chords that lead into
+// that scale degree (secondary dominant, tritone substitute, leading
+// diminished seventh) when the key is their root or bass. Off by default.
 #include "ChordEngine.h"
 #include "SmartHarmony.h"
 #include <stddef.h>
@@ -18,7 +21,7 @@ namespace mpk225 {
 enum class ChordColour : uint8_t { Triads, Sevenths, Ninths, Lush, Count };
 enum class ChordRange : uint8_t { InKey, InKeyPlusSpice, Anything, Count };
 enum class KeyLayout : uint8_t { Chromatic, Degrees, Count };
-enum class CandidateKind : uint8_t { Root, Slash, Spice, Other };
+enum class CandidateKind : uint8_t { Root, Slash, Spice, Other, Lead };
 enum class SpiceTag : uint8_t {
     None, Borrowed, Secondary, Neapolitan, TritoneSub, Passing, Fallback
 };
@@ -37,7 +40,11 @@ struct SmartChordSettings {
     ScaleMode scale = ScaleMode::Major;
     ChordColour colour = ChordColour::Sevenths;
     ChordRange range = ChordRange::InKeyPlusSpice;
+    uint8_t target = 0xFF;         // lead-to scale degree 0..6 (I..vii), 0xFF = off
 };
+
+inline constexpr uint8_t kNoLeadTarget = 0xFF;
+inline constexpr unsigned kMaxLeadTarget = 7;   // degrees I..vii
 
 // Stored relative to the BASS, and indexed by scale degree (key - tonic), so a
 // tonic change transposes every choice without touching it.
@@ -127,7 +134,8 @@ public:
         return s.tonic < 12 &&
                static_cast<unsigned>(s.scale) < static_cast<unsigned>(ScaleMode::Count) &&
                static_cast<unsigned>(s.colour) < static_cast<unsigned>(ChordColour::Count) &&
-               static_cast<unsigned>(s.range) < static_cast<unsigned>(ChordRange::Count);
+               static_cast<unsigned>(s.range) < static_cast<unsigned>(ChordRange::Count) &&
+               (s.target == kNoLeadTarget || s.target < kMaxLeadTarget);
     }
     static uint16_t scaleMask(const SmartChordSettings& s) {
         return SmartHarmony::scaleMask(s.tonic, s.scale);
@@ -213,6 +221,49 @@ public:
         return b.n;
     }
 
+    // Pitch class of scale degree `degree` (0 = the tonic), or 0xFF when the scale has
+    // no such degree. The chromatic scale has no degrees.
+    static uint8_t degreePc(const SmartChordSettings& s, unsigned degree) {
+        if (!valid(s) || s.scale == ScaleMode::Chromatic) return 0xFF;
+        const uint16_t scale = scaleMask(s);
+        unsigned seen = 0;
+        for (unsigned d = 0; d < 12; ++d) {
+            const uint8_t pc = static_cast<uint8_t>((s.tonic + d) % 12u);
+            if (!(scale & (1u << pc))) continue;
+            if (seen == degree) return pc;
+            ++seen;
+        }
+        return 0xFF;
+    }
+    static uint8_t leadTargetPc(const SmartChordSettings& s) {
+        return s.target == kNoLeadTarget ? 0xFF : degreePc(s, s.target);
+    }
+
+    // Chords that lead into the target and have their root or bass on keyPc, in a fixed
+    // order: V7/x, V9/x (V7b9/x for a minor or diminished target), subV7/x, vii°7/x.
+    // Bass may be any tone of the four-note core (root, 3rd, 5th, 7th). None when off.
+    static size_t leadChords(const SmartChordSettings& s, uint8_t keyPc, ChordCandidate* out, size_t capacity) {
+        const uint8_t x = leadTargetPc(s);
+        if (x > 11 || keyPc > 11 || !out) return 0;
+        ChordType triad = ChordType::Major;
+        const bool darkTarget = diatonicType(scaleMask(s), x, ChordColour::Triads, triad) &&
+                                triad != ChordType::Major && triad != ChordType::Augmented;
+        struct Lead { uint8_t up; ChordType type; ChordType core; SpiceTag tag; };
+        const Lead leads[] = {
+            {7, ChordType::Dominant7, ChordType::Dominant7, SpiceTag::Secondary},
+            {7, darkTarget ? ChordType::DominantFlat9 : ChordType::Dominant9, ChordType::Dominant7, SpiceTag::Secondary},
+            {1, ChordType::Dominant7, ChordType::Dominant7, SpiceTag::TritoneSub},
+            {11, ChordType::Diminished7, ChordType::Diminished7, SpiceTag::Passing},
+        };
+        Builder b{out, capacity, 0};
+        for (const Lead& l : leads) {
+            const uint8_t r = static_cast<uint8_t>((x + l.up) % 12u);
+            if (SmartHarmony::voicingMask(r, l.core) & (1u << keyPc))
+                b.add(r, keyPc, l.type, CandidateKind::Lead, l.tag);
+        }
+        return b.n;
+    }
+
     // Candidate list for one key (pass effectiveKey() for In-key snapping).
     static size_t build(const SmartChordSettings& s, uint8_t keyPc,
                         ChordCandidate* out, size_t capacity) {
@@ -240,6 +291,11 @@ public:
                         }
                     }
             }
+        }
+        {
+            ChordCandidate lead[8];
+            const size_t nl = leadChords(s, keyPc, lead, 8);
+            for (size_t i = 0; i < nl; ++i) b.add(lead[i]);
         }
         if (s.range != ChordRange::InKey) {
             ChordCandidate spice[kMaxSpice];
@@ -316,6 +372,13 @@ public:
         if (static_cast<unsigned>(scale) >= static_cast<unsigned>(ScaleMode::Count)) return 0;
         settings_.scale = scale;
         return unavailableChoices();
+    }
+    // Lead-to target: scale degree 0..6 (I..vii) or kNoLeadTarget. A choice of a lead chord
+    // plays only while its target is set; otherwise that key plays its default.
+    bool setTarget(uint8_t degree) {
+        if (degree != kNoLeadTarget && degree >= kMaxLeadTarget) return false;
+        settings_.target = degree;
+        return true;
     }
     bool setColour(ChordColour colour) {
         if (static_cast<unsigned>(colour) >= static_cast<unsigned>(ChordColour::Count)) return false;

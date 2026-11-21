@@ -21,7 +21,7 @@ live window, the mockups in `mockups/` and the self-test snapshots, so the mocku
 | 166 | COLOUR, RANGE, VOICING, FAMILY, SNAP TO KEY |
 | 200 | Twelve note tiles, 55 x 52 on a 59 px pitch |
 | 268 | Chord list, 704 x 160: 14 rows of 11 px, 10 px scroll bar on the right |
-| 432 | RESET NOTE, RESET ALL, PANIC, SHORTCUT |
+| 432 | RESET NOTE, RESET ALL, PANIC, SHORTCUT, LEAD TO |
 | 454 | PAD CONTROLS, chord knob box, LEARN, CLEAR, BASS, LATCH, STRUM |
 | 478-505 | Last event line, focus help line, legend |
 
@@ -105,6 +105,7 @@ taskbar and desktop shortcut use icon 1.
 | RESET ALL | Every note plays its default chord again |
 | PANIC | Stop every sounding note |
 | SHORTCUT | Make a desktop shortcut to this app |
+| LEAD TO | SMART: add chords that lead into this chord of the key to each note's list |
 | PAD CONTROLS | Pads 1-8 control chords instead of going to your music program (default off) |
 | Knob box | Which knob is the chord knob: "K5: turn it once to learn", "K5 (CC 16, ch 1)", "CC 20 ch 2" or "None" |
 | LEARN | Press, then turn any knob: that knob steps the last note's chord (Esc cancels) |

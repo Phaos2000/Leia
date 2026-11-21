@@ -753,6 +753,8 @@ inline std::string saveIni(const ChordRouter& r) {
     o << "colour=" << kColourWords[static_cast<unsigned>(s.colour)] << "\n";
     o << "voicing=" << kVoicingWords[static_cast<unsigned>(r.style)] << "\n";
     o << "range=" << kRangeWords[static_cast<unsigned>(s.range)] << "\n";
+    if (s.target == kNoLeadTarget) o << "target=off\n";
+    else o << "target=" << (s.target + 1u) << "\n";
     o << "family=" << kFamilyWords[static_cast<unsigned>(r.family)] << "\n";
     o << "shape=" << r.shape << "\n";
     o << "snap=" << sw(r.snap) << "\n";
@@ -814,6 +816,11 @@ inline bool applySetting(ChordRouter& r, const std::string& key, const std::stri
         if (!tryParseRange(value, g)) return false;
         (void)r.map.setRange(g);
         return true;
+    }
+    if (key == "target") {  // lead-to target: off, or scale degree 1..7
+        if (value == "off") return r.map.setTarget(kNoLeadTarget);
+        if (!parseUnsigned(value, kMaxLeadTarget, n) || n == 0) return false;
+        return r.map.setTarget(static_cast<uint8_t>(n - 1));
     }
     if (key == "family") return tryParseFamily(value, r.family);
     if (key == "shape") { if (!parseUnsigned(value, 63, n)) return false; r.shape = n; return true; }

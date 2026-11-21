@@ -342,6 +342,41 @@ static void testRender() {
         CHECK(!ch.empty() && cur >= 0 && cur < static_cast<int>(ch.size()));
     }
     CHECK(choicesFor(C_KEY).size() == 12 && choicesFor(C_SCALE).size() == 12);
+    // Lead-to picker: Off plus one choice per scale degree; the list gains a "Lead to" group.
+    {
+        ChordRouter t = appRouter();
+        CHECK(loadIni("mode=smart\ntonic=C\nscale=major\n", t) == 0);
+        const std::vector<std::string> ch = choicesFor(C_TARGET, &t);
+        CHECK(ch.size() == 8 && ch[0] == "Off" && ch[1] == "I (C)" && ch[6] == "vi (Am)" && ch[7] == "vii\xC2\xB0 (Bdim)");
+        CHECK(choicesFor(C_TARGET).size() == 1 && currentChoice(C_TARGET, t) == 0);
+        std::string title;
+        for (uint8_t pc = 0; pc < 12; ++pc)
+            for (const Row& row : computeRows(t, pc, title)) CHECK(row.name.find("Lead to") != 0);
+        const std::vector<Row> before = computeRows(t, 4, title);
+        CHECK(t.map.setTarget(5) && currentChoice(C_TARGET, t) == 6);
+        const std::vector<Row> rows = computeRows(t, 4, title);
+        bool header = false, e7 = false, e7b9 = false;
+        for (const Row& row : rows) {
+            header = header || (row.header && row.name.find("Lead to vi (Am)") == 0);
+            e7 = e7 || (!row.header && row.name == "E7" && row.numeral == "V7/vi" && row.purpose == "pulls into Am");
+            e7b9 = e7b9 || (!row.header && row.numeral == "V7b9/vi" && row.purpose == "pulls into Am");
+        }
+        CHECK(header && e7 && e7b9 && rows.size() > before.size());
+        bool sub = false;
+        for (const Row& row : computeRows(t, 10, title))
+            sub = sub || (row.numeral == "subV7/vi" && row.purpose == "slides down into Am");
+        CHECK(sub);
+        bool dim = false;
+        for (const Row& row : computeRows(t, 8, title))
+            dim = dim || (row.numeral.find("vii\xC2\xB0" "7/vi") == 0 && row.purpose == "steps up into Am");
+        CHECK(dim);
+        View tv;
+        KnobLearn k;
+        fillFromRouter(tv, t, 4, k);
+        CHECK(tv.target == "vi (Am)");
+        CHECK(t.map.setTarget(kNoLeadTarget));
+        CHECK(computeRows(t, 4, title).size() == before.size());
+    }
     // Contact sheet uses both palettes.
     const Canvas sheet = contactSheet();
     std::set<uint8_t> used(sheet.px.begin(), sheet.px.end());

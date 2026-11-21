@@ -109,12 +109,51 @@ inline std::vector<Row> computeRows(ChordRouter& r, uint8_t pc, std::string& tit
     if (sel.key != pc) t += std::string(" (outside the scale, so it plays ") + kTonicNames[sel.key] + "'s list)";
     t += ": click one to make it " + note + "'s chord.";
     title = t;
-    static const CandidateKind kOrder[] = {CandidateKind::Root, CandidateKind::Slash, CandidateKind::Spice,
-                                           CandidateKind::Other};
+    static const CandidateKind kOrder[] = {CandidateKind::Root, CandidateKind::Slash, CandidateKind::Lead,
+                                           CandidateKind::Spice, CandidateKind::Other};
     static const char* const kHeaders[] = {"Main: chords built on this note",
-                                           "Bass: other chords with this note in the bass",
+                                           "Bass: other chords with this note in the bass", "",
                                            "Spice: borrowed and leading chords", "Other: outside the key"};
-    for (unsigned g = 0; g < 4; ++g) {
+    auto addRow = [&](size_t i, const ChordFunctionText& f) {
+        Row row;
+        formatChordName(name, sizeof(name), list[i].root, list[i].type, list[i].bass);
+        row.name = name;
+        row.numeral = f.numeral;
+        row.purpose = f.purpose;
+        row.value = static_cast<int>(i);
+        row.current = i == sel.index;
+        if (row.current && i == def) row.tag = "playing (default)";
+        else if (row.current) row.tag = "playing";
+        else if (i == def) row.tag = "default";
+        rows.push_back(row);
+    };
+    for (unsigned g = 0; g < 5; ++g) {
+        if (kOrder[g] == CandidateKind::Lead) {
+            // Lead chords keep their own labels even when the same chord already sits in
+            // another group (the list holds each chord once).
+            ChordCandidate lead[8];
+            const size_t nl = SmartChordMap::leadChords(s, sel.key, lead, 8);
+            bool anyLead = false;
+            for (size_t k = 0; k < nl; ++k) {
+                const uint16_t m = SmartHarmony::voicingMask(lead[k].root, lead[k].type);
+                for (size_t i = 0; i < n; ++i) {
+                    if (list[i].bass != lead[k].bass || SmartHarmony::voicingMask(list[i].root, list[i].type) != m)
+                        continue;
+                    if (!anyLead) {
+                        const uint8_t x = SmartChordMap::leadTargetPc(s);
+                        Row h;
+                        h.header = true;
+                        h.name = "Lead to " + function_detail::targetNumeral(s, x) + " (" +
+                                 function_detail::targetChordName(s, x) + "): chords that move into it";
+                        rows.push_back(h);
+                        anyLead = true;
+                    }
+                    addRow(i, describeFunction(s, lead[k]));
+                    break;
+                }
+            }
+            continue;
+        }
         bool any = false;
         for (size_t i = 0; i < n; ++i) {
             if (list[i].kind != kOrder[g]) continue;
@@ -125,18 +164,7 @@ inline std::vector<Row> computeRows(ChordRouter& r, uint8_t pc, std::string& tit
                 rows.push_back(h);
                 any = true;
             }
-            const ChordFunctionText f = describeFunction(s, list[i]);
-            Row row;
-            formatChordName(name, sizeof(name), list[i].root, list[i].type, list[i].bass);
-            row.name = name;
-            row.numeral = f.numeral;
-            row.purpose = f.purpose;
-            row.value = static_cast<int>(i);
-            row.current = i == sel.index;
-            if (row.current && i == def) row.tag = "playing (default)";
-            else if (row.current) row.tag = "playing";
-            else if (i == def) row.tag = "default";
-            rows.push_back(row);
+            addRow(i, describeFunction(s, list[i]));
         }
     }
     return rows;
