@@ -255,6 +255,7 @@ struct View {
     int selKey = 0, tonicPc = 0;
     bool held[12]{};
     bool playing = false;
+    std::string sent;  // notes of the last chord sent, when it came from the chosen note: "C3 E3 G3"
     std::string listTitle;
     std::vector<Row> rows;
     int listTop = 0, listCursor = -1;
@@ -495,7 +496,11 @@ inline void drawVfd(Canvas& c, const View& v) {
     } else {
         std::string line = "NOTE " + t.note;
         if (v.held[v.selKey]) line += "  PLAYING";
-        drawText(c, 18, 74, line, R_DISP_MID, 410);
+        drawText(c, 18, 74, line, R_DISP_MID, 146);
+        if (!v.sent.empty()) {
+            const int lw = drawText(c, 170, 74, "SENT", R_DISP_MID);
+            drawText(c, 170 + lw + 6, 74, v.sent, R_DISP_ON, 258 - lw - 6);
+        }
         drawDots(c, 18, 86, t.chord, 22);
         std::string fn = t.numeral.empty() ? std::string() : "FUNCTION " + t.numeral;
         if (t.custom) fn += fn.empty() ? "YOUR CHOICE" : "   YOUR CHOICE";
@@ -716,6 +721,10 @@ inline void fillFromRouter(View& v, ChordRouter& r, int selKey, const KnobLearn&
         if (down && !r.bypass) v.held[r.targetKey(static_cast<uint8_t>(n)) % 12u] = true;
         if (down || r.sounding[n]) v.playing = true;
     }
+    v.sent.clear();
+    if (!r.bypass && r.sentCount && r.sentKey >= 0 &&
+        static_cast<int>(r.targetKey(static_cast<uint8_t>(r.sentKey)) % 12) == v.selKey)
+        v.sent = noteNamesText(r.sentNotes, r.sentCount);
     v.rows = computeRows(r, static_cast<uint8_t>(v.selKey), v.listTitle);
     const int n = static_cast<int>(v.rows.size());
     if (v.listCursor < 0 || v.listCursor >= n || v.rows[static_cast<size_t>(v.listCursor)].header) {

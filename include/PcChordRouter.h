@@ -174,6 +174,21 @@ inline void addBass(uint8_t* notes, uint8_t& count) {
     ++count;
 }
 
+// Note name with octave, e.g. "Bb3". Middle C (MIDI note 60) is C4; change kMiddleCOctave to number
+// octaves the other way (some programs call note 60 C3 or C5).
+inline constexpr int kMiddleCOctave = 4;
+inline std::string noteNameOctave(uint8_t midi) {
+    return std::string(kTonicNames[midi % 12u]) + std::to_string(static_cast<int>(midi / 12u) - 5 + kMiddleCOctave);
+}
+inline std::string noteNamesText(const uint8_t* notes, unsigned count) {
+    std::string out;
+    for (unsigned i = 0; i < count; ++i) {
+        if (i) out += ' ';
+        out += noteNameOctave(notes[i]);
+    }
+    return out;
+}
+
 enum PadRole : unsigned { PadSmart, PadFree, PadKey, PadReset, PadBass, PadLatch, PadStrum, PadPanic, PadCount };
 
 struct Controls {
@@ -212,6 +227,10 @@ struct ChordRouter {
     unsigned keyPresses = 0;  // counts every chord key press, so a view can tell a repeat of the same key
     unsigned chordSteps = 0;  // counts chord-knob steps, so the view can show the key being changed
     uint8_t lastVelocity = 100;
+    // The notes of the last chord sent (BASS note included, strummed notes too), low to high.
+    uint8_t sentNotes[6]{};
+    uint8_t sentCount = 0;
+    int sentKey = -1;  // the physical key that played it
     std::vector<std::string> log;
     bool dirty = true;
     std::vector<PendingNote> pending;
@@ -322,6 +341,9 @@ struct ChordRouter {
             }
         }
         if (bassNote) addBass(v.notes, v.count);
+        sentCount = v.count;
+        for (uint8_t i = 0; i < v.count; ++i) sentNotes[i] = v.notes[i];
+        sentKey = key;
         const MidiBatch batch = engine.noteOnVoicing(key, velocity, v.notes, v.count);
         emitBatch(batch, now, send);
         char line[160];
@@ -337,7 +359,7 @@ struct ChordRouter {
             std::snprintf(line, sizeof(line), "%s key=%u chord=%s voices=%u",
                           kPlayModeNames[static_cast<unsigned>(mode)], static_cast<unsigned>(key), name,
                           static_cast<unsigned>(v.count));
-        note(line);
+        note(std::string(line) + " notes=" + noteNamesText(v.notes, v.count));
     }
 
     template <typename Send>

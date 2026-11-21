@@ -303,6 +303,28 @@ static void testRender() {
     buildDemo(4, false, v);  // a note playing
     CHECK(v.playing && v.held[v.selKey]);
     CHECK(v.tiles[9].chord.size() > 0);
+    CHECK(!v.sent.empty() && v.sent.find('A') != std::string::npos);  // the notes sent show with the chord
+    {
+        // Sent notes show only for the note that played them, and not in OFF.
+        ChordRouter pr = appRouter();
+        KnobLearn kl;
+        Sink ns;
+        pr.consume(0x90u | (62u << 8) | (100u << 16), 0, ns);
+        View pv;
+        fillFromRouter(pv, pr, 2, kl);
+        CHECK(pv.sent == noteNamesText(pr.sentNotes, pr.sentCount) && pv.sent.size() >= 8);
+        Canvas pc;
+        render(pv, pc);
+        bool lit = false;  // some lit text right of "SENT"
+        for (int y = 74; y < 83 && !lit; ++y)
+            for (int x = 200; x < 300 && !lit; ++x) lit = pc.at(x, y) == R_DISP_ON;
+        CHECK(lit);
+        fillFromRouter(pv, pr, 4, kl);
+        CHECK(pv.sent.empty());
+        pr.setBypass(true, ns);
+        fillFromRouter(pv, pr, 2, kl);
+        CHECK(pv.sent.empty());
+    }
     buildDemo(2, false, v);
     CHECK(v.mode == 0);
     buildDemo(1, false, v);

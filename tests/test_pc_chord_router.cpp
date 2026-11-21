@@ -196,6 +196,45 @@ int main() {
         r.tick(5000, s);
         CHECK(!r.needsTick());
         CHECK(countStatus(s.shortMsgs, 0x90) >= 3);
+        // The notes shown as sent include the strummed ones still to come.
+        Sink u;
+        r.consume(pack(0x90, 64, 100), 6000, u);
+        CHECK(countStatus(u.shortMsgs, 0x90) == 1);
+        CHECK(r.sentCount >= 3 && r.sentKey == 64);
+    }
+
+    // ---- the notes of the last chord sent: names, BASS, log line ----
+    {
+        CHECK(noteNameOctave(60) == "C4" && noteNameOctave(70) == "Bb4" && noteNameOctave(0) == "C-1" &&
+              noteNameOctave(127) == "G9" && noteNameOctave(57) == "A3");
+        const uint8_t chord[] = {48, 52, 58, 62};
+        CHECK(noteNamesText(chord, 4) == "C3 E3 Bb3 D4");
+        CHECK(noteNamesText(chord, 0).empty());
+        ChordRouter r = appRouter();
+        CHECK(r.sentCount == 0 && r.sentKey == -1);
+        Sink s;
+        r.consume(pack(0x90, 60, 100), 0, s);
+        std::vector<uint8_t> ons;
+        for (uint32_t m : s.shortMsgs)
+            if ((m & 0xFFu) == 0x90) ons.push_back(static_cast<uint8_t>((m >> 8) & 0x7Fu));
+        CHECK(ons.size() == r.sentCount);
+        for (size_t i = 0; i < ons.size() && i < r.sentCount; ++i) CHECK(ons[i] == r.sentNotes[i]);
+        CHECK(r.log.back().find(" notes=" + noteNamesText(r.sentNotes, r.sentCount)) != std::string::npos);
+        r.consume(pack(0x80, 60, 0), 0, s);
+        const unsigned plain = r.sentCount;
+        const uint8_t lowest = r.sentNotes[0];
+        r.bassNote = true;
+        r.consume(pack(0x90, 60, 100), 0, s);
+        CHECK(r.sentNotes[0] == lowest - 12 && r.sentNotes[1] == lowest);
+        CHECK(r.sentCount == (plain < 5 ? plain + 1 : 5));
+        for (unsigned i = 1; i < r.sentCount; ++i) CHECK(r.sentNotes[i] > r.sentNotes[i - 1]);
+        r.consume(pack(0x80, 60, 0), 0, s);
+        // Fixed chords: key + the chord's intervals.
+        r.bassNote = false;
+        r.mode = ChordPlayMode::Fixed;
+        r.consume(pack(0x90, 48, 100), 0, s);
+        CHECK(noteNamesText(r.sentNotes, r.sentCount).rfind("C3 ", 0) == 0);
+        r.consume(pack(0x80, 48, 0), 0, s);
     }
 
     // ---- settings file round trip, including ports and the new switches ----

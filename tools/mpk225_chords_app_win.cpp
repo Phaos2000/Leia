@@ -1122,6 +1122,10 @@ int selftest() {
     onShortIn(pack(0x90, 60, 100));
     if (sent.size() < 3) return fail(2, "SMART key did not play a chord");
     const size_t on = sent.size();
+    std::vector<uint8_t> chordOns;
+    for (uint32_t m : sent)
+        if ((m & 0xF0u) == 0x90u) chordOns.push_back(static_cast<uint8_t>((m >> 8) & 0x7Fu));
+    const std::string chordNames = noteNamesText(chordOns.data(), static_cast<unsigned>(chordOns.size()));
     sent.clear();
     onShortIn(pack(0x80, 60, 0));
     if (sent.size() != on) return fail(2, "chord release count differs");
@@ -1138,6 +1142,9 @@ int selftest() {
     if (v.tiles[9].chord != "Am7" || v.tiles[9].numeral != "vi7") return fail(4, "A tile should read Am7 / vi7");
     if (v.tiles[1].inScale || !v.tiles[2].inScale) return fail(4, "in-scale marks wrong");
     if (v.selKey != 0) return fail(4, "last played key C should be selected");
+    // 19. The notes sent show with the chord and on the LAST line.
+    if (v.sent != chordNames || v.sent.find("C4") == std::string::npos) return fail(19, "sent notes not shown with the chord");
+    if (v.lastLine.find("notes=" + chordNames) == std::string::npos) return fail(19, "sent notes missing from the LAST line");
     // 5. A tile click lists its chords, grouped.
     act(C_TILE0 + 9);
     if (v.selKey != 9 || v.rows.empty() || !v.rows[0].header) return fail(5, "A list missing or not grouped");
