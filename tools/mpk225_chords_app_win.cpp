@@ -42,10 +42,11 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <string>
 #include <vector>
 
-#include "ChordsGui.h"
+#include "ChordPresets.h"
 
 #pragma comment(lib, "winmm.lib")
 #pragma comment(lib, "user32.lib")
@@ -114,6 +115,7 @@ struct App {
     ChordRouter router;
     std::string iniPath;
     std::string savedIni;
+    std::string presetDir;  // self-test: a temporary presets folder instead of the one next to the settings file
     bool selftest = false;
 
     HMIDIIN in = nullptr;
@@ -359,7 +361,7 @@ std::string exeDir() {
     return narrow(slash == std::wstring::npos ? std::wstring() : w.substr(0, slash + 1));
 }
 
-std::string settingsText() { return saveIni(g.router) + guiIni(g.light, g.zoom, g.knob); }
+std::string settingsText() { return saveIni(g.router) + guiIni(g.light, g.zoom, g.knob, g.view.preset); }
 
 void saveIfChanged() {
     if (g.iniPath.empty()) return;
@@ -526,6 +528,95 @@ void setChoice(int ctl, int i) {
         default: return;
     }
     r.dirty = true;
+}
+
+// ---- presets ----------------------------------------------------------------------------------
+// presets\<name>.ini next to the settings file. None without a settings file (--no-ini).
+std::string presetsFolder() {
+    if (!g.presetDir.empty()) return g.presetDir;
+    if (g.iniPath.empty()) return std::string();
+    const size_t slash = g.iniPath.find_last_of("\\/");
+    return (slash == std::string::npos ? std::string(".") : g.iniPath.substr(0, slash)) + "\\presets";
+}
+
+// After the typed name changes (or a preset is saved or deleted): is it usable, is it saved already?
+// Kept in the view, not looked up on every refresh.
+void presetNameChanged() {
+    View& v = g.view;
+    const std::string name = sanitizePresetName(v.presetName);
+    const std::string folder = presetsFolder();
+    v.presetNameOk = !name.empty() && !folder.empty();
+    v.presetExists = v.presetNameOk && presetExists(folder, name);
+    v.deleteArmed = false;
+}
+
+void onChar(unsigned ch) {
+    if (g.view.focus != C_PRESET_NAME || !presetNameKey(g.view.presetName, ch)) return;
+    presetNameChanged();
+    refreshAll();
+}
+
+// SAVE / OVERWRITE. A preset is only replaced when the button already read OVERWRITE: a file of that
+// name that appeared since (saved by another copy, copied in by hand) turns the button to OVERWRITE first.
+void savePressed() {
+    View& v = g.view;
+    ChordRouter& r = g.router;
+    const std::string name = sanitizePresetName(v.presetName);
+    const std::string folder = presetsFolder();
+    if (name.empty() || folder.empty()) {
+        r.note(folder.empty() ? "No settings file, so no presets" : "Type a preset name first");
+        return;
+    }
+    const bool exists = presetExists(folder, name);
+    if (exists && !v.presetExists) {
+        v.presetName = name;
+        v.presetExists = true;
+        r.note("A preset named " + name + " is already saved: press OVERWRITE to replace it");
+        return;
+    }
+    if (!savePreset(folder, name, presetText(r, g.knob))) {
+        r.note("Could not save preset " + name);
+        return;
+    }
+    v.preset = v.presetName = name;
+    presetNameChanged();
+    r.note(std::string(exists ? "Preset replaced: " : "Preset saved: ") + name);
+    saveIfChanged();
+}
+
+// Loads a preset. Sounding notes (held and latched) are released first, here on the window thread
+// that sends all MIDI; keys still held then send nothing when let go.
+bool loadPresetNamed(const std::string& name) {
+    ChordRouter& r = g.router;
+    std::string text;
+    if (!loadPresetFile(presetsFolder(), name, text)) {
+        r.note("Could not read preset " + name);
+        return false;
+    }
+    ShortSender send;
+    r.stop(send);
+    const unsigned bad = applyPresetText(text, r, g.knob);
+    g.view.preset = g.view.presetName = name;
+    presetNameChanged();
+    r.note("Preset loaded: " + name + (bad ? " (" + std::to_string(bad) + " lines not understood, skipped)" : ""));
+    saveIfChanged();
+    return true;
+}
+
+void deletePressed() {
+    View& v = g.view;
+    ChordRouter& r = g.router;
+    const std::string name = sanitizePresetName(v.presetName);
+    if (!v.deleteArmed) {
+        v.deleteArmed = true;
+        r.note("Press CONFIRM to delete preset " + name + " (any other button keeps it)");
+        return;
+    }
+    const bool ok = deletePreset(presetsFolder(), name);
+    if (ok && v.preset == name) v.preset.clear();
+    presetNameChanged();
+    r.note(ok ? "Preset deleted: " + name : "Could not delete preset " + name);
+    saveIfChanged();
 }
 
 // One short MIDI message from the keyboard. A knob move the learn step wants becomes the chord knob
@@ -759,6 +850,7 @@ void act(int id) {
     ShortSender send;
     const std::vector<Control> cs = controls(g.view);
     if (id < 0 || id >= C_COUNT || !cs[static_cast<size_t>(id)].enabled) return;
+    if (id != C_DELETE) g.view.deleteArmed = false;  // CONFIRM must be the very next press
     const Control& c = cs[static_cast<size_t>(id)];
     if (id >= C_TILE0 && id < C_TILE0 + 12) {
         g.selKey = id - C_TILE0;
@@ -809,6 +901,16 @@ void act(int id) {
             if (!r.latch) r.releaseLatched(nowMs(), send, -1);
             break;
         case C_STRUM: r.strum = !r.strum; break;
+        case C_PRESET: {
+            const std::vector<std::string> names = listPresets(presetsFolder());
+            const auto at = std::find(names.begin(), names.end(), g.view.preset);
+            const int i = popupUnder(c, names, at == names.end() ? -1 : static_cast<int>(at - names.begin()));
+            if (i >= 0) loadPresetNamed(names[static_cast<size_t>(i)]);
+            break;
+        }
+        case C_PRESET_NAME: break;  // a click only puts the caret there; Enter saves (onKey)
+        case C_SAVE: savePressed(); break;
+        case C_DELETE: deletePressed(); break;
         default: return;
     }
     r.dirty = true;
@@ -891,7 +993,7 @@ void onWheel(int x, int y, int notches) {
     View& v = g.view;
     if (id == C_LIST) {
         v.listTop = listTopFor(v.listTop - 3 * notches, -1, static_cast<int>(v.rows.size()));
-    } else if (cs[static_cast<size_t>(id)].kind == Kind::Picker && id != C_INPUT && id != C_OUTPUT) {
+    } else if (cs[static_cast<size_t>(id)].kind == Kind::Picker && id != C_INPUT && id != C_OUTPUT && id != C_PRESET) {
         const int n = static_cast<int>(choicesFor(id, &g.router).size());
         const int cur = currentChoice(id, g.router);
         setChoice(id, std::max(0, std::min(n - 1, cur - notches)));  // wheel up = the choice above
@@ -911,6 +1013,13 @@ void onKey(WPARAM key, LPARAM lp) {
         v.listCursor = to;
         v.listTop = listTopFor(v.listTop, v.listCursor, n);
     };
+    if (v.focus == C_PRESET_NAME) {  // typing: letters and Backspace arrive as WM_CHAR (onChar)
+        if (key == VK_SPACE || key == VK_LEFT || key == VK_RIGHT) return;
+        if (key == VK_RETURN) {
+            if (!repeat) act(C_SAVE);
+            return;
+        }
+    }
     switch (key) {
         case VK_TAB: v.focus = tabNext(cs, v.focus, GetKeyState(VK_SHIFT) < 0); break;
         case VK_ESCAPE:
@@ -1022,6 +1131,7 @@ LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_KEYDOWN: onKey(wp, lp); return 0;
+        case WM_CHAR: onChar(static_cast<unsigned>(wp)); return 0;
         case WM_COMMAND: onTrayCommand(LOWORD(wp)); return 0;
         case WM_ENDSESSION:  // shutdown or sign-out: WM_DESTROY may never arrive, so save now
             if (wp) saveIfChanged();
@@ -1220,6 +1330,110 @@ int selftest() {
         act(C_RESET_NOTE);
         sent.clear();
     }
+    // 22. Presets, in a temporary folder (never the real presets): names made file-safe, typing in the
+    //     NAME field, Enter saves, OVERWRITE shows before a preset is replaced, loading releases every
+    //     sounding note and keeps ports and OFF, DELETE needs CONFIRM as the very next press.
+    {
+        wchar_t tmp[MAX_PATH];
+        const DWORD tn = GetTempPathW(MAX_PATH, tmp);
+        const std::string top = narrow(std::wstring(tmp, tn)) + "mpk225-chords-selftest-" + std::to_string(GetCurrentProcessId());
+        std::error_code ec;
+        std::filesystem::remove_all(top, ec);
+        g.presetDir = top + "\\presets";
+        auto failP = [&](const char* what) {
+            std::error_code e;
+            std::filesystem::remove_all(top, e);
+            g.presetDir.clear();
+            return fail(22, what);
+        };
+        if (sanitizePresetName("  My/Song: A?  ") != "MySong A" || !sanitizePresetName("CON").empty() ||
+            !sanitizePresetName("nul.txt").empty() || !sanitizePresetName(" ... ").empty() ||
+            sanitizePresetName(std::string(40, 'x')).size() != kPresetNameMax)
+            return failP("preset names not made file-safe");
+        g.view.preset.clear();
+        g.view.presetName.clear();
+        presetNameChanged();
+        g.view.focus = C_PRESET_NAME;
+        for (char ch : std::string("Song/1x")) onChar(static_cast<unsigned char>(ch));
+        onChar(8);
+        onChar(9);
+        if (v.presetName != "Song1") return failP("typing the preset name");
+        onKey(VK_SPACE, 0);  // Space types a space (as WM_CHAR); it must not press anything
+        if (v.focus != C_PRESET_NAME || presetExists(g.presetDir, "Song1")) return failP("Space in NAME pressed a button");
+        {
+            const std::vector<Control> cs = controls(v);
+            if (cs[C_SAVE].label != "SAVE" || !cs[C_SAVE].enabled || cs[C_DELETE].enabled)
+                return failP("SAVE should be ready and DELETE off for a new name");
+        }
+        const std::string inPort = r.inputPort, outPort = r.outputPort;
+        const bool wasBypass = r.bypass, wasLatch = r.latch;
+        const unsigned savedTonic = r.map.settings().tonic;
+        onKey(VK_RETURN, 0);
+        if (!presetExists(g.presetDir, "Song1") || v.preset != "Song1") return failP("Enter did not save the preset");
+        if (controls(v)[C_SAVE].label != "OVERWRITE") return failP("SAVE should read OVERWRITE for a saved name");
+        if (settingsText().find("\npreset=Song1\n") == std::string::npos) return failP("last preset not in the settings file");
+        // Change the setup, latch one chord and hold another key, then load: everything sounding stops.
+        setTonic((savedTonic + 2) % 12);
+        r.latch = true;
+        sent.clear();
+        onShortIn(pack(0x90, 62, 100));
+        onShortIn(pack(0x80, 62, 0));
+        onShortIn(pack(0x90, 60, 100));
+        int balance[128] = {};
+        auto count = [&]() {
+            for (uint32_t m : sent) {
+                const uint32_t st = m & 0xF0u, note = (m >> 8) & 0x7Fu, vel = (m >> 16) & 0x7Fu;
+                if (st == 0x90u && vel) ++balance[note];
+                else if (st == 0x80u || st == 0x90u) --balance[note];
+            }
+            sent.clear();
+        };
+        count();
+        bool sounding = false;
+        for (int b : balance) sounding = sounding || b > 0;
+        if (!sounding) return failP("test chord did not sound");
+        if (!loadPresetNamed("Song1")) return failP("preset did not load");
+        count();
+        for (int b : balance)
+            if (b != 0) return failP("a note kept sounding (or got two note-offs) when the preset loaded");
+        onShortIn(pack(0x80, 60, 0));
+        if (!sent.empty()) return failP("the key let go after loading sent another note-off");
+        if (r.map.settings().tonic != savedTonic || r.latch != wasLatch) return failP("preset did not bring back key and latch");
+        if (r.inputPort != inPort || r.outputPort != outPort || r.bypass != wasBypass) return failP("preset changed the ports or OFF");
+        refreshAll();
+        if (v.preset != "Song1" || v.lastLine.find("Preset loaded: Song1") == std::string::npos) return failP("loaded preset not shown");
+        // A file of the typed name that appeared after the name was typed: SAVE turns into OVERWRITE first.
+        g.view.presetName = "Other";
+        presetNameChanged();
+        if (!savePreset(g.presetDir, "Other", "# made by hand\n")) return failP("could not write the test file");
+        act(C_SAVE);
+        std::string text;
+        if (!loadPresetFile(g.presetDir, "Other", text) || text != "# made by hand\n" || controls(v)[C_SAVE].label != "OVERWRITE")
+            return failP("SAVE replaced a preset without showing OVERWRITE");
+        act(C_SAVE);
+        if (!loadPresetFile(g.presetDir, "Other", text) || text == "# made by hand\n") return failP("OVERWRITE did not replace it");
+        if (listPresets(g.presetDir) != std::vector<std::string>{"Other", "Song1"}) return failP("preset list wrong");
+        // DELETE, CONFIRM; any other button in between keeps the preset.
+        act(C_DELETE);
+        if (!v.deleteArmed || controls(v)[C_DELETE].label != "CONFIRM" || !presetExists(g.presetDir, "Other"))
+            return failP("DELETE should ask for CONFIRM first");
+        act(C_BASS);
+        act(C_BASS);
+        if (v.deleteArmed || !presetExists(g.presetDir, "Other")) return failP("another button should cancel DELETE");
+        act(C_DELETE);
+        act(C_DELETE);
+        if (presetExists(g.presetDir, "Other") || controls(v)[C_DELETE].enabled || controls(v)[C_SAVE].label != "SAVE")
+            return failP("CONFIRM did not delete the preset");
+        if (listPresets(g.presetDir) != std::vector<std::string>{"Song1"}) return failP("preset list after delete");
+        std::filesystem::remove_all(top, ec);
+        g.presetDir.clear();
+        g.view.preset.clear();
+        g.view.presetName.clear();
+        presetNameChanged();
+        g.view.focus = C_SMART;
+        refreshAll();
+        sent.clear();
+    }
     // 7-8. Modes.
     act(C_FREE);
     if (r.mode != ChordPlayMode::Free || v.rows.empty() || v.rows[0].name != "Major") return fail(7, "FREE view");
@@ -1380,7 +1594,7 @@ int selftest() {
     g.hwnd = nullptr;
     g.capture = nullptr;
     std::printf("PASS: MPK225 Chords app self-test (pass-through, SMART, SysEx, window, list choice, OFF, "
-                "chord knob learn/clear, settings, keyboard, theme, tray text, icons, many chords)\n");
+                "chord knob learn/clear, settings, keyboard, theme, tray text, icons, many chords, presets)\n");
     return 0;
 }
 
@@ -1436,12 +1650,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
             finishKnobLoad(g.router, g.knob, p);
             if (p.themeSet) g.light = p.light;
             g.zoom = p.zoom;
+            if (presetNameOk(p.preset)) g.view.preset = g.view.presetName = p.preset;
             g.router.note("Settings loaded from " + ini + (bad ? " (some lines ignored)" : ""));
             g.savedIni = text;
         }
     }
     if (g.router.mode == ChordPlayMode::Fixed) g.router.mode = ChordPlayMode::Smart;
     if (isMpk225PortName(g.router.outputPort)) g.router.outputPort = "loopMIDI Port";
+    presetNameChanged();
+    if (!g.view.presetExists) g.view.preset = g.view.presetName = std::string();  // deleted since
+    presetNameChanged();
 
     if (!createMainWindow(!tray)) return 1;
     rescan();

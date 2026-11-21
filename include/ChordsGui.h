@@ -1,4 +1,4 @@
-// MPK225 Chords window, drawn pixel by pixel on a 720x520 canvas of 16 palette colours (no Windows code).
+// MPK225 Chords window, drawn pixel by pixel on a 720x542 canvas of 16 palette colours (no Windows code).
 // The Windows app (tools/mpk225_chords_app_win.cpp) fills a View from the router, renders it here and
 // blits the canvas scaled 1x / 1.5x / 2x. tests/test_chords_gui.cpp renders the same View on the host and
 // writes the PNG mockups. Design notes: design/chords-gui/DESIGN.md.
@@ -20,7 +20,7 @@
 
 namespace chordsgui {
 
-inline constexpr int kW = 720, kH = 520;
+inline constexpr int kW = 720, kH = 542;
 
 // ---- palettes ------------------------------------------------------------------------------------
 // Sixteen roles; each theme gives every role one colour, and nothing else is ever drawn.
@@ -226,9 +226,10 @@ inline void drawIcon(Canvas& c, int x, int y, int mode, int size, int scale = 1,
 enum Ctl : int {
     C_LOGO, C_THEME, C_ZOOM, C_HIDE, C_INPUT, C_OUTPUT, C_OFF, C_SMART, C_FREE, C_KEY, C_SCALE, C_LAYOUT,
     C_COLOUR, C_RANGE, C_VOICING, C_FAMILY, C_SNAP, C_TILE0, C_LIST = C_TILE0 + 12, C_RESET_NOTE, C_RESET_ALL,
-    C_PANIC, C_SHORTCUT, C_TARGET, C_PADS, C_LEARN, C_CLEAR, C_BASS, C_LATCH, C_STRUM, C_COUNT
+    C_PANIC, C_SHORTCUT, C_TARGET, C_PADS, C_LEARN, C_CLEAR, C_BASS, C_LATCH, C_STRUM,
+    C_PRESET, C_PRESET_NAME, C_SAVE, C_DELETE, C_COUNT
 };
-enum class Kind : uint8_t { Button, Toggle, Radio, Picker, Tile, List, Logo };
+enum class Kind : uint8_t { Button, Toggle, Radio, Picker, Tile, List, Logo, Edit };
 
 struct Control {
     int id = C_LOGO;
@@ -261,6 +262,10 @@ struct View {
     int listTop = 0, listCursor = -1;
     std::string lastLine, knobText;
     bool learning = false;
+    // Presets: the one last loaded or saved, the name typed in the NAME field, whether that name is
+    // usable and already saved (SAVE then reads OVERWRITE), and whether DELETE waits for its second press.
+    std::string preset, presetName;
+    bool presetNameOk = false, presetExists = false, deleteArmed = false;
     int focus = C_SMART, pressed = -1;
 };
 
@@ -320,6 +325,14 @@ inline std::vector<Control> controls(const View& v) {
     put(C_BASS, Kind::Toggle, 478, 454, 72, 16, "BASS").on = v.bass;
     put(C_LATCH, Kind::Toggle, 556, 454, 72, 16, "LATCH").on = v.latch;
     put(C_STRUM, Kind::Toggle, 634, 454, 78, 16, "STRUM").on = v.strum;
+    // Preset row: the picker lines up with KEYBOARD IN; the name field starts under SEND TO and ends
+    // with BASS above it; SAVE and DELETE sit exactly under LATCH and STRUM.
+    put(C_PRESET, Kind::Picker, 78, 476, 270, 16, "PRESET").value = v.preset.empty() ? std::string("(none)") : v.preset;
+    put(C_PRESET_NAME, Kind::Edit, 408, 476, 142, 16, "NAME").value = v.presetName;
+    put(C_SAVE, Kind::Button, 556, 476, 72, 16, v.presetExists ? "OVERWRITE" : "SAVE").enabled = v.presetNameOk;
+    Control& del = put(C_DELETE, Kind::Button, 634, 476, 78, 16, v.deleteArmed ? "CONFIRM" : "DELETE");
+    del.enabled = v.presetExists;
+    del.on = v.deleteArmed && v.presetExists;
     return cs;
 }
 
@@ -355,6 +368,10 @@ inline const char* controlHelp(int id) {
         case C_BASS: return "Add the lowest chord note again, an octave lower";
         case C_LATCH: return "Chords keep sounding after you let go, until the next one";
         case C_STRUM: return "Play chord notes one after another, low to high";
+        case C_PRESET: return "Load a saved preset: key, scale, chord choices and options (ports stay as they are)";
+        case C_PRESET_NAME: return "Type a preset name; Enter saves it. Backspace deletes a letter";
+        case C_SAVE: return "Save the chord setup under the name typed; OVERWRITE replaces the preset of that name";
+        case C_DELETE: return "Delete the preset named in NAME: press once, then CONFIRM";
         default: return "";
     }
 }
@@ -411,6 +428,25 @@ inline void drawControl(Canvas& c, const Control& k, const View& v) {
             drawBevel(c, Rect{arrow.x - 1, k.r.y, arrow.w + 1, k.r.h}, pressed, k.enabled);
             drawGlyph(c, arrow.x + 3, k.r.y + 4 + dy, kGlyphDown, text);
             drawText(c, k.r.x + 4, k.r.y + 4, k.value, text, k.r.w - 19);
+            break;
+        }
+        case Kind::Edit: {
+            c.frame(k.r, R_LINE);
+            const Rect in = inset(k.r, 1);
+            c.fill(in, R_BG);
+            c.hline(in.x, in.y, in.w, R_FACE_LO);
+            const bool typing = v.focus == k.id;
+            if (k.value.empty() && !typing) {
+                drawText(c, k.r.x + 4, k.r.y + 4, "type a name", R_TEXT_DIM, k.r.w - 8);
+                break;
+            }
+            // The end of the name stays in view, with room for the caret.
+            const size_t room = static_cast<size_t>((k.r.w - 10) / kFontAdvance);
+            std::vector<int> g = glyphs(k.value);
+            if (g.size() > room) g.erase(g.begin(), g.end() - static_cast<std::ptrdiff_t>(room));
+            for (size_t i = 0; i < g.size(); ++i)
+                drawGlyph(c, k.r.x + 4 + static_cast<int>(i) * kFontAdvance, k.r.y + 4, g[i], R_TEXT);
+            if (typing) c.vline(k.r.x + 4 + glyphsW(g.size()) + 1, k.r.y + 3, 10, R_ACCENT);
             break;
         }
         default: break;
@@ -561,6 +597,8 @@ inline void render(const View& v, Canvas& c) {
     drawText(c, 420, 170, "FAMILY", R_TEXT_DIM);
     drawText(c, 146, 458, "KNOB", R_TEXT_DIM);
     drawText(c, 290, 436, "LEAD TO", R_TEXT_DIM);
+    drawText(c, 8, 480, "PRESET", R_TEXT_DIM);
+    drawText(c, 360, 480, "NAME", R_TEXT_DIM);
     // Status line.
     const Rect led{8, 51, 7, 7};
     c.fill(led, v.statusOk ? R_OK : R_ERR);
@@ -581,11 +619,11 @@ inline void render(const View& v, Canvas& c) {
     c.hline(kKnobBox.x + 1, kKnobBox.y + 1, kKnobBox.w - 2, R_FACE_LO);
     drawText(c, kKnobBox.x + 4, kKnobBox.y + 4, v.knobText, v.learning ? R_ACCENT : R_TEXT, kKnobBox.w - 8);
     // Last event, help.
-    const int lw = drawText(c, 8, 480, "LAST", R_TEXT_DIM);
-    drawText(c, 8 + lw + 6, 480, v.lastLine, R_TEXT, 704 - lw - 6);
+    const int lw = drawText(c, 8, 502, "LAST", R_TEXT_DIM);
+    drawText(c, 8 + lw + 6, 502, v.lastLine, R_TEXT, 704 - lw - 6);
     const char* help = controlHelp(v.focus);
-    drawText(c, 8, 494, std::string("FOCUS: ") + help, R_TEXT_DIM, 704);
-    drawText(c, 8, 505,
+    drawText(c, 8, 516, std::string("FOCUS: ") + help, R_TEXT_DIM, 704);
+    drawText(c, 8, 527,
              "Tray icon = mode: chord + sparkle SMART, chord FREE, one note OFF.  Tab/arrows move, Enter/Space press.",
              R_TEXT_DIM, 704);
     if (v.focus >= 0 && v.focus < C_COUNT && cs[static_cast<size_t>(v.focus)].focusable)
@@ -764,12 +802,14 @@ inline void fillFromRouter(View& v, ChordRouter& r, int selKey, const KnobLearn&
 }
 
 // ---- window-only settings in the .ini ---------------------------------------------------------------
-// theme=dark|light, zoom=1|1.5|2, knobname=K5 (empty for an unnamed knob), knobwait=0|1.
+// theme=dark|light, zoom=1|1.5|2, knobname=K5 (empty for an unnamed knob), knobwait=0|1,
+// preset=<name of the last preset loaded or saved> (empty for none).
 // The router's loadIni counts unknown keys as errors, so these lines are split off before it runs.
 struct GuiPrefs {
     bool light = false, themeSet = false;
     int zoom = 1;
     bool knobWaitSet = false;
+    std::string preset;  // last preset loaded or saved (shown in the PRESET picker on start)
 };
 
 inline std::string splitGuiIni(const std::string& text, GuiPrefs& p, KnobLearn& k) {
@@ -802,6 +842,8 @@ inline std::string splitGuiIni(const std::string& text, GuiPrefs& p, KnobLearn& 
         } else if (key == "knobwait") {
             k.awaitK5 = value == "1" || value == "on";
             p.knobWaitSet = true;
+        } else if (key == "preset") {
+            p.preset = value.substr(0, 64);
         } else {
             if (end == text.size() && line.empty()) break;
             rest += line;
@@ -817,12 +859,13 @@ inline void finishKnobLoad(const ChordRouter& r, KnobLearn& k, const GuiPrefs& p
     if (r.controls.knobs[0] < 0) k.name.clear();
     k.learning = false;
 }
-inline std::string guiIni(bool light, int zoom, const KnobLearn& k) {
-    std::string o = "# Window: theme=dark|light, zoom=1|1.5|2; chord knob name and whether it still waits for K5\n";
+inline std::string guiIni(bool light, int zoom, const KnobLearn& k, const std::string& preset = std::string()) {
+    std::string o = "# Window: theme=dark|light, zoom=1|1.5|2; chord knob name, whether it still waits for K5; last preset\n";
     o += std::string("theme=") + (light ? "light" : "dark") + "\n";
     o += std::string("zoom=") + kZoomWords[zoom < 0 || zoom > 2 ? 1 : zoom] + "\n";
     o += "knobname=" + k.name + "\n";
     o += std::string("knobwait=") + (k.awaitK5 ? "1" : "0") + "\n";
+    o += "preset=" + preset + "\n";
     return o;
 }
 
@@ -973,12 +1016,13 @@ inline bool writeViewPng(const std::string& path, const View& v) {
 struct NullSend {
     void operator()(uint32_t) const {}
 };
-inline constexpr int kDemoCount = 7;
+inline constexpr int kDemoCount = 8;
 inline constexpr const char* kDemoStates[kDemoCount] = {"smart-list", "free",         "off",     "focus",
-                                                        "playing",    "disconnected", "learning"};
+                                                        "playing",    "disconnected", "learning", "presets"};
 inline constexpr const char* kDemoTitles[kDemoCount] = {
     "SMART, chord list for A", "FREE, minor shapes", "OFF: everything passes through", "Keyboard focus in the chord list",
-    "A note playing",          "Keyboard disconnected", "Chord knob: learning"};
+    "A note playing",          "Keyboard disconnected", "Chord knob: learning",
+    "Preset name typed that is already saved: OVERWRITE"};
 
 inline void buildDemo(int state, bool light, View& v) {
     ChordRouter r;
@@ -1010,6 +1054,12 @@ inline void buildDemo(int state, bool light, View& v) {
         default: break;
     }
     fillFromRouter(v, r, sel, k);
+    if (state == 7) {
+        v.preset = "Ballad in A";
+        v.presetName = "Ballad in A";
+        v.presetNameOk = v.presetExists = true;
+        v.focus = C_PRESET_NAME;
+    }
     if (state == 3) v.listCursor = listMove(v.rows, v.listCursor, 2);
     v.listTop = listTopFor(0, v.listCursor, static_cast<int>(v.rows.size()));
 }

@@ -1,8 +1,9 @@
 // Host tests for the MPK225 Chords window (include/ChordsGui.h): font, palettes, layout, keyboard focus,
-// chord knob learn, window settings in the .ini, PNG output and the demo states.
+// chord knob learn, window settings in the .ini, presets (include/ChordPresets.h), PNG output and the
+// demo states.
 // With a folder argument it also writes the mockups there:
 //   test_chords_gui design/chords-gui/mockups
-#include "ChordsGui.h"
+#include "ChordPresets.h"
 #include <stdio.h>
 #include <string.h>
 #include <set>
@@ -134,7 +135,7 @@ static void testFocus() {
     CHECK(seen.count(C_LOGO) == 0);
     CHECK(seen.count(C_FAMILY) == 0);  // disabled in SMART
     CHECK(seen.count(C_LIST) == 1 && seen.count(C_LEARN) == 1 && seen.count(C_TILE0 + 11) == 1);
-    CHECK(tabNext(cs, C_THEME, true) == C_STRUM);
+    CHECK(tabNext(cs, C_THEME, true) == C_PRESET_NAME);  // SAVE and DELETE are off until a name is typed
     CHECK(tabNext(cs, tabNext(cs, C_SCALE, false), true) == C_SCALE);
     // Arrows go to the neighbour on screen.
     CHECK(arrowNext(cs, C_OFF, 1, 0) == C_SMART);
@@ -215,6 +216,147 @@ static void testKnobLearn() {
         CHECK(s.msgs.size() == 1);
     }
     CHECK(!knobLearnCc(r, k, 0, 16));
+}
+
+// Every line of the settings text except the ports and OFF.
+static std::string withoutPorts(const std::string& text) {
+    std::string o;
+    size_t start = 0;
+    while (start < text.size()) {
+        size_t end = text.find('\n', start);
+        if (end == std::string::npos) end = text.size();
+        const std::string line = text.substr(start, end - start);
+        start = end + 1;
+        const std::string key = lineKey(line);
+        if (key != "input" && key != "output" && key != "bypass") o += line + "\n";
+    }
+    return o;
+}
+
+static void testPresets() {
+    // Names: made file-safe, never a Windows device name, at most 32 characters.
+    CHECK(sanitizePresetName("Ballad in A") == "Ballad in A");
+    CHECK(sanitizePresetName("  My/Song: A?  ") == "MySong A");
+    CHECK(sanitizePresetName("a<b>c|d*e\"f\\g") == "abcdefg");
+    CHECK(sanitizePresetName("Take 2...") == "Take 2");
+    CHECK(sanitizePresetName("").empty() && sanitizePresetName("   ").empty() && sanitizePresetName("..").empty());
+    CHECK(sanitizePresetName("CON").empty() && sanitizePresetName("nul.txt").empty() && sanitizePresetName("com3").empty());
+    CHECK(sanitizePresetName("COM0") == "COM0" && sanitizePresetName("Console") == "Console");
+    CHECK(sanitizePresetName(std::string(40, 'x')) == std::string(kPresetNameMax, 'x'));
+    CHECK(sanitizePresetName("caf\xE9\tbar") == "cafbar");
+    CHECK(presetNameOk("Song1") && !presetNameOk(" Song1") && !presetNameOk("a/b") && !presetNameOk(""));
+    // Typing into the name field.
+    std::string name;
+    CHECK(presetNameKey(name, 'A') && presetNameKey(name, ' ') && presetNameKey(name, '1'));
+    CHECK(!presetNameKey(name, '/') && !presetNameKey(name, '?') && !presetNameKey(name, 13) && !presetNameKey(name, 0xE9));
+    CHECK(name == "A 1");
+    CHECK(presetNameKey(name, 8) && name == "A ");
+    std::string full(kPresetNameMax, 'z');
+    CHECK(!presetNameKey(full, 'q') && full.size() == kPresetNameMax);
+    std::string none;
+    CHECK(!presetNameKey(none, 8));
+
+    // Round trip: the whole chord setup comes back, a note's chosen chord included; ports and OFF stay.
+    ChordRouter a = appRouter();
+    KnobLearn ka;
+    knobStartLearn(ka);
+    knobLearnCc(a, ka, 0, 16);
+    ka.name = "K5";
+    a.latch = a.strum = a.bassNote = true;
+    a.style = VoicingStyle::Rootless;
+    a.layout = static_cast<KeyLayout>(1);
+    (void)a.map.setColour(static_cast<ChordColour>(1));
+    (void)a.map.setTarget(5);
+    {
+        std::string title;
+        bool picked = false;
+        for (const Row& row : computeRows(a, 2, title))
+            if (!picked && !row.header && !row.current) picked = applyRow(a, 2, row);
+        CHECK(picked);
+    }
+    a.inputPort = "Keys A";
+    a.outputPort = "Out A";
+    const std::string text = presetText(a, ka);
+    CHECK(text.rfind("# MPK225 Chords preset", 0) == 0);
+    CHECK(text.find("input=") == std::string::npos && text.find("output=") == std::string::npos &&
+          text.find("bypass=") == std::string::npos && text.find("theme=") == std::string::npos);
+    CHECK(text.find("knobname=K5\n") != std::string::npos);
+
+    ChordRouter b = appRouter();
+    Sink sink;
+    b.inputPort = "Keys B";
+    b.outputPort = "Out B";
+    b.setBypass(true, sink);
+    {  // b has a chosen chord of its own on another note: loading clears it
+        std::string title;
+        for (const Row& row : computeRows(b, 7, title))
+            if (!row.header && !row.current && applyRow(b, 7, row)) break;
+    }
+    KnobLearn kb;
+    CHECK(applyPresetText(text + "input=Elsewhere\noutput=Elsewhere\nbypass=off\ntheme=light\n", b, kb) == 0);
+    CHECK(b.inputPort == "Keys B" && b.outputPort == "Out B" && b.bypass);
+    CHECK(withoutPorts(saveIni(b)) == withoutPorts(saveIni(a)));
+    CHECK(knobText(b, kb) == knobText(a, ka));
+    CHECK(b.map.settings().target == 5);
+    // Lines a hand-edited preset gets wrong are skipped and counted.
+    ChordRouter c = appRouter();
+    KnobLearn kc;
+    CHECK(applyPresetText(text + "nonsense=1\nlatch=maybe\n", c, kc) == 2);
+    CHECK(c.latch);
+
+    // The settings file remembers the last preset; it is a window line, so loadIni never sees it.
+    GuiPrefs p;
+    KnobLearn kp;
+    const std::string rest = splitGuiIni(saveIni(appRouter()) + guiIni(false, 1, KnobLearn{}, "Ballad in A"), p, kp);
+    CHECK(p.preset == "Ballad in A" && rest.find("preset=") == std::string::npos);
+    ChordRouter d = appRouter();
+    CHECK(loadIni(rest, d) == 0);
+
+    // Files, in a folder of the test's own.
+    std::error_code ec;
+    const std::filesystem::path top = std::filesystem::temp_directory_path(ec) / "mpk225-chords-gui-test-presets";
+    std::filesystem::remove_all(top, ec);
+    const std::string dir = (top / "presets").string();
+    CHECK(listPresets(dir).empty() && !presetExists(dir, "beta"));
+    CHECK(savePreset(dir, "beta", text) && savePreset(dir, "Alpha", text) && savePreset(dir, "gamma", "# hand\n"));
+    CHECK(!savePreset(dir, "CON", text) && !savePreset(dir, " beta", text) && !savePreset(dir, "a/b", text));
+    CHECK(::writeFile((top / "presets" / "notes.txt").string(), "not a preset"));
+    CHECK(listPresets(dir) == (std::vector<std::string>{"Alpha", "beta", "gamma"}));
+    std::string back;
+    CHECK(loadPresetFile(dir, "beta", back) && back == text);
+    CHECK(!loadPresetFile(dir, "delta", back));
+    CHECK(deletePreset(dir, "gamma") && !presetExists(dir, "gamma") && !deletePreset(dir, "gamma"));
+    CHECK(listPresets(dir) == (std::vector<std::string>{"Alpha", "beta"}));
+    std::filesystem::remove_all(top, ec);
+
+    // The preset row: labels and what may be pressed.
+    View v;
+    std::vector<Control> cs = controls(v);
+    CHECK(cs[C_PRESET].value == "(none)" && !cs[C_SAVE].enabled && !cs[C_DELETE].enabled && cs[C_SAVE].label == "SAVE");
+    CHECK(cs[C_PRESET_NAME].kind == Kind::Edit && canFocus(cs[C_PRESET_NAME]));
+    v.preset = v.presetName = "Ballad in A";
+    v.presetNameOk = true;
+    cs = controls(v);
+    CHECK(cs[C_PRESET].value == "Ballad in A" && cs[C_SAVE].enabled && cs[C_SAVE].label == "SAVE" && !cs[C_DELETE].enabled);
+    v.presetExists = true;
+    cs = controls(v);
+    CHECK(cs[C_SAVE].label == "OVERWRITE" && cs[C_DELETE].enabled && cs[C_DELETE].label == "DELETE" && !cs[C_DELETE].on);
+    v.deleteArmed = true;
+    cs = controls(v);
+    CHECK(cs[C_DELETE].label == "CONFIRM" && cs[C_DELETE].on);
+    CHECK(tabNext(cs, C_STRUM, false) == C_PRESET && tabNext(cs, C_PRESET, false) == C_PRESET_NAME &&
+          tabNext(cs, C_PRESET_NAME, false) == C_SAVE && tabNext(cs, C_SAVE, false) == C_DELETE);
+    CHECK(arrowNext(cs, C_LATCH, 0, 1) == C_SAVE && arrowNext(cs, C_SAVE, 0, -1) == C_LATCH);
+    // Grid: the row shares its column edges with the rows above.
+    const Rect pr = cs[C_PRESET].r, nm = cs[C_PRESET_NAME].r, sv = cs[C_SAVE].r, dl = cs[C_DELETE].r;
+    CHECK(pr.x == cs[C_INPUT].r.x && pr.w == cs[C_INPUT].r.w);
+    CHECK(nm.x == cs[C_OUTPUT].r.x && nm.x + nm.w == cs[C_BASS].r.x + cs[C_BASS].r.w);
+    CHECK(sv.x == cs[C_LATCH].r.x && sv.w == cs[C_LATCH].r.w && dl.x == cs[C_STRUM].r.x && dl.w == cs[C_STRUM].r.w);
+    CHECK(sv.x - (nm.x + nm.w) == 6 && dl.x - (sv.x + sv.w) == 6);
+    CHECK(pr.y == nm.y && nm.y == sv.y && sv.y == dl.y && pr.y - cs[C_LATCH].r.y == 22);
+    CHECK(textW("OVERWRITE") <= sv.w - 6 && textW("CONFIRM") <= dl.w - 6);
+    // Help text for each new control, in plain words.
+    for (int id : {C_PRESET, C_PRESET_NAME, C_SAVE, C_DELETE}) CHECK(std::string(controlHelp(id)).size() > 20);
 }
 
 static void testIni() {
@@ -390,6 +532,7 @@ int main(int argc, char** argv) {
     testFocus();
     testKnobLearn();
     testIni();
+    testPresets();
     testPng();
     testRender();
     if (argc > 1) {

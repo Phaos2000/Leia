@@ -7,7 +7,7 @@ live window, the mockups in `mockups/` and the self-test snapshots, so the mocku
 
 ## Canvas and grid
 
-- 720 x 520 canvas pixels, 16 colours (indexed). Shown at 1x, 1.5x or 2x (ZOOM button, saved as `zoom=`
+- 720 x 542 canvas pixels, 16 colours (indexed). Shown at 1x, 1.5x or 2x (ZOOM button, saved as `zoom=`
   in the settings file; 0 = 1x, 1 = 1.5x, 2 = 2x). Zoom is a plain nearest-neighbour stretch
   (StretchDIBits, COLORONCOLOR); zooms that do not fit the screen's work area are skipped.
 - 8-pixel outer margin; controls are 16 px tall with 4 px gaps; rows sit on these lines:
@@ -23,7 +23,13 @@ live window, the mockups in `mockups/` and the self-test snapshots, so the mocku
 | 268 | Chord list, 704 x 160: 14 rows of 11 px, 10 px scroll bar on the right |
 | 432 | RESET NOTE, RESET ALL, PANIC, SHORTCUT, LEAD TO |
 | 454 | PAD CONTROLS, chord knob box, LEARN, CLEAR, BASS, LATCH, STRUM |
-| 478-505 | Last event line, focus help line, legend |
+| 476 | PRESET picker, NAME field, SAVE / OVERWRITE, DELETE / CONFIRM |
+| 500-527 | Last event line, focus help line, legend |
+
+- The preset row shares its column edges with the rows above: the PRESET picker is exactly KEYBOARD IN
+  (x 78, 270 wide); the NAME field starts where SEND TO starts (x 408) and ends where BASS ends (x 550);
+  SAVE sits on LATCH (x 556, 72 wide) and DELETE on STRUM (x 634, 78 wide), with the usual 6 px gaps.
+  `tests/test_chords_gui.cpp` checks these edges.
 
 - Buttons are 1 px LINE outline with a 1 px bevel (FACE_HI top-left, FACE_LO bottom-right; swapped when
   pressed). Disabled controls are a FACE/BG checker dither. Radios and toggles show a 5 x 5 lamp.
@@ -113,10 +119,19 @@ taskbar and desktop shortcut use icon 1.
 | BASS | Add the root an octave below |
 | LATCH | Chords keep sounding after you let go, until the next one |
 | STRUM | Play chord notes one after another, low to high |
+| PRESET | Load a saved preset (the list of files in the presets folder) |
+| NAME | Type a preset name; Enter saves |
+| SAVE / OVERWRITE | Save under the typed name; reads OVERWRITE when that name is already saved, and only then replaces it |
+| DELETE / CONFIRM | Delete the preset of the typed name: the first press turns it into CONFIRM, the second deletes; any other button cancels |
 
 Keyboard: Tab / Shift+Tab move through every control, arrows move to the nearest control in that
 direction (Up/Down move inside the list when it has focus), PgUp/PgDn/Home/End page the list,
-Enter or Space presses. Mouse wheel scrolls the list or steps a picker.
+Enter or Space presses. Mouse wheel scrolls the list or steps a picker (not KEYBOARD IN, SEND TO or PRESET).
+In the NAME field, keys type the name (letters, digits, spaces and most punctuation; not `< > : " / \ | ? *`),
+Backspace deletes, Space types a space and Enter saves.
+
+The NAME field is the one edit box: an inset box like the knob box, the name's last characters always
+visible, an ACCENT caret when focused, and a TEXT_DIM placeholder "type a name" when empty.
 
 ## Chord knob
 
@@ -124,6 +139,18 @@ The chord knob is never guessed. On a fresh start it waits for K5: the first kno
 the stock K1-K4 CCs (7, 8, 14, 15 on channel 1) or a standard controller (bank, mod wheel, breath, volume, pan, expression, sustain and the other pedals, data entry, RPN/NRPN, channel mode) is taken as K5. LEARN takes the next knob
 of any kind. The learned channel and CC are saved in the settings file. That one learning move still
 passes through to your music program; after it, the chord knob no longer reaches it.
+
+## Presets
+
+A preset is the chord setup in the settings file's own lines, saved as `presets\<name>.ini` next to the
+settings file (`include/ChordPresets.h`): key, scale, colour, range, voicing, LEAD TO, mode, family and
+shape, snap, keys layout, bass, latch, strum, pad controls, every note's chosen chord, and the pad and
+chord-knob mapping. Left out on purpose: the MIDI ports and OFF (a preset never changes where notes come
+from or go to, and never switches the chords on or off) and the window lines (theme, zoom). Names are
+made file-safe (forbidden characters dropped, spaces and trailing dots trimmed, at most 32 characters,
+Windows device names such as CON or NUL refused). Loading first releases every sounding and latched
+note on the window thread, so nothing hangs. The settings file remembers the last preset as
+`preset=<name>`; it is shown again at start if the file still exists.
 
 ## Checking
 
