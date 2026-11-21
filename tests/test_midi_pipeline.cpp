@@ -29,7 +29,12 @@ static void expect(const std::vector<MidiEvent>& got, const std::vector<MidiEven
 }
 static void test_passthrough() {
     MpkMidiPipeline p;
+#if defined(MPK225_CANDIDATE_CHORD_ON_BOOT) && MPK225_CANDIDATE_CHORD_ON_BOOT
+    assert(p.chordMode()); // chord-on-boot build
+#else
     assert(!p.chordMode());
+#endif
+    assert(p.setChordMode(false)); // this test covers the plain pass-through path
     assert(p.consume({0xFF, 93, 60, 0}));
     assert(p.consume({0xFE, 0, 60, 0}));
     expect(drain(p), {{0x90,60,93},{0x80,60,0}});
@@ -67,6 +72,7 @@ static void test_shared_pad_keyboard_ownership() {
     // A pad and a key can emit the same MIDI note. Releasing either must
     // not silence the other source. No duplicate note-ons are emitted.
     MpkMidiPipeline p;
+    assert(p.setChordMode(false));
     assert(p.consume({0xFF,92,60,0}));
     assert(p.consume({900,101,60,0}));
     assert(p.consume({0xFE,0,60,0}));
@@ -75,6 +81,7 @@ static void test_shared_pad_keyboard_ownership() {
     expect(drain(p),{{0x90,60,92},{0xA0,60,44},{0x80,60,0}});
 
     MpkMidiPipeline reverse;
+    assert(reverse.setChordMode(false));
     assert(reverse.consume({900,91,60,0}));
     assert(reverse.consume({0xFF,80,60,0}));
     assert(reverse.consume({901,0,60,0}));
@@ -100,6 +107,7 @@ static void test_shared_pad_keyboard_ownership() {
                              {0x90,60,99},{0x80,60,0}});
 
     MpkMidiPipeline reset;
+    assert(reset.setChordMode(false));
     assert(reset.consume({900,100,60,0}));
     assert(reset.consume({0xFF,100,60,0}));
     reset.resetForUsbBus(); // do not retain obsolete note owners
@@ -114,7 +122,7 @@ static void test_backpressure_atomicity() {
     // 18 chords => 90 queued notes (no shared notes if spaced? use alternating
     // notes; shared notes reduce number, so use hundreds of unique retriggers).
     for (unsigned i = 0; i < 500; ++i) {
-        const unsigned before = p.queuedMessages();
+        const size_t before = p.queuedMessages();
         const auto key = static_cast<uint32_t>(i%60 + 30);
         if (!p.consume({0xFF, 96, key, 0})) {
             assert(p.queuedMessages() == before);

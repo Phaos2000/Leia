@@ -5,6 +5,8 @@
 // native MPK225 switch/LCD controls and hardware USB are not yet validated.
 #include "SmartHarmony.h"
 #include "SmartChordMap.h"
+#include "ChordFamilies.h"
+#include "SmartChordDisplay.h"
 #include "VoicingPlanner.h"
 #include "MpkMidiPipeline.h"
 #include <stdint.h>
@@ -107,6 +109,32 @@ public:
         style_ = style;
         return true;
     }
+    // SMART (default) or FREE: FREE plays one shape from one family with the
+    // pressed key as root and bass, as the Windows bridge does. FIXED belongs
+    // to the plain chord pipeline and is refused here.
+    ChordPlayMode playMode() const { return mode_; }
+    bool setPlayMode(ChordPlayMode mode) {
+        if (mode != ChordPlayMode::Smart && mode != ChordPlayMode::Free) return false;
+        if (mode != mode_) previous_ = VoicedChord{};
+        mode_ = mode;
+        return true;
+    }
+    ChordFamily family() const { return family_; }
+    unsigned familyShape() const { return shape_; }
+    bool setFamily(ChordFamily family) {
+        if (static_cast<unsigned>(family) >= ChordFamilies::kFamilies) return false;
+        family_ = family;
+        shape_ = 0;
+        return true;
+    }
+    bool setFamilyShape(unsigned index) {
+        if (index >= ChordFamilies::size(family_)) return false;
+        shape_ = index;
+        return true;
+    }
+    // FREE only: move off-scale keys to the nearest key of the chosen scale.
+    void setFreeSnap(bool snap) { snap_ = snap; }
+    bool freeSnap() const { return snap_; }
     // The same per-key chord map the Windows bridge uses (choices, steps, lists).
     SmartChordMap& chordMap() { return map_; }
     const SmartChordMap& chordMap() const { return map_; }
@@ -132,17 +160,27 @@ public:
         const uint8_t key = static_cast<uint8_t>(e.note);
         const uint8_t velocity =
             static_cast<uint8_t>(e.value > 127 ? 127 : e.value);
-        // SMART map: every key owns a chord whose bass is that key (scale
-        // keys: diatonic default; off-scale keys: rule-based "spice").
-        // Rule-based scale fit + curated table, not inferred musical function.
-        SmartChordMap::Selection sel;
-        bool found = map_.select(static_cast<uint8_t>(key % 12u), sel);
+        // FREE: the (optionally scale-snapped) key is the anchor, root and bass.
+        const uint8_t anchor = (mode_ == ChordPlayMode::Free && snap_)
+            ? ChordFamilies::snapToScale(key, SmartChordMap::scaleMask(map_.settings()))
+            : key;
+        const uint8_t low = anchor > 12 ? static_cast<uint8_t>(anchor - 12u) : 0;
+        const uint8_t high = anchor < 99 ? static_cast<uint8_t>(anchor + 28u) : 127;
+        bool found = false;
         VoicedChord voiced{};
-        if (found) {
-            const uint8_t low = key > 12 ? static_cast<uint8_t>(key - 12u) : 0;
-            const uint8_t high = key < 99 ? static_cast<uint8_t>(key + 28u) : 127;
-            found = VoicingPlanner::planStyled(sel.chord.root, sel.chord.type, sel.chord.bass,
-                                               style_, key, previous_, low, high, voiced);
+        if (mode_ == ChordPlayMode::Free) {
+            const uint8_t root = static_cast<uint8_t>(anchor % 12u);
+            found = VoicingPlanner::planStyled(root, ChordFamilies::shape(family_, shape_), root,
+                                               style_, anchor, previous_, low, high, voiced);
+        } else {
+            // SMART map: every key owns a chord whose bass is that key (scale
+            // keys: diatonic default; off-scale keys: rule-based "spice").
+            // Rule-based scale fit + curated table, not inferred musical function.
+            SmartChordMap::Selection sel;
+            found = map_.select(static_cast<uint8_t>(key % 12u), sel);
+            if (found)
+                found = VoicingPlanner::planStyled(sel.chord.root, sel.chord.type, sel.chord.bass,
+                                                   style_, key, previous_, low, high, voiced);
         }
         if (!found) {
             // Never swallow a press (e.g. no room at the top of the MIDI
@@ -166,6 +204,10 @@ private:
     MpkMidiPipeline pipeline_{};
     SmartChordMap map_{};      // default: C major, 7ths, in key + spice
     VoicingStyle style_ = VoicingStyle::Smooth;
+    ChordPlayMode mode_ = ChordPlayMode::Smart;
+    ChordFamily family_ = ChordFamily::Major;
+    unsigned shape_ = 0;
+    bool snap_ = false;
     VoicedChord previous_{};
     unsigned fallbacks_ = 0;
     bool panelDirty_ = false;

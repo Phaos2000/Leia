@@ -188,7 +188,8 @@ public:
 
 private:
     static volatile uint16_t& reg(unsigned offset){
-        return *reinterpret_cast<volatile uint16_t*>(0x40005C00u+offset);
+        return *reinterpret_cast<volatile uint16_t*>(
+            static_cast<uintptr_t>(0x40005C00u+offset));
     }
     static volatile uint16_t& ep(unsigned epNumber) {
         return reg(epNumber*4u);
@@ -196,7 +197,7 @@ private:
     static volatile uint16_t& bt(unsigned endpoint,unsigned field) {
         // PMA BTABLE: four 16-bit fields, word-spaced (4-byte CPU stride).
         return *reinterpret_cast<volatile uint16_t*>(
-            0x40006000u + endpoint*16u + field*4u);
+            static_cast<uintptr_t>(0x40006000u + endpoint*16u + field*4u));
     }
     static void btWrite(unsigned endpoint,unsigned field,uint16_t value) {
         bt(endpoint,field)=value;
@@ -206,13 +207,13 @@ private:
             const uint16_t word=static_cast<uint16_t>(bytes[i] |
                     (i+1<n?static_cast<uint16_t>(bytes[i+1])<<8:0));
             *reinterpret_cast<volatile uint16_t*>(
-                0x40006000u+address*2u+i*2u)=word;
+                static_cast<uintptr_t>(0x40006000u+address*2u+i*2u))=word;
         }
     }
     static void pmaRead(uint16_t address,uint8_t* bytes,unsigned n) {
         for(unsigned i=0;i<n;i+=2) {
             const uint16_t word=*reinterpret_cast<volatile uint16_t*>(
-                0x40006000u+address*2u+i*2u);
+                static_cast<uintptr_t>(0x40006000u+address*2u+i*2u));
             bytes[i]=static_cast<uint8_t>(word);
             if(i+1<n) bytes[i+1]=static_cast<uint8_t>(word>>8);
         }

@@ -32,7 +32,7 @@ constexpr KeybedScan decodeMpk249ReferenceScan(uint32_t raw) {
     if (action != 0xFFu && action != 0xFEu) return {};
     const unsigned code = (raw >> 8) & 0xFFu;
     for (const auto& range : kMpk249Ranges) {
-        if (code >= range.firstCode && code < range.firstCode + range.count)
+        if (code >= range.firstCode && code < static_cast<unsigned>(range.firstCode) + range.count)
             return {true, action == 0xFFu,
                     static_cast<uint8_t>(range.firstNote + code - range.firstCode)};
     }

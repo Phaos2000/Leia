@@ -10,6 +10,7 @@ int main() {
     static_assert(kMpk225UsbCableCount==4,"Measured 4-cable MIDI descriptors");
     for(uint8_t cable=0;cable<kMpk225UsbCableCount;++cable) {
         MpkMidiPipeline midi;
+        assert(midi.setChordMode(false)); // pass-through path in every build variant
         for(unsigned i=0;i<16;++i)
             assert(midi.consume({0xFF,99,48+i,0}));
         const auto f=midi.takeUsbBulkFrame(cable);
@@ -27,6 +28,7 @@ int main() {
         assert(usbMidiBulkHasKnownCables(packet,4));
     }
     MpkMidiPipeline protectedMidi;
+    assert(protectedMidi.setChordMode(false));
     assert(protectedMidi.consume({0xFF,100,60,0}));
     const size_t retained=protectedMidi.queuedMessages();
     assert(protectedMidi.takeUsbBulkFrame(4).length==0);

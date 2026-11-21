@@ -83,14 +83,17 @@ int main() {
     }
     (void)dev.setFilter(HarmonyFilter::Borrowed);
     assert(dev.fallbackCount()==0);
-    // No room above the top key: the single original note is played.
+    // Top key (G9 = 127): planStyled moves the whole voicing into the octave
+    // that fits (115..127), so a full in-key chord plays, not a fallback.
     assert(dev.consume({0xFF,91,127,0}));
-    assert(dev.fallbackCount()==1 && dev.queuedMessages()==1);
+    const unsigned topVoices=static_cast<unsigned>(dev.queuedMessages());
+    assert(dev.fallbackCount()==0 && topVoices>=3 && topVoices<=5);
     on=off=0;
-    checkFrame(dev,on,off,static_cast<uint16_t>(1u << 7));
+    checkFrame(dev,on,off,major);
+    assert(on==topVoices);
     assert(dev.consume({0xFE,0,127,0}));
     checkFrame(dev,on,off,0xFFF);
-    assert(on==1 && off==1);
+    assert(off==on);
     // A previous chord influences subsequent G voicing; all notes remain in key.
     on=off=0;
     assert(dev.consume({0xFF,91,67,0}));
@@ -138,7 +141,35 @@ int main() {
         checkFrame(dev,on,off,0xFFF);
         assert(off==on);
     }
-    std::puts("PASS: embedded smart mode, shared chord map, spice on off-scale keys, safe fallback/releases, FIFO retry and 2000 plays");
+    // FREE: one family shape on every key, pressed key = root and bass.
+    {
+        EmbeddedSmartChordController fr{};
+        assert(fr.playMode()==ChordPlayMode::Smart);
+        assert(!fr.setPlayMode(ChordPlayMode::Fixed));
+        assert(fr.setPlayMode(ChordPlayMode::Free) && fr.setFamily(ChordFamily::Minor));
+        assert(!fr.setFamilyShape(ChordFamilies::size(ChordFamily::Minor)));
+        const uint16_t eMinor=(1u<<4)|(1u<<7)|(1u<<11);
+        assert(fr.consume({0xFF,91,64,0}));
+        on=off=0; const unsigned n=static_cast<unsigned>(fr.queuedMessages());
+        checkFrame(fr,on,off,eMinor);
+        assert(on==n && on>=3);
+        assert(fr.consume({0xFE,0,64,0}));
+        checkFrame(fr,on,off,eMinor);
+        assert(off==on);
+        const uint16_t fsMinor=(1u<<6)|(1u<<9)|(1u<<1);   // off-scale key still F# minor
+        assert(fr.consume({0xFF,91,66,0}));
+        on=off=0; checkFrame(fr,on,off,fsMinor); assert(on>=3);
+        assert(fr.consume({0xFE,0,66,0}));
+        checkFrame(fr,on,off,fsMinor); assert(off==on);
+        fr.setFreeSnap(true);                       // C major: C# snaps down to C
+        const uint16_t cMinor=(1u<<0)|(1u<<3)|(1u<<7);
+        assert(fr.consume({0xFF,91,61,0}));
+        on=off=0; checkFrame(fr,on,off,cMinor); assert(on>=3);
+        assert(fr.consume({0xFE,0,61,0}));
+        checkFrame(fr,on,off,cMinor); assert(off==on);
+        assert(fr.setPlayMode(ChordPlayMode::Smart));
+    }
+    std::puts("PASS: embedded smart mode, shared chord map, spice on off-scale keys, safe fallback/releases, FIFO retry, 2000 plays, FREE family shapes and snap");
 #else
     assert(!dev.smartEnabled());
     assert(!dev.chordEnabled());

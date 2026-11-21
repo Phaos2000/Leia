@@ -57,7 +57,7 @@ public:
         case 15: return true; // USB-MIDI raw single byte, any value
         default:
             return cin>=8 && cin<=0xE &&
-                (a>>4)==cin && b<0x80 && c<0x80;
+                static_cast<unsigned>(a>>4)==cin && b<0x80 && c<0x80;
         }
     }
     // Preserve the USB event in its source queue if this transfer cannot
@@ -184,7 +184,8 @@ public:
     }
 private:
     static volatile uint32_t& reg(uint32_t address) {
-        return *reinterpret_cast<volatile uint32_t*>(address);
+        return *reinterpret_cast<volatile uint32_t*>(
+            static_cast<uintptr_t>(address));
     }
     Mpk225DinTxQueue tx_{};
     uint32_t receiveErrors_=0;
