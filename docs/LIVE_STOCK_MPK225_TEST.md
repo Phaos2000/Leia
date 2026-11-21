@@ -21,6 +21,14 @@ Replace `0` with the input index named **MPK225**. Press two or three keys at di
 
 This verifies the keyboard's **factory USB-MIDI output**, not its internal raw keybed wiring. If note-on counts exceed note-off counts after releasing all keys, capture the output for diagnosis. On some devices Note Off is delivered as Note On velocity zero; the monitor counts those correctly. Do not keep a DAW connected exclusively to the same MIDI input during capture.
 
+## Back up a preset from the keyboard (listen-only)
+
+```bat
+MPK225-Live-Chords.exe --capture-sysex --input 10 --out "D:\000 software projects\MPK225 OpenKlave\device-backup"
+```
+
+Use the input named **MIDIIN4 (MPK225)**; on some systems the dump arrives on the plain **MPK225** input instead. The mode opens that one input and **no MIDI output**, so nothing can be sent to the keyboard. On the keyboard: Global > SysEx > Send program > choose the preset (not All) > press Enter. Each complete F0..F7 message is saved as its own timestamped `.syx` file and its length and header are printed. Ctrl+C stops. Decode a dump offline with `node tools/mpk2_preset_decode.js FILE [OTHER_FILE]` (two files: only the differences). Never use a "send to keyboard" function from any editor.
+
 ## Connect MIDI safely
 
 1. Connect your stock MPK225 to Windows by USB, normal mode. Do **not** press update-mode buttons.

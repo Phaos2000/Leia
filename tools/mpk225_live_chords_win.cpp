@@ -767,6 +767,60 @@ static unsigned loadIni(const std::string& text, ChordRouter& r) {
     return static_cast<bool>(o);
 }
 
+// ---- Listen-only SysEx capture (receives; never transmits) -------------------
+// Joins the byte chunks the driver delivers into whole F0..F7 messages.
+// Bytes before F0 are ignored; real-time bytes (F8-FF) inside a message are
+// skipped; any other status byte, or a message over kMax bytes, drops it.
+struct SysexAssembler {
+    static constexpr size_t kMax = 65536;
+    std::vector<uint8_t> cur;
+    bool inMsg = false;
+    unsigned dropped = 0;
+    template <class F> void feed(const uint8_t* p, size_t n, F&& done) {
+        for (size_t i = 0; i < n; ++i) {
+            const uint8_t b = p[i];
+            if (b == 0xF0) {
+                if (inMsg) ++dropped;
+                cur.assign(1, b); inMsg = true; continue;
+            }
+            if (!inMsg) continue;
+            if (b >= 0xF8) continue;
+            if (b == 0xF7) { cur.push_back(b); done(cur); cur.clear(); inMsg = false; continue; }
+            if (b & 0x80) { ++dropped; cur.clear(); inMsg = false; continue; }
+            if (cur.size() >= kMax) { ++dropped; cur.clear(); inMsg = false; continue; }
+            cur.push_back(b);
+        }
+    }
+};
+// One-line description, e.g. "Akai MPK225, command 0x10, preset 25 \"Generic \"".
+static std::string describeSysex(const std::vector<uint8_t>& m) {
+    char buf[160];
+    std::string head;
+    for (size_t i = 0; i < m.size() && i < 8; ++i) {
+        std::snprintf(buf, sizeof(buf), "%s%02X", i ? " " : "", m[i]); head += buf;
+    }
+    if (m.size() < 9 || m[1] != 0x47) return head + (m.size() > 1 && m[1] != 0x47 ? "  (not Akai)" : "");
+    const char* model = m[3] == 0x23 ? "MPK225" : m[3] == 0x24 ? "MPK249" : m[3] == 0x25 ? "MPK261" : "unknown model";
+    std::snprintf(buf, sizeof(buf), "  Akai %s, command 0x%02X", model, m[4]); head += buf;
+    if (m.size() >= 17) {
+        std::string name;
+        for (size_t i = 8; i < 16; ++i) name += (m[i] >= 0x20 && m[i] < 0x7F) ? static_cast<char>(m[i]) : '.';
+        std::snprintf(buf, sizeof(buf), ", preset %u \"%s\"", m[7] + 1u, name.c_str()); head += buf;
+    }
+    return head;
+}
+// File name stem "mpk-sysex-YYYYMMDD-HHMMSS-NN[-MPK225-p25]".
+static std::string sysexFileName(unsigned y, unsigned mo, unsigned d, unsigned h, unsigned mi, unsigned s,
+                                 unsigned seq, const std::vector<uint8_t>& m) {
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "mpk-sysex-%04u%02u%02u-%02u%02u%02u-%02u", y, mo, d, h, mi, s, seq % 100u);
+    std::string name(buf);
+    if (m.size() >= 9 && m[1] == 0x47 && m[3] == 0x23) {
+        std::snprintf(buf, sizeof(buf), "-MPK225-p%02u", m[7] + 1u); name += buf;
+    }
+    return name + ".syx";
+}
+
 // ---- CLI wrappers (exit with a list of valid words) -------------------------
 template <typename T, typename F>
 static T cliParse(F parser, const char* value, const char* what, const char* allowed) {
@@ -1116,7 +1170,29 @@ static int selfTest() {
         formatChordLcd(l1, l2, c.displayState());
         if (std::strcmp(l2, "C MAJ SMART  7th")!=0 || std::strncmp(l1, "E  Em7", 6)!=0) return 37;
     }
-    std::printf("PASS: fixed/SMART/FREE MIDI, spice keys, pads, knobs, strum, latch, bass, reset, panic, settings file\n");
+    {   // SysEx capture: split chunks, real-time bytes inside, junk and aborted messages.
+        std::vector<uint8_t> dump = {0xF0,0x47,0x00,0x23,0x10,0x06,0x0A,0x18};
+        const char* nm = "Generic ";
+        for (int i = 0; i < 8; ++i) dump.push_back(static_cast<uint8_t>(nm[i]));
+        for (int i = 0; i < 1538; ++i) dump.push_back(static_cast<uint8_t>(i & 0x7F));
+        dump.push_back(0xF7);
+        std::vector<uint8_t> stream = {0x05,0x90,0x3C};         // junk before F0
+        stream.insert(stream.end(), {0xF0,0x47,0x01,0x90});     // aborted by a status byte
+        stream.insert(stream.end(), dump.begin(), dump.begin() + 100);
+        stream.push_back(0xF8);                                  // clock inside SysEx: skipped
+        stream.insert(stream.end(), dump.begin() + 100, dump.end());
+        SysexAssembler sx;
+        std::vector<std::vector<uint8_t>> got;
+        for (size_t i = 0; i < stream.size(); i += 4096 / 7) // odd chunk size splits the message
+            sx.feed(stream.data() + i, std::min<size_t>(4096 / 7, stream.size() - i),
+                    [&](const std::vector<uint8_t>& m) { got.push_back(m); });
+        if (got.size() != 1 || got[0] != dump || sx.dropped != 1) return 38;
+        const std::string d = describeSysex(got[0]);
+        if (d.find("Akai MPK225") == std::string::npos || d.find("preset 25 \"Generic \"") == std::string::npos) return 39;
+        if (sysexFileName(2026,11,21,9,5,7,3,got[0]) != "mpk-sysex-20261121-090507-03-MPK225-p25.syx") return 40;
+        if (describeSysex({0xF0,0x7E,0x7F,0x06,0x02,0xF7}).find("not Akai") == std::string::npos) return 41;
+    }
+    std::printf("PASS: fixed/SMART/FREE MIDI, spice keys, pads, knobs, strum, latch, bass, reset, panic, settings file, SysEx capture\n");
     return 0;
 }
 
@@ -1231,6 +1307,76 @@ static int monitorOnly(unsigned index) {
     return errors ? 1 : 0;
 }
 
+// Listen-only SysEx capture. Opens ONE MIDI input and no output, so nothing
+// can be sent to the keyboard. Each received F0..F7 message goes to its own
+// timestamped .syx file in outDir. Start a dump on the keyboard itself
+// (Global > SysEx > Send program); never use any "send to keyboard" tool.
+static int captureSysex(unsigned index, const std::string& outDir) {
+    if (index >= midiInGetNumDevs()) { std::puts("Invalid MIDI input number; use --list."); return 2; }
+    MIDIINCAPSA info{};
+    if (midiInGetDevCapsA(index,&info,sizeof(info)) != MMSYSERR_NOERROR) return 2;
+    if (!CreateDirectoryA(outDir.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) {
+        std::printf("Cannot create folder %s\n", outDir.c_str()); return 2;
+    }
+    HMIDIIN input=nullptr;
+    mainThread=GetCurrentThreadId();
+    MSG msg{};
+    PeekMessage(&msg,nullptr,WM_USER,WM_USER,PM_NOREMOVE);
+    const MMRESULT opened=midiInOpen(&input,index,mainThread,0,CALLBACK_THREAD);
+    if (opened!=MMSYSERR_NOERROR) { std::printf("Cannot open input %u (error=%u)\n",index,opened); return 2; }
+    constexpr unsigned kBufs = 8, kBufSize = 4096;
+    static char storage[kBufs][kBufSize];
+    MIDIHDR hdr[kBufs]{};
+    unsigned prepared = 0;
+    for (; prepared < kBufs; ++prepared) {
+        hdr[prepared].lpData = storage[prepared];
+        hdr[prepared].dwBufferLength = kBufSize;
+        if (midiInPrepareHeader(input,&hdr[prepared],sizeof(MIDIHDR)) != MMSYSERR_NOERROR) break;
+        if (midiInAddBuffer(input,&hdr[prepared],sizeof(MIDIHDR)) != MMSYSERR_NOERROR) { ++prepared; break; }
+    }
+    bool ok = prepared == kBufs && midiInStart(input) == MMSYSERR_NOERROR;
+    if (!ok) std::puts("Cannot start SysEx input buffers");
+    SysexAssembler sx;
+    unsigned saved = 0, shortMsgs = 0, errors = 0;
+    bool stopping = false;
+    auto save = [&](const std::vector<uint8_t>& m) {
+        SYSTEMTIME t{}; GetLocalTime(&t);
+        const std::string path = outDir + "\\" + sysexFileName(t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond,saved+1u,m);
+        const bool w = writeFile(path, std::string(m.begin(), m.end()));
+        std::printf("SYSEX %zu bytes  %s\n  %s %s\n", m.size(), describeSysex(m).c_str(), w ? "saved" : "COULD NOT SAVE", path.c_str());
+        std::fflush(stdout);
+        if (w) ++saved; else ++errors;
+    };
+    if (ok) {
+        SetConsoleCtrlHandler(ctrlHandler,TRUE);
+        std::printf("LISTEN-ONLY SYSEX CAPTURE: %s -> %s\n", info.szPname, outDir.c_str());
+        std::puts("No MIDI output is opened; nothing is sent to the keyboard.");
+        std::puts("On the keyboard: Global > SysEx > Send program > choose the preset > press Enter.");
+        std::puts("Waiting... Ctrl+C stops.");
+        std::fflush(stdout);
+        while (GetMessage(&msg,nullptr,0,0)>0) {
+            if (msg.message==MM_MIM_DATA) { ++shortMsgs; continue; }
+            if (msg.message==MM_MIM_ERROR || msg.message==MM_MIM_LONGERROR) { ++errors; std::puts("Driver reported malformed data"); }
+            if (msg.message!=MM_MIM_LONGDATA && msg.message!=MM_MIM_LONGERROR) continue;
+            MIDIHDR* h = reinterpret_cast<MIDIHDR*>(msg.lParam);
+            if (msg.message==MM_MIM_LONGDATA && h->dwBytesRecorded)
+                sx.feed(reinterpret_cast<const uint8_t*>(h->lpData), h->dwBytesRecorded, save);
+            h->dwBytesRecorded = 0;
+            if (!stopping) (void)midiInAddBuffer(input,h,sizeof(MIDIHDR));
+        }
+        stopping = true;
+        SetConsoleCtrlHandler(ctrlHandler,FALSE);
+    }
+    midiInStop(input);
+    midiInReset(input);   // returns every queued buffer
+    for (unsigned i = 0; i < prepared; ++i) midiInUnprepareHeader(input,&hdr[i],sizeof(MIDIHDR));
+    midiInClose(input);
+    if (sx.inMsg) std::printf("An unfinished SysEx message (%zu bytes) was discarded.\n", sx.cur.size());
+    std::printf("CAPTURE STOPPED: saved=%u  dropped=%u  other MIDI messages ignored=%u  errors=%u\n",
+                saved, sx.dropped, shortMsgs, errors);
+    return ok && !errors ? 0 : 1;
+}
+
 // Wait for one pad hit (note-on) or knob move (CC). 1 = captured,
 // 0 = skipped with Enter, -1 = Ctrl+C.
 static int captureControl(bool wantNote, uint8_t& channel, uint8_t& number) {
@@ -1325,6 +1471,7 @@ static void printHelp() {
     std::puts("MPK225 Live Chords - safe host-side MIDI test (NOT firmware; nothing is flashed).");
     std::puts("Usage: MPK225-Live-Chords.exe --list");
     std::puts("       MPK225-Live-Chords.exe --monitor --input N        (read-only MIDI traffic)");
+    std::puts("       MPK225-Live-Chords.exe --capture-sysex --input N [--out DIR]  (listen-only preset dump)");
     std::puts("       MPK225-Live-Chords.exe --input N --output M      (SMART mode, the default)");
     std::puts("       MPK225-Live-Chords.exe --input N --output M --free [--family minor]");
     std::puts("       MPK225-Live-Chords.exe --input N --output M --chord maj7   (one fixed chord type)");
@@ -1382,7 +1529,8 @@ int main(int argc, char** argv) {
     }
     unsigned in=0, out=0, channel=router.inputChannel + 1u;
     HarmonyContext harmony{};   // --suggest uses command-line values only
-    bool inputChosen=false, outputChosen=false, listed=false, monitor=false, learn=false;
+    bool inputChosen=false, outputChosen=false, listed=false, monitor=false, learn=false, capture=false;
+    std::string outDir;
     bool sawChord=false;
     int sawMode=-1;
     std::string suggestRoot, candidatesKey;
@@ -1390,6 +1538,7 @@ int main(int argc, char** argv) {
         const std::string opt(argv[a]);
         if (opt=="--list") { listed=true; continue; }
         if (opt=="--monitor") { monitor=true; continue; }
+        if (opt=="--capture-sysex") { capture=true; continue; }
         if (opt=="--smart") { sawMode=1; continue; }
         if (opt=="--free") { sawMode=2; continue; }
         if (opt=="--learn") { learn=true; continue; }
@@ -1399,7 +1548,7 @@ int main(int argc, char** argv) {
         static const char* const valueFlags[] = {
             "--ini","--input","--output","--channel","--chord","--tonic","--scale","--filter",
             "--range","--colour","--color","--voicing","--layout","--family","--suggest",
-            "--candidates","--pad-channel","--knob-channel","--pad-notes","--knob-cc"};
+            "--candidates","--pad-channel","--knob-channel","--pad-notes","--knob-cc","--out"};
         bool takesValue = false;
         for (const char* f : valueFlags) takesValue = takesValue || opt == f;
         if (!takesValue) { std::fprintf(stderr,"Unknown option: %s (see --help)\n",opt.c_str()); return 2; }
@@ -1407,6 +1556,7 @@ int main(int argc, char** argv) {
         const char* value=argv[++a];
         unsigned n=0;
         if (opt=="--ini") {}
+        else if (opt=="--out") outDir=value;
         else if (opt=="--input") { if (!numberArg(value,in)) return 2; inputChosen=true; }
         else if (opt=="--output") { if(!numberArg(value,out))return 2; outputChosen=true; }
         else if (opt=="--channel") { if(!numberArg(value,channel)||channel<1||channel>16)return 2; }
@@ -1445,6 +1595,11 @@ int main(int argc, char** argv) {
     }
     if (!candidatesKey.empty()) return showCandidates(router,candidatesKey.c_str());
     if (listed) { listPorts(); return 0; }
+    if (capture) {
+        if (!inputChosen) { std::puts("Specify --input N; use --list (MIDIIN4 (MPK225) carries SysEx)."); return 2; }
+        if (outDir.empty()) { outDir = iniBesideExe(); outDir = outDir.substr(0, outDir.find_last_of("\\/") + 1) + "device-backup"; }
+        return captureSysex(in, outDir);
+    }
     if (monitor) {
         if (!inputChosen) { std::puts("Specify --input N; use --list to find MPK225."); return 2; }
         return monitorOnly(in);
