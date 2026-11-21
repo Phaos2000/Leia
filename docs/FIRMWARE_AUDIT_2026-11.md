@@ -106,12 +106,16 @@ on MPK225), **missing** (no code).
   build**; mux slots unproven.
 - **Evidence:** ADC1 scans channels 0-7 by DMA into 0x20002C96. K1-K4 reach ADC channel 6
   (PA6) through an analogue mux addressed by PE4-PE6 (PE7 low). Task 0x08009000 (every 10
-  ticks) reads one mux slot per pass, so each knob is read every 80 ticks. Task 0x0800DEAC
+  ticks) reads one mux slot per pass, so each knob is read every 80 ticks (8 ms; see the
+  tick note under subsystem 12). Task 0x0800DEAC
   (every 100 ticks) applies the stock hysteresis (threshold 0x40 for knobs) to a 14-bit value;
   0-127 = held value >> 7. `tests/test_panel_input.cpp` reproduces the step exactly.
   Stock output confirmed on the user's keyboard: absolute CC 7, 8, 14, 15 on channel 1.
-- **Not known:** which mux slots K1-K4 use (the model assumes 0-3), the SysTick rate (assumed
-  1 ms), and the exact MIDI scaling inside 0x08016CB0 (assumed the same >> 7).
+- **Not known:** which mux slots K1-K4 use (the model assumes 0-3), the core clock (48 or
+  72 MHz, which sets the real tick length), and the exact MIDI scaling inside 0x08016CB0
+  (assumed the same >> 7). Correction: an earlier version of this audit assumed a 1 ms
+  tick. v1.02 programs SysTick with LOAD 0x12BF, so one tick is 4800 core cycles (0.1 ms
+  at 48 MHz, about 0.067 ms at 72 MHz).
 - **Risk if wrong:** knobs swapped, dead, or stepping at the wrong rate.
 - **Hardware test:** turn each knob end to end on stock firmware with the listen-only capture
   running; one CC stream per knob, in K1-K4 order, 0 to 127.
@@ -136,7 +140,8 @@ on MPK225), **missing** (no code).
 - **Evidence:** task 0x08009408 (every 50 ticks) builds an active-low image at 0x20000C2C:
   4 bytes (32 buttons) from buffer 0x20000C00, most likely the SPI shift-register chain, plus
   5 direct inputs PD5-PD7, PC8, PC9. Edge task 0x0800DD98 handles the lowest changed bit per
-  pass; no debounce beyond the 50 ms sampling. Function-to-button table 0x0801E2A4 (54
+  pass; no debounce beyond sampling every 50 ticks (5 ms at 48 MHz, not 50 ms as first
+  written). Function-to-button table 0x0801E2A4 (54
   entries) copied. Lab controls: encoder/K1 = chord step, K2 = colour/family, K3 = voicing,
   K4 = scale, pads 1-8 = SMART, FREE, KEY, RESET, BASS, LATCH, STRUM, PANIC (pads send no
   notes in that build; BASS/LATCH/STRUM are flags only). Tests: `tests/test_panel_input.cpp`,
@@ -211,17 +216,39 @@ on MPK225), **missing** (no code).
 - **Hardware test:** after installing and later restoring stock firmware, the stock presets
   are still there and byte-identical to the backup.
 
-### 12. Bootloader and boot token
+### 12. Bootloader, boot token and update mode
 
-- **Status:** guard implemented + tested in CI; bootloader behaviour not proven on MPK225.
-- **Evidence:** the Akai bootloader (0x08000000–0x08006000) is never touched by the build; the
-  application must carry `AD4A_Richard` at 0x08033800 (from OpenKlave's MPK249 research and the
-  official image); the CI ELF guard checks load ranges. The 4 bytes `00 00 00 76` at
-  0x08033FFC are still unexplained and might be a check value the bootloader tests
-  (`docs/BOOTLOADER_RECOVERY_PREFLIGHT.md`).
-- **Risk if wrong:** the bootloader may erase or refuse the new application.
+- **Status:** guard implemented + tested in CI; **update mode implemented in every MPK225
+  build** and tested; CI fails if it is missing from any linked MPK225 build. Bootloader
+  behaviour not proven on MPK225.
+- **Evidence (boot token):** the Akai bootloader (0x08000000–0x08006000) is never touched by
+  the build; the application must carry `AD4A_Richard` at 0x08033800 (from OpenKlave's MPK249
+  research and the official image); the CI ELF guard checks load ranges. The 4 bytes
+  `00 00 00 76` at 0x08033FFC are still unexplained and might be a check value the
+  bootloader tests (`docs/BOOTLOADER_RECOVERY_PREFLIGHT.md`).
+- **Evidence (update mode):** decoded from v1.02 with addresses in
+  `docs/UPDATE_MODE_V102.md`. The request is `F0 47 dd 23 72 00 00 F7` (parser 0x0800E078);
+  the handover 0x08010D68 pulls PD2 low, writes `01 03 02 04` at 0x08033800 if not already
+  there, waits 48,000,000 core cycles, disables and clears all interrupts, sets VTOR to
+  0x08000000 and jumps to the bootloader's reset vector. `include/Mpk225UpdateMode.h`
+  reproduces this byte for byte; the patch tool calls it first in every main-loop pass in
+  the plain, chord, SMART, FREE/panel and DIN lab builds. Tests:
+  `tests/test_update_mode.cpp` (exact trigger, near misses, all builds and play modes,
+  exact handover writes), `tests/arm_update_mode.cpp` (Cortex-M3 compile, passes locally
+  with Clang), and the CI link guard. Known differences from v1.02 are listed in that doc
+  (no identity reply, other update commands discarded, cables 4-15 dropped).
+- **Tick note:** v1.02 programs SysTick with LOAD 0x12BF, so one scheduler tick is 4800 core
+  cycles: 0.1 ms at 48 MHz, about 0.067 ms at 72 MHz. Earlier panel notes assumed 1 ms.
+- **Plain statements:** there is no documented power-on button combination for the MPK225
+  bootloader. Akai's bootloader is in no download, so a hidden one cannot be ruled out. If
+  our firmware fails to boot far enough to run its main loop, update mode is unreachable and
+  only an ST-Link, or ST's built-in USART1 ROM loader (BOOT0 high, PA9/PA10), can recover
+  the keyboard.
+- **Risk if wrong:** the bootloader may erase or refuse the new application, or may not
+  accept the update after our handover.
 - **Hardware test:** on a nonessential unit only, after gate 6, install and power-cycle five
-  times; the application must start every time.
+  times; the application must start every time. Then run the official updater with stock
+  v1.02 against the replacement firmware; the keyboard must return to stock.
 
 ### 13. Recovery
 
@@ -253,7 +280,16 @@ on MPK225), **missing** (no code).
 9. **Presets/global settings** not read by the replacement firmware (acceptable per owner for
    now).
 10. **Local toolchain:** no `arm-none-eabi-gcc` and broken Python on this PC, so the full link,
-    ELF guard and patch tool tests only run in CI.
+    ELF guard and patch tool tests only run in CI. Clang compiles the Cortex-M3 checks
+    (`arm_update_mode.cpp` included) locally.
+11. **Update mode on hardware:** implemented in every MPK225 build, but unproven: the
+    bootloader's reaction to the token, PD2 as the USB pull-up, the core clock, which cable
+    Windows uses, whether the updater needs the identity reply, and that RAM
+    0x2000A000-0x2000A7FF is free at run time. If our firmware does not boot, only an
+    ST-Link or the USART1 ROM loader recovers it.
+12. **Fixed-RAM guard limit:** the ELF guard's static-RAM end is 0x20001000, but the
+    inherited DMA buffer is at 0x20000C00, so the guard would not catch static data
+    overlapping that buffer. Follow-up: tighten the limit after checking the map file.
 
 ## Gate 6 recovery plan (for the owner to run; nothing here has been run)
 

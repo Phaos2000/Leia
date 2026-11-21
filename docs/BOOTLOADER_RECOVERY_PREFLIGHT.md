@@ -44,7 +44,7 @@ Reran the Intel HEX/SysEx parser against the supplied official Windows ZIP:
   - `0x08006000–0x080326CF`: 181,968 application bytes
   - `0x08033800–0x0803380F`: 16-byte token `AD4A_Richard\x00\x01\x00\x02`
   - `0x08033FFC–0x08033FFF`: four bytes `00 00 00 76`
-- The updater's `.upd` embeds the same `.syx` image and includes update-mode messages for model IDs 0x23, 0x24 and 0x25.
+- The updater's `.upd` embeds the same `.syx` image and includes update-mode messages for model IDs 0x23, 0x24 and 0x25. The MPK225 is 0x23 (v1.02 0x0800D3A2 maps model code 1 to 0x23; USB PID 0x0023); 0x24 is the MPK249 and 0x25 the MPK261. Full decode: `docs/UPDATE_MODE_V102.md`.
 - Neither the archive's HEX image nor the `.syx` supplies bytes for the bootloader region.
 - The four-byte value `00 00 00 76` did **not** match CRC32 or Adler-32 of the basic contiguous application/padded-image variants tested. Its meaning is **unresolved**, and no other checksum scheme was ruled out.
 

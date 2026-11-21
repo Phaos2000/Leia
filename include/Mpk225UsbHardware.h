@@ -81,6 +81,13 @@ public:
             serviceRxPending();
         return true;
     }
+    // Update-mode service: take any packet not owned by the DIN TX cable.
+    bool popHostMidiExceptCable(uint8_t excluded,UsbMidiOutEvent& out) {
+        if(!hostMidi_.popExceptCable(excluded,out)) return false;
+        if(ep1Pending_ && pendingHostMidiFits(hostMidi_.size(),bt(1,3)&0x3FFu))
+            serviceRxPending();
+        return true;
+    }
     // Complete an accepted incoming four-byte MIDI event.
     bool popHostMidi(UsbMidiOutEvent& out) {
         if(!hostMidi_.pop(out)) return false;

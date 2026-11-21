@@ -12,7 +12,7 @@
 //   slot 3 id 11, slot 5 mod wheel (id 8).
 // - Task 0x08009000 runs every 10 ticks and handles ONE mux slot: it stores
 //   the reading through 0x08011F44 into 0x20003E44[slot] and moves on. With 8
-//   slots each knob is read every 80 ticks (80 ms if the tick is 1 ms).
+//   slots each knob is read every 80 ticks (8 ms: one tick is 4800 core cycles, 0.1 ms at 48 MHz).
 // - Task 0x0800DEAC runs every 100 ticks over 12 controls with thresholds t
 //   (halfwords at 0x20003E0C; 0x080178CC sets knobs 0..7 to 0x40, ids 8 and 9
 //   to 0x80, id 10 to 0x40) and held values h (halfwords at 0x20003DC8 + 2i):
@@ -27,7 +27,8 @@
 //   not traced; this model assumes the same h >> 7 (0..127).
 //
 // NOT known (hardware test): which mux slots K1..K4 use on the MPK225 (this
-// model assumes slots 0..3); the SysTick rate.
+// model assumes slots 0..3); the core clock (48 or 72 MHz), which sets the
+// real tick length.
 #include <stdint.h>
 
 #ifndef MPK225_PANEL_INPUT_HW

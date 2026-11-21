@@ -21,7 +21,8 @@
 //   Each edge stores the state at 0x20003E68[index*8] and calls 0x08014BA8
 //   -> 0x08008110 -> dispatcher 0x08014D5C. A busy (nonzero) return stops the
 //   pass so the same edge is retried; the flag is cleared only when not busy.
-// - There is no debounce beyond the 50 ms sampling.
+// - There is no debounce beyond sampling every 50 ticks (5 ms: one tick is
+//   4800 core cycles, 0.1 ms at 48 MHz; core clock not verified).
 // - Model code 1 maps function -> button index through the int16 table at
 //   0x0801E2A4 (54 entries, -1 = not fitted), copied below.
 //
@@ -79,7 +80,7 @@ public:
     }
 
     // Samples a bit must hold before it is accepted; 1 = stock (no debounce
-    // beyond the 50 ms sampling). Values 0 and above 15 are clamped.
+    // beyond the 50-tick (5 ms) sampling). Values 0 and above 15 are clamped.
     void setStableSamples(uint8_t n) { stable_ = n == 0 ? 1 : (n > 15 ? 15 : n); }
     uint8_t stableSamples() const { return stable_; }
 

@@ -188,11 +188,56 @@ void ConsumeNoteEventStackAndTransmitNotesOverUSB(){
 #endif
 }
 
+// Firmware-update request, kept in every build (plain, chord, SMART, FREE):
+// F0 47 dd 23 72 00 00 F7 on the USB MIDI OUT endpoint hands over to the
+// Akai bootloader exactly as stock v1.02 does (Mpk225UpdateMode.h). Called
+// first in the main loop; independent of LCD, pads, knobs and chord code.
+#if MPK225_FACTORY_KEYBED
+// 2 KiB, the v1.02 buffer size. Linked at 0x2000A000 as NOLOAD (see
+// stm32_flash.ld); its start-up contents are irrelevant to the parser.
+extern "C" {
+__attribute__((used, aligned(4), section(".mpk225_update")))
+uint8_t Mpk225UpdateModeBuffer[mpk225::update_mode::kBufferCapacity];
+}
+extern "C" __attribute__((noinline, used, noreturn))
+void Mpk225EnterAkaiBootloader(uint32_t base){
+  mpk225::update_mode::Stm32UpdateHal{}.jumpToBootloader(base);
+  while(1){}
+}
+namespace {
+struct Mpk225BoardUpdateHal : mpk225::update_mode::Stm32UpdateHal {
+  void jumpToBootloader(uint32_t base){ Mpk225EnterAkaiBootloader(base); }
+};
+}
+#endif
+extern "C" __attribute__((noinline, used)) void Mpk225UpdateModeService(void){
+#if MPK225_FACTORY_KEYBED
+  static Mpk225BoardUpdateHal hal{};
+  static mpk225::update_mode::UpdateModeHandler<Mpk225BoardUpdateHal>
+      handler{hal, Mpk225UpdateModeBuffer};
+  // Packets are popped with interrupts masked; feeding and parsing run
+  // with the caller's mask restored.
+  (void)handler.service([](uint8_t* packet) -> bool {
+    const uint32_t mask=__get_PRIMASK();
+    __disable_irq();
+    mpk225::UsbMidiOutEvent event{};
+#if MPK225_DIN_TX_LAB
+    const bool got=Mpk225NativeUsb.popHostMidiExceptCable(MPK225_DIN_USB_CABLE,event);
+#else
+    const bool got=Mpk225NativeUsb.popHostMidi(event);
+#endif
+    __set_PRIMASK(mask);
+    if(got) for(unsigned i=0;i<4;++i) packet[i]=event.data[i];
+    return got;
+  });
+#endif
+}
+
 '''
 
 
 def patch_kernel(src: str) -> str:
-    src = one_replace(src, '#include "kernel.h"', '#include "kernel.h"\n#include "MpkMidiPipeline.h"\n#include "KeybedReferenceDecoder.h"\n#include "Mpk225FactoryKeybedDecoder.h"\n#include "KeybedContactVelocity.h"\n#include "EmbeddedSmartChordController.h"\n#include "Stm32UsbTxGate.h"\n#include "SmartChordDisplay.h"\n#include "Mpk225UsbHardware.h"\n#include "Mpk225DinMidiTx.h"\n#include "Mpk225DinMidiRx.h"\n#if !MPK225_FACTORY_KEYBED && (MPK225_DIN_TX_LAB || MPK225_DIN_RX_LAB)\n#error DIN lab requires MPK225_FACTORY_KEYBED=1\n#endif\n#if MPK225_FACTORY_KEYBED\nstatic mpk225::Mpk225UsbHardware Mpk225NativeUsb{};\n#if MPK225_DIN_TX_LAB || MPK225_DIN_RX_LAB\nstatic mpk225::Mpk225DinUart1 Mpk225NativeDin{};\n#endif\n#if MPK225_DIN_TX_LAB\nstatic_assert(MPK225_DIN_USB_CABLE < 4, "Explicit USB DIN TX cable required");\n#endif\n#if MPK225_DIN_RX_LAB\nstatic_assert(MPK225_DIN_RX_USB_CABLE < 4, "Explicit USB DIN RX cable required");\nstatic mpk225::Mpk225DinMidiRx Mpk225NativeDinRx{};\n#endif\n#endif\nvoid ResetMidiForUsbBus();\nextern "C" void _init(void) {}  // newlib init hook; startup uses __libc_init_array', 'include')
+    src = one_replace(src, '#include "kernel.h"', '#include "kernel.h"\n#include "MpkMidiPipeline.h"\n#include "KeybedReferenceDecoder.h"\n#include "Mpk225FactoryKeybedDecoder.h"\n#include "KeybedContactVelocity.h"\n#include "EmbeddedSmartChordController.h"\n#include "Stm32UsbTxGate.h"\n#include "SmartChordDisplay.h"\n#include "Mpk225UsbHardware.h"\n#include "Mpk225DinMidiTx.h"\n#include "Mpk225DinMidiRx.h"\n#include "Mpk225UpdateMode.h"\n#if !MPK225_FACTORY_KEYBED && (MPK225_DIN_TX_LAB || MPK225_DIN_RX_LAB)\n#error DIN lab requires MPK225_FACTORY_KEYBED=1\n#endif\n#if MPK225_FACTORY_KEYBED\nstatic mpk225::Mpk225UsbHardware Mpk225NativeUsb{};\n#if MPK225_DIN_TX_LAB || MPK225_DIN_RX_LAB\nstatic mpk225::Mpk225DinUart1 Mpk225NativeDin{};\n#endif\n#if MPK225_DIN_TX_LAB\nstatic_assert(MPK225_DIN_USB_CABLE < 4, "Explicit USB DIN TX cable required");\n#endif\n#if MPK225_DIN_RX_LAB\nstatic_assert(MPK225_DIN_RX_USB_CABLE < 4, "Explicit USB DIN RX cable required");\nstatic mpk225::Mpk225DinMidiRx Mpk225NativeDinRx{};\n#endif\n#endif\nvoid ResetMidiForUsbBus();\nextern "C" void _init(void) {}  // newlib init hook; startup uses __libc_init_array', 'include')
     src = block_replace(src, 'struct Event{', '\nvoid clearScreen(){',
         '#include "OpenKlaveEventQueue.h"\n\n', 'event FIFO')
     src = block_replace(src, 'void ConsumeNoteEventStackAndTransmitNotesOverUSB(){',
@@ -367,10 +412,17 @@ def patch_main(src: str) -> str:
     src = one_replace(src, '#include "kernel.h"',
                       '#include "kernel.h"\n'
                       'void ConsumeNoteEventStackAndTransmitNotesOverUSB();\n'
-                      'void UpdateSmartChordDisplay();',
+                      'void UpdateSmartChordDisplay();\n'
+                      '#ifdef __cplusplus\n'
+                      'extern "C"\n'
+                      '#endif\n'
+                      'void Mpk225UpdateModeService(void);',
                       'foreground USB MIDI service declaration')
+    # The firmware-update request is checked first on every pass, in
+    # every build mode, before any chord or display work.
     src = one_replace(src, '  while(1){\n\n  }',
                       '  while(1){\n'
+                      '    Mpk225UpdateModeService();\n'
                       '    ConsumeNoteEventStackAndTransmitNotesOverUSB();\n'
                       '    UpdateSmartChordDisplay();\n'
                       '  }',
@@ -387,6 +439,19 @@ def patch_linker(src: str) -> str:
     # actual end gives at least 2 KiB of stack below this fixed queue.
     src = one_replace(src, '_estack = 0x2000BB00;',
         '_estack = 0x2000C000;', 'full 48-KiB SRAM stack top')
+    # Firmware-update SysEx buffer (2 KiB, as in stock v1.02). Static RAM
+    # must stay below the inherited fixed regions from 0x20000C00, so the
+    # buffer sits in otherwise unused SRAM at 0x2000A000. NOLOAD: startup
+    # neither copies nor clears it; the parser reads only appended bytes.
+    src = one_replace(src, '  /* Remove information from the standard libraries */',
+        '  /* MPK225 update-mode SysEx buffer: fixed, never loaded or cleared */\n'
+        '  .mpk225_update 0x2000A000 (NOLOAD) :\n'
+        '  {\n'
+        '    KEEP(*(.mpk225_update))\n'
+        '  }\n'
+        '  ASSERT(SIZEOF(.mpk225_update) <= 0x800, "update-mode buffer exceeds 2 KiB")\n\n'
+        '  /* Remove information from the standard libraries */',
+        'fixed update-mode SysEx buffer')
     return src
 
 
@@ -481,7 +546,7 @@ def main() -> int:
                  'Mpk225UsbDescriptors.h',
                  'Mpk225HidKeyboard.h', 'Mpk225UsbControl.h',
                  'Mpk225UsbDeviceState.h', 'Mpk225HostMidiQueue.h', 'Mpk225UsbHardware.h',
-                 'Mpk225DinMidiTx.h', 'Mpk225DinMidiRx.h'):
+                 'Mpk225DinMidiTx.h', 'Mpk225DinMidiRx.h', 'Mpk225UpdateMode.h'):
         shutil.copy2(includes / name, out / 'src' / name)
     print('Created candidate integration tree:', out)
     print('IMPORTANT: MPK225 timing/velocity curve and USB IRQ still need hardware validation; recovery NOT verified.')

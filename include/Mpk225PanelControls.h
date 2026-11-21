@@ -58,6 +58,8 @@ public:
     }
 
     // Millisecond clock for the RESET hold. Call often (every main loop pass).
+    // Pass real milliseconds: a stock SysTick tick is 4800 core cycles
+    // (0.1 ms at 48 MHz; core clock not verified), not 1 ms.
     void tick(uint32_t nowMs) {
         now_ = nowMs;
         if constexpr (kActive) {

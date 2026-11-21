@@ -68,6 +68,22 @@ public:
         }
         return false;
     }
+    // First packet on any cable except `excluded` (the DIN TX lab cable,
+    // whose sink pops it itself). Remaining packets keep FIFO order.
+    bool popExceptCable(uint8_t excluded,UsbMidiOutEvent& out) {
+        for(unsigned i=0;i<count_;++i) {
+            const unsigned index=(head_+i)%kCapacity;
+            if(packets_[index].cable()==excluded) continue;
+            out=packets_[index];
+            for(unsigned j=i;j+1<count_;++j)
+                packets_[(head_+j)%kCapacity]=
+                    packets_[(head_+j+1u)%kCapacity];
+            tail_=(tail_+kCapacity-1u)%kCapacity;
+            --count_;
+            return true;
+        }
+        return false;
+    }
     bool pop(UsbMidiOutEvent& out) {
         if(!count_) return false;
         out=packets_[head_];

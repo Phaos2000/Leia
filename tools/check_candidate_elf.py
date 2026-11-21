@@ -12,6 +12,11 @@ RAM_START=0x20000000
 STATIC_RAM_END=0x20001000 # first inherited fixed RAM region
 SIGNATURE_ADDR=0x08033800
 SIGNATURE=b"AD4A_Richard"+bytes([0,1,0,2])
+# The one fixed RAM block outside the static area: the 2 KiB update-mode
+# SysEx buffer (stock v1.02 size), never loaded or cleared by startup.
+UPDATE_BUFFER_NAME=".mpk225_update"
+UPDATE_BUFFER_ADDR=0x2000A000
+UPDATE_BUFFER_SIZE=0x800
 
 @dataclass(frozen=True)
 class Section:
@@ -115,6 +120,12 @@ def verify(sections: list[Section],raw: bytes)->tuple[int,int]:
     for s in allocated:
         if s.addr+s.size>0xffffffff:
             raise ValueError(f"{s.name} address overflow")
+        if s.name==UPDATE_BUFFER_NAME:
+            if (s.addr!=UPDATE_BUFFER_ADDR or s.size!=UPDATE_BUFFER_SIZE
+                    or s.kind!=8):
+                raise ValueError("update-mode buffer must be the 2 KiB NOLOAD"
+                                 f" section at {UPDATE_BUFFER_ADDR:#x}")
+            continue
         if 0x08000000<=s.addr<0x08040000:
             if s.addr<FLASH_START or s.addr+s.size>FLASH_END:
                 raise ValueError(f"{s.name} outside application flash")

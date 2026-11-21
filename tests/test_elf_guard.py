@@ -24,6 +24,16 @@ for sections in bad:
     try: verify(sections,raw)
     except ValueError: continue
     raise AssertionError("accepted invalid flash/RAM layout")
+# The update-mode buffer is allowed only as exactly 2 KiB NOLOAD at 0x2000A000.
+upd=s(".mpk225_update",0x2000A000,0x800,flags=3,kind=8)
+assert verify([*good,upd],raw)==(SIGNATURE_ADDR+16,0x20000028)
+for wrong in (s(".mpk225_update",0x2000A800,0x800,flags=3,kind=8),
+              s(".mpk225_update",0x2000A000,0x801,flags=3,kind=8),
+              s(".mpk225_update",0x2000A000,0x800,flags=3,kind=1),
+              s(".other_fixed",0x2000A000,0x800,flags=3,kind=8)):
+    try: verify([*good,wrong],raw)
+    except ValueError: continue
+    raise AssertionError("accepted a misplaced fixed RAM section")
 try: verify(good,raw[:20])
 except ValueError: pass
 else: raise AssertionError("accepted missing signature")

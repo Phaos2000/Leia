@@ -37,6 +37,10 @@ jobs:
           /tmp/test_mpk225_full_smart
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -Iinclude -DMPK225_CANDIDATE_CHORD_ON_BOOT=1 -DMPK225_CANDIDATE_SMART_ON_BOOT=1 -DMPK225_CANDIDATE_PANEL_BUTTONS=1 tests/test_panel_buttons.cpp -o /tmp/test_panel_enabled
           /tmp/test_panel_enabled
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -Iinclude -DMPK225_CANDIDATE_CHORD_ON_BOOT=1 -DMPK225_CANDIDATE_SMART_ON_BOOT=1 tests/test_update_mode.cpp -o /tmp/test_update_mode_smart
+          /tmp/test_update_mode_smart
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -Iinclude -DMPK225_CANDIDATE_CHORD_ON_BOOT=1 -DMPK225_CANDIDATE_SMART_ON_BOOT=1 -DMPK225_CANDIDATE_PANEL_BUTTONS=1 tests/test_update_mode.cpp -o /tmp/test_update_mode_panel
+          /tmp/test_update_mode_panel
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -Iinclude tools/mpk225_live_chords_win.cpp -o /tmp/mpk225_host_bridge
           /tmp/mpk225_host_bridge --selftest
       - name: Compile MPK225 composite USB peripheral for Cortex-M3 without apt
@@ -67,6 +71,11 @@ jobs:
         run: |
           arm-none-eabi-g++ -std=c++17 -O2 -Wall -Wextra -mcpu=cortex-m3 -mthumb -ffreestanding -fno-exceptions -fno-rtti -Iinclude -c tests/arm_smart.cpp -o /tmp/arm_smart.o
           arm-none-eabi-size /tmp/arm_smart.o
+          arm-none-eabi-g++ -std=c++17 -O2 -Wall -Wextra -Werror -mcpu=cortex-m3 -mthumb -ffreestanding -fno-exceptions -fno-rtti -fno-threadsafe-statics -Iinclude -c tests/arm_update_mode.cpp -o /tmp/arm_update_mode.o
+          arm-none-eabi-size /tmp/arm_update_mode.o
+          if arm-none-eabi-nm /tmp/arm_update_mode.o | grep -E ' U (malloc|free|_Znwj|_Znaj|_ZdlPv|__cxa_)'; then
+            echo "ERROR: update-mode handler pulls in heap or exception runtime"; exit 1
+          fi
       - name: Prepare independent OpenKlave reference (pinned October 2021)
         run: |
           git clone --quiet https://github.com/sillsm/openklave.git /tmp/openklave
@@ -127,6 +136,31 @@ jobs:
           arm-none-eabi-objcopy --dump-section .mySegment=/tmp/mpk225-boot-signature.bin /tmp/led-mpk225-smart-not-installable.elf
           python3 -c 'from pathlib import Path; sig=Path("/tmp/mpk225-boot-signature.bin").read_bytes(); assert sig==bytes.fromhex("414434415f5269636861726400010002"), "Boot signature does not match official Akai v1.02 16-byte token"'
           python3 tools/check_candidate_elf.py /tmp/led-passthrough-not-installable.elf /tmp/led-chord-on-boot-not-installable.elf /tmp/led-mpk225-model1-not-installable.elf /tmp/led-mpk225-smart-not-installable.elf /tmp/led-mpk225-panel-not-installable.elf /tmp/led-mpk225-din-lab-not-installable.elf /tmp/led-mpk225-full-din-lab-not-installable.elf
+      - name: Guard firmware-update handler is linked into every MPK225 build
+        run: |
+          # The user's rule: update mode must always work. Fail if the
+          # handler, its bootloader entry, or its fixed 2 KiB buffer is
+          # missing from any MPK225 (FACTORY_SCAN=1) ELF, or if the main
+          # loop stopped calling it.
+          # Tool output goes to files first: grep -q on a pipe can end the
+          # writer early, which pipefail would report as a failure.
+          for elf in model1 smart panel din-lab full-din-lab; do
+            f=/tmp/led-mpk225-$elf-not-installable.elf
+            arm-none-eabi-nm "$f" > /tmp/update-nm.txt
+            arm-none-eabi-objdump -h "$f" > /tmp/update-hdr.txt
+            arm-none-eabi-objdump -d "$f" > /tmp/update-dis.txt
+            grep -Eq '^[0-9a-f]{8} T Mpk225UpdateModeService$' /tmp/update-nm.txt || { echo "ERROR: $f lacks Mpk225UpdateModeService"; exit 1; }
+            grep -Eq '^[0-9a-f]{8} T Mpk225EnterAkaiBootloader$' /tmp/update-nm.txt || { echo "ERROR: $f lacks Mpk225EnterAkaiBootloader"; exit 1; }
+            grep -Eq '^2000a000 [BbDd] Mpk225UpdateModeBuffer$' /tmp/update-nm.txt || { echo "ERROR: $f update buffer not at 0x2000A000"; exit 1; }
+            grep -E '\.mpk225_update +00000800 +2000a000' /tmp/update-hdr.txt || { echo "ERROR: $f .mpk225_update section wrong"; exit 1; }
+            grep -Eq 'bl.*<Mpk225UpdateModeService>' /tmp/update-dis.txt || { echo "ERROR: $f never calls Mpk225UpdateModeService"; exit 1; }
+            echo "PASS update-mode handler linked: $f"
+          done
+          # Reference (FACTORY_SCAN=0) builds carry only the empty service.
+          for elf in passthrough chord-on-boot; do
+            arm-none-eabi-nm "/tmp/led-$elf-not-installable.elf" > /tmp/update-nm.txt
+            grep -Eq ' T Mpk225UpdateModeService$' /tmp/update-nm.txt || { echo "ERROR: $elf lacks service symbol"; exit 1; }
+          done
       - name: Verify firmware release actions remain disabled
         run: |
           ! grep -q 'python ../util/wipe_os.py' /tmp/openklave-candidate/src/Makefile

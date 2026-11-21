@@ -68,7 +68,8 @@ int main(void) {
   }
 }
 ''')
-    (base/'src/stm32_flash.ld').write_text('_estack = 0x2000BB00;\nFLASH (rx): ORIGIN = 0x08006000, LENGTH = 256k')
+    (base/'src/stm32_flash.ld').write_text('_estack = 0x2000BB00;\nFLASH (rx): ORIGIN = 0x08006000, LENGTH = 256k\n'
+                                           '  /* Remove information from the standard libraries */\n')
     (base/'src/Makefile').write_text('''CFLAGS += -DSTM32F10X_MD -DUSE_STDPERIPH_DRIVER
 CFLAGS += -I.
 led.elf:
@@ -219,6 +220,23 @@ burn:
     assert '0x3A000' not in ld, 'Cannot include persistent preset region'
     assert 0x08006000 + 0x2E000 == 0x08034000
     assert 0x08033800 < 0x08034000, 'Boot signature must remain in app partition'
+    # Update mode: present in every build, first in the main loop, with its
+    # 2 KiB buffer fixed as NOLOAD at 0x2000A000.
+    assert (out/'src/Mpk225UpdateMode.h').is_file()
+    assert '#include "Mpk225UpdateMode.h"' in k
+    assert 'void Mpk225UpdateModeService(void){' in k
+    assert 'void Mpk225EnterAkaiBootloader(uint32_t base){' in k
+    assert 'section(".mpk225_update")' in k
+    assert 'Mpk225NativeUsb.popHostMidiExceptCable(MPK225_DIN_USB_CABLE,event)' in k
+    assert 'Mpk225NativeUsb.popHostMidi(event)' in k
+    assert 'void Mpk225UpdateModeService(void);' in main
+    loop=main[main.index('  while(1){'):]
+    assert loop.index('Mpk225UpdateModeService();') < loop.index('ConsumeNoteEventStackAndTransmitNotesOverUSB();')
+    assert '.mpk225_update 0x2000A000 (NOLOAD) :' in ld
+    assert 'KEEP(*(.mpk225_update))' in ld
+    assert 'ASSERT(SIZEOF(.mpk225_update) <= 0x800' in ld
+    assert ld.index('.mpk225_update 0x2000A000') < ld.index('/* Remove information from the standard libraries */')
+    assert 0x2000A000 + 0x800 <= 0x2000B000, 'update buffer must not reach the event queue'
     assert 'struct Event{' in (base/'src/kernel.c').read_text()
     assert not (base/'src'/'ChordEngine.h').exists()
     assert 'ConsumeNoteEventStackAndTransmitNotesOverUSB();' not in (base/'src/main.c').read_text()

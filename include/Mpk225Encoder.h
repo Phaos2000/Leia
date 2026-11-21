@@ -5,8 +5,9 @@
 //
 // What v1.02 does:
 // - Task 0x08006D08 runs every 5 scheduler ticks (main loop 0x08011070; tick
-//   halfword 0x20000C56 counted in SysTick 0x08012B48; the tick is assumed to
-//   be 1 ms, not verified). It calls 0x080197EC, which reads GPIOD IDR
+//   halfword 0x20000C56 counted in SysTick 0x08012B48; SysTick LOAD is
+//   0x12BF, so one tick is 4800 core cycles: 0.1 ms at 48 MHz, not 1 ms;
+//   the core clock is not verified). It calls 0x080197EC, which reads GPIOD IDR
 //   (0x40011408) and keeps bits 3..4 (PD3, PD4), storing them at 0x20000C33.
 //   (On model code 4 it reads bits 0..1 of the SPI input buffer instead.)
 // - The untimed task 0x080065E4 swaps the two bits, s = (PD3 << 1) | PD4,

@@ -91,5 +91,21 @@ int main() {
     assert(cable2Count==14 && q.size()==42);
     while(q.pop(event)) assert(event.cable()!=2);
     assert(q.size()==0);
+    // Update-mode drain: every cable except the DIN TX cable, in order,
+    // across the wrapped ring; the DIN cable's packets stay queued.
+    for(unsigned i=0;i<3;++i)assert(q.appendFrame(frame,64,invalid));
+    for(unsigned i=0;i<30;++i)assert(q.pop(event));
+    assert(q.appendFrame(frame,64,invalid) && q.size()==34);
+    unsigned others=0,lastIndex=0;
+    while(q.popExceptCable(2,event)) {
+        assert(event.cable()!=2);
+        const unsigned index=event.data[2]-48u;
+        assert(others==0 || index==(lastIndex+(lastIndex%4==1u?2u:1u))%16u);
+        lastIndex=index;
+        ++others;
+    }
+    assert(q.size()==34-others && q.size()>0);
+    while(q.peek(event)) { assert(event.cable()==2); assert(q.pop(event)); }
+    assert(!q.popExceptCable(2,event));
     std::puts("PASS: USB MIDI OUT four-cable FIFO, raw CIN, wrapped selective dequeue, no cross-cable loss, backpressure");
 }
