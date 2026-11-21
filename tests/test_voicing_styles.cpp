@@ -1,5 +1,6 @@
 #include "VoicingPlanner.h"
 #include "SmartHarmony.h"
+#include <initializer_list>
 #include <stdio.h>
 using namespace mpk225;
 
@@ -45,9 +46,16 @@ int main() {
                             CHECK(v.notes[i] >= 36 && v.notes[i] <= 96);
                             if (i) CHECK(v.notes[i] > v.notes[i - 1]);              // strictly ascending
                             const unsigned pc = v.notes[i] % 12u;
-                            CHECK(pc == bassPc || (mask & (1u << pc)));             // only chord tones + bass
+                            const bool added13 = style == VoicingStyle::Rootless && pc == (root + 9u) % 12u;
+                            CHECK(pc == bassPc || (mask & (1u << pc)) || added13);  // only chord tones + bass
                         }
                         if (style == VoicingStyle::Smooth && bass == VoicingPlanner::kNoBass) continue;
+                        if (style == VoicingStyle::Rootless && bassPc == root) {           // no slash bass
+                            if (kChords[t].count >= 4)                                // the root is left out
+                                for (unsigned i = 0; i < v.count; ++i) CHECK(v.notes[i] % 12u != root);
+                            if (!withPrev) CHECK(v.notes[0] >= 42 && v.notes[0] <= 54);
+                            continue;
+                        }
                         CHECK(v.notes[0] % 12u == bassPc);                          // forced bass is lowest
                         CHECK(v.notes[0] >= 42 && v.notes[0] <= 54);                // nearest octave to 48
                         if (style == VoicingStyle::Close) CHECK(span(v) <= 12);
@@ -113,6 +121,66 @@ int main() {
             closeTotal += c.movement;
         }
         CHECK(smoothTotal < closeTotal);
+    }
+
+    // Exact notes for the new styles (bass target C3 = 48 unless noted).
+    auto notesAre = [](const VoicedChord& v, std::initializer_list<unsigned> want) {
+        if (v.count != want.size()) return false;
+        unsigned i = 0;
+        for (unsigned n : want) if (v.notes[i++] != n) return false;
+        return true;
+    };
+    {
+        const VoicedChord none{};
+        VoicedChord v{};
+        // Drop-2: Cmaj7 = C3 G3 B3 E4 (same as Open with four notes).
+        CHECK(VoicingPlanner::planStyled(0, ChordType::Major7, 0xFF, VoicingStyle::Drop2, 48, none, 36, 96, v));
+        CHECK(notesAre(v, {48, 55, 59, 64}));
+        // Drop-2: C9 = C3 E3 Bb3 D4 G4 (drop-2 of Bb D E G; the 9th a 9th above the bass).
+        CHECK(VoicingPlanner::planStyled(0, ChordType::Dominant9, 0xFF, VoicingStyle::Drop2, 48, none, 36, 96, v));
+        CHECK(notesAre(v, {48, 52, 58, 62, 67}));
+        // Drop-2: G13 = G2 B2 F3 A3 E4.
+        CHECK(VoicingPlanner::planStyled(7, ChordType::Dominant13, 0xFF, VoicingStyle::Drop2, 48, none, 36, 96, v));
+        CHECK(notesAre(v, {43, 47, 53, 57, 64}));
+        // Drop-2 lifts a low tension: Cmadd11 = C3 G3 Eb4 F4, not C3 F3 G3 Eb4.
+        CHECK(VoicingPlanner::planStyled(0, ChordType::MinorAdd11, 0xFF, VoicingStyle::Drop2, 48, none, 36, 96, v));
+        CHECK(notesAre(v, {48, 55, 63, 65}));
+
+        // Rootless C9: form B Bb2 D3 E3 A3 near C3; form A E3 A3 Bb3 D4 near G3 (13 replaces the 5).
+        CHECK(VoicingPlanner::planStyled(0, ChordType::Dominant9, 0xFF, VoicingStyle::Rootless, 48, none, 36, 96, v));
+        CHECK(notesAre(v, {46, 50, 52, 57}) && v.inversion == 1);
+        CHECK(VoicingPlanner::planStyled(0, ChordType::Dominant9, 0xFF, VoicingStyle::Rootless, 55, none, 36, 96, v));
+        CHECK(notesAre(v, {52, 57, 58, 62}) && v.inversion == 0);
+        // Rootless Cmaj7: B2 E3 G3 near C3, E3 G3 B3 near G3.
+        CHECK(VoicingPlanner::planStyled(0, ChordType::Major7, 0xFF, VoicingStyle::Rootless, 48, none, 36, 96, v));
+        CHECK(notesAre(v, {47, 52, 55}));
+        CHECK(VoicingPlanner::planStyled(0, ChordType::Major7, 0xFF, VoicingStyle::Rootless, 55, none, 36, 96, v));
+        CHECK(notesAre(v, {52, 55, 59}));
+        // Rootless G13: A form B2 E3 F3 A3 near C3, B form F3 A3 B3 E4 near G3.
+        CHECK(VoicingPlanner::planStyled(7, ChordType::Dominant13, 0xFF, VoicingStyle::Rootless, 48, none, 36, 96, v));
+        CHECK(notesAre(v, {47, 52, 53, 57}) && v.inversion == 0);
+        CHECK(VoicingPlanner::planStyled(7, ChordType::Dominant13, 0xFF, VoicingStyle::Rootless, 55, none, 36, 96, v));
+        CHECK(notesAre(v, {53, 57, 59, 64}) && v.inversion == 1);
+        // ii-V-I with voice leading: Dm9 (B) -> G13 (A) -> Cmaj9 (B), small steps.
+        VoicedChord a{}, b{}, c{};
+        CHECK(VoicingPlanner::planStyled(2, ChordType::Minor9, 0xFF, VoicingStyle::Rootless, 50, none, 36, 96, a));
+        CHECK(notesAre(a, {48, 52, 53, 57}));
+        CHECK(VoicingPlanner::planStyled(7, ChordType::Dominant13, 0xFF, VoicingStyle::Rootless, 55, a, 36, 96, b));
+        CHECK(notesAre(b, {47, 52, 53, 57}) && b.movement == 1);
+        CHECK(VoicingPlanner::planStyled(0, ChordType::Major9, 0xFF, VoicingStyle::Rootless, 48, b, 36, 96, c));
+        CHECK(notesAre(c, {47, 50, 52, 55}) && c.movement == 5);
+        // Rootless with a slash bass keeps the bass: C9/E = E3 under A Bb D, no C.
+        CHECK(VoicingPlanner::planStyled(0, ChordType::Dominant9, 4, VoicingStyle::Rootless, 52, none, 36, 96, v));
+        CHECK(v.notes[0] == 52);
+        for (unsigned i = 0; i < v.count; ++i) CHECK(v.notes[i] % 12u != 0u);
+        // A triad has too few notes without its root: Rootless falls back to Close.
+        VoicedChord close{};
+        CHECK(VoicingPlanner::planStyled(0, ChordType::Major, 0xFF, VoicingStyle::Rootless, 48, none, 36, 96, v));
+        CHECK(VoicingPlanner::planStyled(0, ChordType::Major, 0xFF, VoicingStyle::Close, 48, none, 36, 96, close));
+        CHECK(same(v, close));
+        // Close is unchanged by the tensions rule: C9 close = C3 D3 E3 G3 Bb3.
+        CHECK(VoicingPlanner::planStyled(0, ChordType::Dominant9, 0xFF, VoicingStyle::Close, 48, none, 36, 96, v));
+        CHECK(notesAre(v, {48, 50, 52, 55, 58}));
     }
 
     // Invalid input and impossible ranges leave the output untouched.

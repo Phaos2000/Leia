@@ -96,7 +96,7 @@ void panelControlsTests() {
     assert(p.knob(1, 60) && c.colour() == ChordColour::Ninths);
     p.setKnobBaseline(2, 50);
     assert(p.knob(2, 49) && c.voicingStyle() == VoicingStyle::Wide);
-    assert(p.knob(2, 60) && c.voicingStyle() == VoicingStyle::Smooth);
+    assert(p.knob(2, 60) && c.voicingStyle() == static_cast<VoicingStyle>(static_cast<unsigned>(VoicingStyle::Count) - 1u));  // clamps at the last style
     p.setKnobBaseline(3, 10);
     assert(p.knob(3, 11) && c.scale() == ScaleMode::Dorian);
     assert(p.knob(3, 0) && c.scale() == ScaleMode::Major);

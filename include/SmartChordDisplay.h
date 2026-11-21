@@ -53,7 +53,7 @@ inline constexpr const char* kScaleLongNames[] = {
 };
 inline constexpr const char* kColourNames[] = {"Triads", "7ths", "9ths", "Lush"};
 inline constexpr const char* kColourShortNames[] = {"TRI", "7th", "9th", "LSH"};
-inline constexpr const char* kVoicingNames[] = {"Close", "Open", "Wide", "Smooth"};
+inline constexpr const char* kVoicingNames[] = {"Close", "Open", "Wide", "Smooth", "Drop-2", "Rootless"};
 inline constexpr const char* kRangeNames[] = {"In key", "In key + spice", "Anything"};
 static_assert(sizeof(kScaleLongNames) / sizeof(kScaleLongNames[0]) ==
               static_cast<unsigned>(ScaleMode::Count), "Scale name table mismatch");

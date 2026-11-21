@@ -51,7 +51,7 @@ Click a tile, or just play a key, and the list below shows every chord that note
 - **Spice**: borrowed, leading and passing chords (V7/x, subV7/x, bVII ...), each with a short note on what it does.
 - **Other**: outside the key (only with Range "Anything").
 
-Click a row to make it that note's chord. **RESET NOTE** and **RESET ALL** go back to the defaults. Colour (triads to lush) and Range change what the lists offer; Voicing changes how the notes are spread.
+Click a row to make it that note's chord. **RESET NOTE** and **RESET ALL** go back to the defaults. Colour (triads to lush) and Range change what the lists offer; Voicing changes how the notes are spread: Close (packed together), Open, Wide, Smooth (moves as little as possible from the last chord), Drop-2 (the second-highest note dropped an octave, a jazz guitar and piano spread) and Rootless (leaves the root out for a bass player or the BASS switch to supply; it plays 3-5-7-9 or 7-9-3-5, whichever moves less, and uses the 13th in place of the 5th on dominant chords). With Rootless and BASS on, BASS plays the root just under the chord. Drop-2 and Rootless keep 9ths, 11ths and 13ths at least a seventh above the bass so they do not muddy the low end.
 
 ### FREE
 

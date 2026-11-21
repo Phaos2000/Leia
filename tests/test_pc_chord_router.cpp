@@ -237,6 +237,31 @@ int main() {
         r.consume(pack(0x80, 48, 0), 0, s);
     }
 
+    // ---- Rootless voicing: no root in the chord; BASS puts the root under it ----
+    {
+        ChordRouter r = appRouter();
+        CHECK(loadIni("mode=smart\ntonic=C\nscale=major\ncolour=9ths\nvoicing=rootless\nbass=off\n", r) == 0);
+        CHECK(r.style == VoicingStyle::Rootless);
+        Sink s;
+        r.consume(pack(0x90, 60, 100), 0, s);          // C in C major: a C chord with a 9th
+        CHECK(r.sentCount >= 3);
+        for (unsigned i = 0; i < r.sentCount; ++i) CHECK(r.sentNotes[i] % 12u != 0u);
+        r.consume(pack(0x80, 60, 0), 0, s);
+        r.bassNote = true;
+        r.consume(pack(0x90, 60, 100), 0, s);
+        CHECK(r.sentCount >= 4 && r.sentNotes[0] % 12u == 0u);
+        CHECK(r.sentNotes[1] > r.sentNotes[0] && r.sentNotes[1] - r.sentNotes[0] < 12);
+        for (unsigned i = 1; i < r.sentCount; ++i) CHECK(r.sentNotes[i] % 12u != 0u);
+        r.consume(pack(0x80, 60, 0), 0, s);
+        CHECK(countStatus(s.shortMsgs, 0x90) == countStatus(s.shortMsgs, 0x80));
+        CHECK(saveIni(r).find("voicing=rootless\n") != std::string::npos);
+        ChordRouter d = appRouter();
+        CHECK(loadIni("voicing=drop-2\n", d) == 0 && d.style == VoicingStyle::Drop2);
+        CHECK(saveIni(d).find("voicing=drop2\n") != std::string::npos);
+        ChordRouter e = appRouter();
+        CHECK(loadIni(saveIni(d), e) == 0 && e.style == VoicingStyle::Drop2);
+    }
+
     // ---- settings file round trip, including ports and the new switches ----
     {
         ChordRouter a = appRouter();

@@ -7,7 +7,8 @@
 
 namespace mpk225 {
 
-enum class VoicingStyle : uint8_t { Close, Open, Wide, Smooth, Count };
+// New styles go before Count only: saved settings and the firmware store the number.
+enum class VoicingStyle : uint8_t { Close, Open, Wide, Smooth, Drop2, Rootless, Count };
 
 struct VoicedChord {
     uint8_t notes[5]{};     // ascending MIDI note numbers
@@ -97,6 +98,21 @@ public:
     // Wide   = bass, then the Close upper part an octave higher.
     // Smooth = bass fixed; the upper part's inversion/octave is chosen for the
     //          least movement from `previous` (then the smallest span).
+    // Drop2  = bass, then the other notes as a drop-2 voicing (from a close
+    //          four-note shape, the second note from the top moves down an
+    //          octave). With three or four notes and the bass fixed there is only
+    //          one such shape, the same as Open; five-note chords pick the drop-2
+    //          shape of the four upper notes that obeys the tensions rule, then
+    //          the smallest span.
+    // Rootless = the jazz piano left hand: no root. Form A stacks 3-5-7-9 and
+    //          form B 7-9-3-5 upwards; a 13th in the chord takes the empty fifth
+    //          slot, and on a dominant with a plain fifth the 13 replaces the 5
+    //          (C9 -> E A Bb D or Bb D E A). The form and octave come from the
+    //          least movement from `previous`, else the lowest note nearest
+    //          bassTarget. A slash bass stays as the lowest note. Chords with
+    //          fewer than three notes besides the root fall back to Close.
+    // Tensions rule (Drop2 and Rootless only, so the older styles sound as before):
+    //          a 9th, 11th or 13th sits at least a minor 7th above the bass.
     // bassPc = kNoBass means "root in the bass"; with Smooth it is exactly plan().
     // The bass lands in the octave nearest bassTarget (ties go lower) where the
     // whole voicing fits [lowest, highest]. Output is unchanged on failure.
@@ -115,6 +131,11 @@ public:
         for (unsigned i=0; i<previous.count; ++i)
             if (previous.notes[i] > 127 || (i && previous.notes[i] <= previous.notes[i-1])) return false;
         const uint8_t bass = bassPc == kNoBass ? rootPitchClass : bassPc;
+        if (style == VoicingStyle::Rootless) {
+            const int r = planRootless(rootPitchClass, type, bassPc, bassTarget, previous, lowest, highest, output);
+            if (r >= 0) return r == 1;
+            style = VoicingStyle::Close;     // too few notes without the root
+        }
 
         // Upper pitch classes (distinct, chord order) without the bass tone.
         const auto& def = kChords[static_cast<unsigned>(type)];
@@ -138,6 +159,8 @@ public:
             for (unsigned j=drop; j+1<n; ++j) { upper[j] = upper[j+1]; semis[j] = semis[j+1]; }
             --n;
         }
+        uint16_t tensions = 0;                   // pitch classes of the 9ths, 11ths and 13ths
+        for (unsigned j=0; j<n; ++j) if (semis[j] >= 12) tensions = static_cast<uint16_t>(tensions | (1u << upper[j]));
 
         bool found = false;
         unsigned bestDistance = 0xFFFFu;
@@ -145,7 +168,7 @@ public:
         for (unsigned b = bass; b <= 127; b += 12) {
             if (b < lowest || b > highest) continue;
             VoicedChord v{};
-            if (!arrange(static_cast<uint8_t>(b), upper, n, style, previous, lowest, highest, v)) continue;
+            if (!arrange(static_cast<uint8_t>(b), upper, n, tensions, style, previous, lowest, highest, v)) continue;
             const unsigned distance = absDiff(b, bassTarget);
             if (!found || distance < bestDistance) {
                 found = true;
@@ -198,7 +221,21 @@ private:
         return true;
     }
 
-    static bool arrange(uint8_t bass, const uint8_t* upperPc, unsigned n, VoicingStyle style,
+    // Tensions rule: count the 9ths/11ths/13ths closer than a minor 7th above the bass.
+    static unsigned lowTensions(unsigned bass, const unsigned* upper, unsigned n, uint16_t tensions) {
+        unsigned count = 0;
+        for (unsigned i=0; i<n; ++i)
+            if (((tensions >> (upper[i] % 12u)) & 1u) && upper[i] < bass + 10u) ++count;
+        return count;
+    }
+    // Lift each low tension by octaves until it obeys the rule (finish() re-sorts).
+    static void liftTensions(unsigned bass, unsigned* upper, unsigned n, uint16_t tensions) {
+        for (unsigned i=0; i<n; ++i)
+            if ((tensions >> (upper[i] % 12u)) & 1u)
+                while (upper[i] < bass + 10u) upper[i] += 12u;
+    }
+
+    static bool arrange(uint8_t bass, const uint8_t* upperPc, unsigned n, uint16_t tensions, VoicingStyle style,
                         const VoicedChord& previous, uint8_t lowest, uint8_t highest, VoicedChord& out) {
         unsigned close[5]{};
         closeUpper(bass, upperPc, n, close);
@@ -206,6 +243,40 @@ private:
         for (unsigned i=0; i<n; ++i) work[i] = close[i];
         if (style == VoicingStyle::Close || (style == VoicingStyle::Smooth && previous.count == 0)) {
             if (!finish(bass, work, n, lowest, highest, out)) return false;
+        } else if (style == VoicingStyle::Drop2) {
+            if (n < 4) {
+                if (n >= 2) work[0] += 12u;          // the one drop-2 shape that keeps the bass lowest
+                liftTensions(bass, work, n, tensions);
+                if (!finish(bass, work, n, lowest, highest, out)) return false;
+            } else {
+                // Four upper notes: every rotation of the close shape at three
+                // octaves, second note from the top dropped an octave.
+                bool found = false;
+                unsigned bestScore = 0xFFFFu;
+                for (unsigned shift=0; shift<3; ++shift)
+                    for (unsigned rot=0; rot<n; ++rot) {
+                        unsigned shape[5]{};
+                        for (unsigned i=0; i<n; ++i) {
+                            unsigned note = close[i] + 12u*shift + (i < rot ? 12u : 0u), j = i;
+                            while (j > 0 && shape[j-1] > note) { shape[j] = shape[j-1]; --j; }
+                            shape[j] = note;
+                        }
+                        if (shape[n-2] < 12u || shape[n-2] - 12u <= bass) continue;
+                        shape[n-2] -= 12u;
+                        VoicedChord v{};
+                        if (!finish(bass, shape, n, lowest, highest, v)) continue;
+                        const unsigned score = lowTensions(bass, shape, n, tensions) * 1000u +
+                                               (static_cast<unsigned>(v.notes[v.count-1]) - v.notes[0]);
+                        if (!found || score < bestScore) {
+                            found = true;
+                            bestScore = score;
+                            for (unsigned i=0; i<n; ++i) work[i] = shape[i];
+                        }
+                    }
+                if (!found) return false;
+                liftTensions(bass, work, n, tensions);
+                if (!finish(bass, work, n, lowest, highest, out)) return false;
+            }
         } else if (style == VoicingStyle::Open) {
             if (n >= 2) work[0] += 12u;
             if (!finish(bass, work, n, lowest, highest, out)) return false;
@@ -236,6 +307,100 @@ private:
         }
         out.movement = previous.count ? movementCost(previous, out) : 0;
         return true;
+    }
+
+    // Rootless A/B forms. Returns 1 = voiced, 0 = no fit in range, -1 = fewer
+    // than three notes without the root (the caller uses Close instead).
+    static int planRootless(uint8_t root, ChordType type, uint8_t bassPc, uint8_t bassTarget,
+                            const VoicedChord& previous, uint8_t lowest, uint8_t highest, VoicedChord& output) {
+        const auto& def = kChords[static_cast<unsigned>(type)];
+        const bool slash = bassPc != kNoBass && bassPc != root;
+        auto has = [&](unsigned s) {
+            for (unsigned i=0; i<def.count; ++i) if (def.semitone[i] == s) return true;
+            return false;
+        };
+        bool fifth = false;
+        for (unsigned i=0; i<def.count; ++i)
+            if (def.semitone[i] >= 6 && def.semitone[i] <= 8) fifth = true;
+        const bool thirteenFor5 = has(4) && has(10) && has(7) && !has(8) && !has(20) && !has(21);
+        uint8_t pcs[5]{};
+        unsigned keys[5]{};                       // sort key: slot * 32 + semitone
+        unsigned tensionMask = 0;
+        unsigned m = 0;
+        for (unsigned i=0; i<def.count && m<4; ++i) {
+            unsigned s = def.semitone[i];
+            if (s == 7 && thirteenFor5) s = 21;
+            const uint8_t pc = static_cast<uint8_t>((root + s) % 12u);
+            if (pc == root || (slash && pc == bassPc)) continue;
+            bool dup = false;
+            for (unsigned j=0; j<m; ++j) if (pcs[j] == pc) dup = true;
+            if (dup) continue;
+            unsigned slot = s <= 5 ? 0u : s <= 8 ? 1u : s <= 11 ? 2u : 3u;   // 3rd, 5th, 7th, tension
+            if (s == 21 && thirteenFor5) slot = 1;
+            if ((s == 20 || s == 21) && !fifth) slot = 1;                   // the 13th fills the fifth's place
+            if (s >= 12) tensionMask |= 1u << pc;
+            unsigned j = m++;
+            const unsigned key = slot * 32u + s;
+            while (j > 0 && keys[j-1] > key) { keys[j] = keys[j-1]; pcs[j] = pcs[j-1]; --j; }
+            keys[j] = key;
+            pcs[j] = pc;
+        }
+        if (m < 3) return -1;
+        // Form B starts at the 7th (first note in slot 2 or later).
+        unsigned bStart = 1;
+        for (unsigned i=0; i<m; ++i) if (keys[i] >= 64u) { bStart = i; break; }
+        bool found = false;
+        unsigned bestBassDistance = 0xFFFFu, bestLow = 0xFFFFu, bestPrimary = 0xFFFFu;
+        VoicedChord best{};
+        for (unsigned b = slash ? bassPc : 0u; b <= (slash ? 127u : 0u); b += 12u) {
+            if (slash && (b < lowest || b > highest)) continue;
+            const unsigned bassDistance = slash ? absDiff(b, bassTarget) : 0u;
+            for (unsigned form=0; form<2; ++form)
+                for (unsigned start = pcs[form ? bStart : 0]; start <= 127u; start += 12u) {
+                    unsigned notes[6]{};
+                    unsigned count = 0;
+                    if (slash) {
+                        if (start <= b || start > b + 12u) continue;
+                        notes[count++] = b;
+                    }
+                    bool fits = true;
+                    for (unsigned k=0; k<m; ++k) {
+                        const uint8_t pc = pcs[(k + (form ? bStart : 0u)) % m];
+                        unsigned note = start;
+                        if (k) {
+                            note = notes[count-1] + 1u;
+                            while (note % 12u != pc) ++note;
+                        }
+                        if (note < lowest || note > highest || note > 127u) { fits = false; break; }
+                        notes[count++] = note;
+                    }
+                    if (!fits) continue;
+                    VoicedChord v{};
+                    v.count = static_cast<uint8_t>(count);
+                    v.inversion = static_cast<uint8_t>(form);
+                    for (unsigned i=0; i<count; ++i) v.notes[i] = static_cast<uint8_t>(notes[i]);
+                    unsigned low = 0;                     // tensions rule (slash bass only)
+                    if (slash)
+                        for (unsigned i=1; i<count; ++i)
+                            if (((tensionMask >> (notes[i] % 12u)) & 1u) && notes[i] < b + 10u) ++low;
+                    const unsigned primary = previous.count ? movementCost(previous, v)
+                                                            : absDiff(slash ? notes[1] : notes[0], slash ? b : bassTarget);
+                    const unsigned secondary = slash ? 0u : absDiff(notes[0], bassTarget);
+                    const unsigned score = primary * 256u + secondary;
+                    if (!found || bassDistance < bestBassDistance ||
+                        (bassDistance == bestBassDistance && (low < bestLow || (low == bestLow && score < bestPrimary)))) {
+                        found = true;
+                        bestBassDistance = bassDistance;
+                        bestLow = low;
+                        bestPrimary = score;
+                        best = v;
+                    }
+                }
+        }
+        if (!found) return 0;
+        best.movement = previous.count ? movementCost(previous, best) : 0;
+        output = best;
+        return 1;
     }
 };
 

@@ -1162,6 +1162,28 @@ int selftest() {
     if (v.tiles[9].chord != want + " *") return fail(6, "choosing from the list did not change A's chord");
     act(C_RESET_NOTE);
     if (v.tiles[9].chord != "Am7") return fail(6, "reset did not restore A's default");
+    // 20. VOICING lists every style; Rootless leaves the root out, and BASS puts it back underneath.
+    {
+        const std::vector<std::string> vs = choicesFor(C_VOICING);
+        if (vs.size() != static_cast<size_t>(VoicingStyle::Count) || vs[4] != "Drop-2" || vs[5] != "Rootless")
+            return fail(20, "VOICING should list Drop-2 and Rootless");
+        setChoice(C_VOICING, 5);
+        refreshAll();
+        if (r.style != VoicingStyle::Rootless || v.voicing != "Rootless") return fail(20, "VOICING did not pick Rootless");
+        sent.clear();
+        onShortIn(pack(0x90, 60, 100));
+        for (uint32_t m : sent)
+            if ((m & 0xF0u) == 0x90u && ((m >> 8) & 0x7Fu) % 12u == 0u) return fail(20, "Rootless sent the root");
+        onShortIn(pack(0x80, 60, 0));
+        r.bassNote = true;
+        sent.clear();
+        onShortIn(pack(0x90, 60, 100));
+        if (sent.empty() || ((sent[0] >> 8) & 0x7Fu) % 12u != 0u) return fail(20, "BASS should add the root under Rootless");
+        onShortIn(pack(0x80, 60, 0));
+        r.bassNote = false;
+        setChoice(C_VOICING, static_cast<int>(VoicingStyle::Smooth));
+        sent.clear();
+    }
     // 7-8. Modes.
     act(C_FREE);
     if (r.mode != ChordPlayMode::Free || v.rows.empty() || v.rows[0].name != "Major") return fail(7, "FREE view");

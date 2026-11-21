@@ -69,7 +69,7 @@ inline constexpr const char* const kScaleWords[] = {
     "major", "dorian", "phrygian", "lydian", "mixolydian", "minor", "locrian",
     "harmonic-minor", "melodic-minor", "major-pentatonic", "minor-pentatonic", "chromatic"};
 inline constexpr const char* const kColourWords[] = {"triads", "7ths", "9ths", "lush"};
-inline constexpr const char* const kVoicingWords[] = {"close", "open", "wide", "smooth"};
+inline constexpr const char* const kVoicingWords[] = {"close", "open", "wide", "smooth", "drop2", "rootless"};
 inline constexpr const char* const kRangeWords[] = {"in-key", "spice", "anything"};
 inline constexpr const char* const kLayoutWords[] = {"chromatic", "degrees"};
 inline constexpr const char* const kFamilyWords[] = {
@@ -77,6 +77,8 @@ inline constexpr const char* const kFamilyWords[] = {
 inline constexpr const char* const kPadNames[] = {
     "SMART", "FREE", "KEY", "RESET", "BASS", "LATCH", "STRUM", "PANIC"};
 inline constexpr const char* const kKnobNames[] = {"K1 CHORD", "K2 COLOUR/FAMILY", "K3 VOICING", "K4 SCALE"};
+static_assert(sizeof(kVoicingWords) / sizeof(kVoicingWords[0]) == static_cast<unsigned>(VoicingStyle::Count),
+              "voicing words");
 static_assert(sizeof(kScaleWords) / sizeof(kScaleWords[0]) ==
               static_cast<unsigned>(ScaleMode::Count), "scale words");
 static_assert(sizeof(kFamilyWords) / sizeof(kFamilyWords[0]) ==
@@ -123,7 +125,10 @@ inline bool tryParseColour(const std::string& name, ChordColour& out) {
 }
 inline bool tryParseVoicing(const std::string& name, VoicingStyle& out) {
     unsigned i = 0;
-    if (!findWord(kVoicingWords, name, i)) return false;
+    if (!findWord(kVoicingWords, name, i)) {
+        if (lower(name) != "drop-2") return false;
+        i = static_cast<unsigned>(VoicingStyle::Drop2);
+    }
     out = static_cast<VoicingStyle>(i);
     return true;
 }
@@ -171,6 +176,18 @@ inline void addBass(uint8_t* notes, uint8_t& count) {
     }
     for (unsigned i = count; i > 0; --i) notes[i] = notes[i - 1];
     notes[0] = static_cast<uint8_t>(notes[1] - 12u);
+    ++count;
+}
+
+// Extra bass under a rootless voicing: the chord root just below the lowest note
+// (where the root would sit if it were played), so BASS supplies the missing root.
+inline void addRootBass(uint8_t* notes, uint8_t& count, uint8_t rootPc) {
+    if (!count || count >= 5 || rootPc >= 12) { addBass(notes, count); return; }
+    int b = static_cast<int>(notes[0]) - 1;
+    while (b >= 0 && static_cast<unsigned>(b) % 12u != rootPc) --b;
+    if (b < 0) return;
+    for (unsigned i = count; i > 0; --i) notes[i] = notes[i - 1];
+    notes[0] = static_cast<uint8_t>(b);
     ++count;
 }
 
@@ -296,6 +313,7 @@ struct ChordRouter {
         char name[48] = "";
         unsigned index = 0, count = 0;
         bool missing = false, fallback = false;
+        uint8_t rootlessRoot = 0xFF;     // set when a rootless voicing left the root out
         if (mode == ChordPlayMode::Fixed) {
             const ChordDefinition& c = kChords[static_cast<unsigned>(engine.chordType())];
             for (uint8_t i = 0; i < c.count; ++i) {
@@ -316,6 +334,7 @@ struct ChordRouter {
                     ok = VoicingPlanner::planStyled(sel.chord.root, sel.chord.type, sel.chord.bass,
                                                     style, t, previous, low, high, v);
                     formatChordName(name, sizeof(name), sel.chord.root, sel.chord.type, sel.chord.bass);
+                    if (ok && sel.chord.bass == sel.chord.root) rootlessRoot = sel.chord.root;
                     index = sel.index;
                     count = sel.count;
                     missing = sel.choiceMissing;
@@ -326,6 +345,7 @@ struct ChordRouter {
                 ok = VoicingPlanner::planStyled(root, type, VoicingPlanner::kNoBass, style, t,
                                                 previous, low, high, v);
                 formatChordName(name, sizeof(name), root, type, root);
+                if (ok) rootlessRoot = root;
                 index = shape;
                 count = ChordFamilies::size(family);
             }
@@ -340,7 +360,12 @@ struct ChordRouter {
                 previous = VoicedChord{};
             }
         }
-        if (bassNote) addBass(v.notes, v.count);
+        if (bassNote) {
+            if (style == VoicingStyle::Rootless && rootlessRoot < 12 && v.count && v.notes[0] % 12u != rootlessRoot)
+                addRootBass(v.notes, v.count, rootlessRoot);
+            else
+                addBass(v.notes, v.count);
+        }
         sentCount = v.count;
         for (uint8_t i = 0; i < v.count; ++i) sentNotes[i] = v.notes[i];
         sentKey = key;
