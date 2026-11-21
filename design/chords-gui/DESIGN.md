@@ -70,7 +70,9 @@ switches, the choice is saved as `theme=dark|light`.
 
 ## Icon
 
-No letters: the mode is the shape. SMART = rising dots (the app icon), FREE = stacked dots, OFF = a bar.
+No letters: the mode is the shape. The icon is a stylized chord glyph, noteheads stacked on one stem in a
+display-coloured frame. SMART = a triad on one stem plus a sparkle at top left (the app icon), FREE = the
+same triad without the sparkle, OFF = a single dim note on its stem.
 Hand-drawn grids at 16, 24 and 32 px in `icon/icon-<mode>-<size>.txt`; `tools/chords_gui/gen_icon.js`
 builds the PNGs in `icon/png/`, one .ico per mode in `tools/chords_gui/` (16, 24, 32, 48, 256 px) and
 `include/ChordsGuiIcon.h` (the logo in the title bar). `tools/chords_gui/mpk225-chords.rc` puts them in
