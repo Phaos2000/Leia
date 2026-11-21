@@ -90,7 +90,10 @@ inline bool findWord(const char* const (&table)[N], const std::string& text, uns
     return false;
 }
 
-inline bool tryParseChord(const std::string& name, ChordType& out) {
+// Settings files written before 2026-11-21 have no "chordnames=2" line. In them "maj7#11" meant
+// the shape now called maj9#11 (C E B D F#); the new maj7#11 is C E G B F#.
+inline bool tryParseChord(const std::string& name, ChordType& out, bool oldNames = false) {
+    if (oldNames && name == "maj7#11") { out = ChordType::Major9Sharp11; return true; }
     for (unsigned n = 0; n < static_cast<unsigned>(ChordType::Count); ++n)
         if (name == kChords[n].name) { out = static_cast<ChordType>(n); return true; }
     return false;
@@ -692,6 +695,7 @@ inline std::string saveIni(const ChordRouter& r) {
     auto sw = [](bool b) { return b ? "on" : "off"; };
     std::ostringstream o;
     o << "# MPK225 Live Chords settings. Plain text; edit freely. Lines starting with # are ignored.\n";
+    o << "chordnames=2\n";
     o << "input=" << r.inputPort << "\n";
     o << "output=" << r.outputPort << "\n";
     o << "mode=" << kModeWords[static_cast<unsigned>(r.mode)] << "\n";
@@ -731,8 +735,10 @@ inline std::string saveIni(const ChordRouter& r) {
     return o.str();
 }
 
-inline bool applySetting(ChordRouter& r, const std::string& key, const std::string& value) {
+inline bool applySetting(ChordRouter& r, const std::string& key, const std::string& value,
+                         bool oldNames = false) {
     unsigned n = 0;
+    if (key == "chordnames") return value == "1" || value == "2";
     if (key == "mode") return tryParseMode(value, r.mode);
     if (key == "bypass") return tryParseSwitch(value, r.bypass);
     if (key == "padcontrols") return tryParseSwitch(value, r.padsEnabled);
@@ -743,7 +749,7 @@ inline bool applySetting(ChordRouter& r, const std::string& key, const std::stri
     }
     if (key == "chord") {
         ChordType t;
-        if (!tryParseChord(value, t)) return false;
+        if (!tryParseChord(value, t, oldNames)) return false;
         r.engine.setChordType(t);
         return true;
     }
@@ -774,7 +780,7 @@ inline bool applySetting(ChordRouter& r, const std::string& key, const std::stri
         const auto parts = splitComma(value);
         StoredChordChoice c;
         unsigned offset = 0;
-        if (parts.size() != 2 || !tryParseChord(parts[0], c.type) || !parseUnsigned(parts[1], 11, offset))
+        if (parts.size() != 2 || !tryParseChord(parts[0], c.type, oldNames) || !parseUnsigned(parts[1], 11, offset))
             return false;
         c.custom = true;
         c.rootOffset = static_cast<uint8_t>(offset);
@@ -813,6 +819,18 @@ inline bool applySetting(ChordRouter& r, const std::string& key, const std::stri
 
 // Returns how many lines were not understood (they are skipped).
 inline unsigned loadIni(const std::string& text, ChordRouter& r) {
+    // Chord names follow the file's own "chordnames" line (none = the names used before 2026-11-21).
+    bool oldNames = true;
+    {
+        std::istringstream scan(text);
+        std::string l;
+        while (std::getline(scan, l)) {
+            while (!l.empty() && std::isspace(static_cast<unsigned char>(l.back()))) l.pop_back();
+            size_t a = 0;
+            while (a < l.size() && std::isspace(static_cast<unsigned char>(l[a]))) ++a;
+            if (lower(l.substr(a)) == "chordnames=2") oldNames = false;
+        }
+    }
     std::istringstream in(text);
     std::string line;
     unsigned bad = 0;
@@ -827,7 +845,7 @@ inline unsigned loadIni(const std::string& text, ChordRouter& r) {
         std::string key = lower(line.substr(0, eq)), value = line.substr(eq + 1);
         while (!key.empty() && std::isspace(static_cast<unsigned char>(key.back()))) key.pop_back();
         while (!value.empty() && std::isspace(static_cast<unsigned char>(value[0]))) value.erase(0, 1);
-        if (!applySetting(r, key, value)) ++bad;
+        if (!applySetting(r, key, value, oldNames)) ++bad;
     }
     const unsigned n = ChordFamilies::size(r.family);
     if (n && r.shape >= n) r.shape = n - 1u;

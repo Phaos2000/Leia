@@ -7,7 +7,7 @@ static int failures = 0;
 #define CHECK(x) do { if (!(x)) { ++failures; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #x); } } while (0)
 
 int main() {
-    // Every one of the 49 shapes appears exactly once across the families.
+    // Every one of the 62 shapes appears exactly once across the families.
     unsigned seen[static_cast<unsigned>(ChordType::Count)]{};
     unsigned total = 0;
     for (unsigned f = 0; f < ChordFamilies::kFamilies; ++f) {
@@ -34,7 +34,7 @@ int main() {
           kChords[static_cast<unsigned>(ChordFamilies::shape(ChordFamily::Minor, 2))].count);
 
     // Clamped index and invalid family.
-    CHECK(ChordFamilies::shape(ChordFamily::Major, 200) == ChordType::Major7Flat5);
+    CHECK(ChordFamilies::shape(ChordFamily::Major, 200) == ChordType::Major13);
     CHECK(ChordFamilies::size(ChordFamily::Count) == 0);
     CHECK(ChordFamilies::shape(ChordFamily::Count, 0) == ChordType::Major);
 

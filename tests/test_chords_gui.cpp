@@ -46,6 +46,16 @@ static void testFont() {
     const std::vector<int> cut = fitGlyphs(glyphs("HELLO WORLD"), 40);
     CHECK(glyphsW(cut.size()) <= 40 && cut.back() == '.');
     CHECK(fitText("HELLO WORLD", 40).find("...") != std::string::npos);
+    // Every chord type's name, on the longest root names, fits a 55 px note tile (squeezed if needed),
+    // and fits the list's 74 px name column at normal spacing.
+    for (unsigned t = 0; t < static_cast<unsigned>(ChordType::Count); ++t)
+        for (int root : {1, 3, 6, 8, 10}) {
+            char name[48];
+            formatChordName(name, sizeof(name), static_cast<uint8_t>(root), static_cast<ChordType>(t), static_cast<uint8_t>(root));
+            const size_t n = glyphs(name).size();
+            CHECK(squeezedW(n) <= 55 - 4);
+            CHECK(glyphsW(n) <= 74);
+        }
     // Every glyph stays inside its 5 columns.
     for (int g = 0; g <= kFontLast - kFontFirst; ++g)
         for (int r = 0; r < kFontH; ++r) CHECK((kFont[g][r] & ~0x1Fu) == 0);

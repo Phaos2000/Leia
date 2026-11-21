@@ -112,10 +112,10 @@ int main() {
             CHECK(sel.chord.root == keys[i] && sel.chord.bass == keys[i] && sel.chord.type == want[i]);
             CHECK(!sel.custom && !sel.choiceMissing && sel.count >= 2);
         }
-        // Lush: C6/9 Dm11 Em7 Fmaj7#11 G13 Am11 Bm7b5.
+        // Lush: C6/9 Dm11 Em7 Fmaj9#11 G13 Am11 Bm7b5.
         map.setColour(ChordColour::Lush);
         const ChordType lush[] = {ChordType::MajorSixNine, ChordType::Minor11, ChordType::Minor7,
-                                  ChordType::Major7Sharp11, ChordType::Dominant13, ChordType::Minor11,
+                                  ChordType::Major9Sharp11, ChordType::Dominant13, ChordType::Minor11,
                                   ChordType::HalfDiminished7};
         for (unsigned i = 0; i < 7; ++i) {
             SmartChordMap::Selection sel;

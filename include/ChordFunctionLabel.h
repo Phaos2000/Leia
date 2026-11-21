@@ -26,7 +26,7 @@ enum class Quality { Major, Minor, Diminished, HalfDiminished, Augmented, NoThir
 
 inline Quality qualityOf(ChordType t) {
     const char* n = kChords[static_cast<unsigned>(t)].name;
-    if (!std::strcmp(n, "m7b5") || !std::strcmp(n, "m9b5")) return Quality::HalfDiminished;
+    if (!std::strcmp(n, "m7b5") || !std::strcmp(n, "m9b5") || !std::strcmp(n, "m11b5")) return Quality::HalfDiminished;
     if (!std::strncmp(n, "dim", 3)) return Quality::Diminished;
     if (!std::strcmp(n, "aug")) return Quality::Augmented;
     if (!std::strncmp(n, "sus", 3) || std::strstr(n, "sus") || !std::strcmp(n, "5") ||
@@ -49,6 +49,7 @@ inline std::string suffixOf(ChordType t) {
     if (n == "dimMaj7") return "\xC2\xB0" "maj7";
     if (n == "m7b5") return "\xC3\xB8" "7";         // ø
     if (n == "m9b5") return "\xC3\xB8" "9";
+    if (n == "m11b5") return "\xC3\xB8" "11";
     if (n == "aug") return "+";
     if (n == "quartal") return " quartal";
     if (qualityOf(t) == Quality::Minor) {

@@ -55,17 +55,22 @@ inline constexpr ChordType kSmartRootOrder[] = {
     ChordType::Diminished7, ChordType::MinorMajor7,
     ChordType::Major9, ChordType::Minor9, ChordType::Dominant9, ChordType::MajorAdd9,
     ChordType::MinorAdd9, ChordType::MinorMajor9, ChordType::Minor9Flat5,
-    ChordType::Minor11, ChordType::Major7Sharp11, ChordType::Dominant9Sharp11,
-    ChordType::Dominant13, ChordType::Minor13, ChordType::Minor9Sharp11,
-    ChordType::Dominant7Sharp11,
+    ChordType::MajorAdd11, ChordType::MinorAdd11, ChordType::Minor7Add11,
+    ChordType::Minor11, ChordType::Major7Sharp11, ChordType::Major9Sharp11,
+    ChordType::Dominant9Sharp11, ChordType::Dominant13, ChordType::Major13, ChordType::Minor13,
+    ChordType::Minor9Sharp11, ChordType::Minor11Flat5, ChordType::Dominant7Sharp11,
+    ChordType::Dominant13Sharp11,
     ChordType::Sus2, ChordType::Sus4, ChordType::Dominant7Sus4, ChordType::Dominant9Sus4,
-    ChordType::Sus4Add9, ChordType::Major7Sus2, ChordType::Major7Sus4, ChordType::Quartal,
-    ChordType::Power5,
+    ChordType::Dominant13Sus4, ChordType::Sus4Add9, ChordType::Major7Sus2, ChordType::Major7Sus4,
+    ChordType::Quartal, ChordType::Power5,
     ChordType::Major6, ChordType::Minor6, ChordType::MajorSixNine, ChordType::MinorSixNine,
+    ChordType::MajorSixNineSharp11,
     ChordType::DominantFlat9, ChordType::DominantSharp9, ChordType::Minor7Flat9,
     ChordType::Dominant7Flat5, ChordType::Dominant7Sharp5, ChordType::Major7Flat5,
     ChordType::Major7Sharp5, ChordType::Dominant7Flat13, ChordType::Dominant13Flat9,
     ChordType::Dominant13Sharp9, ChordType::Dominant7Sharp9Flat13, ChordType::DiminishedMajor7,
+    ChordType::Dominant7Flat9Sus4, ChordType::Dominant7Flat9Flat13, ChordType::Dominant7Flat9Sharp11,
+    ChordType::Dominant9Sharp5,
 };
 static_assert(sizeof(kSmartRootOrder) / sizeof(kSmartRootOrder[0]) ==
               static_cast<unsigned>(ChordType::Count), "Root order must list every shape");
@@ -95,7 +100,7 @@ inline constexpr ChordType kColourTypes[] = {
     ChordType::Minor9Flat5, ChordType::DominantFlat9, ChordType::MajorAdd9,
     ChordType::MinorAdd9,
     // Lush (11ths / 13ths / 6-9)
-    ChordType::Major7Sharp11, ChordType::Minor11, ChordType::Dominant13,
+    ChordType::Major9Sharp11, ChordType::Minor11, ChordType::Dominant13,
     ChordType::Dominant9Sharp11, ChordType::Minor13, ChordType::Minor9Sharp11,
     ChordType::MajorSixNine, ChordType::MinorSixNine,
 };

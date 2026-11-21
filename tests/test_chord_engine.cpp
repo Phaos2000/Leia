@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <vector>
 #include <algorithm>
+#include <string>
 
 using namespace mpk225;
 
@@ -90,6 +91,36 @@ static void test_all_chord_definitions() {
     }
 }
 
+static void test_jazz_shapes() {
+    // Exact notes of the 2026-11-21 jazz shapes, and every chord name is unique.
+    struct Want { ChordType t; const char* name; uint8_t n; uint8_t s[5]; };
+    const Want want[] = {
+        {ChordType::Dominant13Sus4, "13sus4", 5, {0,5,10,14,21}},
+        {ChordType::Dominant7Flat9Sus4, "7b9sus4", 5, {0,5,7,10,13}},
+        {ChordType::Dominant7Flat9Flat13, "7b9b13", 5, {0,4,10,13,20}},
+        {ChordType::Dominant7Flat9Sharp11, "7b9#11", 5, {0,4,6,10,13}},
+        {ChordType::Dominant9Sharp5, "9#5", 5, {0,4,8,10,14}},
+        {ChordType::Dominant13Sharp11, "13#11", 5, {0,4,10,18,21}},
+        {ChordType::Major13, "maj13", 5, {0,4,11,14,21}},
+        {ChordType::Minor11Flat5, "m11b5", 5, {0,3,6,10,17}},
+        {ChordType::MajorSixNineSharp11, "6/9#11", 5, {0,4,9,14,18}},
+        {ChordType::Minor7Add11, "m7add11", 5, {0,3,7,10,17}},
+        {ChordType::MajorAdd11, "add11", 4, {0,4,7,17,0}},
+        {ChordType::MinorAdd11, "madd11", 4, {0,3,7,17,0}},
+        {ChordType::Major7Sharp11, "maj7#11", 5, {0,4,7,11,18}},
+        {ChordType::Major9Sharp11, "maj9#11", 5, {0,4,11,14,18}},
+    };
+    for (const Want& w : want) {
+        const auto& d = kChords[static_cast<unsigned>(w.t)];
+        assert(std::string(d.name) == w.name);
+        assert(d.count == w.n);
+        for (unsigned j = 0; j < w.n; ++j) assert(d.semitone[j] == w.s[j]);
+    }
+    for (unsigned a = 0; a < static_cast<unsigned>(ChordType::Count); ++a)
+        for (unsigned b = a + 1; b < static_cast<unsigned>(ChordType::Count); ++b)
+            assert(std::string(kChords[a].name) != kChords[b].name);
+}
+
 static uint32_t seed = 0xF00D1234u;
 static uint32_t rand32() { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return seed; }
 
@@ -168,8 +199,9 @@ int main() {
     test_retrigger_and_zero_velocity();
     test_panic_and_upper_bounds();
     test_all_chord_definitions();
+    test_jazz_shapes();
     test_randomized_note_consistency();
-    std::printf("PASS: 7 suites, 200,000 deterministic stress operations; engine %zu bytes; %u chords\n",
+    std::printf("PASS: 8 suites, 200,000 deterministic stress operations; engine %zu bytes; %u chords\n",
                 sizeof(ChordEngine), static_cast<unsigned>(ChordType::Count));
     return 0;
 }

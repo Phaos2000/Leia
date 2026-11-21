@@ -16,7 +16,7 @@ int main() {
     assert(has(c, 0, ChordType::Major7));
     assert(has(c, 9, ChordType::Minor7));
     assert(has(c, 7, ChordType::Dominant9));
-    assert(has(c, 5, ChordType::Major7Sharp11));
+    assert(has(c, 5, ChordType::Major9Sharp11));
     assert(!has(c, 0, ChordType::Minor7));
     assert(!has(c, 0, ChordType::DominantFlat9));
     assert(!has(c, 1, ChordType::Major7));

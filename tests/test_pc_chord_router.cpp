@@ -224,6 +224,29 @@ int main() {
         CHECK(c.inputPort == "MPK225" && !c.bypass);
     }
 
+    // ---- old settings files: "maj7#11" meant today's maj9#11 until chordnames=2 ----
+    {
+        ChordRouter a = appRouter();
+        CHECK(loadIni("chord=maj7#11\nchoice5=maj7#11,0\n", a) == 0);
+        CHECK(a.engine.chordType() == ChordType::Major9Sharp11);
+        CHECK(a.map.choice(5).custom && a.map.choice(5).type == ChordType::Major9Sharp11);
+        ChordRouter b = appRouter();
+        CHECK(loadIni("# x\nchordnames=2\nchord=maj7#11\nchoice5=maj7#11,0\n", b) == 0);
+        CHECK(b.engine.chordType() == ChordType::Major7Sharp11);
+        CHECK(b.map.choice(5).type == ChordType::Major7Sharp11);
+        const std::string text = saveIni(b);
+        CHECK(text.find("chordnames=2\n") != std::string::npos);
+        ChordRouter c = appRouter();
+        CHECK(loadIni(text, c) == 0 && saveIni(c) == text);
+        CHECK(c.map.choice(5).type == ChordType::Major7Sharp11);
+        ChordRouter d = appRouter();
+        CHECK(loadIni("chordnames=7\n", d) == 1);
+        // Half-diminished 11th: lower case numeral with the o-slash 11 suffix.
+        SmartChordSettings s;
+        const std::string num = describeFunction(s, cand(2, 2, ChordType::Minor11Flat5)).numeral;
+        CHECK(num == "ii\xC3\xB8" "11");
+    }
+
     // ---- port names ----
     {
         const std::vector<std::string> ins = {"MIDIIN2 (MPK225)", "MPK225", "loopMIDI Port"};

@@ -1,5 +1,5 @@
 #pragma once
-// FREE-mode chord library: the 49 ChordEngine shapes grouped into families,
+// FREE-mode chord library: the 62 ChordEngine shapes grouped into families,
 // each family ordered plain -> rich. No allocation, no library calls.
 #include "ChordEngine.h"
 #include <stdint.h>
@@ -24,40 +24,46 @@ static_assert(sizeof(kChordFamilyShortNames) / sizeof(kChordFamilyShortNames[0])
               static_cast<unsigned>(ChordFamily::Count), "Family short name table mismatch");
 
 // Start offset of each family inside kChordFamilyOrder; last entry is the total.
-inline constexpr uint8_t kChordFamilyStart[] = {0, 5, 14, 19, 27, 34, 41, 47, 49};
+inline constexpr uint8_t kChordFamilyStart[] = {0, 7, 17, 23, 34, 43, 51, 60, 62};
 static_assert(sizeof(kChordFamilyStart) == static_cast<unsigned>(ChordFamily::Count) + 1,
               "Family start table mismatch");
 
 inline constexpr ChordType kChordFamilyOrder[] = {
     // Major
-    ChordType::Major, ChordType::Major7, ChordType::Major9, ChordType::Major7Sharp11,
-    ChordType::Major7Flat5,
+    ChordType::Major, ChordType::Major7, ChordType::Major9, ChordType::Major9Sharp11,
+    ChordType::Major7Flat5, ChordType::Major7Sharp11, ChordType::Major13,
     // Minor
     ChordType::Minor, ChordType::Minor7, ChordType::Minor9, ChordType::Minor11,
     ChordType::Minor13, ChordType::MinorMajor7, ChordType::Minor7Flat9,
-    ChordType::MinorMajor9, ChordType::Minor9Sharp11,
+    ChordType::MinorMajor9, ChordType::Minor9Sharp11, ChordType::Minor7Add11,
     // Dominant
     ChordType::Dominant7, ChordType::Dominant9, ChordType::Dominant13,
-    ChordType::Dominant7Sharp11, ChordType::Dominant9Sharp11,
+    ChordType::Dominant7Sharp11, ChordType::Dominant9Sharp11, ChordType::Dominant13Sharp11,
     // Altered dominant
     ChordType::DominantFlat9, ChordType::DominantSharp9, ChordType::Dominant7Flat5,
     ChordType::Dominant7Sharp5, ChordType::Dominant7Flat13, ChordType::Dominant13Flat9,
-    ChordType::Dominant13Sharp9, ChordType::Dominant7Sharp9Flat13,
+    ChordType::Dominant13Sharp9, ChordType::Dominant7Sharp9Flat13, ChordType::Dominant7Flat9Flat13,
+    ChordType::Dominant7Flat9Sharp11, ChordType::Dominant9Sharp5,
     // Sus
     ChordType::Sus2, ChordType::Sus4, ChordType::Dominant7Sus4, ChordType::Dominant9Sus4,
-    ChordType::Sus4Add9, ChordType::Major7Sus2, ChordType::Major7Sus4,
+    ChordType::Sus4Add9, ChordType::Major7Sus2, ChordType::Major7Sus4, ChordType::Dominant13Sus4,
+    ChordType::Dominant7Flat9Sus4,
     // Diminished / augmented
     ChordType::Diminished, ChordType::Augmented, ChordType::HalfDiminished7,
     ChordType::Diminished7, ChordType::Minor9Flat5, ChordType::Major7Sharp5,
-    ChordType::DiminishedMajor7,
+    ChordType::DiminishedMajor7, ChordType::Minor11Flat5,
     // Sixths / add9
     ChordType::Major6, ChordType::Minor6, ChordType::MajorAdd9, ChordType::MinorAdd9,
-    ChordType::MajorSixNine, ChordType::MinorSixNine,
+    ChordType::MajorSixNine, ChordType::MinorSixNine, ChordType::MajorSixNineSharp11,
+    ChordType::MajorAdd11, ChordType::MinorAdd11,
     // Quartal / power
     ChordType::Power5, ChordType::Quartal,
 };
 static_assert(sizeof(kChordFamilyOrder) / sizeof(kChordFamilyOrder[0]) ==
               static_cast<unsigned>(ChordType::Count), "Families must cover all shapes");
+static_assert(kChordFamilyStart[static_cast<unsigned>(ChordFamily::Count)] ==
+                  sizeof(kChordFamilyOrder) / sizeof(kChordFamilyOrder[0]),
+              "Family start table must end at the last shape");
 
 class ChordFamilies {
 public:

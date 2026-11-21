@@ -14,13 +14,17 @@ enum class ChordType : uint8_t {
     Major7, Minor7, Dominant7, HalfDiminished7, Diminished7, MinorMajor7,
     Major9, Minor9, Dominant9, DominantFlat9, DominantSharp9,
     Dominant9Sharp11, Dominant13, Dominant13Flat9, Dominant13Sharp9,
-    Minor11, Minor13, Major7Sharp11,
+    Minor11, Minor13, Major9Sharp11,
     Major6, Minor6, MajorSixNine, MinorSixNine, MajorAdd9, MinorAdd9,
     Dominant7Sus4, Dominant9Sus4, Major7Sus2, Major7Sus4,
     Dominant7Flat5, Dominant7Sharp5, Major7Flat5, Major7Sharp5,
     Minor7Flat9, Minor9Flat5, Dominant7Sharp11, Dominant7Flat13,
     Dominant7Sharp9Flat13, Quartal, Sus4Add9, DiminishedMajor7,
     MinorMajor9, Minor9Sharp11, Power5,
+    // Jazz shapes, appended so older index-based data keeps its meaning.
+    Dominant13Sus4, Dominant7Flat9Sus4, Dominant7Flat9Flat13, Dominant7Flat9Sharp11,
+    Dominant9Sharp5, Dominant13Sharp11, Major13, Minor11Flat5, MajorSixNineSharp11,
+    Minor7Add11, MajorAdd11, MinorAdd11, Major7Sharp11,
     Count
 };
 
@@ -54,7 +58,7 @@ inline constexpr ChordDefinition kChords[] = {
     {"13#9",      5, {0, 4,10,15,21}}, // fifth omitted
     {"m11",       5, {0, 3,10,14,17}}, // fifth omitted
     {"m13",       5, {0, 3,10,14,21}}, // fifth omitted
-    {"maj7#11",   5, {0, 4,11,14,18}}, // fifth omitted
+    {"maj9#11",   5, {0, 4,11,14,18}}, // fifth omitted (was named maj7#11 before 2026-11-21)
     {"6",         4, {0, 4, 7, 9, 0}},
     {"m6",        4, {0, 3, 7, 9, 0}},
     {"6/9",       5, {0, 4, 7, 9,14}},
@@ -80,6 +84,19 @@ inline constexpr ChordDefinition kChords[] = {
     {"mMaj9",     5, {0, 3, 7,11,14}},
     {"m9#11",     5, {0, 3,10,14,18}}, // fifth omitted
     {"5",         3, {0, 7,12, 0, 0}}, // root, fifth and octave
+    {"13sus4",    5, {0, 5,10,14,21}}, // fifth omitted
+    {"7b9sus4",   5, {0, 5, 7,10,13}},
+    {"7b9b13",    5, {0, 4,10,13,20}}, // fifth omitted
+    {"7b9#11",    5, {0, 4, 6,10,13}}, // #11 sits where the fifth was
+    {"9#5",       5, {0, 4, 8,10,14}},
+    {"13#11",     5, {0, 4,10,18,21}}, // fifth and ninth omitted
+    {"maj13",     5, {0, 4,11,14,21}}, // fifth omitted
+    {"m11b5",     5, {0, 3, 6,10,17}}, // ninth omitted
+    {"6/9#11",    5, {0, 4, 9,14,18}}, // fifth omitted
+    {"m7add11",   5, {0, 3, 7,10,17}},
+    {"add11",     4, {0, 4, 7,17, 0}},
+    {"madd11",    4, {0, 3, 7,17, 0}},
+    {"maj7#11",   5, {0, 4, 7,11,18}},
 };
 static_assert(sizeof(kChords) / sizeof(kChords[0]) == static_cast<unsigned>(ChordType::Count),
               "ChordType and voicing table mismatch");

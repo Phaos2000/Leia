@@ -167,6 +167,16 @@ inline void drawCentred(Canvas& c, Rect r, int y, const std::string& s, uint8_t 
     for (size_t i = 0; i < g.size(); ++i) drawGlyph(c, x + static_cast<int>(i) * kFontAdvance, y, g[i], col);
 }
 
+// Like drawCentred, but text one glyph too long for the box is drawn with the letters 1 px closer
+// (tile chord names such as "C#maj9#11" fit a 55 px tile that way). Still too long: cut with "...".
+inline int squeezedW(size_t n) { return n ? static_cast<int>(n) * (kFontAdvance - 1) - 1 : 0; }
+inline void drawCentredSqueezed(Canvas& c, Rect r, int y, const std::string& s, uint8_t col) {
+    const std::vector<int> all = glyphs(s);
+    if (glyphsW(all.size()) <= r.w - 4 || squeezedW(all.size()) > r.w - 4) return drawCentred(c, r, y, s, col);
+    const int x = r.x + (r.w - squeezedW(all.size())) / 2;
+    for (size_t i = 0; i < all.size(); ++i) drawGlyph(c, x + static_cast<int>(i) * (kFontAdvance - 1), y, all[i], col);
+}
+
 inline std::string upper(std::string s) {
     for (char& ch : s)
         if (ch >= 'a' && ch <= 'z') ch = static_cast<char>(ch - 'a' + 'A');
@@ -424,7 +434,7 @@ inline void drawTile(Canvas& c, const Control& k, const View& v) {
     std::string head = t.note;
     if (pc == v.tonicPc) head += " \xE2\x96\xB2";  // up triangle = home note
     drawCentred(c, k.r, k.r.y + 4, head, note);
-    drawCentred(c, k.r, k.r.y + 18, t.chord, chord);
+    drawCentredSqueezed(c, k.r, k.r.y + 18, t.chord, chord);
     drawCentred(c, k.r, k.r.y + 32, t.numeral, numeral);
     const Rect led{k.r.x + k.r.w / 2 - 6, k.r.y + 45, 12, 3};
     if (v.held[pc]) c.fill(led, R_ACCENT);
