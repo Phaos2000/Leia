@@ -41,6 +41,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -669,17 +670,23 @@ void refreshAll() {
 
     Canvas next;
     render(v, next);
-    const bool all = !g.painted || g.drawnLight != v.light;
+    const bool all = !g.painted || g.drawnLight != v.light || next.w != g.canvas.w || next.h != g.canvas.h;
     int x0 = next.w, y0 = next.h, x1 = -1, y1 = -1;
-    if (!all)
-        for (int y = 0; y < next.h; ++y)
-            for (int x = 0; x < next.w; ++x)
-                if (next.at(x, y) != g.canvas.at(x, y)) {
-                    x0 = std::min(x0, x);
-                    x1 = std::max(x1, x);
-                    y0 = std::min(y0, y);
-                    y1 = std::max(y1, y);
-                }
+    if (!all) {  // changed area: whole rows compared with memcmp, columns only within changed rows
+        const size_t w = static_cast<size_t>(next.w);
+        for (int y = 0; y < next.h; ++y) {
+            const uint8_t* a = next.px.data() + static_cast<size_t>(y) * w;
+            const uint8_t* b = g.canvas.px.data() + static_cast<size_t>(y) * w;
+            if (std::memcmp(a, b, w) == 0) continue;
+            y0 = std::min(y0, y);
+            y1 = y;
+            int l = 0, rgt = next.w - 1;
+            while (a[l] == b[l]) ++l;
+            while (a[rgt] == b[rgt]) --rgt;
+            x0 = std::min(x0, l);
+            x1 = std::max(x1, rgt);
+        }
+    }
     g.canvas = std::move(next);
     g.drawnLight = v.light;
     g.painted = true;

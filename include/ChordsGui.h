@@ -62,9 +62,14 @@ struct Canvas {
     uint8_t at(int x, int y) const {
         return (x >= 0 && y >= 0 && x < w && y < h) ? px[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] : 0;
     }
-    void fill(Rect a, uint8_t c) {
-        for (int y = a.y; y < a.y + a.h; ++y)
-            for (int x = a.x; x < a.x + a.w; ++x) set(x, y, c);
+    void fill(Rect a, uint8_t c) {  // clipped once, then whole row runs (render fills a lot)
+        const int x0 = std::max(a.x, 0), x1 = std::min(a.x + a.w, w);
+        const int y0 = std::max(a.y, 0), y1 = std::min(a.y + a.h, h);
+        if (x0 >= x1) return;
+        for (int y = y0; y < y1; ++y) {
+            uint8_t* row = px.data() + static_cast<size_t>(y) * static_cast<size_t>(w);
+            std::fill(row + x0, row + x1, c);
+        }
     }
     void hline(int x, int y, int n, uint8_t c) { fill(Rect{x, y, n, 1}, c); }
     void vline(int x, int y, int n, uint8_t c) { fill(Rect{x, y, 1, n}, c); }
