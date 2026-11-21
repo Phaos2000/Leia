@@ -24,6 +24,10 @@
 | `tests/test_voiced_playback.cpp` | Planned Cmaj7→Fmaj7 retrigger, sixteen ordered MIDI events, final key-up without stuck notes |
 | `tests/test_patch_tool.py` | Source-preserving generated tree; correct 184 KiB linker boundary; new harmony/voicing headers copied; firmware flashing disabled |
 | Clang Cortex-M3 object | `tests/arm_smart.cpp` compiled for `armv7m-none-eabi -mcpu=cortex-m3 -mthumb` |
+| `tests/test_panel_input.cpp` | Encoder = stock v1.02 quadrature at 0x08014038 (one count per cycle, bounce-safe); knobs = stock hysteresis at 0x0800DEAC, 0..127 = value >> 7; button image = stock 50 ms active-low scan, lowest edge first, table 0x0801E2A4 |
+| `tests/test_panel_buttons.cpp` (plain, SMART, SMART+PANEL_BUTTONS) | Lab panel controls: SMART/FREE/off pads, KEY tonic, encoder/K1 chord step and re-play, K2-K4, reset tap/hold, panic; pass-through in every other build |
+| Clang Cortex-M3 object, panel | `tests/arm_panel.cpp` compiled plain and with SMART+PANEL_BUTTONS, `-O2 -Wall -Wextra -ffreestanding -fno-exceptions -fno-rtti`, no warnings (2026-11-21) |
+| Full MSVC suite 2026-11-21 | 51 builds (`/W4 /WX`, plain and SMART variants) all pass at a6fa0f4 |
 
 GCC `-fsanitize=address,undefined` completed successfully on the four new musical tests (suggestions, voicing planner, G7 MIDI and inverted MIDI playback).
 

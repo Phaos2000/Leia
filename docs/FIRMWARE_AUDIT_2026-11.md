@@ -102,32 +102,49 @@ on MPK225), **missing** (no code).
 
 ### 4. Q-Link knobs
 
-- **Status:** MIDI output inherited; MPK225 knob scanning **missing**.
-- **Evidence:** `MpkMidiPipeline.h` turns MPK249 event 251 into a CC and 500/501
-  (relative turns) into CC 70–77 values 65/1. No MPK225 knob ADC or encoder decode exists.
-  The Windows bridge's learnable CHORD knob (`docs/SMART_CHORDS_UX_DESIGN.md`) is host-side
-  only.
-- **Risk if wrong:** knobs dead or sending wrong CCs.
-- **Hardware test:** turn each of the 4 knobs end to end in each knob bank; expect one CC
-  stream per knob, matching what stock firmware sends.
+- **Status:** decoded from v1.02 and modelled (`include/Mpk225KnobReader.h`); **not in the
+  build**; mux slots unproven.
+- **Evidence:** ADC1 scans channels 0-7 by DMA into 0x20002C96. K1-K4 reach ADC channel 6
+  (PA6) through an analogue mux addressed by PE4-PE6 (PE7 low). Task 0x08009000 (every 10
+  ticks) reads one mux slot per pass, so each knob is read every 80 ticks. Task 0x0800DEAC
+  (every 100 ticks) applies the stock hysteresis (threshold 0x40 for knobs) to a 14-bit value;
+  0-127 = held value >> 7. `tests/test_panel_input.cpp` reproduces the step exactly.
+  Stock output confirmed on the user's keyboard: absolute CC 7, 8, 14, 15 on channel 1.
+- **Not known:** which mux slots K1-K4 use (the model assumes 0-3), the SysTick rate (assumed
+  1 ms), and the exact MIDI scaling inside 0x08016CB0 (assumed the same >> 7).
+- **Risk if wrong:** knobs swapped, dead, or stepping at the wrong rate.
+- **Hardware test:** turn each knob end to end on stock firmware with the listen-only capture
+  running; one CC stream per knob, in K1-K4 order, 0 to 127.
 
-### 5. Data encoder (push and turn)
+### 5. Data encoder (turn; no push switch)
 
-- **Status:** **missing.**
-- **Evidence:** no file in `include/` decodes the MPK225 data encoder.
-- **Risk if wrong:** no way to change settings, or select SMART/FREE, on the keyboard.
-- **Hardware test:** turn one detent each way and push; each must produce exactly one step.
+- **Status:** decoded from v1.02 and modelled (`include/Mpk225Encoder.h`); **not in the
+  build**; direction unproven.
+- **Evidence:** task 0x08006D08 (every 5 ticks) reads PD3/PD4 (GPIOD IDR 0x40011408) into
+  0x20000C33; 0x08014038 is a full-cycle quadrature decoder (arm word 0x20000DB8): one count
+  per complete cycle, bounces between neighbouring states cannot double-count. The counter is
+  at 0x20003DE0. The data knob sends no MIDI on stock firmware (confirmed).
+- **Not known:** which physical direction is +1; the GPIO pin-mode setup.
+- **Risk if wrong:** chord stepping runs backwards (harmless, swap the sign).
+- **Hardware test:** one detent each way must give exactly one step; note which way is +1.
 
 ### 6. Panel buttons and button lights
 
-- **Status:** button handling implemented + tested on MPK249 ids (lab flag); MPK225 mapping
-  inherited/unknown; button lights **missing** (chain bits 24–47 identified, not driven).
-- **Evidence:** `EmbeddedSmartChordController::handlePanelButton` (only with
-  `PANEL_BUTTONS=1`) uses upstream MPK249 ids 8, 12–15 for tonic, scale and range;
-  `tests/test_panel_buttons.cpp`.
+- **Status:** scan decoded from v1.02 and modelled (`include/Mpk225PanelButtons.h`); the
+  on-keyboard chord controls (`include/Mpk225PanelControls.h`) are in the lab build
+  `PANEL_BUTTONS=1` only; button lights **missing** (chain bits 24-47 identified, not driven).
+- **Evidence:** task 0x08009408 (every 50 ticks) builds an active-low image at 0x20000C2C:
+  4 bytes (32 buttons) from buffer 0x20000C00, most likely the SPI shift-register chain, plus
+  5 direct inputs PD5-PD7, PC8, PC9. Edge task 0x0800DD98 handles the lowest changed bit per
+  pass; no debounce beyond the 50 ms sampling. Function-to-button table 0x0801E2A4 (54
+  entries) copied. Lab controls: encoder/K1 = chord step, K2 = colour/family, K3 = voicing,
+  K4 = scale, pads 1-8 = SMART, FREE, KEY, RESET, BASS, LATCH, STRUM, PANIC (pads send no
+  notes in that build; BASS/LATCH/STRUM are flags only). Tests: `tests/test_panel_input.cpp`,
+  `tests/test_panel_buttons.cpp`; Cortex-M3 compile `tests/arm_panel.cpp`.
+- **Not known:** the name of each button function; which code writes and latches 0x20000C00.
 - **Risk if wrong:** buttons change the wrong setting, or none.
-- **Hardware test:** press every panel button once; a log on the LCD or MIDI shows exactly one
-  matching action, and its light (if it has one) follows the stock behaviour.
+- **Hardware test:** press every panel button once on stock firmware and note what it does;
+  in the lab build each must produce exactly one matching action.
 
 ### 7. LCD (16 × 2)
 
@@ -227,8 +244,8 @@ on MPK225), **missing** (no code).
    DMA byte order, and adding `Mpk225PadLeds.h` to the patch tool's copy list. Until then,
    the owner's "dark at rest, white on hit" condition is not met on hardware.
 4. **Pad scan, pad velocity and pressure** are MPK249 assumptions.
-5. **Encoder, knobs and panel-button mapping** for MPK225: missing or MPK249-only. This is what
-   blocks choosing SMART/FREE, family and shape on the keyboard.
+5. **Encoder, knobs and panel buttons** decoded and modelled from v1.02, but not in the build;
+   K1-K4 mux slots, encoder direction, button names and the button-chain writer need a hardware check.
 6. **LCD wiring** unproven (music works without it).
 7. **Boot token check value** `00 00 00 76` unexplained; the bootloader may test more than the
    token.
