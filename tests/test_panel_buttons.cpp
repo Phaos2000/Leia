@@ -5,7 +5,7 @@ using namespace mpk225;
 int main() {
     EmbeddedSmartChordController c;
     assert(c.tonic()==0 && c.scale()==ScaleMode::Major);
-    assert(c.filter()==HarmonyFilter::Strict);
+    assert(c.filter()==HarmonyFilter::Borrowed); // in key + spice
     assert(!c.panelDirty());
 #if MPK225_CANDIDATE_PANEL_BUTTONS
     // Reference MPK249 button events (MPK225 hardware layout not verified).
@@ -27,13 +27,13 @@ int main() {
     assert(c.consume({300,0,14,0}));
     assert(c.scale()==ScaleMode::Major);
     for (unsigned i=0;i<3;++i) assert(c.consume({300,0,8,0}));
-    assert(c.filter()==HarmonyFilter::Strict);
-    assert(c.consume({300,0,8,0}));
     assert(c.filter()==HarmonyFilter::Borrowed);
     assert(c.consume({300,0,8,0}));
     assert(c.filter()==HarmonyFilter::Any);
     assert(c.consume({300,0,8,0}));
     assert(c.filter()==HarmonyFilter::Strict);
+    assert(c.consume({300,0,8,0}));
+    assert(c.filter()==HarmonyFilter::Borrowed);
     assert(!c.handlePanelButton({300,0,99,0}));
     assert(!c.handlePanelButton({251,0,13,0}));
     // Change scale while a chord is sounding; key-up still releases its

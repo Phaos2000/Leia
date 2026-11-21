@@ -47,24 +47,41 @@ MPK225-Live-Chords.exe --suggest all --tonic C --scale major --filter strict
 
 The first command lists *every compatible G-rooted chord quality* in C major, ranked by a deterministic heuristic; the second lists all compatible roots and qualities. For comparison try `--filter borrowed` or `--filter any`. The `non-scale` column reports the distinct voiced pitch classes outside the selected scale, not the complete theoretical chord spelling. A score is useful for ordering options, **not proof of musical correctness**.
 
-## Optional live smart-chord mode
+## Live chord modes: SMART (default), FREE and FIXED
 
-The same executable also supports an **opt-in** scale-aware mode with the actual `SmartHarmony` and `VoicingPlanner` code:
+The bridge starts in **SMART** mode. Substitute the real MIDI input/output numbers from `--list`:
 
 ```bat
-MPK225-Live-Chords.exe --input 0 --output 1 --smart --tonic C --scale major
+MPK225-Live-Chords.exe --input 0 --output 1 --tonic C --scale major
+MPK225-Live-Chords.exe --input 0 --output 1 --free --family minor
+MPK225-Live-Chords.exe --input 0 --output 1 --chord maj7
 ```
 
-Substitute the real MIDI input/output indices from `--list`. Default is still fixed-chord mode. With `--smart`, each played key is treated as a proposed **root** and the program selects a compatible chord quality from the library, then plans MIDI pitches near the pressed key with approximate minimal voice movement from the previous selected voicing. The console reports each choice. Scale choices include `major`, `minor`, `dorian`, `phrygian`, `lydian`, `mixolydian`, `locrian`, `harmonic-minor`, `melodic-minor`, `major-pentatonic`, `minor-pentatonic`, and `chromatic`. Tonic examples: `C`, `F#`, `Bb`.
+- **SMART**: every key plays a chord that fits the chosen key and scale. A scale key plays its normal scale chord (in C major, E plays Em7). A key outside the scale plays a "spice" chord with that key as the lowest note (C# plays A7/C#), not a bare single note. Knob K1 steps through the other chords offered for the last key you touched; the choice is remembered for that scale degree. Scales: `major`, `minor`, `dorian`, `phrygian`, `lydian`, `mixolydian`, `locrian`, `harmonic-minor`, `melodic-minor`, `major-pentatonic`, `minor-pentatonic`, `chromatic`. Tonic examples: `C`, `F#`, `Bb`.
+- **FREE**: every key plays the same chord shape from one family (Major, Minor, Dominant, Altered dominant, Sus, Diminished/augmented, Sixths/add9, Quartal/power). K1 picks the shape, K2 the family. `--snap` first moves off-scale keys to the nearest scale note.
+- **FIXED**: the original single chord type chosen with `--chord`.
 
-Filters: `--filter strict` (default, all voiced notes in the scale), `--filter borrowed` (root in scale, up to two notes outside) or `--filter any` (all defined chords). An out-of-scale pressed root in strict mode plays a **single unchanged note**, never silence. The previous voicing is remembered even after releasing the previous key, so the next chord can minimize voice movement. In contrast, the individual MIDI notes currently held are tracked separately to guarantee correct note-offs.
+Pads (default: notes 36-43 on MIDI channel 10, the stock pad bank): 1 SMART, 2 FREE, 3 KEY (hold it and press a key to set the tonic), 4 RESET (tap: the last key goes back to its default chord; hold 1 second: all keys), 5 BASS (adds the lowest note an octave lower), 6 LATCH (chords keep sounding after release until the next chord), 7 STRUM (notes start a few milliseconds apart, closer together when played harder), 8 PANIC (all notes off). Pad notes are never turned into chords.
 
-This mode is **a transparent rule-based heuristic**, not complete harmonic intelligence: it does not infer a song's harmonic function or distinguish common jazz substitutions contextually. Test it as an audible proof of key/scale recognition and actual MIDI voicings.
+Knobs: K1 chord choice, K2 colour (SMART: triads, 7ths, 9ths, lush) or family (FREE), K3 voicing (close, open, wide, smooth), K4 scale. **Knobs do nothing until the bridge knows their CC numbers**, because the stock MPK225 preset numbers have not been confirmed. Easiest:
+
+```bat
+MPK225-Live-Chords.exe --input 0 --learn
+```
+
+It asks you to hit each pad and turn each knob (Enter skips one), then saves them. Or give them directly: `--knob-cc 21,22,23,24 --knob-channel 1`, `--pad-notes 36,37,38,39,40,41,42,43 --pad-channel 10`, or `--no-pads`.
+
+Other settings: `--colour 7ths`, `--voicing smooth`, `--range in-key|spice|anything` (`--filter strict|borrowed|any` means the same), `--layout degrees` (white keys always play scale degrees 1-7 of the chosen key, whatever the tonic). To see what SMART offers for one key with no keyboard connected: `MPK225-Live-Chords.exe --candidates E --tonic C --scale major`.
+
+Settings, learned pads/knobs and per-key chord choices are saved to `mpk225-chords.ini` beside the exe when the bridge stops and loaded next time (`--ini PATH` for another file, `--no-ini` to ignore it). It is plain text and can be edited. A status line at the bottom of the console shows mode, key, scale and the current chord, for example `SMART  C Major  7ths  In key + spice  Smooth   E: Em7 (2/21)`.
+
+**Musical honesty:** SMART choices are **rule-based**: scale fit plus a hand-made table of borrowed chords, secondary dominants and passing chords. The bridge does not look at what you played before and does not understand the song; it offers chords that fit the scale and lets you choose. The previous voicing is used only to keep voice movement small.
 
 ## Limitations / acceptance checklist
 
 - Source: `tools/mpk225_live_chords_win.cpp`; same `ChordEngine.h` as embedded prototype, but Windows handles MIDI transport.
-- In fixed mode the chord type is selected at launch (`--chord maj7`, `--chord m9`, `--chord 7#9`, etc.). `--chord invalid` lists available names. Smart mode is experimental and the final hardware LCD recommendation/control UI remains unfinished.
+- `--chord maj7` (or `m9`, `7#9`, ...) gives the original one-fixed-chord mode; `--chord invalid` lists the names. SMART is the default when no `--chord` is given. The keyboard-LCD view exists only as tested text formatting; nothing is drawn on the real MPK225 screen.
+- Pad notes 36-43 on channel 10 and the knob CC numbers have **not yet been confirmed on the real keyboard**. Run `--monitor` or `--learn` first.
 - The executable's no-device `--selftest` runs in CI. Actual MPK225/DAW latency, MIDI routing, pads, Note Off and Ctrl+C shutdown must be confirmed by the owner.
 - The tool will send **only channel-voice short MIDI messages** to the explicitly chosen output, never firmware commands.
 - If a DAW has opened the keyboard's WinMM input exclusively, close that input before starting the bridge.

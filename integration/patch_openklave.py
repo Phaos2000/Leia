@@ -477,7 +477,8 @@ def main() -> int:
                  'SmartHarmony.h', 'VoicingPlanner.h', 'KeybedReferenceDecoder.h',
                  'Mpk225FactoryKeybedDecoder.h', 'KeybedContactVelocity.h',
                  'EmbeddedSmartChordController.h', 'Stm32UsbTxGate.h',
-                 'SmartChordDisplay.h', 'Mpk225UsbDescriptors.h',
+                 'SmartChordDisplay.h', 'SmartChordMap.h', 'ChordFamilies.h',
+                 'Mpk225UsbDescriptors.h',
                  'Mpk225HidKeyboard.h', 'Mpk225UsbControl.h',
                  'Mpk225UsbDeviceState.h', 'Mpk225HostMidiQueue.h', 'Mpk225UsbHardware.h',
                  'Mpk225DinMidiTx.h', 'Mpk225DinMidiRx.h'):

@@ -4,6 +4,7 @@
 // Works on OpenKlave's *candidate* normalized LegacyEvent scheme;
 // native MPK225 switch/LCD controls and hardware USB are not yet validated.
 #include "SmartHarmony.h"
+#include "SmartChordMap.h"
 #include "VoicingPlanner.h"
 #include "MpkMidiPipeline.h"
 #include <stdint.h>
@@ -39,7 +40,6 @@ public:
     void resetForUsbBus() {
         pipeline_.resetForUsbBus();
         previous_ = VoicedChord{};
-        harmony_.hasPrevious = false;
         fallbacks_ = 0;
     }
 
@@ -57,7 +57,7 @@ public:
     // physical MPK225 wiring. Only present in an explicitly requested lab
     // build (PANEL_BUTTONS=1; SMART_ON_BOOT=1).
     // SELECT L/R = tonic -/+ ; SELECT U/D = mode next/previous ;
-    // knob push = strict/borrowed/any filter cycle.
+    // knob push = range cycle: in key + spice -> anything -> in key.
     bool handlePanelButton(LegacyEvent event) {
 #if MPK225_CANDIDATE_PANEL_BUTTONS
         const unsigned id=event.note;
@@ -65,20 +65,19 @@ public:
         if (id!=12 && id!=13 && id!=14 && id!=15 && id!=8)
             return false;
         if (event.type==301) return true; // consume release, never change twice
+        const SmartChordSettings& s=map_.settings();
+        const unsigned scales=static_cast<unsigned>(ScaleMode::Count);
         switch (id) {
-            case 12: harmony_.tonic=static_cast<uint8_t>((harmony_.tonic+11u)%12u);break;
-            case 13: harmony_.tonic=static_cast<uint8_t>((harmony_.tonic+1u)%12u);break;
-            case 14: harmony_.scale=static_cast<ScaleMode>(
-                (static_cast<unsigned>(harmony_.scale)+1u) %
-                static_cast<unsigned>(ScaleMode::Count));break;
-            case 15: harmony_.scale=static_cast<ScaleMode>(
-                (static_cast<unsigned>(harmony_.scale)+
-                 static_cast<unsigned>(ScaleMode::Count)-1u) %
-                static_cast<unsigned>(ScaleMode::Count));break;
-            case 8: harmony_.filter=static_cast<HarmonyFilter>(
-                (static_cast<unsigned>(harmony_.filter)+1u)%3u);break;
+            case 12: (void)map_.setTonic(static_cast<uint8_t>((s.tonic+11u)%12u));break;
+            case 13: (void)map_.setTonic(static_cast<uint8_t>((s.tonic+1u)%12u));break;
+            case 14: (void)map_.setScale(static_cast<ScaleMode>(
+                (static_cast<unsigned>(s.scale)+1u)%scales));break;
+            case 15: (void)map_.setScale(static_cast<ScaleMode>(
+                (static_cast<unsigned>(s.scale)+scales-1u)%scales));break;
+            case 8: (void)map_.setRange(static_cast<ChordRange>(
+                (static_cast<unsigned>(s.range)+1u)%
+                static_cast<unsigned>(ChordRange::Count)));break;
         }
-        harmony_.hasPrevious=false;
         previous_=VoicedChord{};
         panelDirty_=true;
         return true;
@@ -87,9 +86,30 @@ public:
         return false;
 #endif
     }
-    uint8_t tonic() const { return harmony_.tonic; }
-    ScaleMode scale() const { return harmony_.scale; }
-    HarmonyFilter filter() const { return harmony_.filter; }
+    uint8_t tonic() const { return map_.settings().tonic; }
+    ScaleMode scale() const { return map_.settings().scale; }
+    // Old three-way filter name for the display: Strict = in key only,
+    // Borrowed = in key + spice (default), Any = anything.
+    HarmonyFilter filter() const {
+        return static_cast<HarmonyFilter>(static_cast<unsigned>(map_.settings().range));
+    }
+    ChordColour colour() const { return map_.settings().colour; }
+    VoicingStyle voicingStyle() const { return style_; }
+    bool setTonic(uint8_t tonic) { return map_.setTonic(tonic); }
+    unsigned setScale(ScaleMode scale) { return map_.setScale(scale); }
+    unsigned setFilter(HarmonyFilter filter) {
+        if (static_cast<unsigned>(filter) > static_cast<unsigned>(HarmonyFilter::Any)) return 0;
+        return map_.setRange(static_cast<ChordRange>(static_cast<unsigned>(filter)));
+    }
+    bool setColour(ChordColour colour) { return map_.setColour(colour); }
+    bool setVoicingStyle(VoicingStyle style) {
+        if (static_cast<unsigned>(style) >= static_cast<unsigned>(VoicingStyle::Count)) return false;
+        style_ = style;
+        return true;
+    }
+    // The same per-key chord map the Windows bridge uses (choices, steps, lists).
+    SmartChordMap& chordMap() { return map_; }
+    const SmartChordMap& chordMap() const { return map_; }
     bool panelDirty() const { return panelDirty_; }
     void clearPanelDirty() { panelDirty_=false; }
 
@@ -112,36 +132,21 @@ public:
         const uint8_t key = static_cast<uint8_t>(e.note);
         const uint8_t velocity =
             static_cast<uint8_t>(e.value > 127 ? 127 : e.value);
-        const uint8_t root = static_cast<uint8_t>(key % 12u);
-
-        // Select an in-key quality whose root is the pressed note.
-        // This is a rule-based heuristic, not inferred musical function.
-        bool found = false;
-        int bestScore = -32768;
-        ChordType bestType = ChordType::Major;
-        for (unsigned q = 0; q < static_cast<unsigned>(ChordType::Count); ++q) {
-            HarmonySuggestion s{};
-            const ChordType type = static_cast<ChordType>(q);
-            if (!SmartHarmony::evaluate(harmony_, root, type, s))
-                continue;
-            const int score = static_cast<int>(s.score) +
-                              3 * kChords[q].count;
-            if (!found || score > bestScore) {
-                found = true;
-                bestScore = score;
-                bestType = type;
-            }
-        }
-
+        // SMART map: every key owns a chord whose bass is that key (scale
+        // keys: diatonic default; off-scale keys: rule-based "spice").
+        // Rule-based scale fit + curated table, not inferred musical function.
+        SmartChordMap::Selection sel;
+        bool found = map_.select(static_cast<uint8_t>(key % 12u), sel);
         VoicedChord voiced{};
         if (found) {
             const uint8_t low = key > 12 ? static_cast<uint8_t>(key - 12u) : 0;
             const uint8_t high = key < 99 ? static_cast<uint8_t>(key + 28u) : 127;
-            found = VoicingPlanner::plan(root, bestType, previous_,
-                                         low, high, voiced);
+            found = VoicingPlanner::planStyled(sel.chord.root, sel.chord.type, sel.chord.bass,
+                                               style_, key, previous_, low, high, voiced);
         }
         if (!found) {
-            // Never swallow an out-of-key press: play the original note.
+            // Never swallow a press (e.g. no room at the top of the MIDI
+            // range): play the original note.
             voiced.count = 1;
             voiced.notes[0] = key;
         }
@@ -152,22 +157,15 @@ public:
                                          voiced.notes, voiced.count))
             return false;
         if (!found) ++fallbacks_;
-        previous_ = voiced;
-        // Keep root and chord quality for pitch-class candidate ranking;
-        // the exact MIDI voice movement is taken from previous_.
-        if (found) {
-            harmony_.previousRoot = root;
-            harmony_.previousType = bestType;
-            harmony_.hasPrevious = true;
-        } else {
-            harmony_.hasPrevious = false;
-        }
+        // Smooth voicing follows the last chord actually played.
+        previous_ = found ? voiced : VoicedChord{};
         return true;
     }
 
 private:
     MpkMidiPipeline pipeline_{};
-    HarmonyContext harmony_{}; // experimental default: strict C major
+    SmartChordMap map_{};      // default: C major, 7ths, in key + spice
+    VoicingStyle style_ = VoicingStyle::Smooth;
     VoicedChord previous_{};
     unsigned fallbacks_ = 0;
     bool panelDirty_ = false;
