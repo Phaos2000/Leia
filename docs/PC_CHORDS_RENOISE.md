@@ -1,0 +1,88 @@
+# MPK225 chords on the PC, for Renoise
+
+This is the recommended way to play SMART and FREE chords from the MPK225. The keyboard keeps its stock Akai firmware. A small Windows program, **MPK225 Chords** (`MPK225-Chords.exe`), reads the keyboard, turns keys into chords and sends the result to a virtual MIDI port. Renoise listens to that port instead of the keyboard. No plugin and no firmware change are needed. Work on replacement firmware is paused.
+
+![MPK225 Chords window](images/mpk225-chords-app.png)
+
+## How it fits together
+
+```
+MPK225 (USB)  ->  MPK225 Chords  ->  loopMIDI Port  ->  Renoise
+               reads only           virtual cable       In Device A
+```
+
+- The program only **reads** the MPK225. It never opens an output whose name contains "MPK225" and never sends MIDI or SysEx to the keyboard.
+- A Windows (WinMM) MIDI input can be opened by **one program at a time**. If Renoise also has the MPK225 selected, whichever program opens it second gets "already allocated" (`MMSYSERR_ALLOCATED` in the `midiInOpen` documentation, [Microsoft](https://learn.microsoft.com/en-us/windows/win32/api/mmeapi/nf-mmeapi-midiinopen)). That is why Renoise must use the virtual port and not the keyboard. The status line in the app says so in red when this happens.
+
+## The virtual port: loopMIDI
+
+Chosen: **loopMIDI** by Tobias Erichsen ([product page](https://www.tobias-erichsen.de/software/loopmidi.html), [Windows 10 notes](https://www.tobias-erichsen.de/category/loopmidi)). It is free, creates any number of named loopback ports, and is already installed and running on this PC with the default port name `loopMIDI Port`.
+
+Considered and not chosen: **LoopBe1** from nerds.de ([product page](https://www.nerds.de/en/loopbe1.html)). It gives a single fixed port and is free for private use only; its feedback detection can mute the port. loopMIDI's named ports are easier to recognise.
+
+Both are virtual MIDI drivers; nothing new needs installing here because loopMIDI is already present.
+
+## Setup, once
+
+1. Start loopMIDI and keep the port `loopMIDI Port` (loopMIDI can start with Windows from its tray menu).
+2. Copy `MPK225-Chords.exe` anywhere (it is built into `D:\000 software projects\MPK225 OpenKlave\local-test\`). Run it. Click **Make desktop shortcut** if you want one icon to start it. To start it with Windows, put a shortcut in the Startup folder (Win+R, `shell:startup`) and add `--tray` to the shortcut's target so it starts hidden.
+3. In Renoise: **Edit > Preferences > MIDI**, group **MIDI Master Keyboard/Mapping**: set **In Device A** to `loopMIDI Port` and set any slot that names the MPK225 to none ([Renoise manual, Preferences](https://tutorials.renoise.com/wiki/Preferences)). If you use the MPK225 as MIDI clock source under **MIDI Clock Slave > In-Device**, choose `loopMIDI Port` there too: clock and transport pass through.
+4. The app's status line turns green: `Running: MPK225 -> chords -> loopMIDI Port`.
+
+## Everyday use
+
+- **OFF / SMART / FREE** at the top, or right-click the tray icon. The tray icon shows the mode: blue S, orange F, grey -.
+- **Key** and **Scale** are in the window and in the tray menu.
+- Minimise or **Hide to tray** keeps chords running. Left-click the tray icon to show or hide the window. Closing the window (X) quits and saves.
+- Settings are saved automatically to `mpk225-chords-app.ini` next to the exe. `--ini PATH` uses another file.
+- Unplug and replug: the app notices, closes the lost port, and reconnects by name when the keyboard comes back. Same for the loopMIDI port. Notes that were sounding are released.
+- Only one copy runs; starting it again shows the open window.
+
+### SMART
+
+Each key plays one chord that belongs to the key and scale. The 12 tiles show what every note plays now, with its Roman numeral (Imaj7, vi7, V7/V ...). Grey tiles are notes outside the scale; the orange edge marks the home note; `*` marks a chord you chose yourself.
+
+Click a tile, or just play a key, and the list below shows every chord that note can play, grouped:
+
+- **Main**: chords built on that note.
+- **Bass**: other chords that keep that note in the bass.
+- **Spice**: borrowed, leading and passing chords (V7/x, subV7/x, bVII ...), each with a short note on what it does.
+- **Other**: outside the key (only with Range "Anything").
+
+Click a row to make it that note's chord. **Reset this note** and **Reset all notes** go back to the defaults. Colour (triads to lush) and Range change what the lists offer; Voicing changes how the notes are spread.
+
+### FREE
+
+Every key plays the same chord shape built on its own note: pick a family (Major, Minor, Dominant, Altered, Sus, Dim/Aug, 6ths/add9, Quartal/power) and a shape from the list. **Snap to scale** moves out-of-scale keys to the nearest scale note first.
+
+## What passes through unchanged
+
+Everything except the keys that make chords:
+
+- Pads: notes 36-43 on channel 10 and their channel pressure.
+- Knobs K1-K4: CC 7, 8, 14, 15 on channel 1.
+- Pitch bend, mod wheel, sustain pedal, all other CCs, program changes.
+- MIDI clock, start, stop, continue, and transport messages.
+- SysEx, as whole messages (the app; the older command-line tool `MPK225-Live-Chords.exe` does not forward SysEx).
+
+## Controls the app can take, only if you ask
+
+Off by default, so Renoise gets every control:
+
+- **Pads 1-8 control chords**: when ticked, pads become SMART, FREE, KEY, RESET, BASS, LATCH, STRUM and PANIC buttons and no longer reach Renoise.
+- **Chord knob**: choose one of K1-K4 to step the last-played note's chord through its list. That knob then no longer reaches Renoise. K4 (CC 15) is the suggested one.
+
+## Troubleshooting
+
+| Status line shows | Do this |
+|---|---|
+| `MPK225 ... not found: plug the keyboard in` | Plug the keyboard in; the app reconnects by itself. |
+| `MPK225 ... is in use by another program` | In Renoise Preferences > MIDI, remove the MPK225 from In Device A-D (and Clock In-Device). Close other MIDI programs. |
+| `loopMIDI Port not found: start loopMIDI` | Start loopMIDI and make sure the port is named `loopMIDI Port`, or pick your port in **Send to**. |
+| Notes stuck | Click **Panic** (or the tray menu Panic). |
+
+## Testing
+
+`MPK225-Chords.exe --selftest` runs without touching any MIDI device: pass-through, SMART chord, SysEx forwarding, the window (tiles, list, choosing a chord, reset, FREE, OFF), the chord knob option, tray text and the settings file. It prints `PASS` and exits 0. `--snapshot FILE.png` with `--selftest` also saves a picture of the window. CI builds the app and runs the self-test (job `windows-live-bridge`).
+
+Source: `tools\mpk225_chords_app_win.cpp`, shared logic in `include\PcChordRouter.h` and `include\ChordFunctionLabel.h`, tests in `tests\test_pc_chord_router.cpp`.

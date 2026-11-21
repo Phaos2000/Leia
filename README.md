@@ -4,6 +4,8 @@
 
 **Safety: offline-built, NOT installable MPK225 firmware. DO NOT FLASH.** The C++ musical engine and guarded OpenKlave-derived Cortex-M3 ELF builds pass CI, but real MPK225 USB/keybed timing, velocity, bootloader backup and recovery remain unverified.
 
+**Recommended route: PC chords.** Play SMART and FREE chords today with the stock Akai firmware: run `MPK225-Chords.exe` (tray app), which reads the MPK225 and sends chords to loopMIDI, and set Renoise to listen to the loopMIDI port. See [docs/PC_CHORDS_RENOISE.md](docs/PC_CHORDS_RENOISE.md). Firmware work is paused.
+
 ## Working host-side modules (v0.3 milestone)
 
 - `include/ChordEngine.h`: **49 chord voicings** (triads, 6/9, 7ths, extended, altered, suspended, quartal and power chords), tracked notes and shared-note-safe releases, 1,025-byte engine.

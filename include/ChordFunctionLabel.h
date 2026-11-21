@@ -1,0 +1,181 @@
+#pragma once
+// Plain-word function labels for SMART chord candidates (host-side display only).
+//
+// Numeral: Roman numeral of the chord root measured from the tonic against the
+// MAJOR scale (so minor keys read i, bIII, bVI, bVII), lower case when the chord
+// has a minor third, with a short suffix from the chord type (7, maj7, 9, sus4...).
+// Purpose: what the chord usually does in the key, in a few everyday words.
+// Our own wording and rules; nothing here is taken from another product.
+#include "ChordEngine.h"
+#include "SmartChordDisplay.h"
+#include "SmartChordMap.h"
+#include <cstring>
+#include <string>
+
+namespace mpk225 {
+
+struct ChordFunctionText {
+    std::string numeral;  // e.g. "V7/vi", "IV, 3rd in bass", "bVII (borrowed)"
+    std::string purpose;  // e.g. "points to vi", "lead-in to V"
+    std::string group;    // "Main", "Bass", "Spice", "Other"
+};
+
+namespace function_detail {
+
+enum class Quality { Major, Minor, Diminished, HalfDiminished, Augmented, NoThird };
+
+inline Quality qualityOf(ChordType t) {
+    const char* n = kChords[static_cast<unsigned>(t)].name;
+    if (!std::strcmp(n, "m7b5") || !std::strcmp(n, "m9b5")) return Quality::HalfDiminished;
+    if (!std::strncmp(n, "dim", 3)) return Quality::Diminished;
+    if (!std::strcmp(n, "aug")) return Quality::Augmented;
+    if (!std::strncmp(n, "sus", 3) || std::strstr(n, "sus") || !std::strcmp(n, "5") ||
+        !std::strcmp(n, "quartal"))
+        return Quality::NoThird;
+    if (n[0] == 'm' && std::strncmp(n, "maj", 3) != 0) return Quality::Minor;
+    return Quality::Major;
+}
+
+inline bool lowerCase(Quality q) {
+    return q == Quality::Minor || q == Quality::Diminished || q == Quality::HalfDiminished;
+}
+
+// Suffix written after the numeral: "", "7", "maj7", "°7", "ø7", "+", "sus4"...
+inline std::string suffixOf(ChordType t) {
+    const std::string n = kChords[static_cast<unsigned>(t)].name;
+    if (n == "maj" || n == "min") return "";
+    if (n == "dim") return "\xC2\xB0";              // °
+    if (n == "dim7") return "\xC2\xB0" "7";
+    if (n == "dimMaj7") return "\xC2\xB0" "maj7";
+    if (n == "m7b5") return "\xC3\xB8" "7";         // ø
+    if (n == "m9b5") return "\xC3\xB8" "9";
+    if (n == "aug") return "+";
+    if (n == "quartal") return " quartal";
+    if (qualityOf(t) == Quality::Minor) {
+        std::string s = n.substr(1);                  // m7 -> 7, mMaj7 -> Maj7
+        if (s.compare(0, 3, "Maj") == 0) s = "(maj" + s.substr(3) + ")";
+        return s;
+    }
+    return n;
+}
+
+inline const char* romanOf(unsigned interval) {
+    static const char* const kRoman[12] = {"I", "bII", "II", "bIII", "III", "IV",
+                                           "#IV", "V", "bVI", "VI", "bVII", "VII"};
+    return kRoman[interval % 12u];
+}
+
+inline std::string numeralText(unsigned interval, bool lower) {
+    std::string s = romanOf(interval);
+    if (lower)
+        for (char& c : s)
+            if (c == 'I' || c == 'V') c = static_cast<char>(c + ('a' - 'A'));
+    return s;
+}
+
+// Numeral of the in-key chord on a pitch class (quality from the scale's own triad).
+inline std::string targetNumeral(const SmartChordSettings& s, uint8_t pc) {
+    const unsigned interval = (pc + 12u - s.tonic % 12u) % 12u;
+    ChordType t = ChordType::Major;
+    Quality q = Quality::Major;
+    if (SmartChordMap::diatonicType(SmartChordMap::scaleMask(s), pc, ChordColour::Triads, t))
+        q = qualityOf(t);
+    std::string out = numeralText(interval, lowerCase(q));
+    if (q == Quality::Diminished) out += "\xC2\xB0";
+    return out;
+}
+
+inline std::string chordNumeral(const SmartChordSettings& s, uint8_t root, ChordType t) {
+    const unsigned interval = (root + 12u - s.tonic % 12u) % 12u;
+    return numeralText(interval, lowerCase(qualityOf(t))) + suffixOf(t);
+}
+
+inline const char* purposeOf(unsigned interval, Quality q) {
+    switch (interval % 12u) {
+        case 0: return "home";
+        case 1: return "dark lead-in to V";
+        case 2: return "lead-in to V";
+        case 3: return "relative, soft home";
+        case 4: return "soft stand-in for home";
+        case 5: return "lead-in to V";
+        case 6: return q == Quality::Major ? "bright, floating" : "lead-in to V";
+        case 7: return "tension, leads home";
+        case 8: return "lead-in to V";
+        case 9: return "soft stand-in for home";
+        case 10: return "modal way home";
+        default: return q == Quality::Major ? "bright, unsettled" : "tension, leads home";
+    }
+}
+
+inline std::string bassText(uint8_t root, uint8_t bass, ChordType t) {
+    const unsigned iv = (bass + 12u - root) % 12u;
+    const Quality q = qualityOf(t);
+    if (iv == 3 || iv == 4) return ", 3rd in bass";
+    if (iv == 7 || (iv == 6 && (q == Quality::Diminished || q == Quality::HalfDiminished)) ||
+        (iv == 8 && q == Quality::Augmented))
+        return ", 5th in bass";
+    if (iv == 10 || iv == 11 || (iv == 9 && t == ChordType::Diminished7)) return ", 7th in bass";
+    return std::string(", bass ") + kTonicNames[bass % 12u];
+}
+
+}  // namespace function_detail
+
+inline const char* candidateGroupName(CandidateKind k) {
+    switch (k) {
+        case CandidateKind::Root: return "Main";
+        case CandidateKind::Slash: return "Bass";
+        case CandidateKind::Spice: return "Spice";
+        default: return "Other";
+    }
+}
+
+inline ChordFunctionText describeFunction(const SmartChordSettings& s, const ChordCandidate& c) {
+    using namespace function_detail;
+    ChordFunctionText out;
+    out.group = candidateGroupName(c.kind);
+    const unsigned interval = (c.root + 12u - s.tonic % 12u) % 12u;
+    const Quality q = qualityOf(c.type);
+    const std::string slash = c.bass != c.root ? bassText(c.root, c.bass, c.type) : std::string();
+    if (c.kind == CandidateKind::Spice) {
+        switch (c.tag) {
+            case SpiceTag::Secondary: {
+                const uint8_t target = static_cast<uint8_t>((c.root + 5u) % 12u);
+                const std::string x = targetNumeral(s, target);
+                out.numeral = "V" + suffixOf(c.type) + "/" + x + slash;
+                out.purpose = "points to " + x;
+                return out;
+            }
+            case SpiceTag::TritoneSub: {
+                const uint8_t target = static_cast<uint8_t>((c.root + 11u) % 12u);
+                const std::string x = targetNumeral(s, target);
+                out.numeral = "subV" + suffixOf(c.type) + "/" + x + slash;
+                out.purpose = "smooth slide to " + x;
+                return out;
+            }
+            case SpiceTag::Neapolitan:
+                out.numeral = chordNumeral(s, c.root, c.type) + slash;
+                out.purpose = "dark lead-in to V";
+                return out;
+            case SpiceTag::Passing: {
+                const uint8_t target = static_cast<uint8_t>((c.root + 1u) % 12u);
+                const std::string x = targetNumeral(s, target);
+                out.numeral = suffixOf(c.type) + " to " + x + slash;
+                out.purpose = "passing step to " + x;
+                return out;
+            }
+            case SpiceTag::Borrowed:
+                out.numeral = chordNumeral(s, c.root, c.type) + slash;
+                out.purpose = "borrowed colour (from the parallel key)";
+                return out;
+            default:
+                out.numeral = chordNumeral(s, c.root, c.type) + slash;
+                out.purpose = "outside colour";
+                return out;
+        }
+    }
+    out.numeral = chordNumeral(s, c.root, c.type) + slash;
+    out.purpose = c.kind == CandidateKind::Other ? "outside the key" : purposeOf(interval, q);
+    return out;
+}
+
+}  // namespace mpk225

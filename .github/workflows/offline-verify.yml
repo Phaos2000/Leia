@@ -181,9 +181,16 @@ jobs:
           MPK225-Live-Chords.exe --selftest
           MPK225-Live-Chords.exe --suggest G --tonic C --scale major --filter strict
           MPK225-Live-Chords.exe --suggest all --tonic C --scale major --filter strict
+          cl /nologo /std:c++17 /EHsc /O2 /W4 /WX /MT /Iinclude toolsmpk225_chords_app_win.cpp /Fe:MPK225-Chords.exe /link /SUBSYSTEM:WINDOWS
+          if errorlevel 1 exit /b 1
+          MPK225-Chords.exe --selftest > app-selftest.txt
+          if errorlevel 1 (type app-selftest.txt & exit /b 1)
+          type app-selftest.txt
       - name: Publish host-side executable for stock-firmware testing
         uses: actions/upload-artifact@v4
         with:
           name: MPK225-Live-Chords-Win64-NOT-FIRMWARE
-          path: MPK225-Live-Chords.exe
+          path: |
+            MPK225-Live-Chords.exe
+            MPK225-Chords.exe
           retention-days: 7
