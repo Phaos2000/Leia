@@ -11,9 +11,9 @@ Line numbers refer to the files after the fix commits below.
 
 | Count | Status |
 |---|---|
-| 7 | Fixed (commits 79b039d, f115acd, 73cb200) |
-| 12 | Proposed, not changed |
-| 7 | Checked, not a problem |
+| 8 | Fixed (commits 79b039d, f115acd, 73cb200, and the BASS wording commit) |
+| 13 | Proposed, not changed |
+| 8 | Checked, not a problem |
 
 Build: MSVC `/std:c++17 /EHsc /O2 /W4 /WX` (app `/MT /SUBSYSTEM:WINDOWS` with the .res). All four checks
 pass after the fixes: router test, GUI test, app `--selftest`, palette check.
@@ -85,7 +85,18 @@ playing).
 Fix: `fill` clips once and fills row runs; the compare uses `memcmp` per row and scans columns only in
 changed rows. A canvas size change now repaints everything. Output is byte-identical. Commit 73cb200.
 
+### F8. BASS help text described the wrong note (cleanup)
+`include/ChordsGui.h:340`. The tooltip said "Add the root an octave below", but `addBass`
+(`include/PcChordRouter.h:158`, `:321`) doubles the lowest note of the voicing, which is not the root on
+slash chords and inversions. Wording now: "Add the lowest chord note again, an octave lower". Reported by
+the feature review session. Commit below the doc commit (see the inbox note).
+
 ## Proposed (not changed)
+
+### P13. "maj7#11" shape actually contains the 9th (naming)
+`include/ChordEngine.h:57`: `{0, 4, 11, 14, 18}` has the 9th (14), so the chord is really maj9#11. Left as
+is on purpose: chord vocabulary changes wait for the user's choice (see
+`docs/CHORDS_FEATURE_REVIEW_2026-11-21.md`). Reported by the feature review session.
 
 Ranked, most important first.
 
@@ -164,6 +175,10 @@ a failure as a bad line, keeping the old value; reading it shows no path that ac
 but bad values (scale 99, channel 40, negative knob CC, overlong port names) are not tested line by line. Proposal: a small table-driven test of bad values in `test_pc_chord_router.cpp`.
 
 ## Checked, not a problem
+
+- Hidden FIXED mode from the settings file: `mode=fixed` is accepted by `loadIni`, but the app turns it into
+  SMART right after loading (`tools/mpk225_chords_app_win.cpp:1378`), so the window never shows SMART while
+  the router plays FIXED. The next save writes `mode=smart`.
 
 - Chord knob turned while a key is held: `handleKnob` re-plays the held key; `ChordEngine::noteOnVoicing`
   releases the old voicing first with per-note reference counts, so no note is left on.

@@ -337,7 +337,7 @@ inline const char* controlHelp(int id) {
         case C_PADS: return "Pads 1-8 control chords instead of going to your music program";
         case C_LEARN: return "Press, then turn a knob: that knob steps the last note's chord";
         case C_CLEAR: return "No chord knob: every knob goes to your music program";
-        case C_BASS: return "Add the root an octave below";
+        case C_BASS: return "Add the lowest chord note again, an octave lower";
         case C_LATCH: return "Chords keep sounding after you let go, until the next one";
         case C_STRUM: return "Play chord notes one after another, low to high";
         default: return "";
