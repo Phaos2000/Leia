@@ -181,11 +181,19 @@ jobs:
           MPK225-Live-Chords.exe --selftest
           MPK225-Live-Chords.exe --suggest G --tonic C --scale major --filter strict
           MPK225-Live-Chords.exe --suggest all --tonic C --scale major --filter strict
-          cl /nologo /std:c++17 /EHsc /O2 /W4 /WX /MT /Iinclude toolsmpk225_chords_app_win.cpp /Fe:MPK225-Chords.exe /link /SUBSYSTEM:WINDOWS
+          rc /nologo /fo mpk225-chords.res tools\chords_gui\mpk225-chords.rc
           if errorlevel 1 exit /b 1
-          MPK225-Chords.exe --selftest > app-selftest.txt
+          cl /nologo /std:c++17 /EHsc /O2 /W4 /WX /MT /Iinclude tools\mpk225_chords_app_win.cpp /Fe:MPK225-Chords.exe /link /SUBSYSTEM:WINDOWS mpk225-chords.res
+          if errorlevel 1 exit /b 1
+          MPK225-Chords.exe --selftest --snapshot chords-snapshots > app-selftest.txt
           if errorlevel 1 (type app-selftest.txt & exit /b 1)
           type app-selftest.txt
+      - name: Check the Chords window snapshots use only their theme's 16 colours
+        shell: cmd
+        run: |
+          node tools\chords_gui\check_palette.js chords-snapshots
+          if errorlevel 1 exit /b 1
+          node tools\chords_gui\check_palette.js design\chords-gui\mockups
       - name: Publish host-side executable for stock-firmware testing
         uses: actions/upload-artifact@v4
         with:

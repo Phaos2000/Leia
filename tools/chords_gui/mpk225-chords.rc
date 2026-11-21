@@ -1,0 +1,8 @@
+// Icons for MPK225-Chords.exe (drawn by tools/chords_gui/gen_icon.js; no letters, the mode is the shape).
+//   1 = SMART (the app icon: window, taskbar, desktop shortcut via SetIconLocation(exe, 0))
+//   2 = OFF   (tray)
+//   3 = FREE  (tray)
+// Build from the repository root: rc /nologo /fo mpk225-chords.res tools\chords_gui\mpk225-chords.rc
+1 ICON "mpk225-chords-smart.ico"
+2 ICON "mpk225-chords-off.ico"
+3 ICON "mpk225-chords-free.ico"

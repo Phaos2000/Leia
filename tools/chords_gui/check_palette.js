@@ -1,0 +1,50 @@
+// Checks that every PNG of the Chords window uses only its own theme's 16 colours.
+//   node tools/chords_gui/check_palette.js [folder or file ...]   (default: design/chords-gui/mockups)
+// Files with "-dark" in the name may use only kPaletteDark, "-light" only kPaletteLight (both read from
+// include/ChordsGui.h). Any other PNG (the contact sheet, icon previews) may use both palettes and nothing else.
+// Fully transparent pixels are ignored. Exit code 1 on any stray colour.
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const { readPng } = require("./pngio");
+const { palettes } = require("./palettes");
+
+const pal = palettes();
+const hex = (v) => "#" + v.toString(16).padStart(6, "0");
+const root = path.resolve(__dirname, "..", "..");
+const args = process.argv.slice(2);
+const targets = args.length ? args : [path.join(root, "design", "chords-gui", "mockups")];
+
+const files = [];
+for (const t of targets) {
+  if (!fs.existsSync(t)) { console.error(`not found: ${t}`); process.exit(1); }
+  if (fs.statSync(t).isDirectory())
+    for (const f of fs.readdirSync(t).sort()) { if (f.toLowerCase().endsWith(".png")) files.push(path.join(t, f)); }
+  else files.push(t);
+}
+if (!files.length) { console.error("no PNG files to check"); process.exit(1); }
+
+let bad = 0;
+for (const f of files) {
+  const name = path.basename(f).toLowerCase();
+  const theme = name.includes("-dark") ? "dark" : name.includes("-light") ? "light" : "both";
+  const allowed = new Set(theme === "both" ? [...pal.dark, ...pal.light] : pal[theme]);
+  const { w, h, rgba } = readPng(fs.readFileSync(f));
+  const stray = new Map();
+  const used = new Set();
+  for (let i = 0; i < w * h; ++i) {
+    if (rgba[i * 4 + 3] === 0) continue;
+    const v = (rgba[i * 4] << 16) | (rgba[i * 4 + 1] << 8) | rgba[i * 4 + 2];
+    used.add(v);
+    if (!allowed.has(v)) stray.set(v, (stray.get(v) || 0) + 1);
+  }
+  if (stray.size) {
+    ++bad;
+    const list = [...stray].slice(0, 8).map(([v, n]) => `${hex(v)} x${n}`).join(", ");
+    console.log(`FAIL ${path.basename(f)} (${theme}): ${stray.size} colour(s) outside the palette: ${list}`);
+  } else {
+    console.log(`ok   ${path.basename(f)} (${theme}, ${used.size} colours)`);
+  }
+}
+console.log(bad ? `${bad} file(s) use colours outside their palette` : `palette check passed: ${files.length} file(s)`);
+process.exit(bad ? 1 : 0);

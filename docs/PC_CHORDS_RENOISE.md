@@ -25,15 +25,17 @@ Both are virtual MIDI drivers; nothing new needs installing here because loopMID
 ## Setup, once
 
 1. Start loopMIDI and keep the port `loopMIDI Port` (loopMIDI can start with Windows from its tray menu).
-2. Copy `MPK225-Chords.exe` anywhere (it is built into `D:\000 software projects\MPK225 OpenKlave\local-test\`). Run it. Click **Make desktop shortcut** if you want one icon to start it. To start it with Windows, put a shortcut in the Startup folder (Win+R, `shell:startup`) and add `--tray` to the shortcut's target so it starts hidden.
+2. Copy `MPK225-Chords.exe` anywhere (it is built into `D:\000 software projects\MPK225 OpenKlave\local-test\`). Run it. Click **SHORTCUT** if you want one icon to start it. To start it with Windows, put a shortcut in the Startup folder (Win+R, `shell:startup`) and add `--tray` to the shortcut's target so it starts hidden.
 3. In Renoise: **Edit > Preferences > MIDI**, group **MIDI Master Keyboard/Mapping**: set **In Device A** to `loopMIDI Port` and set any slot that names the MPK225 to none ([Renoise manual, Preferences](https://tutorials.renoise.com/wiki/Preferences)). If you use the MPK225 as MIDI clock source under **MIDI Clock Slave > In-Device**, choose `loopMIDI Port` there too: clock and transport pass through.
 4. The app's status line turns green: `Running: MPK225 -> chords -> loopMIDI Port`.
 
 ## Everyday use
 
-- **OFF / SMART / FREE** at the top, or right-click the tray icon. The tray icon shows the mode: blue S, orange F, grey -.
+- **OFF / SMART / FREE** at the top, or right-click the tray icon. The tray icon shows the mode by its shape, with no letters: rising dots SMART, stacked dots FREE, a bar OFF.
 - **Key** and **Scale** are in the window and in the tray menu.
-- Minimise or **Hide to tray** keeps chords running. Left-click the tray icon to show or hide the window. Closing the window (X) quits and saves.
+- **THEME** (or a click on the logo) switches between the dark and the light theme; the first run follows Windows' own light/dark app setting. **ZOOM** shows the window at 1x, 1.5x or 2x. Both are saved.
+- Everything works from the keyboard: Tab / Shift+Tab move through the controls, arrows move to the nearest one, Up/Down move inside the chord list, Enter or Space presses. The dotted orange frame shows where you are, and the bottom line says what that control does.
+- Minimise or **HIDE** keeps chords running. Left-click the tray icon to show or hide the window. Closing the window (X) quits and saves.
 - Settings are saved automatically to `mpk225-chords-app.ini` next to the exe. `--ini PATH` uses another file.
 - Unplug and replug: the app notices, closes the lost port, and reconnects by name when the keyboard comes back. Same for the loopMIDI port. Notes that were sounding are released.
 - Only one copy runs; starting it again shows the open window.
@@ -49,11 +51,11 @@ Click a tile, or just play a key, and the list below shows every chord that note
 - **Spice**: borrowed, leading and passing chords (V7/x, subV7/x, bVII ...), each with a short note on what it does.
 - **Other**: outside the key (only with Range "Anything").
 
-Click a row to make it that note's chord. **Reset this note** and **Reset all notes** go back to the defaults. Colour (triads to lush) and Range change what the lists offer; Voicing changes how the notes are spread.
+Click a row to make it that note's chord. **RESET NOTE** and **RESET ALL** go back to the defaults. Colour (triads to lush) and Range change what the lists offer; Voicing changes how the notes are spread.
 
 ### FREE
 
-Every key plays the same chord shape built on its own note: pick a family (Major, Minor, Dominant, Altered, Sus, Dim/Aug, 6ths/add9, Quartal/power) and a shape from the list. **Snap to scale** moves out-of-scale keys to the nearest scale note first.
+Every key plays the same chord shape built on its own note: pick a family (Major, Minor, Dominant, Altered, Sus, Dim/Aug, 6ths/add9, Quartal/power) and a shape from the list. **SNAP TO KEY** moves out-of-scale keys to the nearest scale note first.
 
 ## What passes through unchanged
 
@@ -69,8 +71,8 @@ Everything except the keys that make chords:
 
 Off by default, so Renoise gets every control:
 
-- **Pads 1-8 control chords**: when ticked, pads become SMART, FREE, KEY, RESET, BASS, LATCH, STRUM and PANIC buttons and no longer reach Renoise.
-- **Chord knob**: choose one of K1-K4 to step the last-played note's chord through its list. That knob then no longer reaches Renoise. K4 (CC 15) is the suggested one.
+- **PAD CONTROLS**: when ticked, pads become SMART, FREE, KEY, RESET, BASS, LATCH, STRUM and PANIC buttons and no longer reach Renoise.
+- **Chord knob** (K5 by default): the knob box shows `K5: turn it once to learn` until you turn K5 once; the app then stores that knob's CC and channel (for example `K5 (CC 16, ch 1)`). Stock K1-K4 and standard controllers (mod wheel, sustain, volume ...) are never taken as K5. To use another knob, press **LEARN** and turn it (`CC 20 ch 2`; Esc cancels). **CLEAR** means no chord knob. The chord knob steps the last-played note's chord through its list and no longer reaches Renoise; the one turn that teaches it still passes through. Saved in the settings file.
 
 ## Troubleshooting
 
@@ -83,6 +85,6 @@ Off by default, so Renoise gets every control:
 
 ## Testing
 
-`MPK225-Chords.exe --selftest` runs without touching any MIDI device: pass-through, SMART chord, SysEx forwarding, the window (tiles, list, choosing a chord, reset, FREE, OFF), the chord knob option, tray text and the settings file. It prints `PASS` and exits 0. `--snapshot FILE.png` with `--selftest` also saves a picture of the window. CI builds the app and runs the self-test (job `windows-live-bridge`).
+`MPK225-Chords.exe --selftest` runs without touching any MIDI device: pass-through, SMART chord, SysEx forwarding, the window (tiles, list, choosing a chord, reset, FREE, OFF), the chord knob option, tray text and the settings file. It prints `PASS` and exits 0. It also tests the chord knob (learn K5, LEARN, CLEAR), the keyboard controls, both themes and the icons. `--selftest --snapshot DIR` also writes every mockup and the live window in both themes into DIR; `node tools\chords_gui\check_palette.js DIR` checks that each picture uses only its theme's 16 colours. CI builds the icons and the app, and runs the self-test with snapshots and the palette check (job `windows-live-bridge`).
 
-Source: `tools\mpk225_chords_app_win.cpp`, shared logic in `include\PcChordRouter.h` and `include\ChordFunctionLabel.h`, tests in `tests\test_pc_chord_router.cpp`.
+Source: `tools\mpk225_chords_app_win.cpp`, shared logic in `include\PcChordRouter.h` and `include\ChordFunctionLabel.h`, window drawing in `include\ChordsGui.h` and `include\ChordsGuiModel.h` (design notes: `design\chords-gui\DESIGN.md`), tests in `tests\test_pc_chord_router.cpp` and `tests\test_chords_gui.cpp`.

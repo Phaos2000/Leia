@@ -1,0 +1,131 @@
+# MPK225 Chords window: design
+
+The window of `MPK225-Chords.exe` (`tools/mpk225_chords_app_win.cpp`) is one hand-drawn pixel canvas,
+drawn by `include/ChordsGui.h`. No Windows controls, no system fonts, no images from other products:
+every pixel is placed by our own code, from our own font and our own icon grids. The same code draws the
+live window, the mockups in `mockups/` and the self-test snapshots, so the mockups are what you get.
+
+## Canvas and grid
+
+- 720 x 520 canvas pixels, 16 colours (indexed). Shown at 1x, 1.5x or 2x (ZOOM button, saved as `zoom=`
+  in the settings file; 0 = 1x, 1 = 1.5x, 2 = 2x). Zoom is a plain nearest-neighbour stretch
+  (StretchDIBits, COLORONCOLOR); zooms that do not fit the screen's work area are skipped.
+- 8-pixel outer margin; controls are 16 px tall with 4 px gaps; rows sit on these lines:
+
+| y | Row |
+|---|-----|
+| 0-24 | Title bar: logo (click = switch theme), THEME, ZOOM, HIDE |
+| 28 | KEYBOARD IN and SEND TO port pickers, then the status line with its LED |
+| 68-140 | Display: big dot-matrix chord name, function, mode, key, ports, PLAYING |
+| 146 | OFF / SMART / FREE, KEY, SCALE, KEYS (layout) |
+| 166 | COLOUR, RANGE, VOICING, FAMILY, SNAP TO KEY |
+| 200 | Twelve note tiles, 55 x 52 on a 59 px pitch |
+| 268 | Chord list, 704 x 160: 14 rows of 11 px, 10 px scroll bar on the right |
+| 432 | RESET NOTE, RESET ALL, PANIC, SHORTCUT |
+| 454 | PAD CONTROLS, chord knob box, LEARN, CLEAR, BASS, LATCH, STRUM |
+| 478-505 | Last event line, focus help line, legend |
+
+- Buttons are 1 px LINE outline with a 1 px bevel (FACE_HI top-left, FACE_LO bottom-right; swapped when
+  pressed). Disabled controls are a FACE/BG checker dither. Radios and toggles show a 5 x 5 lamp.
+- Keyboard focus is a marching 2-on/2-off ACCENT/LINE rectangle 2 px outside the control, always drawn,
+  and the line "FOCUS: ..." at the bottom says what the focused control does.
+
+## Palettes
+
+Each theme has exactly 16 colours; every pixel of a theme uses only that theme's 16
+(`tools/chords_gui/check_palette.js` enforces it on the mockups and on the app's snapshots).
+
+| # | Role | Dark | Light | Used for |
+|---|------|------|-------|----------|
+| 0 | LINE | `#000000` | `#141414` | outlines |
+| 1 | BG | `#101215` | `#9c988c` | window background |
+| 2 | FACE | `#1f2227` | `#c9c4b6` | button faces, panels |
+| 3 | FACE_HI | `#3a3f47` | `#eae6da` | bevel light edge |
+| 4 | FACE_LO | `#0a0b0d` | `#7a766a` | bevel dark edge |
+| 5 | TEXT | `#c4c8ce` | `#18181a` | labels |
+| 6 | TEXT_DIM | `#6e747c` | `#5e5a50` | hints, disabled text |
+| 7 | HEAD | `#5c1812` | `#24306a` | title bar, list group headers |
+| 8 | HEAD_TEXT | `#f0ece4` | `#f2eee2` | text on HEAD |
+| 9 | DISP_BG | `#050807` | `#a8b86a` | display background |
+| 10 | DISP_OFF | `#102620` | `#98a85e` | unlit display dots |
+| 11 | DISP_MID | `#2f9c84` | `#4a5628` | dim display text |
+| 12 | DISP_ON | `#72f2d2` | `#1c2410` | lit display text |
+| 13 | ACCENT | `#f0a032` | `#c8501a` | focus, selection, current chord |
+| 14 | OK | `#58d068` | `#2e8a3a` | status LED: running |
+| 15 | ERR | `#ff4a36` | `#b82418` | status LED: problem |
+
+Dark is a graphite panel with an oxblood title bar and a teal vacuum-fluorescent display. Light is a
+warm grey panel with a navy title bar and a green reflective LCD. The Windows title bar follows the theme
+(DWM dark-mode attribute). First run follows Windows' own app theme (`AppsUseLightTheme`); after the user
+switches, the choice is saved as `theme=dark|light`.
+
+## Type
+
+- One font, `font/mpk-5x9.txt`: 5 x 9 glyphs on a 6 px advance (7 rows above the baseline, 2 below),
+  codes 32-126 plus five app glyphs (127 degree, 128 half-diminished o-slash, 129/130 triangles,
+  131 check). Drawn by hand for this project on 2026-11-21, not derived from any other font; licence: the
+  project's own. `tools/chords_gui/gen_font.js` turns it into `include/ChordsGuiFont.h`.
+- Big display text reuses the same glyphs as a dot matrix: each font pixel becomes a 2 x 3 dot on a 3 x 4
+  pitch (18 px per character, 36 px tall), and unlit dots are drawn in DISP_OFF like a real tube.
+
+## Icon
+
+No letters: the mode is the shape. SMART = rising dots (the app icon), FREE = stacked dots, OFF = a bar.
+Hand-drawn grids at 16, 24 and 32 px in `icon/icon-<mode>-<size>.txt`; `tools/chords_gui/gen_icon.js`
+builds the PNGs in `icon/png/`, one .ico per mode in `tools/chords_gui/` (16, 24, 32, 48, 256 px) and
+`include/ChordsGuiIcon.h` (the logo in the title bar). `tools/chords_gui/mpk225-chords.rc` puts them in
+the exe as icons 1 (SMART), 2 (OFF), 3 (FREE); the tray swaps between them with the mode, the window,
+taskbar and desktop shortcut use icon 1.
+
+## Controls
+
+| Control | What it does |
+|---------|--------------|
+| Logo, THEME | Switch between the dark and the light theme |
+| ZOOM | Window size: 1x, 1.5x or 2x |
+| HIDE | Hide to the tray; the chords keep running |
+| KEYBOARD IN | The keyboard to read (MIDI input) |
+| SEND TO | Where chords go: the loopMIDI port Renoise reads (never offers the MPK225 itself) |
+| OFF | Every key and control passes through unchanged |
+| SMART | Each note plays a chord that fits the key and scale |
+| FREE | Every key plays the same chord shape on its own note |
+| KEY | Home note of the key |
+| SCALE | Scale the SMART chords come from |
+| KEYS | Every key plays its own note, or the white keys play the scale |
+| COLOUR | How rich SMART chords are: triads, 7ths, 9ths or lush (SMART only) |
+| RANGE | Which chords SMART offers: in key, with spice, or anything (SMART only) |
+| VOICING | How the chord notes are spread |
+| FAMILY | FREE: the family of chord shapes |
+| SNAP TO KEY | FREE: move notes outside the key onto the nearest key note |
+| Note tiles | Show each note's chord and function; click or Enter to list its chords below |
+| Chord list | Chords for the chosen note, grouped; Up/Down to move, Enter or click to choose |
+| RESET NOTE | The chosen note plays its default chord again |
+| RESET ALL | Every note plays its default chord again |
+| PANIC | Stop every sounding note |
+| SHORTCUT | Make a desktop shortcut to this app |
+| PAD CONTROLS | Pads 1-8 control chords instead of going to Renoise (default off) |
+| Knob box | Which knob is the chord knob: "K5: turn it once to learn", "K5 (CC 16, ch 1)", "CC 20 ch 2" or "None" |
+| LEARN | Press, then turn any knob: that knob steps the last note's chord (Esc cancels) |
+| CLEAR | No chord knob: every knob goes to Renoise |
+| BASS | Add the root an octave below |
+| LATCH | Chords keep sounding after you let go, until the next one |
+| STRUM | Play chord notes one after another, low to high |
+
+Keyboard: Tab / Shift+Tab move through every control, arrows move to the nearest control in that
+direction (Up/Down move inside the list when it has focus), PgUp/PgDn/Home/End page the list,
+Enter or Space presses. Mouse wheel scrolls the list or steps a picker.
+
+## Chord knob
+
+The chord knob is never guessed. On a fresh start it waits for K5: the first knob CC that is not one of
+the stock K1-K4 CCs (7, 8, 14, 15 on channel 1) or a standard controller (bank, mod wheel, breath, volume, pan, expression, sustain and the other pedals, data entry, RPN/NRPN, channel mode) is taken as K5. LEARN takes the next knob
+of any kind. The learned channel and CC are saved in the settings file. That one learning move still
+passes through to Renoise; after it, the chord knob no longer reaches Renoise.
+
+## Checking
+
+- `MPK225-Chords.exe --selftest --snapshot DIR` writes every mockup plus `chords-live-dark.png` and
+  `chords-live-light.png` (the real window after the self-test's steps) into DIR.
+- `node tools/chords_gui/check_palette.js DIR` checks each file against its theme's 16 colours.
+- `tests/test_chords_gui.cpp` tests the drawing, layout, focus order, list, settings lines and knob learn
+  without Windows.
