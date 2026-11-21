@@ -11,7 +11,7 @@ using namespace mpk225::update_mode;
 
 namespace {
 
-enum Op : uint8_t { Disconnect, Read, Unlock, Clear, Erase, Program, Lock, Delay, Nvic, Vtor, Jump };
+enum Op : uint8_t { Disconnect, Read, Unlock, Clear, Erase, Program, Lock, Delay, Nvic, Vtor, Jump, StopTick };
 struct Call { Op op; uint32_t a; uint32_t b; };
 
 struct FakeHal {
@@ -53,6 +53,7 @@ struct FakeHal {
     }
     void flashLock() { add(Lock); }
     void delayTicks(uint32_t t) { add(Delay, t); }
+    void stopSysTick() { add(StopTick); }
     void nvicDisableAndClearAll() { add(Nvic); }
     void setVectorTable(uint32_t base) { add(Vtor, base); }
     void jumpToBootloader(uint32_t base) { add(Jump, base); }
@@ -145,6 +146,7 @@ void exactHandover() {
     expect(Lock);
     expect(Lock);
     expect(Delay, 10000);
+    expect(StopTick);  // deliberate: SysTick off, as at power-on
     expect(Nvic);
     expect(Vtor, 0x08000000u);
     expect(Jump, 0x08000000u);
@@ -164,9 +166,9 @@ void tokenAlreadyPresent() {
     Packets s;
     s.sysex(kRequest, 8);
     assert(h.service(s) == ParseResult::EnterUpdate);
-    const Op want[] = {Disconnect, Read, Delay, Nvic, Vtor, Jump};
-    assert(hal.calls == 6);
-    for (unsigned i = 0; i < 6; ++i) assert(hal.log[i].op == want[i]);
+    const Op want[] = {Disconnect, Read, Delay, StopTick, Nvic, Vtor, Jump};
+    assert(hal.calls == 7);
+    for (unsigned i = 0; i < 7; ++i) assert(hal.log[i].op == want[i]);
 }
 
 void flashFailures() {

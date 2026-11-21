@@ -249,6 +249,11 @@ on MPK225), **missing** (no code).
 - **Hardware test:** on a nonessential unit only, after gate 6, install and power-cycle five
   times; the application must start every time. Then run the official updater with stock
   v1.02 against the replacement firmware; the keyboard must return to stock.
+- **Brick-risk audit (2026-11-21):** full failure-mode table, go/no-go checklist for the
+  first hardware test and residual risk in `docs/BRICK_RISK_AUDIT_2026-11.md`. Two deliberate
+  differences from v1.02 were added to the handover: SysTick is stopped (pending flag
+  cleared) and the stack pointer is loaded from 0x08000000 before the jump, so the
+  bootloader starts in power-on core state.
 
 ### 13. Recovery
 
@@ -261,8 +266,13 @@ on MPK225), **missing** (no code).
   depending on that. The Akai bootloader has not been examined.
 - **Risk if wrong:** a failed install with no backup could leave the keyboard unusable.
 - **Hardware test:** the gate 6 steps below.
+- **What can and cannot be recovered without an ST-Link**, stage by stage, and the order of
+  the first hardware test: `docs/BRICK_RISK_AUDIT_2026-11.md`.
 
 ## Remaining gaps, most important first
+
+Brick risks for each gap are rated in `docs/BRICK_RISK_AUDIT_2026-11.md`.
+
 
 1. **Gate 6: no backup or proven restore.** Blocks every physical test and any install.
 2. **Keybed packet and key-up on the real MPK225**, and the factory velocity curve. Without
@@ -287,9 +297,15 @@ on MPK225), **missing** (no code).
     Windows uses, whether the updater needs the identity reply, and that RAM
     0x2000A000-0x2000A7FF is free at run time. If our firmware does not boot, only an
     ST-Link or the USART1 ROM loader recovers it.
-12. **Fixed-RAM guard limit:** the ELF guard's static-RAM end is 0x20001000, but the
-    inherited DMA buffer is at 0x20000C00, so the guard would not catch static data
-    overlapping that buffer. Follow-up: tighten the limit after checking the map file.
+12. **Fixed-RAM guard limit: fixed 2026-11-21.** The ELF guard's static-RAM end is now
+    0x20000C00 (was 0x20001000), the start of the inherited DMA button buffer, and the guard
+    now also checks the vector table at 0x08006000. Tests in `tests/test_elf_guard.py`
+    (CI only). If CI now fails here, static data really overlaps the DMA buffer.
+13. **Unlinked code:** the commits on `development/v0.2-chord-pipeline` are not pushed, so
+    CI has not linked or guard-checked them. See `docs/BRICK_RISK_AUDIT_2026-11.md` row 14.
+14. **No fault fallback:** a fault before or in the main loop loops forever
+    (`Default_Handler`), which makes update mode unreachable. A fault handler that enters
+    update mode is listed as an owner decision in `docs/BRICK_RISK_AUDIT_2026-11.md`.
 
 ## Gate 6 recovery plan (for the owner to run; nothing here has been run)
 

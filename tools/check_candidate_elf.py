@@ -9,7 +9,11 @@ import sys
 FLASH_START=0x08006000
 FLASH_END=0x08034000
 RAM_START=0x20000000
-STATIC_RAM_END=0x20001000 # first inherited fixed RAM region
+# Inherited fixed RAM: DMA1 channel 4 writes the panel button image at
+# 0x20000C00 (kernel.c DMA1_4CMAR, GlobalButtonRamLocation) and the button
+# state block starts at 0x20001000. Static data must end before the first.
+STATIC_RAM_END=0x20000C00
+RAM_END=0x2000C000 # STM32F103 48 KiB SRAM; the patched _estack
 SIGNATURE_ADDR=0x08033800
 SIGNATURE=b"AD4A_Richard"+bytes([0,1,0,2])
 # The one fixed RAM block outside the static area: the 2 KiB update-mode
@@ -112,6 +116,33 @@ def verify_flash_loads(sections: list[Section],
             raise ValueError(f"flash load collision: {a[2]} with {b[2]}")
     return max(x[1] for x in loads)
 
+def verify_vector_table(sections: list[Section],raw: bytes)->None:
+    """The Akai bootloader starts the application through the table at
+    0x08006000: word 0 is the stack pointer, word 1 the reset handler.
+    A wrong table means the main loop never runs, so update mode is
+    unreachable and only an ST-Link could recover the keyboard."""
+    vec=[s for s in sections if s.name==".isr_vector"]
+    if len(vec)!=1:
+        raise ValueError("missing or duplicate .isr_vector")
+    v=vec[0]
+    if v.addr!=FLASH_START or v.kind==8 or v.size<16*4 or v.size%4:
+        raise ValueError(f".isr_vector must be loaded at {FLASH_START:#x}")
+    if v.offset>len(raw) or v.size>len(raw)-v.offset:
+        raise ValueError("missing bytes for .isr_vector")
+    words=struct.unpack_from(f"<{v.size//4}I",raw,v.offset)
+    sp=words[0]
+    if not (RAM_START<sp<=RAM_END) or sp%8:
+        raise ValueError(f"initial stack pointer {sp:#x} not 8-aligned in SRAM")
+    code=[s for s in sections if s.flags&6==6 and s.size and s.kind!=8
+          and FLASH_START<=s.addr and s.addr+s.size<=FLASH_END]
+    for i,w in enumerate(words[1:],start=1):
+        if w==0 and i!=1:
+            continue  # reserved slot
+        target=w&~1
+        if not w&1 or not any(c.addr<=target<c.addr+c.size for c in code):
+            raise ValueError(f"vector {i} = {w:#x} is not Thumb code"
+                             " in application flash")
+
 def verify(sections: list[Section],raw: bytes)->tuple[int,int]:
     allocated=[s for s in sections if s.flags&2 and s.size]
     flash=[]
@@ -151,6 +182,7 @@ def verify(sections: list[Section],raw: bytes)->tuple[int,int]:
         raw[sig.offset:sig.offset+sig.size]!=SIGNATURE):
         raise ValueError("missing official shared-image token")
     if not ram: raise ValueError("no RAM allocations")
+    verify_vector_table(sections,raw)
     return max(s[1] for s in flash),max(s[1] for s in ram)
 
 def main() -> None:

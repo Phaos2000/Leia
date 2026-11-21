@@ -28,6 +28,11 @@
 | `tests/test_panel_buttons.cpp` (plain, SMART, SMART+PANEL_BUTTONS) | Lab panel controls: SMART/FREE/off pads, KEY tonic, encoder/K1 chord step and re-play, K2-K4, reset tap/hold, panic; pass-through in every other build |
 | Clang Cortex-M3 object, panel | `tests/arm_panel.cpp` compiled plain and with SMART+PANEL_BUTTONS, `-O2 -Wall -Wextra -ffreestanding -fno-exceptions -fno-rtti`, no warnings (2026-11-21) |
 | Full MSVC suite 2026-11-21 | 51 builds (`/W4 /WX`, plain and SMART variants) all pass at a6fa0f4 |
+| `tests/test_update_mode.cpp` (brick-risk audit) | Handover now expects SysTick stopped (SYST_CSR = 0, PENDSTCLR) after the 48M-cycle wait and before the NVIC clear; failed before the header change, passes after (2026-11-21) |
+| Cortex-M3 disassembly, `tests/arm_update_mode.cpp` | Clang `-O2`: jump is `ldr r1,[r0]; ldr r0,[r0,#4]; msr msp,r1; bx r0` (stack pointer from 0x08000000); SYST_CSR and ICSR written before VTOR (2026-11-21) |
+| `tests/test_elf_guard.py` (brick-risk audit) | Static RAM limit 0x20000C00; vector table at 0x08006000, 8-aligned stack pointer in SRAM, Thumb handlers in executable app flash; 15 new rejection and 2 acceptance cases. **CI only**: no Python 3 on this PC; fixtures checked with a JavaScript mirror of the guard |
+| Clang Cortex-M3, all `tests/arm_*.cpp` 2026-11-21 | `arm_usb`, `arm_smart`, `arm_compile`, `arm_syntax`, `arm_panel` (plain and SMART+PANEL_BUTTONS), `arm_update_mode`, with `-Werror`: all clean |
+| Full MSVC suite 2026-11-21 (after audit changes) | 52 builds (`/W4 /WX`, plain and SMART variants, chord-boot and panel builds) all pass |
 
 GCC `-fsanitize=address,undefined` completed successfully on the four new musical tests (suggestions, voicing planner, G7 MIDI and inverted MIDI playback).
 

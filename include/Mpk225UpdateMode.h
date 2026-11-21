@@ -237,9 +237,13 @@ void performHandover(Hal& hal, uint8_t* page) {
     hal.usbDisconnect();                        // PD2 low, Out_PP 2 MHz
     (void)writeBootToken(hal, page);
     hal.delayTicks(kHandoverDelayTicks);        // 48,000,000 core cycles
+    // Deliberate difference from v1.02 (brick-risk audit 2026-11): stop the
+    // SysTick timer and clear its pending flag, as after a power-on reset, so
+    // no app tick can fire through the bootloader vector table after VTOR moves.
+    hal.stopSysTick();
     hal.nvicDisableAndClearAll();               // ISER=0, ICER/ICPR=~0
     hal.setVectorTable(kBootVectorTable);
-    hal.jumpToBootloader(kBootVectorTable);     // bx [0x08000004]
+    hal.jumpToBootloader(kBootVectorTable);     // MSP = [0x08000000], bx [0x08000004]
 }
 
 // Main-loop service. `Source` is callable as bool(uint8_t out[4]) and pops
@@ -362,10 +366,25 @@ struct Stm32UpdateHal {
         reg(0xE000E180u) = 0xFFFFFFFFu; reg(0xE000E184u) = 0xFFFFFFFFu;
         reg(0xE000E280u) = 0xFFFFFFFFu; reg(0xE000E284u) = 0xFFFFFFFFu;
     }
+    void stopSysTick() {
+        reg(0xE000E010u) = 0;                   // SYST_CSR: counter and interrupt off
+        reg(0xE000ED04u) = 1u << 25;            // ICSR.PENDSTCLR
+    }
     void setVectorTable(uint32_t base) { reg(0xE000ED08u) = base & 0x1FFFFF80u; }
+    // Enters the bootloader with the stack pointer a power-on reset would give
+    // it (word 0 of its vector table). v1.02 jumps without setting it, which
+    // leaves the stack wherever the application had it; ours sits at the top
+    // of SRAM. Both registers are loaded before the stack is touched again.
     void jumpToBootloader(uint32_t base) {
+        const uint32_t stack = reg(base);
         const uint32_t entry = reg(base + 4u);
+#if defined(__arm__) || defined(__thumb__)
+        __asm volatile("msr msp, %0\n\tbx %1" :: "r"(stack), "r"(entry) : "memory");
+        for (;;) {}
+#else
+        (void)stack;
         reinterpret_cast<void (*)()>(static_cast<uintptr_t>(entry))();
+#endif
     }
 };
 

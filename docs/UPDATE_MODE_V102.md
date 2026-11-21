@@ -103,8 +103,10 @@ models), a 5000 ms wait, then 0x70 messages carrying Intel HEX records to the bo
 - A "transfer" is up to 16 queued packets, not one USB transfer.
 - The 48,000,000-cycle wait is timed with the DWT cycle counter (SysTick is not ours).
 - The assembler is not reset on a USB bus reset (v1.02's behaviour there was not traced).
-- SysTick, clock and peripheral state at the jump may differ from v1.02's; the bootloader's
-  needs here are unknown.
+- Before the jump ours stops SysTick (and clears its pending flag) and loads the stack
+  pointer from 0x08000000; v1.02 does neither. Both give the bootloader its power-on core
+  state (brick-risk audit, `docs/BRICK_RISK_AUDIT_2026-11.md` row 9). Clock and peripheral
+  state may still differ from v1.02's; the bootloader's needs here are unknown.
 - MPK249-reference builds (`MPK225_FACTORY_KEYBED=0`) have an empty service: update mode is
   not reachable there. Those are not MPK225 builds.
 - In factory builds without DIN, the service now drains the host OUT queue (before, it
