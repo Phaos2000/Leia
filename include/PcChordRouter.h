@@ -202,7 +202,7 @@ struct ChordRouter {
     bool rawHeld[128]{};
     uint32_t sysexForwarded = 0;
     std::string inputPort = "MPK225";          // matched by exact name, then by prefix
-    std::string outputPort = "loopMIDI Port";  // the virtual port Renoise opens
+    std::string outputPort = "loopMIDI Port";  // the virtual port the music program opens
     VoicedChord previous{};
     unsigned fallbacks = 0;
     int lastKey = -1;

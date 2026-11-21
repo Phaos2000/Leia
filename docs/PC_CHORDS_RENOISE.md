@@ -1,6 +1,6 @@
-# MPK225 chords on the PC, for Renoise
+# MPK225 chords on the PC (any music program; Renoise as the example)
 
-This is the recommended way to play SMART and FREE chords from the MPK225. The keyboard keeps its stock Akai firmware. A small Windows program, **MPK225 Chords** (`MPK225-Chords.exe`), reads the keyboard, turns keys into chords and sends the result to a virtual MIDI port. Renoise listens to that port instead of the keyboard. No plugin and no firmware change are needed. Work on replacement firmware is paused.
+This is the recommended way to play SMART and FREE chords from the MPK225. The keyboard keeps its stock Akai firmware. A small Windows program, **MPK225 Chords** (`MPK225-Chords.exe`), reads the keyboard, turns keys into chords and sends the result to a virtual MIDI port. Your music program listens to that port instead of the keyboard. Nothing in the app is specific to Renoise: any DAW that can take MIDI input from loopMIDI works. The setup steps below use Renoise as the example. No plugin and no firmware change are needed. Work on replacement firmware is paused.
 
 ![MPK225 Chords window](images/mpk225-chords-app.png)
 
@@ -31,7 +31,7 @@ Both are virtual MIDI drivers; nothing new needs installing here because loopMID
 
 ## Everyday use
 
-- **OFF / SMART / FREE** at the top, or right-click the tray icon. The tray icon shows the mode by its shape, with no letters: rising dots SMART, stacked dots FREE, a bar OFF.
+- **OFF / SMART / FREE** at the top, or right-click the tray icon. The tray icon shows the mode by its shape, with no letters: a three-note chord with a sparkle for SMART, the plain chord for FREE, a single note for OFF.
 - **Key** and **Scale** are in the window and in the tray menu.
 - **THEME** (or a click on the logo) switches between the dark and the light theme; the first run follows Windows' own light/dark app setting. **ZOOM** shows the window at 1x, 1.5x or 2x. Both are saved.
 - Everything works from the keyboard: Tab / Shift+Tab move through the controls, arrows move to the nearest one, Up/Down move inside the chord list, Enter or Space presses. The dotted orange frame shows where you are, and the bottom line says what that control does.
@@ -69,10 +69,10 @@ Everything except the keys that make chords:
 
 ## Controls the app can take, only if you ask
 
-Off by default, so Renoise gets every control:
+Off by default, so your music program gets every control:
 
-- **PAD CONTROLS**: when ticked, pads become SMART, FREE, KEY, RESET, BASS, LATCH, STRUM and PANIC buttons and no longer reach Renoise.
-- **Chord knob** (K5 by default): the knob box shows `K5: turn it once to learn` until you turn K5 once; the app then stores that knob's CC and channel (for example `K5 (CC 16, ch 1)`). Stock K1-K4 and standard controllers (mod wheel, sustain, volume ...) are never taken as K5. To use another knob, press **LEARN** and turn it (`CC 20 ch 2`; Esc cancels). **CLEAR** means no chord knob. The chord knob steps the last-played note's chord through its list and no longer reaches Renoise; the one turn that teaches it still passes through. Saved in the settings file.
+- **PAD CONTROLS**: when ticked, pads become SMART, FREE, KEY, RESET, BASS, LATCH, STRUM and PANIC buttons and no longer reach your music program.
+- **Chord knob** (K5 by default): the knob box shows `K5: turn it once to learn` until you turn K5 once; the app then stores that knob's CC and channel (for example `K5 (CC 16, ch 1)`). Stock K1-K4 and standard controllers (mod wheel, sustain, volume ...) are never taken as K5. To use another knob, press **LEARN** and turn it (`CC 20 ch 2`; Esc cancels). **CLEAR** means no chord knob. The chord knob steps the last-played note's chord through its list and no longer reaches your music program; the one turn that teaches it still passes through. Saved in the settings file.
 
 ## Troubleshooting
 

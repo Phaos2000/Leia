@@ -1,8 +1,8 @@
-// MPK225 Chords: a small Windows app that turns MPK225 keys into chords for Renoise.
+// MPK225 Chords: a small Windows app that turns MPK225 keys into chords for any music program (DAW).
 //
 // It reads the MPK225 MIDI input, plays SMART or FREE chords from the keys, passes
 // everything else through unchanged (pads, knobs, wheels, sustain, transport, SysEx),
-// and sends the result to a virtual MIDI port (loopMIDI). Renoise opens that port
+// and sends the result to a virtual MIDI port (loopMIDI). Your music program (Renoise, or any DAW) opens that port
 // instead of the keyboard. No plugin is involved.
 //
 // Safety: the app never opens an output whose name contains "MPK225" and never sends
@@ -131,6 +131,7 @@ struct App {
 
     NOTIFYICONDATAW nid{};
     bool trayAdded = false;
+    unsigned trayCalls = 0;  // shell tray updates made (self-test checks this stays small)
     UINT taskbarCreated = 0;
 
     std::vector<std::string> inNames, outNames;  // as Windows reports them
@@ -324,7 +325,7 @@ std::string statusText(bool& ok) {
     switch (g.inState) {
         case PortState::Open: break;
         case PortState::Missing: add(inN + " not found: plug the keyboard in"); break;
-        case PortState::Busy: add(inN + " is in use by another program: in Renoise, untick it under MIDI input"); break;
+        case PortState::Busy: add(inN + " is in use by another program: in your music program, deselect it as a MIDI input"); break;
         default: add(inN + " could not be opened"); break;
     }
     switch (g.outState) {
@@ -335,7 +336,7 @@ std::string statusText(bool& ok) {
         default: add(outN + " could not be opened"); break;
     }
     ok = problems.empty();
-    if (ok) return "Running: " + g.inName + "  ->  chords  ->  " + g.outName + ".  In Renoise, use " + g.outName +
+    if (ok) return "Running: " + g.inName + "  ->  chords  ->  " + g.outName + ".  In your music program, use " + g.outName +
                    " as the MIDI input.";
     return problems;
 }
@@ -378,14 +379,24 @@ HICON appIcon(int id, bool tiny) {
 }
 
 void updateTray() {
-    if (g.selftest || !g.hwnd) return;
+    if (!g.hwnd) return;
     g.nid.cbSize = sizeof(g.nid);
     g.nid.hWnd = g.hwnd;
     g.nid.uID = 1;
     g.nid.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
     g.nid.uCallbackMessage = WM_APP_TRAY;
-    g.nid.hIcon = appIcon(kModeIconId[modeIndex(g.router)], true);  // shared: never destroyed
+    // Only talk to the shell when the icon or tip really changes: calling NIM_MODIFY on every
+    // 50 ms refresh while playing made the whole window lag after many chords.
+    static int lastIcon = -1;
+    static std::wstring lastTip;
+    const int iconId = kModeIconId[modeIndex(g.router)];
     const std::wstring tip = widen(trayTip(g.router, g.in != nullptr, g.out != nullptr));
+    if ((g.trayAdded || g.selftest) && iconId == lastIcon && tip == lastTip) return;
+    lastIcon = iconId;
+    lastTip = tip;
+    ++g.trayCalls;
+    if (g.selftest) return;  // count only: the self-test never touches the real tray
+    g.nid.hIcon = appIcon(iconId, true);  // shared: never destroyed
     wcsncpy_s(g.nid.szTip, tip.c_str(), _TRUNCATE);
     if (!g.trayAdded) g.trayAdded = Shell_NotifyIconW(NIM_ADD, &g.nid) != FALSE;
     else Shell_NotifyIconW(NIM_MODIFY, &g.nid);
@@ -435,7 +446,7 @@ bool makeDesktopShortcut(std::wstring& where) {
         return false;
     link->SetPath(exe);
     link->SetWorkingDirectory(widen(exeDir()).c_str());
-    link->SetDescription(L"MPK225 chords for Renoise (loopMIDI)");
+    link->SetDescription(L"MPK225 chords (via loopMIDI)");
     link->SetIconLocation(exe, 0);  // icon 1 (SMART), the first icon in the exe
     IPersistFile* file = nullptr;
     bool ok = false;
@@ -513,7 +524,7 @@ void onShortIn(uint32_t m) {
         knobLearnCc(r, g.knob, static_cast<uint8_t>(status & 0x0Fu), static_cast<uint8_t>((m >> 8) & 0x7Fu))) {
         sendShortRaw(m);
         r.note("Chord knob learned: " + knobText(r, g.knob) +
-               ". It steps the last-played note's chord and no longer reaches Renoise");
+               ". It steps the last-played note's chord and no longer reaches your music program");
         r.dirty = true;
         return;
     }
@@ -756,13 +767,13 @@ void act(int id) {
         case C_PADS:
             r.padsEnabled = !r.padsEnabled;
             r.note(r.padsEnabled ? "Pads 1-8 now control chords (SMART, FREE, KEY, RESET, BASS, LATCH, STRUM, PANIC)"
-                                 : "Pads go to Renoise unchanged");
+                                 : "Pads go to your music program unchanged");
             break;
         case C_LEARN:
             if (g.knob.learning) { g.knob.learning = false; r.note("Learn cancelled"); }
             else { knobStartLearn(g.knob); r.note("Learn: turn the knob you want as the chord knob (Esc cancels)"); }
             break;
-        case C_CLEAR: knobClear(r, g.knob); r.note("No chord knob: all knobs go to Renoise"); break;
+        case C_CLEAR: knobClear(r, g.knob); r.note("No chord knob: all knobs go to your music program"); break;
         case C_BASS: r.bassNote = !r.bassNote; break;
         case C_LATCH:
             r.latch = !r.latch;
@@ -1110,7 +1121,7 @@ int selftest() {
     if (sent.size() != 1 || sent[0] != pack(0xB0, 16, 70)) return fail(9, "the learning move should pass through once");
     sent.clear();
     onShortIn(pack(0xB0, 16, 71));
-    if (!sent.empty()) return fail(9, "the chord knob should no longer reach Renoise");
+    if (!sent.empty()) return fail(9, "the chord knob should no longer pass through");
     sent.clear();
     onShortIn(pack(0xB0, 7, 50));
     if (sent.size() != 1 || sent[0] != pack(0xB0, 7, 50)) return fail(9, "K1 should still pass through");
@@ -1197,11 +1208,38 @@ int selftest() {
                 if (v.tiles[pc].chord.empty() || v.rows.empty()) return fail(16, "empty tile or list");
             }
         }
+    // 16. Many chords in a row: the tray is not re-sent while playing, and refreshes stay fast.
+    //     (Re-sending the tray icon on every refresh used to make the window lag after many chords.)
+    setScale(0);
+    setMode(1);
+    refreshAll();
+    const unsigned trayBefore = g.trayCalls;
+    const ULONGLONG t0 = GetTickCount64();
+    ULONGLONG firstPart = 0, lastPart = 0;  // time for the first and the last 500 chords
+    for (int i = 0; i < 3000; ++i) {
+        if (i == 500) firstPart = GetTickCount64() - t0;
+        if (i == 2500) lastPart = GetTickCount64();
+        const uint8_t k = static_cast<uint8_t>(48 + (i * 7) % 24);
+        onShortIn(pack(0x90, k, 100));
+        refreshAll();
+        onShortIn(pack(0x80, k, 0));
+        refreshAll();
+        sent.clear();
+    }
+    const ULONGLONG ms = GetTickCount64() - t0;
+    lastPart = GetTickCount64() - lastPart;
+    if (g.trayCalls - trayBefore > 2) return fail(17, "tray icon re-sent while playing (causes lag)");
+    if (ms > 30000) return fail(17, "6000 refreshes took over 30 s");
+    if (lastPart > firstPart * 2 + 500) return fail(17, "refreshes get slower the more chords are played");
+    std::printf("  many chords: 3000 chords, %u tray updates, %llu ms for 6000 refreshes (first 500: %llu ms, "
+                "last 500: %llu ms)\n",
+                g.trayCalls - trayBefore, static_cast<unsigned long long>(ms),
+                static_cast<unsigned long long>(firstPart), static_cast<unsigned long long>(lastPart));
     DestroyWindow(g.hwnd);
     g.hwnd = nullptr;
     g.capture = nullptr;
     std::printf("PASS: MPK225 Chords app self-test (pass-through, SMART, SysEx, window, list choice, OFF, "
-                "chord knob learn/clear, settings, keyboard, theme, tray text, icons)\n");
+                "chord knob learn/clear, settings, keyboard, theme, tray text, icons, many chords)\n");
     return 0;
 }
 

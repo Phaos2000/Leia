@@ -87,7 +87,7 @@ taskbar and desktop shortcut use icon 1.
 | ZOOM | Window size: 1x, 1.5x or 2x |
 | HIDE | Hide to the tray; the chords keep running |
 | KEYBOARD IN | The keyboard to read (MIDI input) |
-| SEND TO | Where chords go: the loopMIDI port Renoise reads (never offers the MPK225 itself) |
+| SEND TO | Where chords go: the loopMIDI port your music program reads (never offers the MPK225 itself) |
 | OFF | Every key and control passes through unchanged |
 | SMART | Each note plays a chord that fits the key and scale |
 | FREE | Every key plays the same chord shape on its own note |
@@ -105,10 +105,10 @@ taskbar and desktop shortcut use icon 1.
 | RESET ALL | Every note plays its default chord again |
 | PANIC | Stop every sounding note |
 | SHORTCUT | Make a desktop shortcut to this app |
-| PAD CONTROLS | Pads 1-8 control chords instead of going to Renoise (default off) |
+| PAD CONTROLS | Pads 1-8 control chords instead of going to your music program (default off) |
 | Knob box | Which knob is the chord knob: "K5: turn it once to learn", "K5 (CC 16, ch 1)", "CC 20 ch 2" or "None" |
 | LEARN | Press, then turn any knob: that knob steps the last note's chord (Esc cancels) |
-| CLEAR | No chord knob: every knob goes to Renoise |
+| CLEAR | No chord knob: every knob goes to your music program |
 | BASS | Add the root an octave below |
 | LATCH | Chords keep sounding after you let go, until the next one |
 | STRUM | Play chord notes one after another, low to high |
@@ -122,7 +122,7 @@ Enter or Space presses. Mouse wheel scrolls the list or steps a picker.
 The chord knob is never guessed. On a fresh start it waits for K5: the first knob CC that is not one of
 the stock K1-K4 CCs (7, 8, 14, 15 on channel 1) or a standard controller (bank, mod wheel, breath, volume, pan, expression, sustain and the other pedals, data entry, RPN/NRPN, channel mode) is taken as K5. LEARN takes the next knob
 of any kind. The learned channel and CC are saved in the settings file. That one learning move still
-passes through to Renoise; after it, the chord knob no longer reaches Renoise.
+passes through to your music program; after it, the chord knob no longer reaches it.
 
 ## Checking
 

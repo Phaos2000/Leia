@@ -175,7 +175,7 @@ static void testKnobLearn() {
     CHECK(knobText(r, k) == "K5 (CC 16, ch 1)");
     CHECK(!knobWanted(r, k));
     CHECK(!knobLearnCc(r, k, 0, 17));  // learned once; later moves are ordinary
-    // The learned knob now steps chords: a CC 16 does not reach Renoise, CC 14 still does.
+    // The learned knob now steps chords: a CC 16 does not pass through, CC 14 still does.
     {
         Sink s;
         r.consume(cc(0, 16, 70), 0, s);
@@ -195,7 +195,7 @@ static void testKnobLearn() {
     knobStartLearn(k);
     CHECK(knobLearnCc(r, k, 0, 8));
     CHECK(knobText(r, k) == "K2 (CC 8, ch 1)");
-    // CLEAR: no chord knob, every knob goes to Renoise, nothing waits.
+    // CLEAR: no chord knob, every knob passes through, nothing waits.
     knobClear(r, k);
     CHECK(r.controls.knobs[0] < 0 && !knobWanted(r, k));
     CHECK(knobText(r, k) == "None");

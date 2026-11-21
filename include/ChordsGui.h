@@ -312,7 +312,7 @@ inline const char* controlHelp(int id) {
         case C_ZOOM: return "Window size: 1x, 1.5x or 2x";
         case C_HIDE: return "Hide to the tray; the chords keep running";
         case C_INPUT: return "The keyboard to read (MIDI input)";
-        case C_OUTPUT: return "Where chords go: the loopMIDI port Renoise reads";
+        case C_OUTPUT: return "Where chords go: the loopMIDI port your music program reads";
         case C_OFF: return "OFF: every key and control passes through unchanged";
         case C_SMART: return "SMART: each note plays a chord that fits the key and scale";
         case C_FREE: return "FREE: every key plays the same chord shape on its own note";
@@ -329,9 +329,9 @@ inline const char* controlHelp(int id) {
         case C_RESET_ALL: return "Every note plays its default chord again";
         case C_PANIC: return "Stop every sounding note";
         case C_SHORTCUT: return "Make a desktop shortcut to this app";
-        case C_PADS: return "Pads 1-8 control chords instead of going to Renoise";
+        case C_PADS: return "Pads 1-8 control chords instead of going to your music program";
         case C_LEARN: return "Press, then turn a knob: that knob steps the last note's chord";
-        case C_CLEAR: return "No chord knob: every knob goes to Renoise";
+        case C_CLEAR: return "No chord knob: every knob goes to your music program";
         case C_BASS: return "Add the root an octave below";
         case C_LATCH: return "Chords keep sounding after you let go, until the next one";
         case C_STRUM: return "Play chord notes one after another, low to high";
@@ -524,7 +524,6 @@ inline void render(const View& v, Canvas& c) {
     c.hline(0, 24, kW, R_LINE);
     drawIcon(c, 8, 4, v.mode, 16);
     drawText(c, 30, 3, "MPK225 CHORDS", R_HEAD_TEXT, -1, 2);
-    drawText(c, 196, 8, "FOR RENOISE", R_HEAD_TEXT);
     const std::vector<Control> cs = controls(v);
     // Labels.
     drawText(c, 8, 32, "KEYBOARD IN", R_TEXT_DIM);
@@ -562,7 +561,7 @@ inline void render(const View& v, Canvas& c) {
     const char* help = controlHelp(v.focus);
     drawText(c, 8, 494, std::string("FOCUS: ") + help, R_TEXT_DIM, 704);
     drawText(c, 8, 505,
-             "Tray icon shape = mode: rising dots SMART, stacked dots FREE, bar OFF.  Tab/arrows move, Enter/Space press.",
+             "Tray icon = mode: chord + sparkle SMART, chord FREE, one note OFF.  Tab/arrows move, Enter/Space press.",
              R_TEXT_DIM, 704);
     if (v.focus >= 0 && v.focus < C_COUNT && cs[static_cast<size_t>(v.focus)].focusable)
         drawFocus(c, cs[static_cast<size_t>(v.focus)].r);
@@ -940,7 +939,7 @@ inline void buildDemo(int state, bool light, View& v) {
     v.light = light;
     v.input = "MPK225";
     v.output = "loopMIDI Port";
-    v.status = "Running: IN  ->  chords  ->  OUT.  In Renoise, use OUT as the MIDI input.";
+    v.status = "Running: IN  ->  chords  ->  OUT.  In your music program, use OUT as the MIDI input.";
     int sel = 0;
     switch (state) {
         case 0: sel = 9; break;
