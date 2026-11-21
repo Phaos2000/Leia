@@ -27,7 +27,7 @@ The app (`D:\000 software projects\MPK225 OpenKlave\tools\mpk225_chords_app_win.
 
 | Group (FREE family) | Types (semitones above the root) |
 |---|---|
-| Major | maj (0 4 7), maj7 (0 4 7 11), maj9 (0 4 7 11 14), maj7#11 (0 4 11 14 18), maj7b5 (0 4 6 11) |
+| Major | maj (0 4 7), maj7 (0 4 7 11), maj9 (0 4 7 11 14), maj7#11 (0 4 11 14 18; renamed maj9#11 in commit 95d18bd), maj7b5 (0 4 6 11) |
 | Minor | min, m7, m9, m11 (0 3 10 14 17), m13 (0 3 10 14 21), mMaj7, m7b9, mMaj9, m9#11 |
 | Dominant | 7, 9, 13 (0 4 10 14 21), 7#11 (0 4 7 10 18), 9#11 (0 4 10 14 18) |
 | Altered dominant | 7b9, 7#9, 7b5, 7#5, 7b13, 13b9, 13#9, 7#9b13 (0 4 10 15 20) |
@@ -41,7 +41,7 @@ The app (`D:\000 software projects\MPK225 OpenKlave\tools\mpk225_chords_app_win.
 **Answer to "do we have jazz chords of many types?":** yes, the core jazz set is covered: all four seventh qualities plus mMaj7 and dim7, 9ths, 11ths, 13ths, the common altered dominants (b9, #9, b5, #5, b13, 13b9, 13#9, 7#9b13 = "7alt"), sus dominants, 6/9 and m6/9, half-diminished 9, quartal. What is missing is mostly the second tier of altered and Lydian colours below.
 
 Two naming points:
-- **maj7#11 is really maj9#11.** Its notes are 1 3 7 9 #11 (0 4 11 14 18). Either rename it, or keep the name and add a true maj7#11 (0 4 7 11 18). Renaming changes saved `choiceN=` lines in existing .ini files, so adding is safer.
+- **maj7#11 is really maj9#11.** Its notes are 1 3 7 9 #11 (0 4 11 14 18). Either rename it, or keep the name and add a true maj7#11 (0 4 7 11 18). Renaming changes saved `choiceN=` lines in existing .ini files, so adding is safer. **Done in commit 95d18bd:** renamed to maj9#11 and a true maj7#11 added; old settings files (no `chordnames=2` line) still read maj7#11 as maj9#11.
 - **"11" is already covered by 9sus4.** A dominant 11 with the third left out (1 5 b7 9 11) has exactly the same notes as 9sus4 (1 4 5 b7 9). No new type needed; at most a display alias.
 
 ### Missing chords, judged
@@ -61,7 +61,7 @@ All semitones are above the root. "Fits 5" means the useful version fits the cur
 | 9#5 (aug9) | missing | 0 4 8 10 14 | yes | **yes**, whole-tone dominant |
 | 9b5 | missing | 0 4 6 10 14 | yes | maybe |
 | 13#11 (Lydian dominant) | missing | 0 4 10 18 21 (1 3 b7 #11 13, no 9) | yes; with the 9 it needs 6 | **yes** |
-| maj9#11 | present under the name maj7#11 | 0 4 11 14 18 | yes | rename or add true maj7#11 |
+| maj9#11 | present under the name maj7#11 (renamed in 95d18bd) | 0 4 11 14 18 | yes | done: renamed, true maj7#11 added |
 | maj13 | missing | 0 4 11 14 21 (1 3 7 9 13) | yes | **yes** |
 | m11b5 (half-diminished 11) | missing | 0 3 6 10 17 | yes | yes |
 | m(maj9) | present (mMaj9) | 0 3 7 11 14 | yes | already there |
@@ -174,4 +174,4 @@ Ranked by benefit for the effort. Size: small (a day or less), medium (a few day
 
 - The BASS tooltip says "Add the root an octave below", but the code doubles the lowest note, which on slash chords and inversions is not the root (`D:\000 software projects\MPK225 OpenKlave\include\ChordsGui.h`, `controlHelp`). The behaviour is reasonable; the wording is not.
 - The hidden FIXED mode can be set from the .ini (`mode=fixed`) but the window shows it as SMART (`modeIndex()` in `D:\000 software projects\MPK225 OpenKlave\include\ChordsGuiModel.h` treats anything not FREE as SMART). Either expose it or map it to SMART on load.
-- `maj7#11` contains the 9th (see section 2).
+- `maj7#11` contains the 9th (see section 2). Fixed in 95d18bd: now maj9#11, plus a true maj7#11.
