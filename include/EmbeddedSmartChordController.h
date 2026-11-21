@@ -143,6 +143,14 @@ public:
 
     bool smartEnabled() const { return MPK225_CANDIDATE_SMART_ON_BOOT != 0; }
     bool chordEnabled() const { return pipeline_.chordMode(); }
+    // Chords on/off at run time (off = plain key passthrough). Refused while
+    // any key note is held, so no note can be left without its note-off.
+    bool setChordEnabled(bool on) {
+        if (on == pipeline_.chordMode()) return true;
+        if (!pipeline_.setChordMode(on)) return false;
+        previous_ = VoicedChord{};
+        return true;
+    }
     unsigned fallbackCount() const { return fallbacks_; }
     size_t queuedMessages() const { return pipeline_.queuedMessages(); }
     UsbFrame takeUsbFrame() { return pipeline_.takeUsbFrame(); }
