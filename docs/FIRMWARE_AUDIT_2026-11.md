@@ -19,7 +19,7 @@ physical keyboard with replacement firmware.
 | MSVC 19 (VS 18), `/std:c++17 /W4 /WX`, every `tests/test_*.cpp` plus the SMART, CHORD_ON_BOOT and PANEL_BUTTONS variants CI builds, plus the Windows bridge self-test | 44 builds, all pass |
 | MSVC, same flags, SMART + CHORD_ON_BOOT defines on 6 tests CI only builds plain (bulk MIDI, four cables, factory keybed, DIN round trip, host backpressure, MIDI pipeline) | all pass |
 | LLVM clang++ `-std=c++17 -Wall -Wextra -pedantic -Werror -fsyntax-only`, every test, default and SMART defines | 76 checks, no warnings |
-| LLVM clang++ `--target=armv7m-none-eabi -mcpu=cortex-m3 -mthumb -O2 -Wall -Wextra -ffreestanding -fno-exceptions -fno-rtti`, compile only: `tests/arm_usb.cpp`, `arm_smart.cpp`, `arm_compile.cpp`, `arm_syntax.cpp`, and a scratch file using `EmbeddedSmartChordController` (SMART and FREE) and `Mpk225PadLeds` | all compile, no warnings |
+| LLVM clang++ `--target=armv7m-none-eabi -mcpu=cortex-m3 -mthumb -O2 -Wall -Wextra -ffreestanding -fno-exceptions -fno-rtti`, compile only: `tests/arm_usb.cpp`, `arm_smart.cpp`, `arm_compile.cpp`, `arm_syntax.cpp`, `arm_panel.cpp` (plain and SMART+PANEL_BUTTONS), and a scratch file using `EmbeddedSmartChordController` (SMART and FREE) and `Mpk225PadLeds` | all compile, no warnings |
 | Full firmware link, ELF load-range guard, patch tool tests | **not run locally**: this PC has no `arm-none-eabi-gcc`, and the Python launchers (`py`, `python3`) are broken. These run only in GitHub CI (`.github/workflows/offline-verify.yml`). |
 
 Fixes made during the audit:
