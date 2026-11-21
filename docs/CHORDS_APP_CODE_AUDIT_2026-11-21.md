@@ -11,7 +11,7 @@ Line numbers refer to the files after the fix commits below.
 
 | Count | Status |
 |---|---|
-| 8 | Fixed (commits 79b039d, f115acd, 73cb200, and the BASS wording commit) |
+| 8 | Fixed (commits 79b039d, f115acd, 73cb200, 9f17d69) |
 | 13 | Proposed, not changed |
 | 8 | Checked, not a problem |
 
@@ -89,7 +89,7 @@ changed rows. A canvas size change now repaints everything. Output is byte-ident
 `include/ChordsGui.h:340`. The tooltip said "Add the root an octave below", but `addBass`
 (`include/PcChordRouter.h:158`, `:321`) doubles the lowest note of the voicing, which is not the root on
 slash chords and inversions. Wording now: "Add the lowest chord note again, an octave lower". Reported by
-the feature review session. Commit below the doc commit (see the inbox note).
+the feature review session. Commit 9f17d69.
 
 ## Proposed (not changed)
 
