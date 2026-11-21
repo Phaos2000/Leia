@@ -145,6 +145,7 @@ struct App {
     int zoom = 1;           // index into kZoomTenths
     KnobLearn knob;
     int selKey = 0, seenLastKey = -1;
+    unsigned seenKeyPresses = 0, seenChordSteps = 0;
     int pressed = -1;       // control held down by the mouse
 };
 
@@ -618,21 +619,30 @@ void paint(HDC dc) {
 void refreshAll() {
     ChordRouter& r = g.router;
     r.dirty = false;
-    if (r.lastKey != g.seenLastKey) {
+    // A key press (even the same key again) or a chord-knob step shows that key's list, so the
+    // list always shows the chord the knob is changing.
+    if (r.lastKey != g.seenLastKey || r.keyPresses != g.seenKeyPresses || r.chordSteps != g.seenChordSteps) {
         g.seenLastKey = r.lastKey;
+        g.seenKeyPresses = r.keyPresses;
+        g.seenChordSteps = r.chordSteps;
         if (r.lastKey >= 0) g.selKey = r.targetKey(static_cast<uint8_t>(r.lastKey)) % 12;
     }
     View& v = g.view;
     const int oldSel = v.selKey;
     const std::string oldTitle = v.listTitle;
     const bool first = !g.painted;
+    const int oldCurrent = currentRow(v.rows);
     fillFromRouter(v, r, g.selKey, g.knob);
     const int n = static_cast<int>(v.rows.size());
+    const int current = currentRow(v.rows);
     if (first || v.selKey != oldSel || v.listTitle != oldTitle) {  // a new list: start at the playing chord
-        int c = currentRow(v.rows);
+        int c = current;
         if (c < 0) c = listMove(v.rows, -1, 1);
         v.listCursor = c;
         v.listTop = listTopFor(0, c, n);
+    } else if (current >= 0 && current != oldCurrent) {  // the chord changed (knob, click): follow it
+        v.listCursor = current;
+        v.listTop = listTopFor(v.listTop, current, n);
     }
     v.input = r.inputPort + (g.in ? "" : " (not connected)");
     v.output = r.outputPort + (g.out ? "" : " (not running)");
@@ -1122,6 +1132,27 @@ int selftest() {
     sent.clear();
     onShortIn(pack(0xB0, 16, 71));
     if (!sent.empty()) return fail(9, "the chord knob should no longer pass through");
+    // The chord list follows the knob: the cursor moves to the new chord and the list scrolls to show it.
+    onShortIn(pack(0x90, 60, 100));
+    onShortIn(pack(0x80, 60, 0));
+    refreshAll();
+    // The list was on A (a tile click); pressing C again, even as the same key as before, shows C's list.
+    if (v.selKey != static_cast<int>(r.targetKey(60) % 12)) return fail(9, "pressing a key again should show its chord list");
+    {
+        const int startRow = currentRow(v.rows);
+        for (int val = 72; val <= 127; ++val) {  // a long turn, then the knob held at its end
+            onShortIn(pack(0xB0, 16, static_cast<uint8_t>(val)));
+            refreshAll();
+        }
+        for (int i = 0; i < 12; ++i) {
+            onShortIn(pack(0xB0, 16, 127));
+            refreshAll();
+        }
+        const int cur = currentRow(v.rows);
+        if (cur <= startRow || cur < kListRows || v.listCursor != cur || cur < v.listTop || cur >= v.listTop + kListRows)
+            return fail(9, "the chord list should follow the chord knob and scroll to it");
+        std::printf("  knob follow: row %d -> %d, list top %d\n", startRow, cur, v.listTop);
+    }
     sent.clear();
     onShortIn(pack(0xB0, 7, 50));
     if (sent.size() != 1 || sent[0] != pack(0xB0, 7, 50)) return fail(9, "K1 should still pass through");

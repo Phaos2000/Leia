@@ -206,6 +206,8 @@ struct ChordRouter {
     VoicedChord previous{};
     unsigned fallbacks = 0;
     int lastKey = -1;
+    unsigned keyPresses = 0;  // counts every chord key press, so a view can tell a repeat of the same key
+    unsigned chordSteps = 0;  // counts chord-knob steps, so the view can show the key being changed
     uint8_t lastVelocity = 100;
     std::vector<std::string> log;
     bool dirty = true;
@@ -354,6 +356,7 @@ struct ChordRouter {
         swallow[key] = false;
         if (latch) releaseLatched(now, send, key);
         lastKey = key;
+        ++keyPresses;
         lastVelocity = velocity;
         play(key, velocity, now, send);
     }
@@ -444,9 +447,10 @@ struct ChordRouter {
 
     void chordStep(int delta) {
         if (mode == ChordPlayMode::Smart) {
-            if (lastKey < 0) { note("Touch a key first, then turn K1"); return; }
+            if (lastKey < 0) { note("Touch a key first, then turn the chord knob"); return; }
             SmartChordMap::Selection sel;
             (void)map.step(static_cast<uint8_t>(targetKey(static_cast<uint8_t>(lastKey)) % 12u), delta, sel);
+            ++chordSteps;
         } else if (mode == ChordPlayMode::Free) {
             const int n = ChordFamilies::size(family);
             int s = static_cast<int>(shape) + delta;
