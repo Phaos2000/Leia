@@ -116,8 +116,10 @@ int main() {
     assert(full.fallbackCount()==0);
     while (full.queuedMessages())
         full.takeUsbFrame();
+    // Accepted after the queue drains: key 127 plays a full chord in the
+    // top octave (no fallback), same as the single-device case above.
     assert(full.consume({0xFF,91,127,0}));
-    assert(full.fallbackCount()==1);
+    assert(full.queuedMessages()>=3 && full.fallbackCount()==0);
     assert(full.consume({0xFE,0,127,0}));
     while (full.queuedMessages())
         full.takeUsbFrame();
@@ -128,7 +130,7 @@ int main() {
     while (full.queuedMessages())
         full.takeUsbFrame();
     assert(full.consume({0xFF,91,61,0}));
-    assert(full.queuedMessages()>=3 && full.fallbackCount()==1);
+    assert(full.queuedMessages()>=3 && full.fallbackCount()==0);
     assert(full.consume({0xFE,0,61,0}));
     // Stop/restart stress: 2000 sequential real key presses/releases.
     for (unsigned i=0;i<2000;++i) {
