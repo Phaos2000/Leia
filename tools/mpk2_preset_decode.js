@@ -19,7 +19,7 @@ function load(path) {
   const b = fs.readFileSync(path);
   if (b[0] === 0xF0 && b[1] === 0x47) {
     const models = { 0x23: 'MPK225', 0x24: 'MPK249', 0x25: 'MPK261' };
-    return { at: (o) => b[o + 8], model: models[b[3]] || `?${b[3]}`, slot: b[7] + 1, len: b.length, kind: 'SysEx dump' };
+    return { at: (o) => b[o + 8], model: models[b[3]] || `?${b[3]}`, slot: `byte 7 = ${b[7]}`, len: b.length, kind: 'SysEx dump' };
   }
   return { at: (o) => b[o], model: '(firmware record)', slot: '-', len: b.length, kind: 'raw record' };
 }
@@ -59,10 +59,10 @@ function decode(p) {
 const [a, b] = process.argv.slice(2);
 if (!a) { console.error('usage: node mpk2_preset_decode.js FILE [OTHER_FILE]'); process.exit(2); }
 const pa = load(a), da = decode(pa);
-console.log(`${a}: ${pa.kind}, ${pa.len} bytes, model ${pa.model}, slot ${pa.slot}`);
+console.log(`${a}: ${pa.kind}, ${pa.len} bytes, model ${pa.model}, ${pa.slot}`);
 if (!b) { for (const [k, v] of da) console.log(`${k.padEnd(10)} ${v}`); process.exit(0); }
 const pb = load(b), db = decode(pb);
-console.log(`${b}: ${pb.kind}, ${pb.len} bytes, model ${pb.model}, slot ${pb.slot}`);
+console.log(`${b}: ${pb.kind}, ${pb.len} bytes, model ${pb.model}, ${pb.slot}`);
 let n = 0;
 for (let i = 0; i < da.length; i++) if (da[i][1] !== db[i][1]) { n++; console.log(`${da[i][0].padEnd(10)} ${da[i][1]}\n${''.padEnd(10)} -> ${db[i][1]}`); }
 console.log(`${n} decoded fields differ.`);

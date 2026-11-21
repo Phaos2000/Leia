@@ -792,7 +792,9 @@ struct SysexAssembler {
         }
     }
 };
-// One-line description, e.g. "Akai MPK225, command 0x10, preset 25 \"Generic \"".
+// One-line description, e.g. "Akai MPK225, command 0x10, \"Generic \" (byte 7 = 25)".
+// Byte 7 is NOT simply the preset number: LiveLite (preset 1) arrived with 1,
+// Hybrid 3 (preset 3) with 2. The name is the reliable label.
 static std::string describeSysex(const std::vector<uint8_t>& m) {
     char buf[160];
     std::string head;
@@ -805,18 +807,22 @@ static std::string describeSysex(const std::vector<uint8_t>& m) {
     if (m.size() >= 17) {
         std::string name;
         for (size_t i = 8; i < 16; ++i) name += (m[i] >= 0x20 && m[i] < 0x7F) ? static_cast<char>(m[i]) : '.';
-        std::snprintf(buf, sizeof(buf), ", preset %u \"%s\"", m[7] + 1u, name.c_str()); head += buf;
+        std::snprintf(buf, sizeof(buf), ", \"%s\" (byte 7 = %u)", name.c_str(), m[7]); head += buf;
     }
     return head;
 }
-// File name stem "mpk-sysex-YYYYMMDD-HHMMSS-NN[-MPK225-p25]".
+// File name "mpk-sysex-YYYYMMDD-HHMMSS-NN[-MPK225-Name].syx".
 static std::string sysexFileName(unsigned y, unsigned mo, unsigned d, unsigned h, unsigned mi, unsigned s,
                                  unsigned seq, const std::vector<uint8_t>& m) {
     char buf[96];
     std::snprintf(buf, sizeof(buf), "mpk-sysex-%04u%02u%02u-%02u%02u%02u-%02u", y, mo, d, h, mi, s, seq % 100u);
     std::string name(buf);
-    if (m.size() >= 9 && m[1] == 0x47 && m[3] == 0x23) {
-        std::snprintf(buf, sizeof(buf), "-MPK225-p%02u", m[7] + 1u); name += buf;
+    if (m.size() >= 17 && m[1] == 0x47 && m[3] == 0x23) {
+        name += "-MPK225-";
+        for (size_t i = 8; i < 16; ++i) {
+            const char c = static_cast<char>(m[i]);
+            if (std::isalnum(static_cast<unsigned char>(c))) name += c;
+        }
     }
     return name + ".syx";
 }
@@ -1188,8 +1194,8 @@ static int selfTest() {
                     [&](const std::vector<uint8_t>& m) { got.push_back(m); });
         if (got.size() != 1 || got[0] != dump || sx.dropped != 1) return 38;
         const std::string d = describeSysex(got[0]);
-        if (d.find("Akai MPK225") == std::string::npos || d.find("preset 25 \"Generic \"") == std::string::npos) return 39;
-        if (sysexFileName(2026,11,21,9,5,7,3,got[0]) != "mpk-sysex-20261121-090507-03-MPK225-p25.syx") return 40;
+        if (d.find("Akai MPK225") == std::string::npos || d.find("\"Generic \" (byte 7 = 24)") == std::string::npos) return 39;
+        if (sysexFileName(2026,11,21,9,5,7,3,got[0]) != "mpk-sysex-20261121-090507-03-MPK225-Generic.syx") return 40;
         if (describeSysex({0xF0,0x7E,0x7F,0x06,0x02,0xF7}).find("not Akai") == std::string::npos) return 41;
     }
     std::printf("PASS: fixed/SMART/FREE MIDI, spice keys, pads, knobs, strum, latch, bass, reset, panic, settings file, SysEx capture\n");
