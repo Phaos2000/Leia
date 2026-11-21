@@ -241,7 +241,8 @@ void closeInput() {
     g.in = nullptr;
     g.inName.clear();
     g.closingIn = false;
-    g.router.stop(ShortSender{});  // release any chord notes still sounding
+    g.router.stop(ShortSender{});            // release any chord notes still sounding
+    g.router.releaseRawHeld(ShortSender{});  // and keys pressed while OFF, whose release cannot come now
 }
 
 void closeOutput() {

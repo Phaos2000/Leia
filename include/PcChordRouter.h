@@ -633,6 +633,17 @@ struct ChordRouter {
         });
     }
 
+    // The keyboard input is gone (unplugged, closed): keys pressed while OFF will never send their
+    // note-off, so send it now. Not part of stop(), because a mode change must keep them held.
+    template <typename Send>
+    void releaseRawHeld(Send&& send) {
+        for (unsigned k = 0; k < 128; ++k) {
+            if (!rawHeld[k]) continue;
+            rawHeld[k] = false;
+            out(send, static_cast<uint8_t>(0x80 | inputChannel), static_cast<uint8_t>(k), 0);
+        }
+    }
+
     ChordDisplayState displayState() {
         ChordDisplayState s{};
         const SmartChordSettings& set = map.settings();

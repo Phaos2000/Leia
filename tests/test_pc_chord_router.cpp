@@ -169,6 +169,22 @@ int main() {
         r.setBypass(true, t);                                // already OFF: no change
     }
 
+    // ---- keyboard unplugged while keys pressed in OFF are down: they are released ----
+    {
+        ChordRouter r = appRouter();
+        Sink s;
+        r.setBypass(true, s);
+        CHECK(passesUnchanged(r, pack(0x90, 64, 80)));
+        CHECK(passesUnchanged(r, pack(0x90, 67, 80)));
+        CHECK(passesUnchanged(r, pack(0x80, 67, 0)));        // released normally
+        Sink u;
+        r.releaseRawHeld(u);
+        CHECK(u.shortMsgs.size() == 1 && u.shortMsgs[0] == pack(0x80, 64, 0));
+        Sink v;
+        r.releaseRawHeld(v);                                 // nothing left
+        CHECK(v.shortMsgs.empty());
+    }
+
     // ---- strum spreads notes over time, needsTick while waiting ----
     {
         ChordRouter r = appRouter();
