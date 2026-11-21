@@ -76,11 +76,15 @@ std::string narrow(const std::wstring& w) {
     return s;
 }
 
+// Counter ticks to milliseconds without overflow. ticks * 1000 overflows 64 bits after about
+// 106 days of uptime with a 1 GHz counter, so split into whole seconds and the remainder.
+uint64_t ticksToMs(uint64_t ticks, uint64_t freq) { return ticks / freq * 1000 + ticks % freq * 1000 / freq; }
+
 uint64_t nowMs() {
     static const LONGLONG freq = [] { LARGE_INTEGER f; QueryPerformanceFrequency(&f); return f.QuadPart; }();
     LARGE_INTEGER c;
     QueryPerformanceCounter(&c);
-    return static_cast<uint64_t>(c.QuadPart * 1000 / freq);
+    return ticksToMs(static_cast<uint64_t>(c.QuadPart), static_cast<uint64_t>(freq));
 }
 
 // ---- app state ---------------------------------------------------------------
@@ -147,6 +151,7 @@ struct App {
     int selKey = 0, seenLastKey = -1;
     unsigned seenKeyPresses = 0, seenChordSteps = 0;
     int pressed = -1;       // control held down by the mouse
+    int wheelRest = 0;      // wheel movement short of one notch (touchpads send less than 120 at a time)
 };
 
 App g;
@@ -165,7 +170,8 @@ void sendLongRaw(const uint8_t* data, size_t size) {
         for (size_t i = 0; i < size; ++i) g.capture->push_back(0x100u | data[i]);
         return;
     }
-    if (!g.out || size == 0 || size > 65536) return;
+    if (!g.out || size == 0) return;
+    if (size > 65536) { ++g.sysexDropped; return; }  // counted, so the status line reports it
     for (unsigned i = 0; i < kOutBufs; ++i) {
         MIDIHDR& h = g.outHdr[i];
         if (g.outPrepared[i]) {
@@ -854,6 +860,16 @@ void onMouseUp(int x, int y) {
     else refreshAll();
 }
 
+// Whole notches from one wheel message, keeping the remainder. A touchpad or smooth wheel sends many
+// small deltas (say 30 each); plain delta / 120 made each of them 0, so the list never scrolled.
+int wheelNotches(int delta) {
+    if (g.wheelRest != 0 && (delta > 0) != (g.wheelRest > 0)) g.wheelRest = 0;  // direction changed
+    g.wheelRest += delta;
+    const int n = g.wheelRest / WHEEL_DELTA;
+    g.wheelRest -= n * WHEEL_DELTA;
+    return n;
+}
+
 void onWheel(int x, int y, int notches) {
     if (!notches) return;
     const std::vector<Control> cs = controls(g.view);
@@ -917,12 +933,19 @@ LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case MM_MIM_DATA:
             if (reinterpret_cast<HMIDIIN>(wp) == g.in && g.in) onShortIn(static_cast<uint32_t>(lp));
             return 0;
-        case MM_MIM_LONGDATA: {
+        case MM_MIM_LONGDATA:
+        case MM_MIM_LONGERROR: {  // an error buffer must go back too, or SysEx input stops after 4 errors
             MIDIHDR* hdr = reinterpret_cast<MIDIHDR*>(lp);
             if (!g.in || g.closingIn || reinterpret_cast<HMIDIIN>(wp) != g.in) return 0;
             if (hdr < &g.inHdr[0] || hdr > &g.inHdr[kInBufs - 1] || !(hdr->dwFlags & MHDR_DONE)) return 0;
-            g.sysex.feed(reinterpret_cast<const uint8_t*>(hdr->lpData), hdr->dwBytesRecorded,
-                         [](const std::vector<uint8_t>& m) { g.router.consumeSysex(m.data(), m.size(), LongSender{}); });
+            if (msg == MM_MIM_LONGDATA) {
+                g.sysex.feed(reinterpret_cast<const uint8_t*>(hdr->lpData), hdr->dwBytesRecorded,
+                             [](const std::vector<uint8_t>& m) { g.router.consumeSysex(m.data(), m.size(), LongSender{}); });
+            } else {  // broken or cut-off message: drop it; the next F0 starts clean
+                ++g.sysex.dropped;
+                g.sysex.cur.clear();
+                g.sysex.inMsg = false;
+            }
             midiInAddBuffer(g.in, hdr, sizeof(MIDIHDR));
             return 0;
         }
@@ -982,11 +1005,14 @@ LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
             ScreenToClient(h, &pt);
             const POINT p = toCanvas(pt.x, pt.y);
-            onWheel(p.x, p.y, GET_WHEEL_DELTA_WPARAM(wp) / WHEEL_DELTA);
+            onWheel(p.x, p.y, wheelNotches(GET_WHEEL_DELTA_WPARAM(wp)));
             return 0;
         }
         case WM_KEYDOWN: onKey(wp, lp); return 0;
         case WM_COMMAND: onTrayCommand(LOWORD(wp)); return 0;
+        case WM_ENDSESSION:  // shutdown or sign-out: WM_DESTROY may never arrive, so save now
+            if (wp) saveIfChanged();
+            return 0;
         case WM_DESTROY:
             stopTick();
             KillTimer(h, TIMER_REFRESH);
@@ -1061,6 +1087,17 @@ int selftest() {
     std::vector<uint32_t> sent;
     g.capture = &sent;
     ChordRouter& r = g.router;
+    // 0. Clock and wheel helpers. 200 days at a 1 GHz counter overflowed ticks * 1000 before.
+    {
+        const uint64_t ghz = 1000000000ull, ticks = 200ull * 86400ull * ghz + 5000000ull;  // + 5 ms
+        if (ticksToMs(ticks, ghz) != 200ull * 86400000ull + 5ull) return fail(18, "clock overflows after long uptime");
+        if (ticksToMs(12345, 10000000) != 1) return fail(18, "clock rounding");
+        g.wheelRest = 0;
+        if (wheelNotches(40) != 0 || wheelNotches(40) != 0 || wheelNotches(40) != 1) return fail(18, "small wheel steps lost");
+        if (wheelNotches(-120) != -1 || wheelNotches(240) != 2 || wheelNotches(-30) != 0 || wheelNotches(-90) != -1)
+            return fail(18, "wheel direction or size");
+        g.wheelRest = 0;
+    }
     // 1. Pass-through with app defaults: pads, knobs K1-K4, wheels, sustain, real-time. None of these
     //    may be taken as K5 while the chord knob waits to be learned.
     const uint32_t through[] = {pack(0x99, 36, 100), pack(0x89, 36, 0), pack(0xD9, 40, 0), pack(0xB0, 7, 64),
