@@ -468,6 +468,10 @@ void updateTray() {
     else Shell_NotifyIconW(NIM_MODIFY, &g.nid);
 }
 
+// Hide into the tray only when the tray icon is really there; otherwise (Explorer not running
+// yet at sign-in, or adding the icon failed) minimise to the taskbar so the window stays reachable.
+int hideCommand() { return g.trayAdded ? SW_HIDE : SW_MINIMIZE; }
+
 void showWindow() {
     ShowWindow(g.hwnd, SW_SHOW);
     ShowWindow(g.hwnd, SW_RESTORE);
@@ -912,7 +916,7 @@ void act(int id) {
     } else switch (id) {
         case C_LOGO: case C_THEME: setTheme(!g.light); break;
         case C_ZOOM: cycleZoom(); break;
-        case C_HIDE: if (!g.selftest) ShowWindow(g.hwnd, SW_HIDE); break;
+        case C_HIDE: if (!g.selftest) ShowWindow(g.hwnd, hideCommand()); break;
         case C_INPUT: pickInput(c); break;
         case C_OUTPUT: pickOutput(c); break;
         case C_OFF: setMode(0); break;
@@ -1137,7 +1141,7 @@ LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_APP_TRAY:
             if (LOWORD(lp) == WM_LBUTTONUP || LOWORD(lp) == WM_LBUTTONDBLCLK) {
-                if (IsWindowVisible(h) && !IsIconic(h)) ShowWindow(h, SW_HIDE);
+                if (IsWindowVisible(h) && !IsIconic(h)) ShowWindow(h, hideCommand());
                 else showWindow();
             } else if (LOWORD(lp) == WM_RBUTTONUP || LOWORD(lp) == WM_CONTEXTMENU) {
                 trayMenu();
@@ -1155,7 +1159,7 @@ LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             else if (wp == TIMER_SAVE) saveIfChanged();
             return 0;
         case WM_SIZE:
-            if (wp == SIZE_MINIMIZED) ShowWindow(h, SW_HIDE);  // keep running in the tray
+            if (wp == SIZE_MINIMIZED && g.trayAdded) ShowWindow(h, SW_HIDE);  // keep running in the tray
             return 0;
         case WM_ERASEBKGND: return 1;  // the canvas covers the whole client area
         case WM_PAINT: {
@@ -1732,6 +1736,15 @@ int selftest() {
         KillTimer(g.hwnd, TIMER_RESCAN);
         KillTimer(g.hwnd, TIMER_RESCAN_SOON);
     }
+    {  // 24. Hiding must never strand the window: without a tray icon it minimises to the taskbar.
+        const bool was = g.trayAdded;
+        g.trayAdded = true;
+        const int withIcon = hideCommand();
+        g.trayAdded = false;
+        const int noIcon = hideCommand();
+        g.trayAdded = was;
+        if (withIcon != SW_HIDE || noIcon != SW_MINIMIZE) return fail(24, "hide without a tray icon must minimise, not hide");
+    }
     DestroyWindow(g.hwnd);
     g.hwnd = nullptr;
     g.capture = nullptr;
@@ -1805,7 +1818,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
 
     if (!createMainWindow(!tray)) return 1;
     rescan();
-    refreshAll();
+    refreshAll();  // adds the tray icon
+    if (tray && !g.trayAdded) ShowWindow(g.hwnd, SW_SHOWMINNOACTIVE);  // no tray icon: keep a taskbar button
     SetTimer(g.hwnd, TIMER_REFRESH, 50, nullptr);
     SetTimer(g.hwnd, TIMER_SAVE, 2000, nullptr);
 
