@@ -3,7 +3,9 @@
 // demo states.
 // With a folder argument it also writes the mockups there:
 //   test_chords_gui design/chords-gui/mockups
+// With --write-presets <file> it only writes the built-in preset table (include\BuiltinPresets.h).
 #include "ChordPresets.h"
+#include "../tools/presets/BuiltinPresetGenerator.h"
 #include <stdio.h>
 #include <string.h>
 #include <set>
@@ -837,7 +839,102 @@ static void testRender() {
     CHECK(*used.rbegin() < 32 && *used.begin() < 16 && *used.rbegin() >= 16);
 }
 
+
+// The built-in library (tools/presets/BuiltinPresetGenerator.h, include/BuiltinPresets.h): the table is
+// what the generator makes, every preset loads cleanly and plays a chord on every key in every KEY,
+// names are unique, valid and at most 32 characters, and no two presets are too similar.
+static void testBuiltinPresets() {
+    const presetgen::Result res = presetgen::generate();
+    for (const std::string& e : res.errors) printf("FAIL generator: %s\n", e.c_str());
+    CHECK(res.errors.empty());
+    CHECK(res.presets.size() == kBuiltinPresetCount);
+    bool same = res.presets.size() == kBuiltinPresetCount;
+    for (size_t i = 0; same && i < res.presets.size(); ++i) {
+        const presetgen::Preset& p = res.presets[i];
+        const BuiltinPreset& b = kBuiltinPresets[i];
+        same = p.name == b.name && p.group == b.group && p.mood == b.mood && p.description == b.description &&
+               p.text == b.text;
+    }
+    if (!same) printf("FAIL include/BuiltinPresets.h is out of date: run test_chords_gui --write-presets include/BuiltinPresets.h\n");
+    CHECK(same);
+    CHECK(kBuiltinPresetCount >= 200);
+
+    std::set<std::string> names;
+    std::vector<presetgen::Signature> sigs;
+    for (const BuiltinPreset& b : kBuiltinPresets) {
+        const std::string name = b.name;
+        CHECK(presetNameOk(name) && name.size() <= kPresetNameMax);
+        CHECK(names.insert(name).second);
+        CHECK(std::string(b.text).find("tonic=") == std::string::npos);
+        for (uint8_t t = 0; t < 12; ++t) {
+            const std::string err = presetgen::checkAtTonic(b.text, t);
+            if (!err.empty()) printf("FAIL built-in %s in KEY %s: %s\n", b.name, kTonicNames[t], err.c_str());
+            CHECK(err.empty());
+        }
+        CHECK(findBuiltin(name) == &b);
+        sigs.push_back(presetgen::signature(b.text));
+    }
+    // No pair breaks the too-similar rule.
+    std::vector<std::pair<ScaleMode, VoicingStyle>> sv;
+    for (const BuiltinPreset& b : kBuiltinPresets) {
+        ChordRouter a = appRouter();
+        applyPresetText(b.text, a);
+        sv.push_back({a.map.settings().scale, a.style});
+    }
+    for (size_t i = 0; i < kBuiltinPresetCount; ++i)
+        for (size_t j = i + 1; j < kBuiltinPresetCount; ++j) {
+            const std::string why = presetgen::similarity(sigs[i], sigs[j], sv[i] == sv[j]);
+            if (!why.empty())
+                printf("FAIL too similar: %s / %s: %s\n", kBuiltinPresets[i].name, kBuiltinPresets[j].name, why.c_str());
+            CHECK(why.empty());
+        }
+    // The rule itself: a preset is too similar to itself and to itself moved up a fifth.
+    {
+        const presetgen::Signature& s = sigs[0];
+        presetgen::Signature moved(12);
+        for (unsigned k = 0; k < 12; ++k)
+            for (uint8_t n : s[k]) moved[(k + 7) % 12].push_back(static_cast<uint8_t>(n + 7));
+        CHECK(!presetgen::similarity(s, s, false).empty());
+        CHECK(!presetgen::similarity(s, moved, true).empty());
+        CHECK(presetgen::similarity(s, moved, false).empty() || s == moved);
+    }
+    // A built-in keeps the KEY it is loaded in; a saved preset with tonic= still sets the KEY.
+    {
+        ChordRouter r = appRouter();
+        r.map.setTonic(9);
+        CHECK(applyPresetText(kBuiltinPresets[0].text, r) == 0);
+        CHECK(r.map.settings().tonic == 9);
+        ChordRouter u = appRouter();
+        u.map.setTonic(4);
+        CHECK(applyPresetText(presetText(u), r) == 0);
+        CHECK(r.map.settings().tonic == 4);
+    }
+    // The picker: saved names first, then "<group>: <name>" for every built-in.
+    {
+        const std::vector<std::string> saved = {"Song1"};
+        const std::vector<std::string> items = presetPickerItems(saved);
+        CHECK(items.size() == 1 + kBuiltinPresetCount);
+        CHECK(builtinAtPickerRow(saved, 0) == nullptr);
+        CHECK(builtinAtPickerRow(saved, 1) == &kBuiltinPresets[0]);
+        CHECK(items[1] == builtinLabel(kBuiltinPresets[0]));
+        CHECK(builtinAtPickerRow(saved, items.size()) == nullptr);
+        CHECK(!presetNameOk(items[1]));  // a label can never be a saved name
+        CHECK(findBuiltin("no such preset") == nullptr);
+    }
+}
+
 int main(int argc, char** argv) {
+    if (argc > 2 && std::string(argv[1]) == "--write-presets") {
+        const presetgen::Result res = presetgen::generate();
+        for (const std::string& e : res.errors) printf("generator: %s\n", e.c_str());
+        for (const std::string& m : res.merged) printf("merged: %s\n", m.c_str());
+        if (!::writeFile(argv[2], presetgen::headerText(res))) {
+            printf("cannot write %s\n", argv[2]);
+            return 1;
+        }
+        printf("%zu built-in presets written to %s\n", res.presets.size(), argv[2]);
+        return res.errors.empty() ? 0 : 1;
+    }
     testFont();
     testPalettes();
     testLayout();
@@ -850,6 +947,7 @@ int main(int argc, char** argv) {
     testKnobLearn();
     testIni();
     testPresets();
+    testBuiltinPresets();
     testPng();
     testRender();
     if (argc > 1) {
