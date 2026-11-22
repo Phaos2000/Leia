@@ -121,6 +121,117 @@ static void testLayout() {
     CHECK(ss[C_COLOUR].enabled && !ss[C_FAMILY].enabled && !ss[C_SNAP].enabled);
 }
 
+// The layout grid (TECH-WIKI design/USER_DESIGN_PRIORITIES_ERA_GRID_UX_20261101.md, section 2), checked
+// at 1x and at 2x zoom (t = zoom in tenths, mapped like the app: x * t / 10). At 1.5x nearest-neighbour
+// rounding moves odd edges by up to 1 px; that is the one documented exception.
+static void checkGrid(int t) {
+    auto sc = [t](int v) { return v * t / 10; };
+    auto S = [&sc](Rect r) { return Rect{sc(r.x), sc(r.y), sc(r.x + r.w) - sc(r.x), sc(r.y + r.h) - sc(r.y)}; };
+    const Layout& lay = layout();
+    const std::vector<Control> cs = controls(View{});
+    // One size for each kind of control.
+    for (const Control& c : cs) {
+        const Rect r = S(c.r);
+        CHECK(c.r.x == lay.r[c.id].x && c.r.y == lay.r[c.id].y && c.r.w == lay.r[c.id].w && c.r.h == lay.r[c.id].h);
+        switch (c.kind) {
+            case Kind::Button: CHECK(r.w == sc(kButtonW) && r.h == sc(kCtlH)); break;
+            case Kind::Toggle: CHECK(r.w == sc(kToggleW) && r.h == sc(kCtlH)); break;
+            case Kind::Radio: CHECK(r.w == sc(kRadioW) && r.h == sc(kCtlH)); break;
+            case Kind::Picker:
+            case Kind::Edit: CHECK(r.h == sc(kCtlH)); break;
+            case Kind::Tile: CHECK(r.w == sc(kTileW) && r.h == sc(kTileH)); break;
+            default: break;
+        }
+    }
+    // Labels fit their buttons with the label padding the draw code uses.
+    for (const Control& c : cs) {
+        if (c.kind == Kind::Toggle) CHECK(12 + textW(c.label) <= c.r.w - 6);
+        if (c.kind == Kind::Radio) CHECK(8 + textW(c.label) <= c.r.w - 6);
+    }
+    CHECK(textW("THEME LIGHT") <= kButtonW - 6 && textW("THEME DARK") <= kButtonW - 6 && textW("ZOOM 1.5X") <= kButtonW - 6);
+    CHECK(textW("K5: turn it once to learn") <= lay.knob.w - 8 && textW("Learning: turn a knob") <= lay.knob.w - 8);
+    // Rows: first item on the left margin, last item on the right margin, gaps by the rule, one y per row.
+    CHECK(lay.rows.size() == 7);
+    for (const LayoutRow& row : lay.rows) {
+        CHECK(!row.items.empty());
+        if (row.fill) CHECK(S(row.items.front().r).x == sc(kMargin));
+        const Rect last = S(row.items.back().r);
+        CHECK(last.x + last.w == sc(kW - kMargin));
+        for (size_t i = 0; i < row.items.size(); ++i) {
+            const LayoutItem& it = row.items[i];
+            CHECK(it.r.y == row.y && it.r.h == kCtlH);
+            if (it.label) CHECK(it.r.w == textW(it.label));
+            if (!i) continue;
+            const Rect a = S(row.items[i - 1].r), b = S(it.r);
+            const int want = row.fill ? layoutGap(row.items[i - 1], it) : kGap;
+            if (b.x - (a.x + a.w) != sc(want)) printf("gap row y=%d item %d: %d\n", row.y, static_cast<int>(i), b.x - (a.x + a.w));
+            CHECK(b.x - (a.x + a.w) == sc(want));
+        }
+    }
+    // Near misses: box edges in neighbouring rows either line up exactly or are at least kGap apart.
+    auto edges = [](const LayoutRow& row) {
+        std::vector<int> e;
+        for (const LayoutItem& it : row.items)
+            if (!it.label) { e.push_back(it.r.x); e.push_back(it.r.x + it.r.w); }
+        return e;
+    };
+    for (size_t ri : {1u, 2u, 4u, 5u}) {  // ports-mode, mode-colour, tools-knob, knob-presets
+        for (int a : edges(lay.rows[ri]))
+            for (int b : edges(lay.rows[ri + 1])) {
+                const int d = std::abs(sc(a) - sc(b));
+                if (d != 0 && d < sc(kGap)) printf("near miss rows %d/%d: %d vs %d\n", static_cast<int>(ri), static_cast<int>(ri + 1), a, b);
+                CHECK(d == 0 || d >= sc(kGap));
+            }
+    }
+    // Shared edges the layout promises.
+    CHECK(lay.r[C_RANGE].x + lay.r[C_RANGE].w == lay.r[C_SCALE].x);
+    CHECK(lay.r[C_FAMILY].x + lay.r[C_FAMILY].w == lay.r[C_TARGET].x + lay.r[C_TARGET].w);
+    CHECK(lay.r[C_SNAP].x == lay.r[C_PADS].x && lay.r[C_PADS].x == lay.r[C_STRUM].x);
+    CHECK(lay.r[C_LATCH].x + lay.r[C_LATCH].w == lay.r[C_TARGET].x + lay.r[C_TARGET].w);
+    CHECK(lay.r[C_SAVE].x == lay.r[C_ZOOM].x && lay.r[C_DELETE].x == lay.r[C_HIDE].x);
+    // Full-width blocks share the margins; the tiles fill the content width.
+    for (const Rect& r : {kVfdRect, kListRect}) CHECK(S(r).x == sc(kMargin) && S(r).x + S(r).w == sc(kW - kMargin));
+    const Rect t0 = S(lay.r[C_TILE0]), t11 = S(lay.r[C_TILE0 + 11]);
+    CHECK(t0.x == sc(kMargin) && t11.x + t11.w == sc(kW - kMargin));
+    for (int i = 1; i < 12; ++i) CHECK(S(lay.r[C_TILE0 + i]).x - (S(lay.r[C_TILE0 + i - 1]).x + S(lay.r[C_TILE0 + i - 1]).w) == sc(kGap));
+    // Rows stack with kGap between them, and the bottom margin equals the side margins.
+    const int tops[] = {kHeadH + 1, kRowPorts, kRowStatus, kVfdY, kRowMode, kRowColour, kRowCaption, kTileY,
+                        kRowListTitle, kListY, kRowTools, kRowKnob, kRowPresets, kFootY};
+    const int heights[] = {0, kCtlH, kCtlH, kVfdH, kCtlH, kCtlH, kCtlH, kTileH, kCtlH, kListH, kCtlH, kCtlH, kCtlH};
+    for (size_t i = 0; i + 1 < sizeof(tops) / sizeof(tops[0]); ++i) CHECK(sc(tops[i + 1]) - sc(tops[i] + heights[i]) == sc(kGap));
+    CHECK(sc(kH) - sc(kFootY + 2 * kFootPitch + kFontH) == sc(kMargin));
+}
+
+// Text and marks are centred: inside each enabled button (less its 2 px bevel) the drawn pixels have
+// equal space left and right and equal space above and below.
+static void testCentred() {
+    for (int mode : {1, 2}) {
+        View v;
+        v.mode = mode;
+        v.presetNameOk = v.presetExists = true;
+        v.focus = C_LIST;
+        Canvas c;
+        render(v, c);
+        for (const Control& k : controls(v)) {
+            if (!k.enabled || (k.kind == Kind::Button && k.on)) continue;
+            Rect in;
+            if (k.kind == Kind::Button || k.kind == Kind::Toggle || k.kind == Kind::Radio) in = inset(k.r, 2);
+            else if (k.kind == Kind::Picker) in = inset(Rect{k.r.x + k.r.w - 13, k.r.y, 13, k.r.h}, 2);
+            else continue;
+            int x0 = 1 << 20, y0 = 1 << 20, x1 = -1, y1 = -1;
+            for (int y = in.y; y < in.y + in.h; ++y)
+                for (int x = in.x; x < in.x + in.w; ++x)
+                    if (c.at(x, y) != R_FACE) {
+                        x0 = std::min(x0, x); x1 = std::max(x1, x);
+                        y0 = std::min(y0, y); y1 = std::max(y1, y);
+                    }
+            const int l = x0 - in.x, r = in.x + in.w - 1 - x1, u = y0 - in.y, d = in.y + in.h - 1 - y1;
+            if (x1 < 0 || l != r || u != d) printf("off centre: control %d (%s) l%d r%d u%d d%d\n", k.id, k.label.c_str(), l, r, u, d);
+            CHECK(x1 >= 0 && l == r && u == d);
+        }
+    }
+}
+
 static void testFocus() {
     View v;
     const std::vector<Control> cs = controls(v);
@@ -145,7 +256,8 @@ static void testFocus() {
     CHECK(arrowNext(cs, C_LIST, 0, 1) == C_RESET_NOTE || arrowNext(cs, C_LIST, 0, 1) == C_RESET_ALL ||
           arrowNext(cs, C_LIST, 0, 1) == C_PANIC || arrowNext(cs, C_LIST, 0, 1) == C_SHORTCUT);
     CHECK(arrowNext(cs, C_STRUM, 1, 0) == C_STRUM);  // nothing further right
-    CHECK(arrowNext(cs, C_RESET_NOTE, 0, 1) == C_PADS);
+    CHECK(arrowNext(cs, C_RESET_NOTE, 0, 1) == C_PRESET);  // the knob readout between them is not a control
+    CHECK(arrowNext(cs, C_TARGET, 1, 0) == C_PADS && arrowNext(cs, C_PADS, -1, 0) == C_TARGET && arrowNext(cs, C_PADS, 0, 1) == C_STRUM);
     // List cursor skips headers.
     ChordRouter r = appRouter();
     std::string title;
@@ -347,13 +459,9 @@ static void testPresets() {
     CHECK(tabNext(cs, C_STRUM, false) == C_PRESET && tabNext(cs, C_PRESET, false) == C_PRESET_NAME &&
           tabNext(cs, C_PRESET_NAME, false) == C_SAVE && tabNext(cs, C_SAVE, false) == C_DELETE);
     CHECK(arrowNext(cs, C_LATCH, 0, 1) == C_SAVE && arrowNext(cs, C_SAVE, 0, -1) == C_LATCH);
-    // Grid: the row shares its column edges with the rows above.
-    const Rect pr = cs[C_PRESET].r, nm = cs[C_PRESET_NAME].r, sv = cs[C_SAVE].r, dl = cs[C_DELETE].r;
-    CHECK(pr.x == cs[C_INPUT].r.x && pr.w == cs[C_INPUT].r.w);
-    CHECK(nm.x == cs[C_OUTPUT].r.x && nm.x + nm.w == cs[C_BASS].r.x + cs[C_BASS].r.w);
-    CHECK(sv.x == cs[C_LATCH].r.x && sv.w == cs[C_LATCH].r.w && dl.x == cs[C_STRUM].r.x && dl.w == cs[C_STRUM].r.w);
-    CHECK(sv.x - (nm.x + nm.w) == 6 && dl.x - (sv.x + sv.w) == 6);
-    CHECK(pr.y == nm.y && nm.y == sv.y && sv.y == dl.y && pr.y - cs[C_LATCH].r.y == 22);
+    // Grid: SAVE and DELETE line up with ZOOM and HIDE in the title bar; the row is one pitch below LATCH.
+    const Rect sv = cs[C_SAVE].r, dl = cs[C_DELETE].r;
+    CHECK(sv.x == cs[C_ZOOM].r.x && dl.x == cs[C_HIDE].r.x && sv.y - cs[C_LATCH].r.y == kPitch);
     CHECK(textW("OVERWRITE") <= sv.w - 6 && textW("CONFIRM") <= dl.w - 6);
     // Help text for each new control, in plain words.
     for (int id : {C_PRESET, C_PRESET_NAME, C_SAVE, C_DELETE}) CHECK(std::string(controlHelp(id)).size() > 20);
@@ -529,6 +637,9 @@ int main(int argc, char** argv) {
     testFont();
     testPalettes();
     testLayout();
+    checkGrid(10);
+    checkGrid(20);
+    testCentred();
     testFocus();
     testKnobLearn();
     testIni();

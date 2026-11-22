@@ -7,32 +7,68 @@ live window, the mockups in `mockups/` and the self-test snapshots, so the mocku
 
 ## Canvas and grid
 
-- 720 x 542 canvas pixels, 16 colours (indexed). Shown at 1x, 1.5x or 2x (ZOOM button, saved as `zoom=`
+- 720 x 536 canvas pixels, 16 colours (indexed). Shown at 1x, 1.5x or 2x (ZOOM button, saved as `zoom=`
   in the settings file; 0 = 1x, 1 = 1.5x, 2 = 2x). Zoom is a plain nearest-neighbour stretch
   (StretchDIBits, COLORONCOLOR); zooms that do not fit the screen's work area are skipped.
-- 8-pixel outer margin; controls are 16 px tall with 4 px gaps; rows sit on these lines:
+- One declared grid (the constants at the top of `include/ChordsGui.h`); `layout()` builds every row from
+  it and `controls()` takes each control's box from `layout()`. Rules (TECH-WIKI
+  `design/USER_DESIGN_PRIORITIES_ERA_GRID_UX_20261101.md`, section 2): one size per kind of control, text
+  exactly centred, every row filled edge to edge with equal gaps, equal margins, no 1 px drift.
+- Text is 6n-1 px wide (always odd) and capitals are 7 rows tall, so every box that centres text is odd
+  in both directions. The canvas width stays a multiple of 4 (DIB rows).
+
+| Number | Value | Meaning |
+|--------|-------|---------|
+| kMargin | 8 | Left, right and bottom margin; content runs from x 8 to x 711 (704 wide) |
+| kGap | 4 | Between controls side by side, between rows, between tiles |
+| kSectionGap | 12 | Before a text label inside a row |
+| kLabelGap | 6 | From a text label to its box |
+| kCtlH | 15 | Every control's height; capitals at y+4 have 4 px above and 4 below |
+| kPitch | 19 | One row of controls to the next |
+| kButtonW | 71 | Every push button (THEME LIGHT sets it) |
+| kToggleW | 91 | Every check-box button (PAD CONTROLS sets it) |
+| kRadioW | 45 | OFF / SMART / FREE (SMART sets it) |
+| Tiles | 55 x 52 | Twelve tiles with 4 px gaps fill the 704 px exactly |
+
+Rows, top to bottom (y of the row's top edge):
 
 | y | Row |
 |---|-----|
-| 0-24 | Title bar: logo (click = switch theme), THEME, ZOOM, HIDE |
-| 28 | KEYBOARD IN and SEND TO port pickers, then the status line with its LED |
-| 68-140 | Display: big dot-matrix chord name, function, mode, key, ports, PLAYING |
-| 146 | OFF / SMART / FREE, KEY, SCALE, KEYS (layout) |
-| 166 | COLOUR, RANGE, VOICING, FAMILY, SNAP TO KEY |
-| 200 | Twelve note tiles, 55 x 52 on a 59 px pitch |
-| 268 | Chord list, 704 x 160: 14 rows of 11 px, 10 px scroll bar on the right |
-| 432 | RESET NOTE, RESET ALL, PANIC, SHORTCUT, LEAD TO |
-| 454 | PAD CONTROLS, chord knob box, LEARN, CLEAR, BASS, LATCH, STRUM |
+| 0-24 | Title bar: icon, title, then THEME, ZOOM, HIDE flush to the right margin |
+| 29 | KEYBOARD IN and SEND TO port pickers |
+| 48 | Status line with its lamp |
+| 67-137 | Display: big dot-matrix chord name, function, mode, key, ports, PLAYING |
+| 142 | OFF / SMART / FREE, KEY, SCALE, KEYS (layout) |
+| 161 | COLOUR, RANGE, VOICING, FAMILY, SNAP TO KEY |
+| 180 | Caption line |
+| 199 | Twelve note tiles |
+| 255 | List title |
+| 274 | Chord list, 704 x 160: 14 rows of 11 px, 10 px scroll bar on the right |
+| 438 | RESET NOTE, RESET ALL, PANIC, SHORTCUT, LEAD TO, PAD CONTROLS |
+| 457 | KNOB box, LEARN, CLEAR, BASS, LATCH, STRUM |
 | 476 | PRESET picker, NAME field, SAVE / OVERWRITE, DELETE / CONFIRM |
-| 500-527 | Last event line, focus help line, legend |
+| 495-519 | Last event line, focus help line, legend (12 px pitch); bottom margin 8 |
 
-- The preset row shares its column edges with the rows above: the PRESET picker is exactly KEYBOARD IN
-  (x 78, 270 wide); the NAME field starts where SEND TO starts (x 408) and ends where BASS ends (x 550);
-  SAVE sits on LATCH (x 556, 72 wide) and DELETE on STRUM (x 634, 78 wide), with the usual 6 px gaps.
-  `tests/test_chords_gui.cpp` checks these edges.
+- Each row is justified: the first box sits on the left margin, the last on the right margin, gaps are
+  kGap between boxes and kSectionGap before a label; pickers, the NAME field and the knob box share the
+  spare width (the last ones take any odd pixel). Shared edges: RANGE ends where SCALE starts, FAMILY
+  and LATCH end where LEAD TO ends, SNAP TO KEY, PAD CONTROLS and STRUM share one column, SAVE sits under
+  ZOOM and DELETE under HIDE. Neighbouring rows' box edges either line up or are at least kGap apart.
+- PAD CONTROLS moved from the knob row to the end of the tools row: with one toggle width the knob row
+  had no room for "K5: turn it once to learn". Tab order is unchanged (still the `Ctl` enum order).
+- Arrow keys prefer a control level with the current one (no sideways gap) over one that is not; ties go
+  to the closer centre, then to tab order. So Right from LEAD TO goes to PAD CONTROLS, Down from PAD
+  CONTROLS to STRUM.
+- Labels inside buttons, radios (lamp + label) and toggles (check box + label) are centred as a group.
+- Exceptions, each marked "Exception:" in the code: the title-bar buttons (odd 15 px in the 24 px bar,
+  4 px above and 5 below); the check mark inside the 9 x 9 box (1 px above, 2 below: the mark has an even height);
+  tile names of 9 letters squeezed to fit 55 px; and 1.5x zoom, where nearest-neighbour rounding moves
+  odd edges by up to 1 px.
+- `tests/test_chords_gui.cpp` checks all of this at 1x and 2x (`checkGrid`) and checks by pixels that every
+  enabled button's text and marks are centred inside its bevel (`testCentred`).
 
 - Buttons are 1 px LINE outline with a 1 px bevel (FACE_HI top-left, FACE_LO bottom-right; swapped when
-  pressed). Disabled controls are a FACE/BG checker dither. Radios and toggles show a 5 x 5 lamp.
+  pressed). Disabled controls are a FACE/BG checker dither. Radios show a 5 x 5 lamp, toggles a 9 x 9 check box.
 - Keyboard focus is a marching 2-on/2-off ACCENT/LINE rectangle 2 px outside the control, always drawn,
   and the line "FOCUS: ..." at the bottom says what the focused control does.
 
