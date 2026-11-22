@@ -476,6 +476,16 @@ void updateTray() {
 // yet at sign-in, or adding the icon failed) minimise to the taskbar so the window stays reachable.
 int hideCommand() { return g.trayAdded ? SW_HIDE : SW_MINIMIZE; }
 
+// Ask find() up to tries times, waitMs apart. The second copy uses it to find the first copy's
+// window, which may not exist yet when both start at the same moment.
+template <class Find> HWND waitForWindow(Find find, int tries, DWORD waitMs) {
+    for (int i = 0;; ++i) {
+        if (HWND w = find()) return w;
+        if (i + 1 >= tries) return nullptr;
+        Sleep(waitMs);
+    }
+}
+
 void showWindow() {
     ShowWindow(g.hwnd, SW_SHOW);
     ShowWindow(g.hwnd, SW_RESTORE);
@@ -1761,6 +1771,14 @@ int selftest() {
         g.trayAdded = was;
         if (withIcon != SW_HIDE || noIcon != SW_MINIMIZE) return fail(24, "hide without a tray icon must minimise, not hide");
     }
+    // 26. The second copy keeps looking for the first copy's window for a while.
+    {
+        int calls = 0;
+        const HWND found = waitForWindow([&] { return ++calls >= 3 ? g.hwnd : nullptr; }, 5, 0);
+        int never = 0;
+        const HWND none = waitForWindow([&]() -> HWND { ++never; return nullptr; }, 4, 0);
+        if (found != g.hwnd || calls != 3 || none || never != 4) return fail(26, "second copy gives up on the first window too soon");
+    }
     // 25. Input closed under us (fake ports): the late close notice of our own close is ignored even
     //     when the new open got the same handle value; a close by the driver closes and reopens the input.
     {
@@ -1838,7 +1856,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     // One copy only: the keyboard input can be opened by one program at a time.
     HANDLE once = CreateMutexW(nullptr, TRUE, L"Local\\MPK225ChordsApp");
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
-        if (HWND other = FindWindowW(kClassName, nullptr)) PostMessageW(other, WM_APP_SHOW, 0, 0);
+        if (HWND other = waitForWindow([] { return FindWindowW(kClassName, nullptr); }, 20, 50))  // up to 1 s
+            PostMessageW(other, WM_APP_SHOW, 0, 0);
         return 0;
     }
     SetProcessDPIAware();
