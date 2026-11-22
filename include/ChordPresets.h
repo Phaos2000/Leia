@@ -19,6 +19,7 @@
 #include <system_error>
 #include <vector>
 
+#include "BuiltinPresets.h"
 #include "ChordsGui.h"
 
 namespace chordsgui {
@@ -194,6 +195,31 @@ inline bool deletePreset(const std::string& folder, const std::string& name) {
     if (!presetExists(folder, name)) return false;
     std::error_code ec;
     return std::filesystem::remove(presetPath(folder, name), ec) && !ec;
+}
+
+// ---- built-in presets --------------------------------------------------------------------------------
+// The library in include\BuiltinPresets.h (generated, read-only, inside the exe; never written to the
+// presets folder). A built-in has no KEY line, so it plays in the KEY the window is set to. In the
+// picker it shows as "<group>: <name>"; ':' cannot be in a saved name, so the two lists never mix.
+inline const BuiltinPreset* findBuiltin(const std::string& name) {
+    for (const BuiltinPreset& p : kBuiltinPresets)
+        if (name == p.name) return &p;
+    return nullptr;
+}
+
+inline std::string builtinLabel(const BuiltinPreset& p) { return std::string(p.group) + ": " + p.name; }
+
+// The picker list: saved presets (as listPresets gives them), then every built-in label.
+inline std::vector<std::string> presetPickerItems(const std::vector<std::string>& saved) {
+    std::vector<std::string> items = saved;
+    for (const BuiltinPreset& p : kBuiltinPresets) items.push_back(builtinLabel(p));
+    return items;
+}
+
+// Which built-in a picker row is, or nullptr for a saved preset.
+inline const BuiltinPreset* builtinAtPickerRow(const std::vector<std::string>& saved, size_t row) {
+    if (row < saved.size() || row >= saved.size() + kBuiltinPresetCount) return nullptr;
+    return &kBuiltinPresets[row - saved.size()];
 }
 
 }  // namespace chordsgui

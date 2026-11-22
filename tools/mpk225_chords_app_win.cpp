@@ -700,10 +700,29 @@ bool loadPresetNamed(const std::string& name) {
     return true;
 }
 
+// Loads a built-in preset (include\BuiltinPresets.h). It has no KEY line, so the KEY stays as it is;
+// nothing is written to the presets folder.
+void loadBuiltin(const BuiltinPreset& b) {
+    ChordRouter& r = g.router;
+    ShortSender send;
+    r.stop(send);
+    const unsigned bad = applyPresetText(b.text, r);
+    g.view.preset = g.view.presetName = b.name;
+    presetNameChanged();
+    r.note("Built-in preset loaded: " + builtinLabel(b) +
+           (bad ? " (" + std::to_string(bad) + " lines not understood, skipped)" : ""));
+    saveIfChanged();
+}
+
 void deletePressed() {
     View& v = g.view;
     ChordRouter& r = g.router;
     const std::string name = sanitizePresetName(v.presetName);
+    if (!presetExists(presetsFolder(), name) && findBuiltin(name)) {
+        v.deleteArmed = false;
+        r.note("Built-in presets cannot be deleted");
+        return;
+    }
     if (!v.deleteArmed) {
         v.deleteArmed = true;
         r.note("Press CONFIRM to delete preset " + name + " (any other button keeps it)");
@@ -1012,10 +1031,22 @@ void act(int id) {
             break;
         case C_STRUM: r.strum = !r.strum; break;
         case C_PRESET: {
+            // Saved presets first, then the built-ins as "<group>: <name>" (a saved one wins a shared name).
             const std::vector<std::string> names = listPresets(presetsFolder());
-            const auto at = std::find(names.begin(), names.end(), g.view.preset);
-            const int i = popupUnder(c, names, at == names.end() ? -1 : static_cast<int>(at - names.begin()));
-            if (i >= 0) loadPresetNamed(names[static_cast<size_t>(i)]);
+            const std::vector<std::string> items = presetPickerItems(names);
+            int at = -1;
+            const auto s = std::find(names.begin(), names.end(), g.view.preset);
+            if (s != names.end()) {
+                at = static_cast<int>(s - names.begin());
+            } else if (const BuiltinPreset* b = findBuiltin(g.view.preset)) {
+                at = static_cast<int>(names.size() + static_cast<size_t>(b - kBuiltinPresets));
+            }
+            const int i = popupUnder(c, items, at);
+            if (i < 0) break;
+            if (const BuiltinPreset* b = builtinAtPickerRow(names, static_cast<size_t>(i)))
+                loadBuiltin(*b);
+            else
+                loadPresetNamed(names[static_cast<size_t>(i)]);
             break;
         }
         case C_PRESET_NAME: break;  // a click only puts the caret there; Enter saves (onKey)
@@ -1627,6 +1658,32 @@ int selftest() {
         if (presetExists(g.presetDir, "Other") || controls(v)[C_DELETE].enabled || controls(v)[C_SAVE].label != "SAVE")
             return failP("CONFIRM did not delete the preset");
         if (listPresets(g.presetDir) != std::vector<std::string>{"Song1"}) return failP("preset list after delete");
+        // A built-in: the KEY stays, it plays, nothing is written to the folder, and it cannot be deleted.
+        {
+            const std::string setup = presetText(r);  // put back afterwards
+            const BuiltinPreset& b = kBuiltinPresets[0];
+            setTonic(5);
+            loadBuiltin(b);
+            refreshAll();
+            if (r.map.settings().tonic != 5u) return failP("a built-in preset changed the KEY");
+            if (v.preset != b.name || v.lastLine.find("Built-in preset loaded: " + builtinLabel(b)) == std::string::npos)
+                return failP("loaded built-in not shown");
+            if (listPresets(g.presetDir) != std::vector<std::string>{"Song1"}) return failP("a built-in was written to the folder");
+            if (settingsText().find("\npreset=" + std::string(b.name) + "\n") == std::string::npos)
+                return failP("last built-in not in the settings file");
+            sent.clear();
+            onShortIn(pack(0x90, 64, 100));
+            onShortIn(pack(0x80, 64, 0));
+            if (sent.size() < 4) return failP("a built-in played no chord");
+            if (controls(v)[C_DELETE].enabled) return failP("DELETE should be off for a built-in");
+            deletePressed();
+            deletePressed();
+            refreshAll();
+            if (v.deleteArmed || v.lastLine.find("Built-in presets cannot be deleted") == std::string::npos)
+                return failP("deleting a built-in was not refused");
+            sent.clear();
+            applyPresetText(setup, r);
+        }
         std::filesystem::remove_all(top, ec);
         g.presetDir.clear();
         g.view.preset.clear();
@@ -2047,7 +2104,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     if (g.router.mode == ChordPlayMode::Fixed) g.router.mode = ChordPlayMode::Smart;
     if (isMpk225PortName(g.router.outputPort)) g.router.outputPort = "loopMIDI Port";
     presetNameChanged();
-    if (!g.view.presetExists) g.view.preset = g.view.presetName = std::string();  // deleted since
+    if (!g.view.presetExists && !findBuiltin(g.view.preset))
+        g.view.preset = g.view.presetName = std::string();  // deleted since
     presetNameChanged();
 
     if (!createMainWindow(!tray)) return 1;
