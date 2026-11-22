@@ -8,7 +8,7 @@
 // Safety: the app never opens an output whose name contains "MPK225" and never sends
 // anything to the keyboard. It only reads the keyboard's input.
 //
-// The window is one hand-drawn pixel canvas (include/ChordsGui.h): 720 x 621 pixels in 16 colours,
+// The window is one hand-drawn pixel canvas (include/ChordsGui.h): 720 x 526 pixels in 16 colours,
 // a dark and a light theme, shown at 1x, 1.5x or 2x. Every control works from the keyboard too.
 //
 // Build (MSVC, from the repository root):

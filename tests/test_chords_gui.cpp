@@ -118,7 +118,11 @@ static void testLayout() {
     CHECK(hitTest(cs, 400, kListY + 40) == C_LIST);
     CHECK(hitTest(cs, 50, 10) == C_LOGO);
     CHECK(hitTest(cs, 440, kVfdY + 20) == -1);         // the display is not a control
-    CHECK(hitTest(cs, 10, kRowKey - kPitch + 5) == -1);  // nor is a label row
+    {
+        View fv;
+        fv.labelsInside = false;
+        CHECK(hitTest(controls(fv), 10, layout(false).rowKey - kPitch + 5) == -1);  // nor is a label row (variant F)
+    }
     CHECK(hitTest(cs, 500, kRowPorts + 5) == -1);       // nor the planned NEVER SEND tick box
     CHECK(hitTest(cs, cellX(3) + 20, kRowActions + 5) == -1);  // nor the knob readout
     // FREE disables colour and range, enables family and snap.
@@ -222,19 +226,21 @@ static void checkGrid(bool inside, int t) {
         if (!found) printf("label %s has no box below it\n", l.text);
         CHECK(found);
     }
-    // Row tops match the named constants (labels above) or the review's figures (labels inside).
-    if (!inside) {
+    // Row tops match the named constants (the app's layout D, names inside) or the review's figures
+    // (variant F, names above).
+    if (inside) {
         CHECK(lay.rowPorts == kRowPorts && lay.rowStatus == kRowStatus && lay.vfd.y == kVfdY && lay.rowKey == kRowKey);
         CHECK(lay.rowPlay == kRowPlay && lay.rowMode == kRowMode && lay.rowCaption == kRowCaption && lay.rowTiles == kTileY);
         CHECK(lay.rowListTitle == kRowListTitle && lay.list.y == kListY && lay.rowActions == kRowActions);
-        CHECK(lay.rowPresets == kRowPresets && lay.foot == kFootY && lay.h == kH && lay.h == 621);
+        CHECK(lay.rowPresets == kRowPresets && lay.foot == kFootY && lay.h == kH && lay.h == 526);
         CHECK(lay.listRow0 == kListRow0 && lay.list.h == kListRect.h && lay.vfd.h == kVfdRect.h);
+        CHECK(lay.list.y == kListRect.y && lay.vfd.y == kVfdRect.y);
     } else {
-        const int want[] = {29, 48, 67, 143, 162, 181, 200, 219, 276, 295, 447, 466, 485};
+        const int want[] = {48, 67, 86, 181, 219, 257, 276, 295, 352, 371, 523, 561, 580};
         const int got[] = {lay.rowPorts, lay.rowStatus, lay.vfd.y, lay.rowKey, lay.rowPlay, lay.rowMode, lay.rowCaption,
                            lay.rowTiles, lay.rowListTitle, lay.list.y, lay.rowActions, lay.rowPresets, lay.foot};
         for (size_t i = 0; i < sizeof(want) / sizeof(want[0]); ++i) CHECK(got[i] == want[i]);
-        CHECK(lay.h == 526);
+        CHECK(lay.h == kHAbove && lay.h == 621);
     }
     // The bottom margin equals the side margins (exception 4: the footer has its own 12 px pitch).
     CHECK(sc(lay.h) - sc(lay.foot + 2 * kFootPitch + kFontH) == sc(kMargin));
@@ -315,44 +321,50 @@ static void testCentred() {
         }
 }
 
-// Every picker value is shown whole in the app's layout. Exception 11: the LEAD TO values fit one cell
-// (15 characters) for every key and scale.
+// Every value of every picker with a fixed list is shown whole, over every key and scale, in the app's
+// layout D ("NAME: value" in the box, with the short forms of exception 14) and in variant F (the value
+// alone). The port and preset pickers hold names the user's system or the user chose, so no width is
+// promised for them.
 static void testPickerFit() {
-    View v;
-    const std::vector<Control> cs = controls(v);
-    for (int ctl : {C_KEY, C_SCALE, C_LAYOUT, C_COLOUR, C_RANGE, C_VOICING, C_FAMILY}) {
-        const int room = cs[static_cast<size_t>(ctl)].r.w - 21;
-        for (const std::string& s : choicesFor(ctl)) {
-            if (textW(s) > room) printf("picker %d: \"%s\" does not fit %d px\n", ctl, s.c_str(), room);
-            CHECK(textW(s) <= room);
-        }
-    }
-    const int room = cs[C_TARGET].r.w - 21;
-    CHECK(room == 93);
+    const int pickers[] = {C_KEY, C_SCALE, C_LAYOUT, C_COLOUR, C_RANGE, C_VOICING, C_FAMILY, C_TARGET};
     size_t longest = 0;
     std::string longestText;
-    for (unsigned sc = 0; sc < static_cast<unsigned>(ScaleMode::Count); ++sc)
-        for (uint8_t tonic = 0; tonic < 12; ++tonic) {
-            ChordRouter r = appRouter();
-            (void)r.map.setScale(static_cast<ScaleMode>(sc));
-            CHECK(r.map.setTonic(tonic));
-            for (const std::string& s : choicesFor(C_TARGET, &r)) {
-                if (glyphs(s).size() > longest) { longest = glyphs(s).size(); longestText = s; }
-                if (textW(s) > room) printf("LEAD TO \"%s\" does not fit\n", s.c_str());
-                CHECK(textW(s) <= room && glyphs(s).size() <= 15);
+    for (int d = 0; d < 2; ++d) {
+        View v;
+        v.labelsInside = d == 1;
+        const std::vector<Control> cs = controls(v);
+        for (unsigned sc = 0; sc < static_cast<unsigned>(ScaleMode::Count); ++sc)
+            for (uint8_t tonic = 0; tonic < 12; ++tonic) {
+                ChordRouter r = appRouter();
+                (void)r.map.setScale(static_cast<ScaleMode>(sc));
+                CHECK(r.map.setTonic(tonic));
+                for (int ctl : pickers) {
+                    Control k = cs[static_cast<size_t>(ctl)];
+                    const int pre = v.labelsInside ? textW(std::string(boxName(k)) + ":") + 7 : 0;
+                    const int room = k.r.w - 21 - pre;
+                    for (const std::string& s : choicesFor(ctl, &r)) {
+                        k.value = s;
+                        const std::string shown = boxText(k, v.labelsInside);
+                        if (textW(shown) > room)
+                            printf("%s: %s \"%s\" does not fit %d px\n", d ? "D" : "F", k.label.c_str(), shown.c_str(), room);
+                        CHECK(textW(shown) <= room);
+                        if (d && glyphs(shown).size() > longest) { longest = glyphs(shown).size(); longestText = shown; }
+                    }
+                }
             }
-        }
-    printf("longest LEAD TO value: \"%s\" (%d characters, 15 fit)\n", longestText.c_str(), static_cast<int>(longest));
-    // Variant D: report the values the "NAME: " prefix cuts short (not a failure: it is why D is a mockup).
-    View dv;
-    dv.labelsInside = true;
-    const std::vector<Control> ds = controls(dv);
-    for (int ctl : {C_KEY, C_SCALE, C_LAYOUT, C_COLOUR, C_RANGE, C_VOICING, C_FAMILY}) {
-        const Control& k = ds[static_cast<size_t>(ctl)];
-        const int dRoom = k.r.w - 21 - (textW(k.label + ":") + 7);
-        for (const std::string& s : choicesFor(ctl))
-            if (textW(s) > dRoom) printf("variant D cuts %s: \"%s\"\n", k.label.c_str(), s.c_str());
     }
+    printf("longest picker value in layout D: \"%s\" (%d characters)\n", longestText.c_str(), static_cast<int>(longest));
+    // Exception 14: the three short forms, and the menus keep the full text.
+    View v;
+    std::vector<Control> cs = controls(v);
+    Control range = cs[C_RANGE], target = cs[C_TARGET];
+    range.value = "In key + spice";
+    target.value = "III (F#quartal)";
+    CHECK(boxText(range, true) == "Spice" && boxText(range, false) == "In key + spice");
+    CHECK(boxText(target, true) == "III" && boxText(target, false) == "III (F#quartal)");
+    CHECK(std::string(boxName(cs[C_VOICING])) == "VOICE" && cs[C_VOICING].label == "VOICING");
+    const std::vector<std::string> ranges = choicesFor(C_RANGE);
+    CHECK(std::find(ranges.begin(), ranges.end(), "In key + spice") != ranges.end());
 }
 
 static void testFocus() {
@@ -395,9 +407,10 @@ static void testFocus() {
         fv.mode = 2;
         const std::vector<Control> fc = controls(fv);
         // In FREE the SMART half of the mode row is off, so Left from FAMILY and Right from SNAP find the
-        // nearest tile below, within 45 degrees of the arrow.
+        // nearest control within 45 degrees of the arrow: BASS in the play row just above (one gap away;
+        // the tiles are a caption row further), and the last tile below.
         CHECK(arrowNext(fc, C_FAMILY, 1, 0) == C_SNAP);
-        CHECK(arrowNext(fc, C_SNAP, 1, 0) == C_TILE0 + 11 && arrowNext(fc, C_FAMILY, -1, 0) == C_TILE0 + 7);
+        CHECK(arrowNext(fc, C_SNAP, 1, 0) == C_TILE0 + 11 && arrowNext(fc, C_FAMILY, -1, 0) == C_BASS);
     }
     // List cursor skips headers.
     ChordRouter r = appRouter();
@@ -639,10 +652,10 @@ static void testPresets() {
           tabNext(cs, C_PRESET_NAME, false) == C_SAVE && tabNext(cs, C_SAVE, false) == C_DELETE);
     CHECK(arrowNext(cs, C_LEARN, 0, 1) == C_SAVE && arrowNext(cs, C_SAVE, 0, -1) == C_LEARN);
     // Grid: SAVE and DELETE line up with ZOOM and HIDE in the title bar and with LEARN and CLEAR above;
-    // the row is two pitches below them (its label row between).
+    // the row is the next row below them.
     const Rect sv = cs[C_SAVE].r, dl = cs[C_DELETE].r;
     CHECK(sv.x == cs[C_ZOOM].r.x && dl.x == cs[C_HIDE].r.x && sv.x == cs[C_LEARN].r.x && dl.x == cs[C_CLEAR].r.x);
-    CHECK(sv.y - cs[C_LEARN].r.y == 2 * kPitch);
+    CHECK(sv.y - cs[C_LEARN].r.y == kPitch);
     CHECK(textW("OVERWRITE") <= sv.w - 6 && textW("CONFIRM") <= dl.w - 6);
     // Help text for each new control, in plain words.
     for (int id : {C_PRESET, C_PRESET_NAME, C_SAVE, C_DELETE}) CHECK(std::string(controlHelp(id)).size() > 20);
@@ -727,9 +740,9 @@ static void testRender() {
             // Focus ring is drawn (accent pixels just outside the focused control).
             const Control k = controls(v)[static_cast<size_t>(v.focus)];
             CHECK(c.at(k.r.x - 2, k.r.y - 2) == R_ACCENT);
-            // Variant D renders too, at its own height.
-            v.labelsInside = true;
-            Canvas d(kW, layout(true).h);
+            // Variant F renders too, at its own height.
+            v.labelsInside = false;
+            Canvas d(kW, layout(false).h);
             render(v, d);
             const Control kd = controls(v)[static_cast<size_t>(v.focus)];
             CHECK(d.at(kd.r.x - 2, kd.r.y - 2) == R_ACCENT);

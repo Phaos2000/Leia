@@ -7,10 +7,10 @@ live window, the mockups in `mockups/` and the self-test snapshots, so the mocku
 
 ## Canvas and grid
 
-- 720 x 621 canvas pixels, 16 colours (indexed). Shown at 1x, 1.5x or 2x (ZOOM button, saved as `zoom=`
+- 720 x 526 canvas pixels, 16 colours (indexed). Shown at 1x, 1.5x or 2x (ZOOM button, saved as `zoom=`
   in the settings file; 0 = 1x, 1 = 1.5x, 2 = 2x). Zoom is a plain nearest-neighbour stretch
   (StretchDIBits, COLORONCOLOR); zooms that do not fit the screen's work area are skipped.
-- Layout F, "six cells on the twelve columns, labels above" (2026-11-22). One declared grid, the
+- Layout D, "six cells on the twelve columns, names inside" (chosen 2026-11-22). One declared grid, the
   constants at the top of `include/ChordsGui.h`; `buildLayout()` places every box on it and `controls()`
   takes each control's box from `layout()`. Rules (TECH-WIKI
   `design/EURYTHMY_DESIGN_NECESSITY_20261121.md` and
@@ -37,27 +37,29 @@ Columns. The twelve note tiles set them: a column is one tile, 55 px wide, every
 | Font | 5 x 9, 6 px advance | Text is 6n-1 px wide (always odd) |
 
 Every box is one or more whole cells (a tile is one column). Every row is six cells: the first box starts
-on the left margin, the last ends on the right margin, gaps are kGap. A name sits on the grid row above
-its box, flush with the box's left edge, in TEXT_DIM.
+on the left margin, the last ends on the right margin, gaps are kGap. A picker or the name field shows its
+name inside the box, in TEXT_DIM, then the value one character after the colon ("KEY: C", "SCALE: Major");
+buttons, radios and tick boxes carry their own words. There are no label rows, so the rows follow one
+another on the 19 px pitch.
 
-Rows, top to bottom (y of the row's top edge; the label rows sit one pitch above):
+Rows, top to bottom (y of the row's top edge):
 
 | y | Row | Cells |
 |---|-----|-------|
 | 0-24 | Title bar | icon and title over cells 0-1; SHORTCUT, THEME, ZOOM, HIDE one cell each in cells 2-5 |
-| 48 | Ports (labels at 29) | KEYBOARD IN 2, SEND TO 2, NEVER SEND tick box 2 (mockups only, disabled) |
-| 67 | Status line | lamp and text |
-| 86-157 | Display | 72 px (four rows less a gap): chord name, function, SENT; mode, key, keys, ports, PLAYING from cell 4 |
-| 181 | Key row (labels at 162) | KEY 1, SCALE 2, OFF 1, SMART 1, FREE 1 |
-| 219 | Play row (labels at 200) | VOICING 1, KEYS 2, BASS 1, LATCH 1, STRUM 1 |
-| 257 | Mode row (labels at 238) | COLOUR 1, RANGE 1, LEAD TO 1 (SMART half); FAMILY 2, SNAP TO KEY 1 (FREE half) |
-| 276 | Caption line | |
-| 295 | Note tiles | twelve tiles, 55 x 53, one per column |
-| 352 | List title | |
-| 371-518 | Chord list | 704 x 148 (eight rows less a gap): 13 rows of 11 px, 10 px scroll bar |
-| 523 | Actions | RESET NOTE, RESET ALL, PANIC, knob readout, LEARN, CLEAR: one cell each |
-| 561 | Presets (labels at 542) | PRESET 2, NAME 2, SAVE 1, DELETE 1 |
-| 580-612 | Footer | LAST, FOCUS, HELP on a 12 px pitch, names on column 0, values on column 1; bottom margin 8 |
+| 29 | Ports | KEYBOARD IN 2, SEND TO 2, NEVER SEND tick box 2 (mockups only, disabled) |
+| 48 | Status line | lamp and text |
+| 67-138 | Display | 72 px (four rows less a gap): chord name, function, SENT; mode, key, keys, ports, PLAYING from cell 4 |
+| 143 | Key row | KEY 1, SCALE 2, OFF 1, SMART 1, FREE 1 |
+| 162 | Play row | VOICE 1, KEYS 2, BASS 1, LATCH 1, STRUM 1 |
+| 181 | Mode row | COLOUR 1, RANGE 1, LEAD TO 1 (SMART half); FAMILY 2, SNAP TO KEY 1 (FREE half) |
+| 200 | Caption line | |
+| 219 | Note tiles | twelve tiles, 55 x 53, one per column |
+| 276 | List title | |
+| 295-442 | Chord list | 704 x 148 (eight rows less a gap): 13 rows of 11 px, 10 px scroll bar |
+| 447 | Actions | RESET NOTE, RESET ALL, PANIC, knob readout, LEARN, CLEAR: one cell each |
+| 466 | Presets | PRESET 2, NAME 2, SAVE 1, DELETE 1 |
+| 485-517 | Footer | LAST, FOCUS, HELP on a 12 px pitch, names on column 0, values on column 1; bottom margin 8 |
 
 Columns line up down the window: SAVE sits under ZOOM and LEARN, DELETE under HIDE and CLEAR; the mode
 words in the display sit on columns 8, 9 and 10; the list's name, function, use and tag columns start
@@ -89,22 +91,32 @@ words in the display sit on columns 8, 9 and 10; the list's name, function, use 
 9. The list box is eight grid rows, but shows 13 rows of 11 px.
 10. The chord knob readout is one sunken cell, "KNOB" plus short text ("K5", "TURN K5", "LEARNING",
     "CC 20 CH 2", "NONE"); the long description moves to the FOCUS line when LEARN or CLEAR has the focus.
-11. LEAD TO is a one-cell picker, so its values are 15 characters or fewer (the longest is
-    "III (F#quartal)").
-12. At 2x the window is 1440 x 1242 and does not fit a 1080p screen; that zoom is skipped there. At 1.5x
-    nearest-neighbour rounding moves odd edges by up to 1 px.
-13. Arrow and Tab order follow the new rows: SHORTCUT is now in the title bar, LEAD TO in the mode row.
+11. LEAD TO is a one-cell picker; its box shows only the numeral (exception 14).
+12. At 2x the window is 1440 x 1052, more than a 1080p screen less its taskbar; that zoom is skipped there.
+    At 1.5x nearest-neighbour rounding moves odd edges by up to 1 px.
+13. Arrow and Tab order follow the rows: SHORTCUT is in the title bar, LEAD TO in the mode row. In FREE,
+    Left from FAMILY goes to BASS in the play row just above (the SMART half of the mode row is off).
+14. Short forms in the boxes. With the name inside, a one-cell picker has room for 8 characters after
+    "RANGE:" and 6 after "LEAD TO:", so three values have a short form in the box; the menu that opens
+    from the box keeps the full text:
+    - VOICING is named "VOICE" in its box ("VOICE: Rootless"); the control and its help keep "VOICING".
+    - RANGE "In key + spice" shows "Spice" ("In key" and "Anything" fit as they are).
+    - LEAD TO shows the numeral only ("LEAD TO: III" for "III (F#quartal)"); the chord stays in the menu.
 
-### Variant D (mockup only)
+### Variant F (mockup only)
 
-`View.labelsInside` draws variant D, "labels inside": no label rows, each picker shows its name inside the
-box ("KEY: C"), and the window is 526 px tall. It exists only for comparison images; the app always draws
-F. In D the one-cell pickers cut long values ("In key + spice" in RANGE, "Rootless" in VOICING).
+`View.labelsInside = false` draws variant F, "labels above": each named row gets a label row above it, the
+names sit flush with the left edge of their boxes in TEXT_DIM, the boxes show the full values, and the
+window is 621 px tall (five label rows more). It exists only for comparison images; the app always draws
+D. Its rows: ports 48 (labels at 29), status 67, display 86, key 181, play 219, mode 257, caption 276,
+tiles 295, list title 352, list 371, actions 523, presets 561, footer 580.
 
-- `tests/test_chords_gui.cpp` checks all of this in both variants at 1x and 2x (`checkGrid`): every box
+- `tests/test_chords_gui.cpp` checks all of this in both layouts at 1x and 2x (`checkGrid`): every box
   on a column edge and a grid row, kinds at their declared sizes, rows filled with kGap gaps, labels flush
-  above their boxes, the exceptions above, text on the column positions (`testTextGrid`), centred text by
-  pixels (`testCentred`) and every picker value fitting its box (`testPickerFit`).
+  above their boxes (F), the exceptions above, text on the column positions (`testTextGrid`), centred text
+  by pixels (`testCentred`), and every value of every picker with a fixed list fitting its box over every
+  key and scale, with the short forms in D (`testPickerFit`). Port and preset names are the system's or
+  the user's, so no width is promised for them.
 
 ## Palettes
 
@@ -172,7 +184,7 @@ taskbar and desktop shortcut use icon 1.
 | KEYS | Every key plays its own note, or the white keys play the scale |
 | COLOUR | How rich SMART chords are: triads, 7ths, 9ths or lush (SMART only) |
 | RANGE | Which chords SMART offers: in key, with spice, or anything (SMART only) |
-| VOICING | How the chord notes are spread |
+| VOICING ("VOICE" in its box) | How the chord notes are spread |
 | FAMILY | FREE: the family of chord shapes |
 | SNAP TO KEY | FREE: move notes outside the key onto the nearest key note |
 | Note tiles | Show each note's chord and function; click or Enter to list its chords below |
@@ -227,5 +239,5 @@ note on the window thread, so nothing hangs. The settings file remembers the las
 - `node tools/chords_gui/check_palette.js DIR` checks each file against its theme's 16 colours.
 - `tests/test_chords_gui.cpp` tests the drawing, layout, focus order, list, settings lines and knob learn
   without Windows. `test_chords_gui.exe MOCKUPDIR REVIEWDIR` also writes the mockups and, into REVIEWDIR,
-  every state in variant D plus `chords-overlay-F-*.png` and `chords-overlay-D-*.png`, the window with its
+  every state in variant F plus `chords-overlay-D-*.png` and `chords-overlay-F-*.png`, the window with its
   12 column lines and its row lines drawn over it.

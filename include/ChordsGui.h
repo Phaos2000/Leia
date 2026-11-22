@@ -25,9 +25,10 @@ namespace chordsgui {
 // Rules (TECH-WIKI design/USER_DESIGN_PRIORITIES_ERA_GRID_UX_20261101.md, section 2; design/chords-gui/
 // DESIGN.md "Grid"): twelve columns, the twelve note tiles. Column k starts at x 8 + 59k and is 55 px
 // wide, 4 px gap. A cell is two columns (114 px); every control is 1, 2 or 6 cells wide (the display 6,
-// nothing 3 except as noted in DESIGN.md), so every box edge is a column edge. Labels sit above their box
-// in their own 19 px row, flush with its left edge. Free text starts on a column edge, text in a box 4 px
-// in, text in a panel (display, list) 10 px in from a column edge and then on the 6 px character grid.
+// nothing 3 except as noted in DESIGN.md), so every box edge is a column edge. Picker names sit inside
+// the box ("KEY: C"; variant F puts them above, in their own row). Free text starts on a column edge,
+// text in a box 4 px in, text in a panel (display, list) 10 px in from a column edge and then on the 6 px
+// character grid.
 // Every row top is 29 + 19k. Deliberate exceptions are numbered in DESIGN.md and marked "Exception n:"
 // where they are drawn.
 inline constexpr int kW = 720;                       // a multiple of 4: canvas rows are DWORD-aligned DIB rows
@@ -48,28 +49,30 @@ inline constexpr int cellsW(int n) { return n * kCellW + (n - 1) * kGap; }  // 1
 inline constexpr int kHeadH = 24;                    // title bar rows 0..23, then a line at y 24
 inline constexpr int rowY(int k) { return kHeadH + 1 + kGap + k * kPitch; }  // 29 + 19k
 inline constexpr int kFootPitch = 12;
-// Rows of the app's layout (labels above their boxes), top to bottom: the y of each row's top edge.
-// Label rows (KEYBOARD IN / SEND TO, KEY / SCALE / MODE, ...) sit one pitch above the boxes they name.
-inline constexpr int kRowPorts = rowY(1);            // 48 (labels at 29)
-inline constexpr int kRowStatus = rowY(2);           // 67, slot
-inline constexpr int kVfdY = rowY(3), kVfdH = 4 * kPitch - kGap;  // 86, 72 tall
-inline constexpr int kRowKey = rowY(8);              // 181 (labels at 162)
-inline constexpr int kRowPlay = rowY(10);            // 219 (labels at 200)
-inline constexpr int kRowMode = rowY(12);            // 257 (labels at 238)
-inline constexpr int kRowCaption = rowY(13);         // 276, slot
-inline constexpr int kTileY = rowY(14);              // 295
-inline constexpr int kRowListTitle = rowY(17);       // 352, slot
-inline constexpr int kListY = rowY(18), kListH = 8 * kPitch - kGap;  // 371, 148 tall: 13 rows of 11 px, 3 px top, 2 bottom
-inline constexpr int kRowActions = rowY(26);         // 523
-inline constexpr int kRowPresets = rowY(28);         // 561 (labels at 542)
-inline constexpr int kFootY = rowY(29);              // 580: three text lines on a 12 px pitch
+// Rows of the app's layout D (names inside the pickers, "KEY: C"), top to bottom: the y of each row's
+// top edge, one row after another with no label rows. Variant F (names above, mockups only) adds a
+// label row before each named row; buildLayout(false) places it and kHAbove is its height.
+inline constexpr int kRowPorts = rowY(0);            // 29
+inline constexpr int kRowStatus = rowY(1);           // 48, slot
+inline constexpr int kVfdY = rowY(2), kVfdH = 4 * kPitch - kGap;  // 67, 72 tall
+inline constexpr int kRowKey = rowY(6);              // 143
+inline constexpr int kRowPlay = rowY(7);             // 162
+inline constexpr int kRowMode = rowY(8);             // 181
+inline constexpr int kRowCaption = rowY(9);          // 200, slot
+inline constexpr int kTileY = rowY(10);              // 219
+inline constexpr int kRowListTitle = rowY(13);       // 276, slot
+inline constexpr int kListY = rowY(14), kListH = 8 * kPitch - kGap;  // 295, 148 tall: 13 rows of 11 px, 3 px top, 2 bottom
+inline constexpr int kRowActions = rowY(22);         // 447
+inline constexpr int kRowPresets = rowY(23);         // 466
+inline constexpr int kFootY = rowY(24);              // 485: three text lines on a 12 px pitch
 inline constexpr int kFootValueX = colX(1);          // 67: footer values after their labels
-inline constexpr int kH = kFootY + 2 * kFootPitch + kFontH + kMargin;  // 621: the bottom margin is 8 too
+inline constexpr int kH = kFootY + 2 * kFootPitch + kFontH + kMargin;  // 526: the bottom margin is 8 too
+inline constexpr int kHAbove = kH + 5 * kPitch;      // 621: variant F, five label rows more
 static_assert(kW % 4 == 0, "canvas rows must stay DWORD aligned");
 static_assert(12 * kTileW + 11 * kGap == kContentW && cellsW(6) == kContentW, "tiles and cells fill the content width");
-static_assert(kVfdY + kVfdH + kGap == rowY(7) && kTileY + kTileH + kGap == kRowListTitle && kListY + kListH + kGap == kRowActions,
+static_assert(kVfdY + kVfdH + kGap == kRowKey && kTileY + kTileH + kGap == kRowListTitle && kListY + kListH + kGap == kRowActions,
               "panels end on the row grid");
-static_assert(kH == 621, "window height of the labels-above layout");
+static_assert(kH == 526 && kHAbove == 621, "window heights of layout D and variant F");
 // Exception 5: one- and two-cell boxes are 114 and 232 px, even widths, while text is always odd, so
 // centred text cannot be exactly centred. The rule: the spare pixel goes to the right of the text
 // (drawCentred rounds the left gap down); tests/test_chords_gui.cpp checks right gap = left gap + 1.
@@ -315,7 +318,7 @@ struct Control {
 
 inline constexpr const char* kZoomNames[3] = {"1X", "1.5X", "2X"};
 inline constexpr const char* kZoomWords[3] = {"1", "1.5", "2"};
-// Exception 12: at 2x the 621 px window is 1242 px tall and does not fit a 1080p screen; the app skips
+// Exception 12: at 2x the 526 px window is 1052 px tall, more than a 1080p screen less its taskbar; the app skips
 // zooms that do not fit the work area.
 inline constexpr int kZoomTenths[3] = {10, 15, 20};
 
@@ -339,9 +342,10 @@ struct View {
     std::string lastLine, knobText, knobShort;  // knobShort: the KNOB readout; knobText: the FOCUS line
     bool learning = false;
     // Mockups only: neverSendSpot draws the planned NEVER SEND TO THE INPUT KEYBOARD tick box as a
-    // disabled placeholder (the app leaves it false until that option exists); labelsInside draws
-    // variant D of design/chords-gui/DESIGN.md, labels inside the pickers ("KEY: C"), 526 px tall.
-    bool neverSendSpot = false, labelsInside = false;
+    // disabled placeholder (the app leaves it false until that option exists). labelsInside is the app's
+    // layout D of design/chords-gui/DESIGN.md, names inside the pickers ("KEY: C"), 526 px tall; false
+    // draws variant F (names above the boxes, 621 px tall), kept for comparison images only.
+    bool neverSendSpot = false, labelsInside = true;
     // Presets: the one last loaded or saved, the name typed in the NAME field, whether that name is
     // usable and already saved (SAVE then reads OVERWRITE), and whether DELETE waits for its second press.
     std::string preset, presetName;
@@ -349,20 +353,20 @@ struct View {
     int focus = C_SMART, pressed = -1;
 };
 
-inline constexpr Rect kVfdRect{kMargin, kVfdY, kContentW, kVfdH};    // the app's layout (variant D moves both up)
+inline constexpr Rect kVfdRect{kMargin, kVfdY, kContentW, kVfdH};    // the app's layout D (variant F moves both down)
 inline constexpr Rect kListRect{kMargin, kListY, kContentW, kListH};
 // Exception 9: the list box is eight rows of the grid, but its text rows are 11 px, so it shows 13 rows.
 inline constexpr int kListRowH = 11, kListRows = 13, kListPadTop = 3;
-inline constexpr int kListRow0 = kListY + kListPadTop;  // 374
+inline constexpr int kListRow0 = kListY + kListPadTop;  // 298
 static_assert(kListPadTop + kListRows * kListRowH + 2 == kListH, "13 list rows of 11 px, 3 px above, 2 below");
 inline constexpr int kTitleBtnY = (kHeadH - kCtlH) / 2;  // 4. Exception 1: a 15 px button in a 24 px bar has 4 px above, 5 below
 inline constexpr int kTitleX = kMargin + 16 + kLabelGap;  // 30. Exception 2: the title starts after the 16 px icon, not on a column
 inline constexpr const char* kTitle = "MPK225 CHORDS";
 
 // ---- layout: six cells on the twelve columns ----------------------------------------------------------
-// buildLayout walks the rows top to bottom, one 19 px pitch each; a label row (the app's layout) comes
+// buildLayout walks the rows top to bottom, one 19 px pitch each; a label row (variant F only) comes
 // before each row whose boxes are named. Every box is 1, 2 or 6 cells wide and starts on a cell edge, so
-// every edge in the window is a column edge. Variant D (inside = true) drops the label rows and draws the
+// every edge in the window is a column edge. The app's layout D (inside = true) has no label rows and draws the
 // names inside the pickers instead ("KEY: C").
 struct LayoutLabel {
     int x = 0, y = 0;
@@ -474,8 +478,8 @@ inline Layout buildLayout(bool inside) {
     g.h = g.foot + 2 * kFootPitch + kFontH + kMargin;
     return g;
 }
-// The app's layout (labels above) or variant D (labels inside, mockups only).
-inline const Layout& layout(bool inside = false) {
+// The app's layout D (names inside, the default) or variant F (names above, mockups only).
+inline const Layout& layout(bool inside = true) {
     static const Layout above = buildLayout(false), in = buildLayout(true);
     return inside ? in : above;
 }
@@ -523,7 +527,7 @@ inline std::vector<Control> controls(const View& v) {
     put(C_RESET_ALL, Kind::Button, "RESET ALL");
     put(C_PANIC, Kind::Button, "PANIC");
     put(C_SHORTCUT, Kind::Button, "SHORTCUT");
-    // Exception 11: LEAD TO is a one-cell picker, so its values are kept to 15 characters or fewer.
+    // Exception 11: LEAD TO is a one-cell picker; its box shows the numeral only (Exception 14).
     Control& target = put(C_TARGET, Kind::Picker, "LEAD TO");
     target.value = v.target;
     target.enabled = !free;
@@ -578,6 +582,21 @@ inline const char* controlHelp(int id) {
         case C_DELETE: return "Delete the preset named in NAME: press once, then CONFIRM";
         default: return "";
     }
+}
+
+// Exception 14: in the app's layout a picker shows "NAME: value" in one or two cells, so three values have
+// a short form in the box; their menus keep the full text. VOICING is named "VOICE" in its box, RANGE
+// "In key + spice" shows "Spice", and LEAD TO shows only the numeral ("III" for "III (F#quartal)").
+// tests/test_chords_gui.cpp testPickerFit checks every value of every picker over all keys and scales.
+inline const char* boxName(const Control& k) { return k.id == C_VOICING ? "VOICE" : k.label.c_str(); }
+inline std::string boxText(const Control& k, bool inside) {
+    if (!inside) return k.value;
+    if (k.id == C_RANGE && k.value == "In key + spice") return "Spice";
+    if (k.id == C_TARGET) {
+        const size_t p = k.value.find(" (");
+        if (p != std::string::npos) return k.value.substr(0, p);
+    }
+    return k.value;
 }
 
 // ---- drawing -------------------------------------------------------------------------------------
@@ -637,9 +656,9 @@ inline void drawControl(Canvas& c, const Control& k, const View& v) {
             const Rect arrow{k.r.x + k.r.w - 13, k.r.y, 13, k.r.h};
             drawBevel(c, arrow, pressed, k.enabled);
             drawGlyph(c, arrow.x + 4 + dy, k.r.y + kTextDy + dy, kGlyphDown, text);
-            // Variant D: the name, dimmed, then the value on the character grid after "NAME: ".
-            const int pre = v.labelsInside ? drawText(c, k.r.x + 4, k.r.y + kTextDy, k.label + ":", R_TEXT_DIM) + 7 : 0;
-            drawText(c, k.r.x + 4 + pre, k.r.y + kTextDy, k.value, text, k.r.w - 21 - pre);
+            // The app's layout: the name, dimmed, then the value on the character grid after "NAME: ".
+            const int pre = v.labelsInside ? drawText(c, k.r.x + 4, k.r.y + kTextDy, std::string(boxName(k)) + ":", R_TEXT_DIM) + 7 : 0;
+            drawText(c, k.r.x + 4 + pre, k.r.y + kTextDy, boxText(k, v.labelsInside), text, k.r.w - 21 - pre);
             break;
         }
         case Kind::Edit: {
@@ -1400,7 +1419,7 @@ inline void drawGridOverlay(Canvas& c, const Layout& lay) {
         }
 }
 // Writes chords-overlay-F-<theme>.png and chords-overlay-D-<theme>.png (the smart-list state) and
-// chords-<state>-D-<theme>.png for every demo state into dir.
+// chords-<state>-F-<theme>.png (variant F, names above) for every demo state into dir.
 inline bool writeReviewImages(const std::string& dir, std::string& error) {
     for (int d = 0; d < 2; ++d)
         for (int t = 0; t < 2; ++t) {
@@ -1419,8 +1438,8 @@ inline bool writeReviewImages(const std::string& dir, std::string& error) {
         for (int t = 0; t < 2; ++t) {
             View v;
             buildDemo(s, t == 1, v);
-            v.labelsInside = true;
-            const std::string path = dir + "/chords-" + kDemoStates[s] + (t ? "-D-light.png" : "-D-dark.png");
+            v.labelsInside = false;
+            const std::string path = dir + "/chords-" + kDemoStates[s] + (t ? "-F-light.png" : "-F-dark.png");
             if (!writeViewPng(path, v)) { error = "could not write " + path; return false; }
         }
     return true;
