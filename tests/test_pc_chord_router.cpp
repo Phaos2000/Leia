@@ -3,6 +3,7 @@
 // port-name matching, choosing a chord from the list, and function labels.
 #include "PcChordRouter.h"
 #include "ChordFunctionLabel.h"
+#include <algorithm>
 #include <stdio.h>
 #include <vector>
 using namespace mpk225;
@@ -182,6 +183,30 @@ int main() {
         CHECK(u.shortMsgs.size() == 1 && u.shortMsgs[0] == pack(0x80, 64, 0));
         Sink v;
         r.releaseRawHeld(v);                                 // nothing left
+        CHECK(v.shortMsgs.empty());
+    }
+
+    // ---- unplug also releases notes passed through on other channels (audit P10) ----
+    {
+        ChordRouter r = appRouter();
+        Sink s;
+        CHECK(passesUnchanged(r, pack(0x91, 50, 90)));       // channel 2: passes through
+        CHECK(passesUnchanged(r, pack(0x99, 60, 90)));       // pad channel, not a pad note
+        CHECK(passesUnchanged(r, pack(0x93, 70, 90)));
+        CHECK(passesUnchanged(r, pack(0x83, 70, 0)));        // released normally
+        r.setBypass(true, s);
+        CHECK(passesUnchanged(r, pack(0x95, 40, 90)));       // OFF, channel 6
+        CHECK(passesUnchanged(r, pack(0x99, 36, 90)));       // OFF, a pad note goes out raw
+        r.setBypass(false, s);
+        CHECK(passesUnchanged(r, pack(0x89, 36, 0)));        // its release goes out raw, not as a pad
+        Sink u;
+        r.releaseRawHeld(u);
+        CHECK(u.shortMsgs.size() == 3);
+        CHECK(std::count(u.shortMsgs.begin(), u.shortMsgs.end(), pack(0x81, 50, 0)) == 1);
+        CHECK(std::count(u.shortMsgs.begin(), u.shortMsgs.end(), pack(0x89, 60, 0)) == 1);
+        CHECK(std::count(u.shortMsgs.begin(), u.shortMsgs.end(), pack(0x85, 40, 0)) == 1);
+        Sink v;
+        r.releaseRawHeld(v);
         CHECK(v.shortMsgs.empty());
     }
 

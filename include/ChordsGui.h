@@ -940,7 +940,7 @@ inline void fillFromRouter(View& v, ChordRouter& r, int selKey, const KnobLearn&
     }
     v.playing = false;
     for (unsigned n = 0; n < 128; ++n) {
-        const bool down = r.bypass ? r.rawHeld[n] : r.engine.isHeld(static_cast<uint8_t>(n));
+        const bool down = r.bypass ? r.rawHeld[r.inputChannel & 0x0Fu][n] : r.engine.isHeld(static_cast<uint8_t>(n));
         if (down && !r.bypass) v.held[r.targetKey(static_cast<uint8_t>(n)) % 12u] = true;
         if (down || r.sounding[n]) v.playing = true;
     }

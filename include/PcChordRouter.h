@@ -231,10 +231,11 @@ struct ChordRouter {
     bool bassNote = false, latch = false, strum = false;
     Controls controls;
     bool padsEnabled = true;
-    // OFF: everything passes through unchanged, keys included. rawHeld marks keys whose
-    // note-on went out raw, so their note-off also goes out raw after leaving OFF.
+    // OFF: everything passes through unchanged, keys included. rawHeld[channel][note] marks notes
+    // whose note-on went out raw (in OFF, or passed through on another channel), so their note-off
+    // also goes out raw after leaving OFF, and releaseRawHeld() can end them if the input goes away.
     bool bypass = false;
-    bool rawHeld[128]{};
+    bool rawHeld[16][128]{};
     uint32_t sysexForwarded = 0;
     std::string inputPort = "MPK225";          // matched by exact name, then by prefix
     std::string outputPort = "loopMIDI Port";  // the virtual port the music program opens
@@ -602,13 +603,13 @@ struct ChordRouter {
         const bool noteMsg = type == 0x90 || type == 0x80;
         const bool on = type == 0x90 && velocity != 0;
         if (bypass) {
-            if (noteMsg && channel == inputChannel) rawHeld[key] = on;
+            if (noteMsg) rawHeld[channel][key] = on;
             send(raw & 0x00FFFFFFu);
             ++emitted;
             return;
         }
-        if (noteMsg && !on && channel == inputChannel && rawHeld[key]) {
-            rawHeld[key] = false;  // pressed while OFF: release it the way it went out
+        if (noteMsg && !on && rawHeld[channel][key]) {
+            rawHeld[channel][key] = false;  // went out raw: release it the way it went out
             send(raw & 0x00FFFFFFu);
             ++emitted;
             return;
@@ -616,7 +617,11 @@ struct ChordRouter {
         if (padsEnabled && noteMsg && channel == controls.padChannel) {
             for (unsigned p = 0; p < PadCount; ++p)
                 if (controls.pads[p] == key) { handlePad(p, on, now, send); return; }
-            if (controls.padChannel != inputChannel) { out(send, status, key, velocity); return; }
+            if (controls.padChannel != inputChannel) {
+                rawHeld[channel][key] = on;
+                out(send, status, key, velocity);
+                return;
+            }
         }
         if (type == 0xB0 && channel == controls.knobChannel) {
             for (unsigned k = 0; k < 4; ++k)
@@ -627,6 +632,7 @@ struct ChordRouter {
             else keyOff(key, now, send);
             return;
         }
+        if (noteMsg) rawHeld[channel][key] = on;
         send(raw & 0x00FFFFFFu); // pass through CC, pitch wheel, other channels
         ++emitted;
     }
@@ -683,15 +689,17 @@ struct ChordRouter {
         });
     }
 
-    // The keyboard input is gone (unplugged, closed): keys pressed while OFF will never send their
-    // note-off, so send it now. Not part of stop(), because a mode change must keep them held.
+    // The keyboard input is gone (unplugged, closed): notes that went out raw (keys pressed while
+    // OFF, notes passed through on any channel) will never get their note-off, so send it now.
+    // Not part of stop(), because a mode change must keep them held.
     template <typename Send>
     void releaseRawHeld(Send&& send) {
-        for (unsigned k = 0; k < 128; ++k) {
-            if (!rawHeld[k]) continue;
-            rawHeld[k] = false;
-            out(send, static_cast<uint8_t>(0x80 | inputChannel), static_cast<uint8_t>(k), 0);
-        }
+        for (unsigned c = 0; c < 16; ++c)
+            for (unsigned k = 0; k < 128; ++k) {
+                if (!rawHeld[c][k]) continue;
+                rawHeld[c][k] = false;
+                out(send, static_cast<uint8_t>(0x80 | c), static_cast<uint8_t>(k), 0);
+            }
     }
 
     ChordDisplayState displayState() {
