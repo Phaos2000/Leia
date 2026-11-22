@@ -41,7 +41,7 @@ The app (`D:\000 software projects\MPK225 OpenKlave\tools\mpk225_chords_app_win.
 **Answer to "do we have jazz chords of many types?":** yes, the core jazz set is covered: all four seventh qualities plus mMaj7 and dim7, 9ths, 11ths, 13ths, the common altered dominants (b9, #9, b5, #5, b13, 13b9, 13#9, 7#9b13 = "7alt"), sus dominants, 6/9 and m6/9, half-diminished 9, quartal. What is missing is mostly the second tier of altered and Lydian colours below.
 
 Two naming points:
-- **maj7#11 is really maj9#11.** Its notes are 1 3 7 9 #11 (0 4 11 14 18). Either rename it, or keep the name and add a true maj7#11 (0 4 7 11 18). Renaming changes saved `choiceN=` lines in existing .ini files, so adding is safer. **Done in commit 95d18bd:** renamed to maj9#11 and a true maj7#11 added; old settings files (no `chordnames=2` line) still read maj7#11 as maj9#11.
+- **maj7#11 is really maj9#11.** Its notes are 1 3 7 9 #11 (0 4 11 14 18). Either rename it, or keep the name and add a true maj7#11 (0 4 7 11 18). Renaming changes saved `choiceN=` lines in existing .ini files, so adding is safer. **Done in commit 95d18bd:** renamed to maj9#11 and a true maj7#11 added; old settings files (no `chordnames=2` line) first still read maj7#11 as maj9#11; that alias was later removed (Q41), so maj7#11 now always loads as C E G B F#.
 - **"11" is already covered by 9sus4.** A dominant 11 with the third left out (1 5 b7 9 11) has exactly the same notes as 9sus4 (1 4 5 b7 9). No new type needed; at most a display alias.
 
 ### Missing chords, judged

@@ -58,7 +58,7 @@ inline constexpr ChordDefinition kChords[] = {
     {"13#9",      5, {0, 4,10,15,21}}, // fifth omitted
     {"m11",       5, {0, 3,10,14,17}}, // fifth omitted
     {"m13",       5, {0, 3,10,14,21}}, // fifth omitted
-    {"maj9#11",   5, {0, 4,11,14,18}}, // fifth omitted (was named maj7#11 before 2026-11-21)
+    {"maj9#11",   5, {0, 4,11,14,18}}, // fifth omitted (was named maj7#11 before 2026-11-21; old files now load maj7#11 as the true one)
     {"6",         4, {0, 4, 7, 9, 0}},
     {"m6",        4, {0, 3, 7, 9, 0}},
     {"6/9",       5, {0, 4, 7, 9,14}},

@@ -387,12 +387,14 @@ int main() {
         CHECK(c.inputPort == "MPK225" && !c.bypass);
     }
 
-    // ---- old settings files: "maj7#11" meant today's maj9#11 until chordnames=2 ----
+    // ---- "maj7#11" is the true maj7#11 (C E G B F#) in old files too (no chordnames=2 line) ----
     {
         ChordRouter a = appRouter();
         CHECK(loadIni("chord=maj7#11\nchoice5=maj7#11,0\n", a) == 0);
-        CHECK(a.engine.chordType() == ChordType::Major9Sharp11);
-        CHECK(a.map.choice(5).custom && a.map.choice(5).type == ChordType::Major9Sharp11);
+        CHECK(a.engine.chordType() == ChordType::Major7Sharp11);
+        CHECK(a.map.choice(5).custom && a.map.choice(5).type == ChordType::Major7Sharp11);
+        ChordRouter a9 = appRouter();
+        CHECK(loadIni("chord=maj9#11\n", a9) == 0 && a9.engine.chordType() == ChordType::Major9Sharp11);
         ChordRouter b = appRouter();
         CHECK(loadIni("# x\nchordnames=2\nchord=maj7#11\nchoice5=maj7#11,0\n", b) == 0);
         CHECK(b.engine.chordType() == ChordType::Major7Sharp11);

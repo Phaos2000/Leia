@@ -98,7 +98,7 @@ the feature review session. Commit 9f17d69.
 is on purpose: chord vocabulary changes wait for the user's choice (see
 `docs/CHORDS_FEATURE_REVIEW_2026-11-21.md`). Reported by the feature review session.
 
-**Fixed in commit 95d18bd:** the shape is now named maj9#11 and a true maj7#11 (0 4 7 11 18) was added. Settings files without the `chordnames=2` line still read `maj7#11` as the old shape (maj9#11), so old saved choices sound the same.
+**Fixed in commit 95d18bd:** the shape is now named maj9#11 and a true maj7#11 (0 4 7 11 18) was added. At first, settings files without the `chordnames=2` line still read `maj7#11` as the old shape (maj9#11); that alias was removed later the same day (Q41), so `maj7#11` in any file now loads as the true maj7#11 (C E G B F#).
 
 Ranked, most important first.
 
