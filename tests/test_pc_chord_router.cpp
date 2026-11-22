@@ -52,7 +52,6 @@ int main() {
     {
         ChordRouter r = appRouter();
         CHECK(r.mode == ChordPlayMode::Smart);
-        CHECK(!r.padsEnabled);
         for (int k : r.controls.knobs) CHECK(k == -1);
         for (uint8_t pad = 36; pad <= 43; ++pad) {
             CHECK(passesUnchanged(r, pack(0x99, pad, 100)));  // pad on, channel 10
@@ -162,9 +161,8 @@ int main() {
         CHECK(countStatus(t.shortMsgs, 0x80) == ons);
         for (bool b : r.sounding) CHECK(!b);
         CHECK(passesUnchanged(r, pack(0x80, 60, 0)));        // its late release passes raw (harmless)
-        // OFF passes even pads and the chord knob.
+        // OFF passes pads (as always) and the chord knob.
         setChordKnob(r, 4);
-        r.padsEnabled = true;
         CHECK(passesUnchanged(r, pack(0xB0, 15, 64)));
         CHECK(passesUnchanged(r, pack(0x99, 36, 100)));
         r.setBypass(true, t);                                // already OFF: no change
@@ -191,9 +189,8 @@ int main() {
         const std::string longName(65, 'x');
         const char* bad[] = {
             "scale=99", "scale=-1", "scale=", "tonic=H", "tonic=13", "tonic=c#x", "mode=loud", "mode=",
-            "padchannel=40", "padchannel=0", "padchannel=-1", "padchannel=5x", "knobchannel=17",
+            "knobchannel=40", "knobchannel=0", "knobchannel=-1", "knobchannel=5x", "knobchannel=17",
             "knobs=-5,1,2,3", "knobs=1,2,3", "knobs=128,1,2,3", "knobs=1,2,3,4,5", "knobs=off,off,off,x",
-            "pads=1,2,3", "pads=1,2,3,4,5,6,7,200", "pads=1,2,3,4,5,6,7,-8", "pads=,,,,,,,",
             "input=", "output=", "shape=64", "shape=abc", "shape=4294967297", "shape=0000064",
             "target=0", "target=8", "target=-1", "choice12=maj,0", "choice0=maj,12", "choice0=nonsense,0",
             "choice0=maj", "choicex=maj,0", "colour=purple", "voicing=x", "family=x", "layout=x", "range=x",
@@ -213,8 +210,8 @@ int main() {
             }
         }
         ChordRouter r = appRouter();                         // a bad line does not stop the good ones
-        CHECK(loadIni("scale=99\ntonic=D\npadchannel=40\npadchannel=3\n", r) == 2);
-        CHECK(r.map.settings().tonic == 2 && r.controls.padChannel == 2);
+        CHECK(loadIni("scale=99\ntonic=D\nknobchannel=40\nknobchannel=3\n", r) == 2);
+        CHECK(r.map.settings().tonic == 2 && r.controls.knobChannel == 2);
     }
 
     // ---- unplug also releases notes passed through on other channels (audit P10) ----
@@ -222,14 +219,14 @@ int main() {
         ChordRouter r = appRouter();
         Sink s;
         CHECK(passesUnchanged(r, pack(0x91, 50, 90)));       // channel 2: passes through
-        CHECK(passesUnchanged(r, pack(0x99, 60, 90)));       // pad channel, not a pad note
+        CHECK(passesUnchanged(r, pack(0x99, 60, 90)));       // channel 10
         CHECK(passesUnchanged(r, pack(0x93, 70, 90)));
         CHECK(passesUnchanged(r, pack(0x83, 70, 0)));        // released normally
         r.setBypass(true, s);
         CHECK(passesUnchanged(r, pack(0x95, 40, 90)));       // OFF, channel 6
-        CHECK(passesUnchanged(r, pack(0x99, 36, 90)));       // OFF, a pad note goes out raw
+        CHECK(passesUnchanged(r, pack(0x99, 36, 90)));       // OFF, a pad goes out raw
         r.setBypass(false, s);
-        CHECK(passesUnchanged(r, pack(0x89, 36, 0)));        // its release goes out raw, not as a pad
+        CHECK(passesUnchanged(r, pack(0x89, 36, 0)));        // its release goes out raw too
         Sink u;
         r.releaseRawHeld(u);
         CHECK(u.shortMsgs.size() == 3);
@@ -405,17 +402,34 @@ int main() {
         const std::string text = saveIni(a);
         CHECK(text.find("input=2- MPK225\n") != std::string::npos);
         CHECK(text.find("output=loopMIDI Port 1\n") != std::string::npos);
-        CHECK(text.find("padcontrols=off\n") != std::string::npos);
+        CHECK(text.find("padcontrols=") == std::string::npos && text.find("pads=") == std::string::npos &&
+              text.find("padchannel=") == std::string::npos);
         CHECK(text.find("bypass=on\n") != std::string::npos);
         CHECK(text.find("knobs=15,off,off,off\n") != std::string::npos);
         ChordRouter b = appRouter();
         CHECK(loadIni(text, b) == 0);
         CHECK(saveIni(b) == text);
         CHECK(b.inputPort == "2- MPK225" && b.outputPort == "loopMIDI Port 1");
-        CHECK(b.bypass && !b.padsEnabled && chordKnobOption(b) == 4);
+        CHECK(b.bypass && chordKnobOption(b) == 4);
         ChordRouter c = appRouter();
-        CHECK(loadIni("input=\npadcontrols=maybe\nbypass=off\n", c) == 2);
+        CHECK(loadIni("input=\npadcontrols=maybe\nbypass=off\n", c) == 1);  // only input= is bad
         CHECK(c.inputPort == "MPK225" && !c.bypass);
+    }
+
+    // ---- an old settings file with pad-control lines loads cleanly; pads still pass straight through (Q46) ----
+    {
+        ChordRouter r = appRouter();
+        CHECK(loadIni("padcontrols=on\npadchannel=10\npads=36,37,38,39,40,41,42,43\ntonic=D\n", r) == 0);
+        CHECK(r.map.settings().tonic == 2);
+        const ChordPlayMode modeBefore = r.mode;
+        for (uint8_t pad = 36; pad <= 43; ++pad) {
+            CHECK(passesUnchanged(r, pack(0x99, pad, 100)));
+            CHECK(passesUnchanged(r, pack(0x89, pad, 0)));
+        }
+        CHECK(r.mode == modeBefore && r.map.settings().tonic == 2);
+        const std::string text = saveIni(r);
+        CHECK(text.find("padcontrols=") == std::string::npos && text.find("pads=") == std::string::npos &&
+              text.find("padchannel=") == std::string::npos);
     }
 
     // ---- "maj7#11" is the true maj7#11 (C E G B F#) in old files too (no chordnames=2 line) ----

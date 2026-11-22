@@ -1000,11 +1000,6 @@ void act(int id) {
             else r.note("Could not make the desktop shortcut");
             break;
         }
-        case C_PADS:
-            r.padsEnabled = !r.padsEnabled;
-            r.note(r.padsEnabled ? "Pads 1-8 now control chords (SMART, FREE, KEY, RESET, BASS, LATCH, STRUM, PANIC)"
-                                 : "Pads go to your music program unchanged");
-            break;
         case C_LEARN:
             if (g.knob.learning) { g.knob.learning = false; r.note("Learn cancelled"); }
             else { knobStartLearn(g.knob); r.note("Learn: turn the knob you want as the chord knob (Esc cancels)"); }
@@ -1421,7 +1416,7 @@ int selftest() {
             return fail(18, "wheel direction or size");
         g.wheelRest = 0;
     }
-    // 1. Pass-through with app defaults: pads, knobs K1-K4, wheels, sustain, real-time. None of these
+    // 1. Pass-through: pads (always), knobs K1-K4, wheels, sustain, real-time. None of these
     //    may be taken as K5 while the chord knob waits to be learned.
     const uint32_t through[] = {pack(0x99, 36, 100), pack(0x89, 36, 0), pack(0xD9, 40, 0), pack(0xB0, 7, 64),
                                 pack(0xB0, 15, 3), pack(0xE0, 0, 64), pack(0xB0, 1, 9), pack(0xB0, 64, 127),

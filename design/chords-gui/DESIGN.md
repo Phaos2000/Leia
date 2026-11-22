@@ -26,7 +26,7 @@ live window, the mockups in `mockups/` and the self-test snapshots, so the mocku
 | kCtlH | 15 | Every control's height; capitals at y+4 have 4 px above and 4 below |
 | kPitch | 19 | One row of controls to the next |
 | kButtonW | 71 | Every push button (THEME LIGHT sets it) |
-| kToggleW | 91 | Every check-box button (PAD CONTROLS sets it) |
+| kToggleW | 91 | Every check-box button (kept at the width PAD CONTROLS set, so no row moved when it went) |
 | kRadioW | 45 | OFF / SMART / FREE (SMART sets it) |
 | Tiles | 55 x 52 | Twelve tiles with 4 px gaps fill the 704 px exactly |
 
@@ -44,7 +44,7 @@ Rows, top to bottom (y of the row's top edge):
 | 199 | Twelve note tiles |
 | 255 | List title |
 | 274 | Chord list, 704 x 160: 14 rows of 11 px, 10 px scroll bar on the right |
-| 438 | RESET NOTE, RESET ALL, PANIC, SHORTCUT, LEAD TO, PAD CONTROLS |
+| 438 | RESET NOTE, RESET ALL, PANIC, SHORTCUT (one push-button width), LEAD TO picker to the right margin |
 | 457 | KNOB box, LEARN, CLEAR, BASS, LATCH, STRUM |
 | 476 | PRESET picker, NAME field, SAVE / OVERWRITE, DELETE / CONFIRM |
 | 495-519 | Last event line, focus help line, legend (12 px pitch); bottom margin 8 |
@@ -52,13 +52,15 @@ Rows, top to bottom (y of the row's top edge):
 - Each row is justified: the first box sits on the left margin, the last on the right margin, gaps are
   kGap between boxes and kSectionGap before a label; pickers, the NAME field and the knob box share the
   spare width (the last ones take any odd pixel). Shared edges: RANGE ends where SCALE starts, FAMILY
-  and LATCH end where LEAD TO ends, SNAP TO KEY, PAD CONTROLS and STRUM share one column, SAVE sits under
-  ZOOM and DELETE under HIDE. Neighbouring rows' box edges either line up or are at least kGap apart.
-- PAD CONTROLS moved from the knob row to the end of the tools row: with one toggle width the knob row
-  had no room for "K5: turn it once to learn". Tab order is unchanged (still the `Ctl` enum order).
+  and LATCH end together, SNAP TO KEY and STRUM share one column, and SNAP TO KEY, LEAD TO and STRUM all
+  end on the right margin; SAVE sits under ZOOM and DELETE under HIDE. Neighbouring rows' box edges either
+  line up or are at least kGap apart.
+- The tools row is four push buttons of one width, flush from the left margin, then LEAD TO, whose picker
+  takes the rest of the row. PAD CONTROLS used to end this row; it was removed (pads always pass straight
+  through), and the picker grew to fill its place. Tab order is the `Ctl` enum order.
 - Arrow keys prefer a control level with the current one (no sideways gap) over one that is not; ties go
-  to the closer centre, then to tab order. So Right from LEAD TO goes to PAD CONTROLS, Down from PAD
-  CONTROLS to STRUM.
+  to the closer centre, then to tab order. So Left from LEAD TO goes to SHORTCUT; LEAD TO ends its row, so
+  Right from it goes to LATCH just below (the nearest control whose centre is further right).
 - Labels inside buttons, radios (lamp + label) and toggles (check box + label) are centred as a group.
 - Exceptions, each marked "Exception:" in the code: the title-bar buttons (odd 15 px in the 24 px bar,
   4 px above and 5 below); the check mark inside the 9 x 9 box (1 px above, 2 below: the mark has an even height);
@@ -148,7 +150,6 @@ taskbar and desktop shortcut use icon 1.
 | PANIC | Stop every sounding note |
 | SHORTCUT | Make a desktop shortcut to this app |
 | LEAD TO | SMART: add chords that lead into this chord of the key to each note's list |
-| PAD CONTROLS | Pads 1-8 control chords instead of going to your music program (default off) |
 | Knob box | Which knob is the chord knob: "K5: turn it once to learn", "K5 (CC 16, ch 1)", "CC 20 ch 2" or "None" |
 | LEARN | Press, then turn any knob: that knob steps the last note's chord (Esc cancels) |
 | CLEAR | No chord knob: every knob goes to your music program |
@@ -180,8 +181,7 @@ passes through to your music program; after it, the chord knob no longer reaches
 
 A preset is the chord setup in the settings file's own lines, saved as `presets\<name>.ini` next to the
 settings file (`include/ChordPresets.h`): key, scale, colour, range, voicing, LEAD TO, mode, family and
-shape, snap, keys layout, bass, latch, strum, pad controls, every note's chosen chord, and the pad and
-chord-knob mapping. Left out on purpose: the MIDI ports and OFF (a preset never changes where notes come
+shape, snap, keys layout, bass, latch, strum, every note's chosen chord. Not the chord knob or the pads, which belong to the keyboard. Left out on purpose: the MIDI ports and OFF (a preset never changes where notes come
 from or go to, and never switches the chords on or off) and the window lines (theme, zoom). Names are
 made file-safe (forbidden characters dropped, spaces and trailing dots trimmed, at most 32 characters,
 Windows device names such as CON or NUL refused). Loading first releases every sounding and latched

@@ -75,7 +75,6 @@ Everything except the keys that make chords:
 
 Off by default, so your music program gets every control:
 
-- **PAD CONTROLS**: when ticked, pads become SMART, FREE, KEY, RESET, BASS, LATCH, STRUM and PANIC buttons and no longer reach your music program.
 - **Chord knob** (K5 by default): the knob box shows `K5: turn it once to learn` until you turn K5 once; the app then stores that knob's CC and channel (for example `K5 (CC 16, ch 1)`). Stock K1-K4 and standard controllers (mod wheel, sustain, volume ...) are never taken as K5. To use another knob, press **LEARN** and turn it (`CC 20 ch 2`; Esc cancels). **CLEAR** means no chord knob. The chord knob steps the last-played note's chord through its list and no longer reaches your music program; the one turn that teaches it still passes through. Saved in the settings file.
 
 ## Troubleshooting

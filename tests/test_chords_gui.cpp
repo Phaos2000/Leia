@@ -185,9 +185,15 @@ static void checkGrid(int t) {
     }
     // Shared edges the layout promises.
     CHECK(lay.r[C_RANGE].x + lay.r[C_RANGE].w == lay.r[C_SCALE].x);
-    CHECK(lay.r[C_FAMILY].x + lay.r[C_FAMILY].w == lay.r[C_TARGET].x + lay.r[C_TARGET].w);
-    CHECK(lay.r[C_SNAP].x == lay.r[C_PADS].x && lay.r[C_PADS].x == lay.r[C_STRUM].x);
-    CHECK(lay.r[C_LATCH].x + lay.r[C_LATCH].w == lay.r[C_TARGET].x + lay.r[C_TARGET].w);
+    CHECK(lay.r[C_FAMILY].x + lay.r[C_FAMILY].w == lay.r[C_LATCH].x + lay.r[C_LATCH].w);
+    CHECK(lay.r[C_SNAP].x == lay.r[C_STRUM].x);
+    for (int c : {C_SNAP, C_STRUM, C_TARGET}) CHECK(lay.r[c].x + lay.r[c].w == kW - kMargin);
+    // RESET NOTE / RESET ALL / PANIC / SHORTCUT: one width, flush, starting at the left margin.
+    CHECK(lay.r[C_RESET_NOTE].x == kMargin);
+    for (int c : {C_RESET_ALL, C_PANIC, C_SHORTCUT}) {
+        CHECK(lay.r[c].w == lay.r[C_RESET_NOTE].w && lay.r[c].y == lay.r[C_RESET_NOTE].y);
+        CHECK(lay.r[c].x == lay.r[c - 1].x + lay.r[c - 1].w + kGap);
+    }
     CHECK(lay.r[C_SAVE].x == lay.r[C_ZOOM].x && lay.r[C_DELETE].x == lay.r[C_HIDE].x);
     // Full-width blocks share the margins; the tiles fill the content width.
     for (const Rect& r : {kVfdRect, kListRect}) CHECK(S(r).x == sc(kMargin) && S(r).x + S(r).w == sc(kW - kMargin));
@@ -257,7 +263,8 @@ static void testFocus() {
           arrowNext(cs, C_LIST, 0, 1) == C_PANIC || arrowNext(cs, C_LIST, 0, 1) == C_SHORTCUT);
     CHECK(arrowNext(cs, C_STRUM, 1, 0) == C_STRUM);  // nothing further right
     CHECK(arrowNext(cs, C_RESET_NOTE, 0, 1) == C_PRESET);  // the knob readout between them is not a control
-    CHECK(arrowNext(cs, C_TARGET, 1, 0) == C_PADS && arrowNext(cs, C_PADS, -1, 0) == C_TARGET && arrowNext(cs, C_PADS, 0, 1) == C_STRUM);
+    CHECK(arrowNext(cs, C_TARGET, 1, 0) == C_LATCH);  // LEAD TO ends its row: Right goes to LATCH, just below
+    CHECK(arrowNext(cs, C_TARGET, -1, 0) == C_SHORTCUT && arrowNext(cs, C_SHORTCUT, 1, 0) == C_TARGET);
     // List cursor skips headers.
     ChordRouter r = appRouter();
     std::string title;
@@ -345,10 +352,9 @@ static std::string withoutPorts(const std::string& text) {
     return o;
 }
 
-// Same knob and pad mapping (channels, pad notes, knob CCs).
+// Same knob mapping (channel and knob CCs).
 static bool sameControls(const Controls& x, const Controls& y) {
-    return x.padChannel == y.padChannel && x.knobChannel == y.knobChannel &&
-           std::equal(std::begin(x.pads), std::end(x.pads), std::begin(y.pads)) &&
+    return x.knobChannel == y.knobChannel &&
            std::equal(std::begin(x.knobs), std::end(x.knobs), std::begin(y.knobs));
 }
 
@@ -437,7 +443,6 @@ static void testPresets() {
                                        "pads=1,2,3,4,5,6,7,8\npadchannel=9\npadcontrols=on\n";
         CHECK(applyPresetText(old, o) == 0);
         CHECK(sameControls(o.controls, before));
-        CHECK(o.padsEnabled == appRouter().padsEnabled);
     }
     // Lines a hand-edited preset gets wrong are skipped and counted.
     ChordRouter c = appRouter();
@@ -502,7 +507,6 @@ static void testIni() {
     knobStartLearn(k);
     knobLearnCc(r, k, 0, 16);
     k.name = "K5";
-    r.padsEnabled = false;
     const std::string text = saveIni(r) + guiIni(true, 2, k);
     CHECK(text.find("theme=light") != std::string::npos && text.find("zoom=2") != std::string::npos);
     GuiPrefs p;
@@ -516,7 +520,6 @@ static void testIni() {
     finishKnobLoad(r2, k2, p);
     CHECK(r2.controls.knobs[0] == 16 && r2.controls.knobChannel == 0);
     CHECK(knobText(r2, k2) == "K5 (CC 16, ch 1)");
-    CHECK(!r2.padsEnabled);
     // Old settings file without the window keys: dark, 1.5x, waits for K5 when no knob is set.
     GuiPrefs p3;
     KnobLearn k3;

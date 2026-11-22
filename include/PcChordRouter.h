@@ -74,8 +74,6 @@ inline constexpr const char* const kRangeWords[] = {"in-key", "spice", "anything
 inline constexpr const char* const kLayoutWords[] = {"chromatic", "degrees"};
 inline constexpr const char* const kFamilyWords[] = {
     "major", "minor", "dominant", "altered", "sus", "dim", "sixths", "quartal"};
-inline constexpr const char* const kPadNames[] = {
-    "SMART", "FREE", "KEY", "RESET", "BASS", "LATCH", "STRUM", "PANIC"};
 inline constexpr const char* const kKnobNames[] = {"K1 CHORD", "K2 COLOUR/FAMILY", "K3 VOICING", "K4 SCALE"};
 static_assert(sizeof(kVoicingWords) / sizeof(kVoicingWords[0]) == static_cast<unsigned>(VoicingStyle::Count),
               "voicing words");
@@ -208,11 +206,9 @@ inline std::string noteNamesText(const uint8_t* notes, unsigned count, unsigned 
     return out;
 }
 
-enum PadRole : unsigned { PadSmart, PadFree, PadKey, PadReset, PadBass, PadLatch, PadStrum, PadPanic, PadCount };
-
+// The chord knob (K1-K4) the user taught the chord logic. Pads are never taken: they always pass
+// straight through to the music program.
 struct Controls {
-    uint8_t padChannel = 9;                      // 0-based: MIDI channel 10
-    uint8_t pads[PadCount] = {36, 37, 38, 39, 40, 41, 42, 43};
     uint8_t knobChannel = 0;                     // 0-based: MIDI channel 1
     int knobs[4] = {-1, -1, -1, -1};             // CC numbers; -1 = not learned
 };
@@ -232,7 +228,6 @@ struct ChordRouter {
     KeyLayout layout = KeyLayout::Chromatic;
     bool bassNote = false, latch = false, strum = false;
     Controls controls;
-    bool padsEnabled = true;
     unsigned middleC = kMiddleCDefault;  // octave number shown for MIDI note 60 (C3, C4 or C5); display only
     // OFF: everything passes through unchanged, keys included. rawHeld[channel][note] marks notes
     // whose note-on went out raw (in OFF, or passed through on another channel), so their note-off
@@ -257,10 +252,6 @@ struct ChordRouter {
     std::vector<PendingNote> pending;
     bool sounding[128]{};
     std::vector<uint8_t> latched;
-    bool keyPadHeld = false;
-    bool swallow[128]{};
-    bool resetHeld = false, resetFired = false;
-    uint64_t resetAt = 0;
     int knobLast[4] = {-1, -1, -1, -1};
     int knobTravel[4] = {0, 0, 0, 0};       // knob values moved since the last step
     static constexpr int kKnobStepSize = 8;  // knob values per step (about 16 steps per full turn)
@@ -400,14 +391,6 @@ struct ChordRouter {
 
     template <typename Send>
     void keyOn(uint8_t key, uint8_t velocity, uint64_t now, Send& send) {
-        if (keyPadHeld) {
-            (void)map.setTonic(static_cast<uint8_t>(key % 12u));
-            previous = VoicedChord{};
-            swallow[key] = true;
-            note(std::string("KEY: tonic is now ") + kTonicNames[key % 12u]);
-            return;
-        }
-        swallow[key] = false;
         if (latch) releaseLatched(now, send, key);
         lastKey = key;
         ++keyPresses;
@@ -417,7 +400,6 @@ struct ChordRouter {
 
     template <typename Send>
     void keyOff(uint8_t key, uint64_t now, Send& send) {
-        if (swallow[key]) { swallow[key] = false; return; }
         if (latch && engine.isHeld(key)) {
             if (std::find(latched.begin(), latched.end(), key) == latched.end()) latched.push_back(key);
             return;
@@ -457,46 +439,6 @@ struct ChordRouter {
         out(send, static_cast<uint8_t>(0xB0 | inputChannel), 120, 0);
         out(send, static_cast<uint8_t>(0xB0 | inputChannel), 123, 0);
         note("PANIC: all notes off");
-    }
-
-    template <typename Send>
-    void handlePad(unsigned pad, bool on, uint64_t now, Send& send) {
-        dirty = true;
-        switch (pad) {
-            case PadSmart:
-            case PadFree:
-                if (on) {
-                    mode = pad == PadSmart ? ChordPlayMode::Smart : ChordPlayMode::Free;
-                    previous = VoicedChord{};
-                    note(std::string("Mode ") + kPlayModeNames[static_cast<unsigned>(mode)]);
-                }
-                break;
-            case PadKey:
-                keyPadHeld = on;
-                if (on) note("KEY held: press a key to set the tonic");
-                break;
-            case PadReset:
-                if (on) { resetHeld = true; resetFired = false; resetAt = now; }
-                else if (resetHeld) { resetHeld = false; if (!resetFired) resetTap(); }
-                break;
-            case PadBass:
-                if (on) { bassNote = !bassNote; note(bassNote ? "BASS on" : "BASS off"); }
-                break;
-            case PadLatch:
-                if (on) {
-                    latch = !latch;
-                    if (!latch) releaseLatched(now, send, -1);
-                    note(latch ? "LATCH on" : "LATCH off");
-                }
-                break;
-            case PadStrum:
-                if (on) { strum = !strum; note(strum ? "STRUM on" : "STRUM off"); }
-                break;
-            case PadPanic:
-                if (on) panic(send);
-                break;
-            default: break;
-        }
     }
 
     void chordStep(int delta) {
@@ -617,15 +559,6 @@ struct ChordRouter {
             ++emitted;
             return;
         }
-        if (padsEnabled && noteMsg && channel == controls.padChannel) {
-            for (unsigned p = 0; p < PadCount; ++p)
-                if (controls.pads[p] == key) { handlePad(p, on, now, send); return; }
-            if (controls.padChannel != inputChannel) {
-                rawHeld[channel][key] = on;
-                out(send, status, key, velocity);
-                return;
-            }
-        }
         if (type == 0xB0 && channel == controls.knobChannel) {
             for (unsigned k = 0; k < 4; ++k)
                 if (controls.knobs[k] == static_cast<int>(key)) { handleKnob(k, velocity, now, send); return; }
@@ -657,8 +590,6 @@ struct ChordRouter {
         if (on) stop(send);
         bypass = on;
         previous = VoicedChord{};
-        keyPadHeld = false;
-        resetHeld = false;
         note(on ? "OFF: everything passes through unchanged"
                 : std::string("Chords on: ") + kPlayModeNames[static_cast<unsigned>(mode)]);
     }
@@ -674,12 +605,8 @@ struct ChordRouter {
                 ++i;
             }
         }
-        if (resetHeld && !resetFired && now - resetAt >= 1000) {
-            resetFired = true;
-            resetAll();
-        }
     }
-    bool needsTick() const { return !pending.empty() || (resetHeld && !resetFired); }
+    bool needsTick() const { return !pending.empty(); }
 
     template <typename Send>
     void stop(Send&& send) {
@@ -774,7 +701,6 @@ inline std::string saveIni(const ChordRouter& r) {
     o << "latch=" << sw(r.latch) << "\n";
     o << "strum=" << sw(r.strum) << "\n";
     o << "middlec=" << (middleCOk(r.middleC) ? r.middleC : kMiddleCDefault) << "\n";
-    o << "padcontrols=" << sw(r.padsEnabled) << "\n";
     o << "# choiceN = saved chord for scale degree N (semitones above the tonic): type,root offset above the bass\n";
     for (uint8_t d = 0; d < 12; ++d) {
         const StoredChordChoice c = r.map.choice(d);
@@ -782,10 +708,7 @@ inline std::string saveIni(const ChordRouter& r) {
             o << "choice" << static_cast<unsigned>(d) << "=" << kChords[static_cast<unsigned>(c.type)].name
               << "," << static_cast<unsigned>(c.rootOffset) << "\n";
     }
-    o << "padchannel=" << static_cast<unsigned>(r.controls.padChannel) + 1u << "\n";
-    o << "pads=";
-    for (unsigned p = 0; p < PadCount; ++p) o << (p ? "," : "") << static_cast<unsigned>(r.controls.pads[p]);
-    o << "\nknobchannel=" << static_cast<unsigned>(r.controls.knobChannel) + 1u << "\n";
+    o << "knobchannel=" << static_cast<unsigned>(r.controls.knobChannel) + 1u << "\n";
     o << "knobs=";
     for (unsigned k = 0; k < 4; ++k) {
         o << (k ? "," : "");
@@ -801,7 +724,8 @@ inline bool applySetting(ChordRouter& r, const std::string& key, const std::stri
     if (key == "chordnames") return value == "1" || value == "2";
     if (key == "mode") return tryParseMode(value, r.mode);
     if (key == "bypass") return tryParseSwitch(value, r.bypass);
-    if (key == "padcontrols") return tryParseSwitch(value, r.padsEnabled);
+    // Pad lines from older versions (pads used to be chord buttons): understood and ignored.
+    if (key == "padcontrols" || key == "pads" || key == "padchannel") return true;
     if (key == "middlec") {  // 3, 4 or 5; anything else falls back to 4 (and counts as not understood)
         const bool ok = value == "3" || value == "4" || value == "5";
         r.middleC = ok ? static_cast<unsigned>(value[0] - '0') : kMiddleCDefault;
@@ -856,20 +780,9 @@ inline bool applySetting(ChordRouter& r, const std::string& key, const std::stri
         c.rootOffset = static_cast<uint8_t>(offset);
         return r.map.setChoice(static_cast<uint8_t>(n), c);
     }
-    if (key == "padchannel" || key == "knobchannel") {
+    if (key == "knobchannel") {
         if (!parseUnsigned(value, 16, n) || n < 1) return false;
-        (key == "padchannel" ? r.controls.padChannel : r.controls.knobChannel) = static_cast<uint8_t>(n - 1u);
-        return true;
-    }
-    if (key == "pads") {
-        const auto parts = splitComma(value);
-        if (parts.size() != PadCount) return false;
-        Controls c = r.controls;
-        for (unsigned p = 0; p < PadCount; ++p) {
-            if (!parseUnsigned(parts[p], 127, n)) return false;
-            c.pads[p] = static_cast<uint8_t>(n);
-        }
-        r.controls = c;
+        r.controls.knobChannel = static_cast<uint8_t>(n - 1u);
         return true;
     }
     if (key == "knobs") {
@@ -989,11 +902,10 @@ inline std::string sysexFileName(unsigned y, unsigned mo, unsigned d, unsigned h
 // The MPK225's K1-K4 send CC 7, 8, 14 and 15 on channel 1 in its factory preset.
 inline constexpr int kMpkKnobCc[4] = {7, 8, 14, 15};
 
-// App start state: chords on in SMART, and no control taken from the DAW. Pads and
-// knobs pass through untouched until the user gives one to the chord logic.
+// App start state: chords on in SMART, and no control taken from the DAW. Pads always pass
+// through untouched; the knobs do until the user gives one to the chord logic.
 inline void applyAppDefaults(ChordRouter& r) {
     r.mode = ChordPlayMode::Smart;
-    r.padsEnabled = false;
     r.controls.knobChannel = 0;
     for (int& k : r.controls.knobs) k = -1;
 }

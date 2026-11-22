@@ -64,6 +64,9 @@ Classic one-finger chords: every key plays the **same chord shape** transposed t
 | Pad 7 **STRUM** | toggle up-strum (≈15 ms between voices, velocity-scaled) | |
 | Pad 8 **PANIC** | all notes off | |
 
+Removed later (Q46): pads are no longer controls in the bridge or the Chords app; they always pass
+straight through. The pad rows above are kept as design history.
+
 Knobs are treated as **relative**: the bridge watches direction of change, so a knob at
 its end stop still works by turning back, and jumps never skip options. Pads/CC numbers are
 learned once (`--learn`) and saved, because they depend on the Akai preset.

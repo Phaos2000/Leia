@@ -36,7 +36,7 @@ inline constexpr int kCtlH = 15;                     // every control: capitals 
 inline constexpr int kTextDy = 4;                    // text top inside a control or a 15 px text slot
 inline constexpr int kPitch = kCtlH + kGap;          // 19: one row of controls to the next
 inline constexpr int kButtonW = 71;                  // every push button (THEME LIGHT sets it: 65 px + 3 each side)
-inline constexpr int kToggleW = 91;                  // every check-box button (PAD CONTROLS sets it)
+inline constexpr int kToggleW = 91;                  // every check-box button (91 px as before PAD CONTROLS went, so no row moves)
 inline constexpr int kRadioW = 45;                   // every mode button (SMART sets it)
 inline constexpr int kTileW = 55, kTileH = 52;       // 12 tiles x 55 + 11 gaps x 4 = 704
 inline constexpr int kHeadH = 24;                    // title bar rows 0..23, then a line at y 24
@@ -264,7 +264,7 @@ inline void drawIcon(Canvas& c, int x, int y, int mode, int size, int scale = 1,
 enum Ctl : int {
     C_LOGO, C_THEME, C_ZOOM, C_HIDE, C_INPUT, C_OUTPUT, C_OFF, C_SMART, C_FREE, C_KEY, C_SCALE, C_LAYOUT,
     C_COLOUR, C_RANGE, C_VOICING, C_FAMILY, C_SNAP, C_TILE0, C_LIST = C_TILE0 + 12, C_RESET_NOTE, C_RESET_ALL,
-    C_PANIC, C_SHORTCUT, C_TARGET, C_PADS, C_LEARN, C_CLEAR, C_BASS, C_LATCH, C_STRUM,
+    C_PANIC, C_SHORTCUT, C_TARGET, C_LEARN, C_CLEAR, C_BASS, C_LATCH, C_STRUM,
     C_PRESET, C_PRESET_NAME, C_SAVE, C_DELETE, C_COUNT
 };
 enum class Kind : uint8_t { Button, Toggle, Radio, Picker, Tile, List, Logo, Edit };
@@ -289,7 +289,7 @@ struct View {
     std::string input, output, status;
     bool statusOk = true, inOk = true, outOk = true;
     std::string tonic, scale, layout, layoutShort, colour, range, voicing, family, target;
-    bool snap = false, pads = false, bass = false, latch = false, strum = false;
+    bool snap = false, bass = false, latch = false, strum = false;
     Tile tiles[12];
     int selKey = 0, tonicPc = 0;
     bool held[12]{};
@@ -395,12 +395,11 @@ inline const Layout& layout() {
         add(justify(kRowColour, {layLabel("COLOUR"), layFlex(C_COLOUR, 54), layLabel("RANGE"), layFlex(C_RANGE, 103),
                                  layLabel("VOICING"), layFlex(C_VOICING, 66), layLabel("FAMILY"), layFlex(C_FAMILY, 138),
                                  layFixed(C_SNAP, kToggleW)}));
-        // PAD CONTROLS ends the tools row instead of starting the knob row: with every check-box button
-        // 91 px wide the knob row had no room left for "K5: turn it once to learn". Tab order is
-        // unchanged and still reads left to right, top to bottom (... LEAD TO, PAD CONTROLS, LEARN ...).
+        // Four push buttons of one width, then LEAD TO, whose picker takes the rest of the row up to the
+        // right margin (where SNAP TO KEY and STRUM end too).
         add(justify(kRowTools, {layFixed(C_RESET_NOTE, kButtonW), layFixed(C_RESET_ALL, kButtonW),
                                 layFixed(C_PANIC, kButtonW), layFixed(C_SHORTCUT, kButtonW), layLabel("LEAD TO"),
-                                layFlex(C_TARGET, 90), layFixed(C_PADS, kToggleW)}));
+                                layFlex(C_TARGET, 90)}));
         add(justify(kRowKnob, {layLabel("KNOB"), layFlex(kKnobItem, 157), layFixed(C_LEARN, kButtonW),
                                layFixed(C_CLEAR, kButtonW), layFixed(C_BASS, kToggleW), layFixed(C_LATCH, kToggleW),
                                layFixed(C_STRUM, kToggleW)}));
@@ -460,7 +459,6 @@ inline std::vector<Control> controls(const View& v) {
     Control& target = put(C_TARGET, Kind::Picker, "LEAD TO");
     target.value = v.target;
     target.enabled = !free;
-    put(C_PADS, Kind::Toggle, "PAD CONTROLS").on = v.pads;
     put(C_LEARN, Kind::Button, "LEARN").on = v.learning;
     put(C_CLEAR, Kind::Button, "CLEAR");
     put(C_BASS, Kind::Toggle, "BASS").on = v.bass;
@@ -501,7 +499,6 @@ inline const char* controlHelp(int id) {
         case C_PANIC: return "Stop every sounding note";
         case C_SHORTCUT: return "Make a desktop shortcut to this app";
         case C_TARGET: return "SMART: add chords that lead into this chord of the key to each note's list";
-        case C_PADS: return "Pads 1-8 control chords instead of going to your music program";
         case C_LEARN: return "Press, then turn a knob: that knob steps the last note's chord";
         case C_CLEAR: return "No chord knob: every knob goes to your music program";
         case C_BASS: return "Add the lowest chord note again, an octave lower";
@@ -929,7 +926,6 @@ inline void fillFromRouter(View& v, ChordRouter& r, int selKey, const KnobLearn&
     v.target = s.target == kNoLeadTarget ? std::string("Off") : targetChoiceText(s, s.target);
     if (v.target.empty()) v.target = "Off";
     v.snap = r.snap;
-    v.pads = r.padsEnabled;
     v.bass = r.bassNote;
     v.latch = r.latch;
     v.strum = r.strum;

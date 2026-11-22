@@ -229,27 +229,26 @@ static int selfTest() {
         fr.consume(pack(0xB0,21,65),track);
         if (fr.shape!=1 || !refsZero(fr.engine)) return 24;
     }
-    {   // Pads on channel 10 never become chords; other ch10 notes pass through.
+    {   // Pads on channel 10 always pass straight through: never chords, never chord buttons.
         ChordRouter p;
         result.clear();
         p.consume(pack(0x99,36,100),track);
         p.consume(pack(0x89,36,0),track);
-        if (p.mode!=ChordPlayMode::Smart || !result.empty()) return 25;
-        p.consume(pack(0x99,50,100),track);
-        if (result.size()!=1 || result[0]!=pack(0x99,50,100)) return 25;
-        // KEY held + key G: tonic G, silent, and the key's release is swallowed.
+        if (p.mode!=ChordPlayMode::Fixed || result.size()!=2 || result[0]!=pack(0x99,36,100) ||
+            result[1]!=pack(0x89,36,0)) return 25;
+        // The old KEY pad (note 38) no longer changes the tonic; the key plays its chord.
         result.clear();
         p.consume(pack(0x99,38,100),track);
         p.consume(pack(0x90,67,100),track);
         p.consume(pack(0x89,38,0),track);
         p.consume(pack(0x80,67,0),track);
-        if (p.map.settings().tonic!=7 || !result.empty() || p.swallow[67]) return 26;
+        if (p.map.settings().tonic!=0 || result.size()<4 || !refsZero(p.engine)) return 26;
     }
     {   // STRUM: first voice now, the rest 5 ms apart at full velocity.
         ChordRouter s;
         s.mode = ChordPlayMode::Smart;
         result.clear();
-        s.consume(pack(0x99,42,100),1000,track);
+        s.strum = true;
         s.consume(pack(0x90,60,127),1000,track);
         const size_t queued = s.pending.size();
         if (!s.strum || result.size()!=1 || queued<2 || !s.needsTick()) return 27;
@@ -271,12 +270,13 @@ static int selfTest() {
         ChordRouter l;
         l.mode = ChordPlayMode::Smart;
         result.clear();
-        l.consume(pack(0x99,41,100),track);
+        l.latch = true;
         l.consume(pack(0x90,60,90),track);
         const size_t ons = result.size();
         l.consume(pack(0x80,60,0),track);
         if (result.size()!=ons || !l.engine.isHeld(60)) return 29;
-        l.consume(pack(0x99,41,100),track);
+        l.latch = false;
+        l.releaseLatched(0,track,-1);
         if (l.latch || result.size()!=ons*2 || !refsZero(l.engine)) return 29;
     }
     {   // BASS: extra note an octave below the chord.
@@ -285,7 +285,7 @@ static int selfTest() {
         b.family = ChordFamily::Minor;
         b.style = VoicingStyle::Close;
         result.clear();
-        b.consume(pack(0x99,40,100),track);
+        b.bassNote = true;
         b.consume(pack(0x90,62,90),track);
         if (result.size()!=4 || noteOf(result[0])!=50 || noteOf(result[1])!=62 ||
             noteOf(result[2])!=65 || noteOf(result[3])!=69) return 30;
@@ -309,18 +309,13 @@ static int selfTest() {
         formatChordName(name, sizeof(name), after.root, after.type, after.bass);
         std::snprintf(pos, sizeof(pos), "(%u/%u)", after.index+1u, static_cast<unsigned>(after.count));
         if (!std::strstr(line, name) || !std::strstr(line, pos)) return 31;
-        // RESET tap: back to the default for that key.
-        k.consume(pack(0x99,39,100),5000,track);
-        k.consume(pack(0x89,39,0),5100,track);
+        // RESET NOTE: back to the default for that key.
+        k.resetTap();
         if (k.map.choice(4).custom) return 32;
-        // RESET hold: all keys back to default after one second.
+        // RESET ALL: every key back to default.
         k.consume(pack(0xB0,21,127),track);
         if (!k.map.choice(4).custom) return 33;
-        k.consume(pack(0x99,39,100),6000,track);
-        k.tick(6999,track);
-        if (!k.map.choice(4).custom) return 33;
-        k.tick(7000,track);
-        k.consume(pack(0x89,39,0),7100,track);
+        k.resetAll();
         if (k.map.choice(4).custom) return 33;
         k.stop(track);
         if (!refsZero(k.engine)) return 33;
@@ -344,14 +339,13 @@ static int selfTest() {
         c.custom = true;
         c.type = ChordType::Minor9;
         (void)a.map.setChoice(4, c);
-        a.controls.pads[0] = 44;
         a.controls.knobs[0] = 21;
         a.controls.knobs[1] = 22;
         const std::string text = saveIni(a);
         ChordRouter b;
         if (loadIni(text, b)!=0 || saveIni(b)!=text) return 34;
         if (b.mode!=ChordPlayMode::Free || b.map.settings().tonic!=7 || b.controls.knobs[1]!=22 ||
-            b.controls.pads[0]!=44 || !b.map.choice(4).custom || b.map.choice(4).type!=ChordType::Minor9 ||
+            !b.map.choice(4).custom || b.map.choice(4).type!=ChordType::Minor9 ||
             b.layout!=KeyLayout::Degrees || b.shape!=2) return 34;
         if (loadIni("bogus\nmode=what\n# note\n\nstrum=on\n", b)!=2 || !b.strum) return 34;
     }
@@ -360,7 +354,7 @@ static int selfTest() {
         p.mode = ChordPlayMode::Smart;
         result.clear();
         p.consume(pack(0x90,60,90),track);
-        p.consume(pack(0x99,43,100),track);
+        p.panic(track);
         if (!refsZero(p.engine) || result.back()!=pack(0xB0,123,0)) return 35;
     }
     {   // Degree layout: in G, middle C plays the tonic chord with G in the bass.
@@ -404,7 +398,7 @@ static int selfTest() {
         if (sysexFileName(2026,11,21,9,5,7,3,got[0]) != "mpk-sysex-20261121-090507-03-MPK225-Generic.syx") return 40;
         if (describeSysex({0xF0,0x7E,0x7F,0x06,0x02,0xF7}).find("not Akai") == std::string::npos) return 41;
     }
-    std::printf("PASS: fixed/SMART/FREE MIDI, spice keys, pads, knobs, strum, latch, bass, reset, panic, settings file, SysEx capture\n");
+    std::printf("PASS: fixed/SMART/FREE MIDI, spice keys, pads pass through, knobs, strum, latch, bass, reset, panic, settings file, SysEx capture\n");
     return 0;
 }
 
@@ -589,7 +583,7 @@ static int captureSysex(unsigned index, const std::string& outDir) {
     return ok && !errors ? 0 : 1;
 }
 
-// Wait for one pad hit (note-on) or knob move (CC). 1 = captured,
+// Wait for one note-on (wantNote) or knob move (CC). 1 = captured,
 // 0 = skipped with Enter, -1 = Ctrl+C.
 static int captureControl(bool wantNote, uint8_t& channel, uint8_t& number) {
     for (;;) {
@@ -622,35 +616,10 @@ static void drainInput(DWORD ms) {
     }
 }
 
-// Interactive: press each pad, turn each knob. Read-only MIDI input.
+// Interactive: turn each knob. Read-only MIDI input. Pads are not learned: they always pass through.
 static int learnControls(HMIDIIN input, ChordRouter& r) {
-    std::puts("LEARN: press each pad / turn each knob when asked. Press Enter to skip one (keeps its current setting).");
+    std::puts("LEARN: turn each knob when asked. Press Enter to skip one (keeps its current setting).");
     Controls c = r.controls;
-    bool padChannelSet = false;
-    for (unsigned p = 0; p < PadCount; ++p) {
-        for (;;) {
-            std::printf("  Pad %u (%s): ", p + 1, kPadNames[p]);
-            std::fflush(stdout);
-            uint8_t ch = 0, num = 0;
-            const int got = captureControl(true, ch, num);
-            if (got < 0) return 1;
-            if (got == 0) { std::printf("skipped (note %u)\n", static_cast<unsigned>(c.pads[p])); break; }
-            bool used = false;
-            for (unsigned q = 0; q < p; ++q) used = used || c.pads[q] == num;
-            if (padChannelSet && ch != c.padChannel) {
-                std::printf("channel %u, but the other pads are on channel %u; use the same pad bank\n",
-                            ch + 1u, c.padChannel + 1u);
-                continue;
-            }
-            if (used) { std::printf("note %u is already used by another pad; try again\n", num); continue; }
-            c.padChannel = ch;
-            padChannelSet = true;
-            c.pads[p] = num;
-            std::printf("note %u on channel %u\n", static_cast<unsigned>(num), ch + 1u);
-            drainInput(150);
-            break;
-        }
-    }
     bool knobChannelSet = false;
     for (unsigned k = 0; k < 4; ++k) {
         for (;;) {
@@ -687,7 +656,7 @@ static void printHelp() {
     std::puts("       MPK225-Live-Chords.exe --input N --output M      (SMART mode, the default)");
     std::puts("       MPK225-Live-Chords.exe --input N --output M --free [--family minor]");
     std::puts("       MPK225-Live-Chords.exe --input N --output M --chord maj7   (one fixed chord type)");
-    std::puts("       MPK225-Live-Chords.exe --input N --learn          (teach it your pads and knobs)");
+    std::puts("       MPK225-Live-Chords.exe --input N --learn          (teach it your knobs)");
     std::puts("       MPK225-Live-Chords.exe --candidates E [--tonic C --scale major]  (list SMART chords)");
     std::puts("       MPK225-Live-Chords.exe --suggest G --tonic C --scale major [--filter strict]");
     std::puts("Settings: --tonic C  --scale major|minor|dorian|phrygian|lydian|mixolydian|locrian|");
@@ -696,10 +665,8 @@ static void printHelp() {
     std::puts("          --range in-key|spice|anything    --filter strict|borrowed|any (same as range)");
     std::puts("          --family major|minor|dominant|altered|sus|dim|sixths|quartal   --snap");
     std::puts("          --layout chromatic|degrees       --channel 1 (keys)");
-    std::puts("Controls: --pad-channel 10  --pad-notes 36,37,38,39,40,41,42,43  --no-pads");
-    std::puts("          --knob-channel 1  --knob-cc 21,22,23,24  (knobs are off until set or learned)");
-    std::puts("Pads: 1 SMART  2 FREE  3 KEY (hold + key = tonic)  4 RESET (tap = last key, hold 1 s = all)");
-    std::puts("      5 BASS  6 LATCH  7 STRUM  8 PANIC.  Knobs: K1 chord  K2 colour/family  K3 voicing  K4 scale");
+    std::puts("Controls: --knob-channel 1  --knob-cc 21,22,23,24  (knobs are off until set or learned)");
+    std::puts("Knobs: K1 chord  K2 colour/family  K3 voicing  K4 scale.  Pads always pass straight through.");
     std::puts("Settings are saved to mpk225-chords.ini beside the exe (--ini PATH, --no-ini).");
     std::puts("SMART chords are rule-based (scale fit plus a curated table), not context-aware.");
     std::puts("Output must be a separate virtual MIDI or synth port; MPK225 outputs are refused.");
@@ -755,12 +722,11 @@ int main(int argc, char** argv) {
         if (opt=="--free") { sawMode=2; continue; }
         if (opt=="--learn") { learn=true; continue; }
         if (opt=="--no-ini") continue;
-        if (opt=="--no-pads") { router.padsEnabled=false; continue; }
         if (opt=="--snap") { router.snap=true; continue; }
         static const char* const valueFlags[] = {
             "--ini","--input","--output","--channel","--chord","--tonic","--scale","--filter",
             "--range","--colour","--color","--voicing","--layout","--family","--suggest",
-            "--candidates","--pad-channel","--knob-channel","--pad-notes","--knob-cc","--out"};
+            "--candidates","--knob-channel","--knob-cc","--out"};
         bool takesValue = false;
         for (const char* f : valueFlags) takesValue = takesValue || opt == f;
         if (!takesValue) { std::fprintf(stderr,"Unknown option: %s (see --help)\n",opt.c_str()); return 2; }
@@ -786,12 +752,9 @@ int main(int argc, char** argv) {
         else if (opt=="--family") { router.family=cliParse<ChordFamily>(tryParseFamily,value,"family","major, minor, dominant, altered, sus, dim, sixths, quartal"); router.shape=0; }
         else if (opt=="--suggest") suggestRoot=value;
         else if (opt=="--candidates") candidatesKey=value;
-        else if (opt=="--pad-channel" || opt=="--knob-channel") {
+        else if (opt=="--knob-channel") {
             if (!numberArg(value,n) || n<1 || n>16) { std::fprintf(stderr,"%s needs 1-16\n",opt.c_str()); return 2; }
-            (opt=="--pad-channel" ? router.controls.padChannel : router.controls.knobChannel)=static_cast<uint8_t>(n-1);
-        }
-        else if (opt=="--pad-notes") {
-            if (!applySetting(router,"pads",value)) { std::fprintf(stderr,"--pad-notes needs 8 note numbers 0-127, e.g. 36,37,38,39,40,41,42,43\n"); return 2; }
+            router.controls.knobChannel=static_cast<uint8_t>(n-1);
         }
         else if (opt=="--knob-cc") {
             if (!applySetting(router,"knobs",value)) { std::fprintf(stderr,"--knob-cc needs 4 values (0-127 or off), e.g. 21,22,23,24\n"); return 2; }
@@ -847,7 +810,7 @@ int main(int argc, char** argv) {
         if (r) { std::puts("Learn cancelled; nothing saved."); return 1; }
         if (!useIni) { std::puts("Learned (not saved: --no-ini)."); return 0; }
         if (!writeFile(iniPath, saveIni(router))) { std::printf("Could not write %s\n", iniPath.c_str()); return 1; }
-        std::printf("Saved pads and knobs to %s\n", iniPath.c_str());
+        std::printf("Saved knobs to %s\n", iniPath.c_str());
         return 0;
     }
     HMIDIOUT mout=nullptr;
@@ -858,8 +821,6 @@ int main(int argc, char** argv) {
     }
     std::printf("ACTIVE: %s -> %s; mode=%s; key channel=%u.\n",
                 cin.szPname,cout.szPname,kPlayModeNames[static_cast<unsigned>(router.mode)],channel);
-    if (router.padsEnabled && router.controls.padChannel==router.inputChannel)
-        std::puts("Warning: pads and keys share a channel; pad notes act as pads, not keys.");
     if (router.controls.knobs[0]<0)
         std::puts("Knobs are off until learned: run once with --learn, or pass --knob-cc.");
     std::puts("SMART chords are rule-based (scale fit plus a curated table), not context-aware.");

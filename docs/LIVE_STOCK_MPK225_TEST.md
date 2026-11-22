@@ -69,7 +69,7 @@ MPK225-Live-Chords.exe --input 0 --output 1 --chord maj7
 - **FREE**: every key plays the same chord shape from one family (Major, Minor, Dominant, Altered dominant, Sus, Diminished/augmented, Sixths/add9, Quartal/power). K1 picks the shape, K2 the family. `--snap` first moves off-scale keys to the nearest scale note.
 - **FIXED**: the original single chord type chosen with `--chord`.
 
-Pads (default: notes 36-43 on MIDI channel 10, the stock pad bank): 1 SMART, 2 FREE, 3 KEY (hold it and press a key to set the tonic), 4 RESET (tap: the last key goes back to its default chord; hold 1 second: all keys), 5 BASS (adds the lowest note an octave lower), 6 LATCH (chords keep sounding after release until the next chord), 7 STRUM (notes start a few milliseconds apart, closer together when played harder), 8 PANIC (all notes off). Pad notes are never turned into chords.
+Pads on MIDI channel 10 (the stock pad bank) always pass straight through to your music program; they are never turned into chords or used as controls.
 
 Knobs: K1 chord choice, K2 colour (SMART: triads, 7ths, 9ths, lush) or family (FREE), K3 voicing (close, open, wide, smooth), K4 scale. **Knobs do nothing until the bridge knows their CC numbers**, because the stock MPK225 preset numbers have not been confirmed. Easiest:
 
@@ -77,11 +77,11 @@ Knobs: K1 chord choice, K2 colour (SMART: triads, 7ths, 9ths, lush) or family (F
 MPK225-Live-Chords.exe --input 0 --learn
 ```
 
-It asks you to hit each pad and turn each knob (Enter skips one), then saves them. Or give them directly: `--knob-cc 21,22,23,24 --knob-channel 1`, `--pad-notes 36,37,38,39,40,41,42,43 --pad-channel 10`, or `--no-pads`.
+It asks you to turn each knob (Enter skips one), then saves them. Or give them directly: `--knob-cc 21,22,23,24 --knob-channel 1`.
 
 Other settings: `--colour 7ths`, `--voicing smooth`, `--range in-key|spice|anything` (`--filter strict|borrowed|any` means the same), `--layout degrees` (white keys always play scale degrees 1-7 of the chosen key, whatever the tonic). To see what SMART offers for one key with no keyboard connected: `MPK225-Live-Chords.exe --candidates E --tonic C --scale major`.
 
-Settings, learned pads/knobs and per-key chord choices are saved to `mpk225-chords.ini` beside the exe when the bridge stops and loaded next time (`--ini PATH` for another file, `--no-ini` to ignore it). It is plain text and can be edited. A status line at the bottom of the console shows mode, key, scale and the current chord, for example `SMART  C Major  7ths  In key + spice  Smooth   E: Em7 (2/21)`.
+Settings, learned knobs and per-key chord choices are saved to `mpk225-chords.ini` beside the exe when the bridge stops and loaded next time (`--ini PATH` for another file, `--no-ini` to ignore it). It is plain text and can be edited. A status line at the bottom of the console shows mode, key, scale and the current chord, for example `SMART  C Major  7ths  In key + spice  Smooth   E: Em7 (2/21)`.
 
 **Musical honesty:** SMART choices are **rule-based**: scale fit plus a hand-made table of borrowed chords, secondary dominants and passing chords. The bridge does not look at what you played before and does not understand the song; it offers chords that fit the scale and lets you choose. The previous voicing is used only to keep voice movement small.
 
