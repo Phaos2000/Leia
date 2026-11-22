@@ -516,13 +516,20 @@ static void testKnobLearn() {
     knobStartLearn(k);
     CHECK(knobLearnCc(r, k, 0, 8));
     CHECK(knobText(r, k) == "K2 (CC 8, ch 1)" && knobShortText(r, k) == "K2");
+    CHECK(learnShortText(r, k) == "K2" && r.learnedSeen[0] == -1);
+    r.learnedSeen[0] = 100;  // the control has arrived: the readout shows its last value
+    CHECK(learnShortText(r, k) == "K2 =100" && learnText(r, k) == "CHORD SELECT: K2 (CC 8, ch 1), last value 100");
+    r.bypass = true;  // OFF passes every control through, the learned one too, and says so
+    CHECK(learnShortText(r, k) == "OFF: PASSES" &&
+          learnText(r, k) == "CHORD SELECT: K2 (CC 8, ch 1). Chords are OFF, so this control goes straight to your music program");
+    r.bypass = false;
     // CLEAR: no chord knob, every knob passes through, nothing waits.
     knobClear(r, k);
     CHECK(r.controls.knobs[0] < 0 && !knobWanted(r, k));
     CHECK(knobText(r, k) == "None" && knobShortText(r, k) == "NONE");
-    // Exception 10: every short text fits the MIDI readout after "MIDI".
-    for (const char* t : {"TURN K5", "LEARNING", "CC 127 CH 16", "NONE"})
-        CHECK(textW(t) <= layout().knob.w - 8 - textW("MIDI") - 7);
+    // Exception 10: every short text fits the MIDI readout.
+    for (const char* t : {"TURN K5", "LEARNING", "CC 127 CH 16 =127", "NONE", "OFF: PASSES", "K5 =127"})
+        CHECK(textW(t) <= layout().knob.w - 8);
     {
         Sink s;
         r.consume(cc(0, 8, 70), 0, s);

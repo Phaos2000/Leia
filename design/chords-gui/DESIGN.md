@@ -95,9 +95,11 @@ words in the display sit on columns 8, 9 and 10; the list's name, function, use 
 8. The list's current-row mark ">" sits at x 11, in the 10 px before the first text column; tile names of
    9 letters are squeezed 1 px per letter to fit 55 px.
 9. The list box is eight grid rows, but shows 13 rows of 11 px.
-10. The MIDI readout is one sunken cell, "MIDI" plus short text for the control the three radios choose
-    ("K5", "TURN K5", "LEARNING", "CC 20 CH 2", "NONE"); the long description moves to the FOCUS line
-    when LEARN, CLEAR or one of the radios has the focus.
+10. The MIDI readout is one sunken cell of short text for the control the three radios choose; the lit
+    radio beside it names the job, so the cell has no label of its own. It shows the control and its
+    last value ("K5", "CC 20 CH 2 =100", "TURN K5", "LEARNING", "NONE"), or "OFF: PASSES" in OFF,
+    where every control goes to the music program. The long description moves to the FOCUS line when
+    LEARN, CLEAR or one of the radios has the focus.
 11. LEAD TO is a one-cell picker; its box shows only the numeral (exception 14).
 12. At 2x the window is 1440 x 1166, more than a 1080p screen less its taskbar; that zoom is skipped there.
     At 1.5x nearest-neighbour rounding moves odd edges by up to 1 px.
@@ -214,7 +216,7 @@ shortcut (`Leia.lnk`) use icon 1, the light SMART icon. The tray icon follows th
 | CLEAR PINS / CONFIRM | Unpin every key: the first press turns it into CONFIRM, the second unpins; any other button cancels |
 | Trail cells | The last six chords played, newest on the left. Click (or Enter/Space) pins that chord to its key and plays nothing; on a cell whose chord is pinned it unpins. Pinned cells are drawn lit |
 | CHORD SELECT, KEEP LAST, UNDO PIN radios | Which job the MIDI readout, LEARN and CLEAR are about |
-| MIDI readout | The control learned for the chosen job, short: "MIDI K5", "MIDI CC 64 CH 1" or "MIDI NONE"; the FOCUS line gives the full text |
+| MIDI readout | The control learned for the chosen job and the last value it sent, short: "K5 =100", "CC 64 CH 1 =127" or "NONE"; "OFF: PASSES" while chords are OFF, because then every control goes straight to your music program. The FOCUS line gives the full text |
 | LEARN | Press, then move any knob, slider, wheel or pedal: it does the chosen job (Esc or LEARN again cancels) |
 | CLEAR | The chosen job has no control: that control goes to your music program again |
 | BASS | Add the root an octave below |
@@ -255,7 +257,12 @@ knob CC that is not one of the stock K1-K4 CCs (7, 8, 14, 15 on channel 1) or a 
 channel mode) is taken as K5. LEARN takes the next control that moves, of any kind. That one learning
 move still passes through to your music program; after it, CHORD SELECT no longer reaches it. A control
 that only ever sends 0 and 127 is a switch pedal: each press steps the chord once. Any value in between
-shows it is a knob, and from then on it steps by travel.
+shows it is a knob, and from then on it steps by travel. A relative (endless) encoder is found from
+its values, since an ordinary knob never sends the same value twice in a row except at 0 and 127: a
+repeated 1-15 means two's complement (1 = one click clockwise, 127 = one click counter-clockwise), a
+repeated 49-79 means offset 64 (65 clockwise, 63 counter-clockwise). It then steps once every two
+clicks. Until the repeat is seen, a counter-clockwise two's complement turn (127, 127, ...) looks like
+a knob held at its top and steps the wrong way once. Relearning or CLEAR starts again as an ordinary knob.
 
 KEEP LAST and UNDO PIN work like buttons: a value above 63 is a press. Their learning move and every
 later move are kept from your music program, except in OFF, where everything passes through.

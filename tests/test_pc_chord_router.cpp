@@ -651,6 +651,42 @@ int main() {
         CHECK(countStatus(s.shortMsgs, 0x90) == countStatus(s.shortMsgs, 0x80));
     }
 
+    // ---- CHORD SELECT on a relative (endless) encoder; the last value is kept, in OFF too ----
+    for (int kind : {1, 2}) {
+        ChordRouter r = appRouter();
+        CHECK(loadIni("mode=free\ntonic=C\nscale=major\n", r) == 0);
+        r.controls.knobs[0] = 16;
+        r.shape = 1;
+        Sink s;
+        auto cc = [&](int v) { r.consume(pack(0xB0, 16, static_cast<uint8_t>(v)), 0, s); };
+        const int up = kind == 1 ? 1 : 65, down = kind == 1 ? 127 : 63;
+        cc(up);
+        cc(up);  // the same value twice in a row: relative
+        CHECK(r.knobRel[0] == kind && r.shape == 1);
+        for (int i = 0; i < 4; ++i) cc(up);
+        CHECK(r.shape == 3);
+        for (int i = 0; i < 4; ++i) cc(down);
+        CHECK(r.shape == 1 && r.learnedSeen[0] == down);
+        if (kind == 1) {  // a faster turn sends larger values (3 = three clicks clockwise)
+            cc(3);
+            cc(3);
+            CHECK(r.shape == 4);
+        }
+        CHECK(s.shortMsgs.empty());
+        r.bypass = true;  // OFF: the control passes through, and the window still sees it
+        cc(100);
+        CHECK(r.learnedSeen[0] == 100 && s.shortMsgs.size() == 1 && r.shape == (kind == 1 ? 4u : 1u));
+    }
+    {   // An absolute knob is never taken as relative, and keeps its travel steps.
+        ChordRouter r = appRouter();
+        CHECK(loadIni("mode=free\ntonic=C\nscale=major\n", r) == 0);
+        r.controls.knobs[0] = 16;
+        r.shape = 0;
+        Sink s;
+        for (int v = 10; v <= 42; v += 2) r.consume(pack(0xB0, 16, static_cast<uint8_t>(v)), 0, s);
+        CHECK(r.knobRel[0] == 0 && r.shape == 4 && r.learnedSeen[0] == 42);
+    }
+
     // ---- Pins: a pinned key keeps its exact notes through voicing, key, BASS and CHORD SELECT ----
     for (const char* modeLine : {"mode=smart\n", "mode=free\n"}) {
         ChordRouter r = appRouter();

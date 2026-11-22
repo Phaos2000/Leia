@@ -259,6 +259,16 @@ struct ChordRouter {
     int knobLast[4] = {-1, -1, -1, -1};
     int knobTravel[4] = {0, 0, 0, 0};       // knob values moved since the last step
     static constexpr int kKnobStepSize = 8;  // knob values per step (about 16 steps per full turn)
+    // Relative (endless) encoders send a direction, not a position. 0: absolute; 1: two's complement
+    // (1-63 = clockwise, 65-127 = counter-clockwise, as 1 / 127); 2: offset 64 (65 = clockwise,
+    // 63 = counter-clockwise). Found from the values: an absolute knob never sends the same value twice
+    // in a row except at its ends (0, 127), so a repeated 1-15 means two's complement and a repeated
+    // 49-79 (not 64) means offset 64. Relearning or CLEAR starts again as absolute.
+    int knobRel[4] = {0, 0, 0, 0};
+    static constexpr int kRelStepSize = 2;  // relative clicks per step
+    // The last value from each learned control (CHORD SELECT, KEEP LAST, UNDO PIN), kept in OFF too,
+    // so the window can show the control arriving. -1 = nothing since it was learned.
+    int learnedSeen[3] = {-1, -1, -1};
     // Chord memory (ChordTrail.h, ChordPins.h) and the learned KEEP LAST / UNDO PIN controls.
     ChordTrail trail;
     ChordPins pins;
@@ -553,7 +563,17 @@ struct ChordRouter {
         int delta = 0;
         const int v = value;
         int pedalStep = 0;
-        if (k == 0 && selectPedal.feed(value, pedalStep)) {
+        if (!knobRel[k] && v == knobLast[k] && v != 0 && v != 127 && v != 64) {
+            knobRel[k] = v <= 15 ? 1 : (v >= 49 && v <= 79 ? 2 : 0);
+            knobTravel[k] = 0;
+        }
+        if (knobRel[k]) {
+            const int m = knobRel[k] == 1 ? (v < 64 ? v : v - 128) : v - 64;
+            if (m != 0 && knobTravel[k] != 0 && (m > 0) != (knobTravel[k] > 0)) knobTravel[k] = 0;
+            knobTravel[k] += m;
+            delta = knobTravel[k] / kRelStepSize;
+            knobTravel[k] -= delta * kRelStepSize;
+        } else if (k == 0 && selectPedal.feed(value, pedalStep)) {
             delta = pedalStep;
             knobTravel[k] = 0;
         } else if (knobLast[k] < 0 || v == knobLast[k]) {
@@ -634,6 +654,11 @@ struct ChordRouter {
         }
         const bool noteMsg = type == 0x90 || type == 0x80;
         const bool on = type == 0x90 && velocity != 0;
+        if (type == 0xB0) {
+            if (actions.keep.cc.is(channel, key)) learnedSeen[1] = velocity;
+            else if (actions.undo.cc.is(channel, key)) learnedSeen[2] = velocity;
+            else if (channel == controls.knobChannel && controls.knobs[0] == static_cast<int>(key)) learnedSeen[0] = velocity;
+        }
         if (bypass) {
             if (noteMsg) rawHeld[channel][key] = on;
             send(raw & 0x00FFFFFFu);

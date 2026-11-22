@@ -2314,7 +2314,10 @@ int selftest() {
         act(C_CLEAR);
         act(C_LT_SELECT);
         refreshAll();
-        if (r.actions.keep.cc.valid() || v.knobText != "CHORD SELECT: CC 20 ch 2") return fail(32, "CLEAR for KEEP LAST");
+        // CHORD SELECT has been moved since it was learned, so both texts end with its last value.
+        if (r.actions.keep.cc.valid() || v.knobText.rfind("CHORD SELECT: CC 20 ch 2, last value ", 0) != 0 ||
+            v.knobShort.rfind("CC 20 CH 2 =", 0) != 0)
+            return fail(32, "CLEAR for KEEP LAST");
         fk.sent.clear();
         onShortIn(pack(0xB0, 64, 127));
         if (fk.sent.size() != 1 || fk.sent[0] != pack(0xB0, 64, 127)) return fail(32, "a cleared pedal should pass through");

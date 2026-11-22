@@ -251,6 +251,8 @@ inline void resetSelectTravel(ChordRouter& r) {
     r.selectPedal.reset();
     r.knobLast[0] = -1;
     r.knobTravel[0] = 0;
+    r.knobRel[0] = 0;
+    r.learnedSeen[0] = -1;
 }
 
 // Offer a CC message (channel 0-15) to the learn step. Returns true when it was taken. One control
@@ -265,6 +267,7 @@ inline bool knobLearnCc(ChordRouter& r, KnobLearn& k, uint8_t channel, uint8_t c
                 r.actions.of(k.target == LearnTarget::KeepLast ? LearnTarget::UndoPin : LearnTarget::KeepLast);
             mine.cc = cc;
             mine.channel = channel;
+            r.learnedSeen[static_cast<int>(k.target)] = -1;
             if (other.is(channel, cc)) other.clear();
             if (r.controls.knobs[0] == cc && r.controls.knobChannel == channel) {
                 for (int& n : r.controls.knobs) n = -1;
@@ -322,7 +325,7 @@ inline std::string knobText(const ChordRouter& r, const KnobLearn& k) {
     return name + " (CC " + std::to_string(cc) + ", ch " + std::to_string(ch) + ")";
 }
 
-// Short form of CHORD SELECT for the one-cell MIDI readout (at most 12 characters after "MIDI"):
+// Short form of CHORD SELECT for the one-cell MIDI readout (at most 12 characters, before the value):
 // "K5", "CC 16 CH 1", "TURN K5", "LEARNING", "NONE".
 inline std::string knobShortText(const ChordRouter& r, const KnobLearn& k) {
     if (k.learning && k.target == LearnTarget::ChordSelect) return "LEARNING";
@@ -338,18 +341,42 @@ inline std::string knobShortText(const ChordRouter& r, const KnobLearn& k) {
     return name;
 }
 
-// The same two texts for the chosen target: "CHORD SELECT: K5 (CC 16, ch 1)" for the FOCUS line, the
-// short form ("CC 64 CH 1", "LEARNING", "NONE") for the readout.
+// Whether the chosen target has a control and is not learning one.
+inline bool learnHasControl(const ChordRouter& r, const KnobLearn& k) {
+    if (k.learning) return false;
+    if (k.target == LearnTarget::ChordSelect) return r.controls.knobs[0] >= 0;
+    return r.actions.of(k.target).valid();
+}
+// The same two texts for the chosen target: "CHORD SELECT: K5 (CC 16, ch 1), last value 100" for the
+// FOCUS line, the short form ("CC 64 CH 1 =127", "LEARNING", "NONE", "OFF: PASSES") for the readout.
+// The last value shows the control arriving. In OFF every control passes through to the music program,
+// the learned ones too, and both texts say so.
 inline std::string learnText(const ChordRouter& r, const KnobLearn& k) {
     const std::string t = learnTargetName(k.target);
-    if (k.target == LearnTarget::ChordSelect) return t + ": " + knobText(r, k);
-    return t + ": " + (k.learning ? std::string("Learning: move a control") : r.actions.of(k.target).text());
+    std::string s = k.target == LearnTarget::ChordSelect
+                        ? knobText(r, k)
+                        : (k.learning ? std::string("Learning: move a control") : r.actions.of(k.target).text());
+    if (learnHasControl(r, k)) {
+        const int seen = r.learnedSeen[static_cast<int>(k.target)];
+        if (r.bypass) s += ". Chords are OFF, so this control goes straight to your music program";
+        else if (seen >= 0) s += ", last value " + std::to_string(seen);
+    }
+    return t + ": " + s;
 }
 inline std::string learnShortText(const ChordRouter& r, const KnobLearn& k) {
-    if (k.target == LearnTarget::ChordSelect) return knobShortText(r, k);
-    if (k.learning) return "LEARNING";
-    const LearnedCc& c = r.actions.of(k.target);
-    return c.valid() ? "CC " + std::to_string(c.cc) + " CH " + std::to_string(c.channel + 1u) : std::string("NONE");
+    std::string s;
+    if (k.target == LearnTarget::ChordSelect) s = knobShortText(r, k);
+    else if (k.learning) s = "LEARNING";
+    else {
+        const LearnedCc& c = r.actions.of(k.target);
+        s = c.valid() ? "CC " + std::to_string(c.cc) + " CH " + std::to_string(c.channel + 1u) : std::string("NONE");
+    }
+    if (learnHasControl(r, k)) {
+        const int seen = r.learnedSeen[static_cast<int>(k.target)];
+        if (r.bypass) return "OFF: PASSES";
+        if (seen >= 0) s += " =" + std::to_string(seen);
+    }
+    return s;
 }
 
 inline constexpr const char* kLayoutNames[] = {"Every key plays its own note", "White keys play the scale"};

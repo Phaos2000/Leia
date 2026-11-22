@@ -915,9 +915,7 @@ inline void render(const View& v, Canvas& c) {
     // or one of the radios has the focus.
     const Rect kb = lay.knob;
     drawBevel(c, kb, true, true);
-    const int kl = drawText(c, kb.x + 4, kb.y + kTextDy, "MIDI", R_TEXT_DIM);
-    drawText(c, kb.x + 4 + kl + 7, kb.y + kTextDy, v.knobShort, v.learning ? R_ACCENT : R_TEXT,
-             kb.w - 8 - kl - 7);
+    drawText(c, kb.x + 4, kb.y + kTextDy, v.knobShort, v.learning ? R_ACCENT : R_TEXT, kb.w - 8);
     // Exception 4: last event, focus and help on a 12 px pitch, the last line kMargin from the bottom edge.
     // Names on column 0, values on column 1.
     drawText(c, kMargin, lay.foot, "LAST", R_TEXT_DIM);
