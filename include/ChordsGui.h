@@ -360,7 +360,7 @@ inline constexpr int kListRow0 = kListY + kListPadTop;  // 298
 static_assert(kListPadTop + kListRows * kListRowH + 2 == kListH, "13 list rows of 11 px, 3 px above, 2 below");
 inline constexpr int kTitleBtnY = (kHeadH - kCtlH) / 2;  // 4. Exception 1: a 15 px button in a 24 px bar has 4 px above, 5 below
 inline constexpr int kTitleX = kMargin + 16 + kLabelGap;  // 30. Exception 2: the title starts after the 16 px icon, not on a column
-inline constexpr const char* kTitle = "LEIA";
+inline constexpr const char* kTitle = "Leia";
 
 // ---- layout: six cells on the twelve columns ----------------------------------------------------------
 // buildLayout walks the rows top to bottom, one 19 px pitch each; a label row (variant F only) comes
@@ -1345,7 +1345,7 @@ inline Canvas contactSheet() {
     const int pad = 16, label = 16, cellH = kH + label + pad, iconH = 256 + label + pad;
     const int W = pad * 3 + kW * 2, H = pad + 28 + kDemoCount * cellH + 2 * iconH;
     Canvas sheet(W, H, R_BG);
-    drawText(sheet, pad, pad, "LEIA  -  GUI STATES  (LEFT DARK, RIGHT LIGHT)", R_TEXT, -1, 2);
+    drawText(sheet, pad, pad, "Leia  -  GUI STATES  (LEFT DARK, RIGHT LIGHT)", R_TEXT, -1, 2);
     int y = pad + 28;
     for (int s = 0; s < kDemoCount; ++s) {
         for (int t = 0; t < 2; ++t) {
