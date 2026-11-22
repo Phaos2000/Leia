@@ -345,6 +345,13 @@ static std::string withoutPorts(const std::string& text) {
     return o;
 }
 
+// Same knob and pad mapping (channels, pad notes, knob CCs).
+static bool sameControls(const Controls& x, const Controls& y) {
+    return x.padChannel == y.padChannel && x.knobChannel == y.knobChannel &&
+           std::equal(std::begin(x.pads), std::end(x.pads), std::begin(y.pads)) &&
+           std::equal(std::begin(x.knobs), std::end(x.knobs), std::begin(y.knobs));
+}
+
 static void testPresets() {
     // Names: made file-safe, never a Windows device name, at most 32 characters.
     CHECK(sanitizePresetName("Ballad in A") == "Ballad in A");
@@ -388,11 +395,13 @@ static void testPresets() {
     }
     a.inputPort = "Keys A";
     a.outputPort = "Out A";
-    const std::string text = presetText(a, ka);
+    const std::string text = presetText(a);
     CHECK(text.rfind("# MPK225 Chords preset", 0) == 0);
     CHECK(text.find("input=") == std::string::npos && text.find("output=") == std::string::npos &&
           text.find("bypass=") == std::string::npos && text.find("theme=") == std::string::npos);
-    CHECK(text.find("knobname=K5\n") != std::string::npos);
+    // The chord knob and the pads are not part of a preset.
+    for (const char* k : {"knobname=", "knobwait=", "knobs=", "knobchannel=", "pads=", "padchannel=", "padcontrols="})
+        CHECK(text.find(k) == std::string::npos);
 
     ChordRouter b = appRouter();
     Sink sink;
@@ -404,16 +413,32 @@ static void testPresets() {
         for (const Row& row : computeRows(b, 7, title))
             if (!row.header && !row.current && applyRow(b, 7, row)) break;
     }
+    // b's chord knob is learned to another CC than a's: loading a's preset leaves it as it is.
     KnobLearn kb;
-    CHECK(applyPresetText(text + "input=Elsewhere\noutput=Elsewhere\nbypass=off\ntheme=light\n", b, kb) == 0);
+    knobStartLearn(kb);
+    knobLearnCc(b, kb, 2, 30);
+    const std::string knobBefore = knobText(b, kb);
+    const Controls controlsBefore = b.controls;
+    CHECK(applyPresetText(text + "input=Elsewhere\noutput=Elsewhere\nbypass=off\ntheme=light\n", b) == 0);
     CHECK(b.inputPort == "Keys B" && b.outputPort == "Out B" && b.bypass);
+    CHECK(knobText(b, kb) == knobBefore && knobBefore != knobText(a, ka));
+    CHECK(sameControls(b.controls, controlsBefore));
+    b.controls = a.controls;  // with the same knob, the rest of the setup matches a's
     CHECK(withoutPorts(saveIni(b)) == withoutPorts(saveIni(a)));
-    CHECK(knobText(b, kb) == knobText(a, ka));
     CHECK(b.map.settings().target == 5);
+    // An old preset that still has knob and pad lines loads cleanly; those lines change nothing.
+    {
+        ChordRouter o = appRouter();
+        const Controls before = o.controls;
+        const std::string old = text + "knobname=K9\nknobwait=0\nknobs=40,41,42,43\nknobchannel=5\n"
+                                       "pads=1,2,3,4,5,6,7,8\npadchannel=9\npadcontrols=on\n";
+        CHECK(applyPresetText(old, o) == 0);
+        CHECK(sameControls(o.controls, before));
+        CHECK(o.padsEnabled == appRouter().padsEnabled);
+    }
     // Lines a hand-edited preset gets wrong are skipped and counted.
     ChordRouter c = appRouter();
-    KnobLearn kc;
-    CHECK(applyPresetText(text + "nonsense=1\nlatch=maybe\n", c, kc) == 2);
+    CHECK(applyPresetText(text + "nonsense=1\nlatch=maybe\n", c) == 2);
     CHECK(c.latch);
 
     // The settings file remembers the last preset; it is a window line, so loadIni never sees it.

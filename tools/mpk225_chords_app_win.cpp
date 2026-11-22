@@ -657,7 +657,7 @@ void savePressed() {
         r.note("A preset named " + name + " is already saved: press OVERWRITE to replace it");
         return;
     }
-    if (!savePreset(folder, name, presetText(r, g.knob))) {
+    if (!savePreset(folder, name, presetText(r))) {
         r.note("Could not save preset " + name);
         return;
     }
@@ -678,7 +678,7 @@ bool loadPresetNamed(const std::string& name) {
     }
     ShortSender send;
     r.stop(send);
-    const unsigned bad = applyPresetText(text, r, g.knob);
+    const unsigned bad = applyPresetText(text, r);
     g.view.preset = g.view.presetName = name;
     presetNameChanged();
     r.note("Preset loaded: " + name + (bad ? " (" + std::to_string(bad) + " lines not understood, skipped)" : ""));

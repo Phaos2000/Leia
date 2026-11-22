@@ -1,10 +1,13 @@
 // Named chord presets for the MPK225 Chords app: presets\<name>.ini next to the settings file.
 // A preset is the chord part of the settings file, in the same key=value text: key, scale, colour,
 // range, voicing, LEAD TO, mode (SMART / FREE), family, shape, snap, keys layout, bass, latch, strum,
-// pad controls, the chosen chord of every note, and the pad and chord-knob mapping.
+// and the chosen chord of every note.
 // Left out on purpose: the MIDI ports (input=, output=) and OFF (bypass=), so loading a preset never
-// changes where notes come from or go to and never turns the chords on or off; and the window lines
-// (theme, zoom, last preset), which belong to the window, not to a song.
+// changes where notes come from or go to and never turns the chords on or off; the window lines
+// (theme, zoom, last preset), which belong to the window, not to a song; and the chord knob and the
+// pads (knobname=, knobwait=, knobs=, knobchannel=, pads=, padchannel=, padcontrols=), which belong to
+// the keyboard, so loading a preset leaves them as they are. Old presets with those lines load
+// cleanly; the lines are ignored.
 // Files are plain text the user may edit; unknown or broken lines are skipped and counted.
 #pragma once
 
@@ -71,7 +74,12 @@ inline bool presetNameKey(std::string& name, unsigned ch) {
 
 // ---- preset text ---------------------------------------------------------------------------------
 inline bool presetSkipsKey(const std::string& key) {
-    return key == "input" || key == "output" || key == "bypass" || key == "theme" || key == "zoom" || key == "preset";
+    static const char* const kSkip[] = {"input", "output", "bypass", "theme", "zoom", "preset",
+                                        "knobname", "knobwait", "knobs", "knobchannel",
+                                        "pads", "padchannel", "padcontrols"};
+    for (const char* s : kSkip)
+        if (key == s) return true;
+    return false;
 }
 
 inline std::string lineKey(const std::string& line) {
@@ -85,10 +93,10 @@ inline std::string lineKey(const std::string& line) {
     return key;
 }
 
-// The preset file text for the router's chord setup and the chord knob's name.
-inline std::string presetText(const ChordRouter& r, const KnobLearn& k) {
+// The preset file text for the router's chord setup.
+inline std::string presetText(const ChordRouter& r) {
     const std::string all = saveIni(r);
-    std::string o = "# MPK225 Chords preset. Plain text, same lines as the settings file; ports and OFF are not kept.\n";
+    std::string o = "# MPK225 Chords preset. Plain text, same lines as the settings file; ports, OFF, knob and pads are not kept.\n";
     size_t start = 0;
     while (start < all.size()) {
         size_t end = all.find('\n', start);
@@ -99,16 +107,14 @@ inline std::string presetText(const ChordRouter& r, const KnobLearn& k) {
         o += line;
         o += '\n';
     }
-    o += "knobname=" + k.name + "\n";
-    o += std::string("knobwait=") + (k.awaitK5 ? "1" : "0") + "\n";
     return o;
 }
 
-// Puts a preset's chord setup into the router and the knob state. Every note's chosen chord is
-// cleared first (a preset lists only the notes that have one). Ports, OFF and window lines in the
-// text are ignored. Returns how many lines were not understood (they are skipped).
+// Puts a preset's chord setup into the router. Every note's chosen chord is cleared first (a preset
+// lists only the notes that have one). Ports, OFF, window, knob and pad lines in the text are
+// ignored. Returns how many lines were not understood (they are skipped).
 // The caller releases sounding notes first (ChordRouter::stop) and only on the thread that sends MIDI.
-inline unsigned applyPresetText(const std::string& text, ChordRouter& r, KnobLearn& k) {
+inline unsigned applyPresetText(const std::string& text, ChordRouter& r) {
     std::string kept;
     size_t start = 0;
     while (start < text.size()) {
@@ -120,13 +126,8 @@ inline unsigned applyPresetText(const std::string& text, ChordRouter& r, KnobLea
         kept += line;
         kept += '\n';
     }
-    GuiPrefs p;  // theme / zoom never come from a preset (removed above); only the knob lines matter
-    KnobLearn nk = k;
-    const std::string rest = splitGuiIni(kept, p, nk);
     r.map.resetAll();
-    const unsigned bad = loadIni(rest, r);
-    finishKnobLoad(r, nk, p);
-    k = nk;
+    const unsigned bad = loadIni(kept, r);
     r.previous = VoicedChord{};
     r.dirty = true;
     return bad;
