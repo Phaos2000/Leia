@@ -102,6 +102,7 @@ enum Id : int {
     ID_TRAY_OFF = 300, ID_TRAY_SMART, ID_TRAY_FREE, ID_TRAY_SHOW, ID_TRAY_PANIC, ID_TRAY_QUIT,
     ID_TRAY_KEY0 = 320,                 // 320..331
     ID_TRAY_SCALE0 = 340,               // 340..351
+    ID_TRAY_MIDDLEC3 = 360,             // 360..362: middle C called C3, C4, C5
 };
 
 // Icon resource per mode (0 OFF, 1 SMART, 2 FREE); see tools/chords_gui/mpk225-chords.rc.
@@ -502,7 +503,7 @@ void showWindow() {
 }
 
 void trayMenu() {
-    HMENU menu = CreatePopupMenu(), keys = CreatePopupMenu(), scales = CreatePopupMenu();
+    HMENU menu = CreatePopupMenu(), keys = CreatePopupMenu(), scales = CreatePopupMenu(), middle = CreatePopupMenu();
     const int m = modeIndex(g.router);
     AppendMenuW(menu, MF_STRING | (m == 0 ? MF_CHECKED : 0u), ID_TRAY_OFF, L"OFF (pass everything through)");
     AppendMenuW(menu, MF_STRING | (m == 1 ? MF_CHECKED : 0u), ID_TRAY_SMART, L"SMART chords");
@@ -517,6 +518,12 @@ void trayMenu() {
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(keys), L"Key");
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(scales), L"Scale");
     AppendMenuW(menu, MF_STRING, ID_TRAY_PANIC, L"Panic (all notes off)");
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    static const wchar_t* const kMiddleNames[3] = {L"C3", L"C4", L"C5"};
+    for (unsigned i = 0; i < 3; ++i)
+        AppendMenuW(middle, MF_STRING | (g.router.middleC == 3u + i ? MF_CHECKED : 0u), ID_TRAY_MIDDLEC3 + i,
+                    kMiddleNames[i]);
+    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(middle), L"Middle C name");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, ID_TRAY_SHOW, L"Show window");
     AppendMenuW(menu, MF_STRING, ID_TRAY_QUIT, L"Quit");
@@ -574,6 +581,13 @@ void setTonic(unsigned t) {
         g.router.previous = VoicedChord{};
         g.router.note(std::string("Key: ") + kTonicNames[t]);
     }
+}
+
+// What MIDI note 60 is called in every note name shown (3, 4 or 5). Display only.
+void setMiddleC(unsigned octave) {
+    if (!middleCOk(octave) || g.router.middleC == octave) return;
+    g.router.middleC = octave;
+    g.router.note("Middle C (MIDI note 60) is now shown as C" + std::to_string(octave));
 }
 
 void noteMissing(unsigned missing, const char* what) {
@@ -1022,6 +1036,7 @@ void onTrayCommand(int id) {
     if (id >= ID_TRAY_KEY0 && id < ID_TRAY_KEY0 + 12) setTonic(static_cast<unsigned>(id - ID_TRAY_KEY0));
     else if (id >= ID_TRAY_SCALE0 && id < ID_TRAY_SCALE0 + static_cast<int>(ScaleMode::Count))
         setScale(static_cast<unsigned>(id - ID_TRAY_SCALE0));
+    else if (id >= ID_TRAY_MIDDLEC3 && id < ID_TRAY_MIDDLEC3 + 3) setMiddleC(3u + static_cast<unsigned>(id - ID_TRAY_MIDDLEC3));
     else switch (id) {
         case ID_TRAY_OFF: setMode(0); break;
         case ID_TRAY_SMART: setMode(1); break;
@@ -1425,7 +1440,7 @@ int selftest() {
     std::vector<uint8_t> chordOns;
     for (uint32_t m : sent)
         if ((m & 0xF0u) == 0x90u) chordOns.push_back(static_cast<uint8_t>((m >> 8) & 0x7Fu));
-    const std::string chordNames = noteNamesText(chordOns.data(), static_cast<unsigned>(chordOns.size()));
+    const std::string chordNames = noteNamesText(chordOns.data(), static_cast<unsigned>(chordOns.size()), g.router.middleC);
     sent.clear();
     onShortIn(pack(0x80, 60, 0));
     if (sent.size() != on) return fail(2, "chord release count differs");
@@ -1445,6 +1460,13 @@ int selftest() {
     // 19. The notes sent show with the chord and on the LAST line.
     if (v.sent != chordNames || v.sent.find("C4") == std::string::npos) return fail(19, "sent notes not shown with the chord");
     if (v.lastLine.find("notes=" + chordNames) == std::string::npos) return fail(19, "sent notes missing from the LAST line");
+    // 19b. The tray's "Middle C name" renames the notes shown, nothing else; back to C4 after.
+    onTrayCommand(ID_TRAY_MIDDLEC3 + 2);
+    if (g.router.middleC != 5u || v.sent != noteNamesText(chordOns.data(), static_cast<unsigned>(chordOns.size()), 5) ||
+        v.sent.find("C5") == std::string::npos || settingsText().find("\nmiddlec=5\n") == std::string::npos)
+        return fail(19, "Middle C name C5 not shown or not saved");
+    onTrayCommand(ID_TRAY_MIDDLEC3 + 1);
+    if (g.router.middleC != 4u || v.sent != chordNames) return fail(19, "Middle C name C4 not restored");
     // 5. A tile click lists its chords, grouped.
     act(C_TILE0 + 9);
     if (v.selKey != 9 || v.rows.empty() || !v.rows[0].header) return fail(5, "A list missing or not grouped");

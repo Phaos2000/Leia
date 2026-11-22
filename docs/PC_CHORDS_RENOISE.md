@@ -33,6 +33,7 @@ Both are virtual MIDI drivers; nothing new needs installing here because loopMID
 
 - **OFF / SMART / FREE** at the top, or right-click the tray icon. The tray icon shows the mode by its shape, with no letters: a three-note chord with a sparkle for SMART, the plain chord for FREE, a single note for OFF.
 - **Key** and **Scale** are in the window and in the tray menu.
+- **Middle C name** (tray menu only): what MIDI note 60 is called in every note name the app shows (the notes under the chord list, the LAST line): **C3**, **C4** (the default) or **C5**. Renoise calls note 60 C5, so Renoise users will likely want **C5**. It only changes the names shown, never the notes sent. Saved in the settings file as `middlec=3`, `4` or `5` (anything else reads as 4); presets do not keep it.
 - **THEME** (or a click on the logo) switches between the dark and the light theme; the first run follows Windows' own light/dark app setting. **ZOOM** shows the window at 1x, 1.5x or 2x. Both are saved.
 - Everything works from the keyboard: Tab / Shift+Tab move through the controls, arrows move to the nearest one, Up/Down move inside the chord list, Enter or Space presses. The dotted orange frame shows where you are, and the bottom line says what that control does.
 - Minimise or **HIDE** keeps chords running. Left-click the tray icon to show or hide the window. Closing the window (X) quits and saves.

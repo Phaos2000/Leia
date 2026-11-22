@@ -947,7 +947,7 @@ inline void fillFromRouter(View& v, ChordRouter& r, int selKey, const KnobLearn&
     v.sent.clear();
     if (!r.bypass && r.sentCount && r.sentKey >= 0 &&
         static_cast<int>(r.targetKey(static_cast<uint8_t>(r.sentKey)) % 12) == v.selKey)
-        v.sent = noteNamesText(r.sentNotes, r.sentCount);
+        v.sent = noteNamesText(r.sentNotes, r.sentCount, r.middleC);
     v.rows = computeRows(r, static_cast<uint8_t>(v.selKey), v.listTitle);
     const int n = static_cast<int>(v.rows.size());
     if (v.listCursor < 0 || v.listCursor >= n || v.rows[static_cast<size_t>(v.listCursor)].header) {

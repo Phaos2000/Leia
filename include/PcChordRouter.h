@@ -189,17 +189,21 @@ inline void addRootBass(uint8_t* notes, uint8_t& count, uint8_t rootPc) {
     ++count;
 }
 
-// Note name with octave, e.g. "Bb3". Middle C (MIDI note 60) is C4; change kMiddleCOctave to number
-// octaves the other way (some programs call note 60 C3 or C5).
-inline constexpr int kMiddleCOctave = 4;
-inline std::string noteNameOctave(uint8_t midi) {
-    return std::string(kTonicNames[midi % 12u]) + std::to_string(static_cast<int>(midi / 12u) - 5 + kMiddleCOctave);
+// Note name with octave, e.g. "Bb3". middleC is the octave number shown for MIDI note 60: 3, 4 or 5
+// (programs differ; Renoise calls note 60 C5). Saved as middlec=; anything else shows as 4.
+// Every note name the app shows goes through here. Display only: the MIDI notes never change.
+inline constexpr unsigned kMiddleCDefault = 4;
+inline bool middleCOk(unsigned middleC) { return middleC >= 3 && middleC <= 5; }
+inline std::string noteNameOctave(uint8_t midi, unsigned middleC) {
+    if (!middleCOk(middleC)) middleC = kMiddleCDefault;
+    return std::string(kTonicNames[midi % 12u]) +
+           std::to_string(static_cast<int>(midi / 12u) - 5 + static_cast<int>(middleC));
 }
-inline std::string noteNamesText(const uint8_t* notes, unsigned count) {
+inline std::string noteNamesText(const uint8_t* notes, unsigned count, unsigned middleC) {
     std::string out;
     for (unsigned i = 0; i < count; ++i) {
         if (i) out += ' ';
-        out += noteNameOctave(notes[i]);
+        out += noteNameOctave(notes[i], middleC);
     }
     return out;
 }
@@ -229,6 +233,7 @@ struct ChordRouter {
     bool bassNote = false, latch = false, strum = false;
     Controls controls;
     bool padsEnabled = true;
+    unsigned middleC = kMiddleCDefault;  // octave number shown for MIDI note 60 (C3, C4 or C5); display only
     // OFF: everything passes through unchanged, keys included. rawHeld[channel][note] marks notes
     // whose note-on went out raw (in OFF, or passed through on another channel), so their note-off
     // also goes out raw after leaving OFF, and releaseRawHeld() can end them if the input goes away.
@@ -383,7 +388,7 @@ struct ChordRouter {
             std::snprintf(line, sizeof(line), "%s key=%u chord=%s voices=%u",
                           kPlayModeNames[static_cast<unsigned>(mode)], static_cast<unsigned>(key), name,
                           static_cast<unsigned>(v.count));
-        note(std::string(line) + " notes=" + noteNamesText(v.notes, v.count));
+        note(std::string(line) + " notes=" + noteNamesText(v.notes, v.count, middleC));
     }
 
     template <typename Send>
@@ -768,6 +773,7 @@ inline std::string saveIni(const ChordRouter& r) {
     o << "bass=" << sw(r.bassNote) << "\n";
     o << "latch=" << sw(r.latch) << "\n";
     o << "strum=" << sw(r.strum) << "\n";
+    o << "middlec=" << (middleCOk(r.middleC) ? r.middleC : kMiddleCDefault) << "\n";
     o << "padcontrols=" << sw(r.padsEnabled) << "\n";
     o << "# choiceN = saved chord for scale degree N (semitones above the tonic): type,root offset above the bass\n";
     for (uint8_t d = 0; d < 12; ++d) {
@@ -796,6 +802,11 @@ inline bool applySetting(ChordRouter& r, const std::string& key, const std::stri
     if (key == "mode") return tryParseMode(value, r.mode);
     if (key == "bypass") return tryParseSwitch(value, r.bypass);
     if (key == "padcontrols") return tryParseSwitch(value, r.padsEnabled);
+    if (key == "middlec") {  // 3, 4 or 5; anything else falls back to 4 (and counts as not understood)
+        const bool ok = value == "3" || value == "4" || value == "5";
+        r.middleC = ok ? static_cast<unsigned>(value[0] - '0') : kMiddleCDefault;
+        return ok;
+    }
     if (key == "input" || key == "output") {
         if (value.empty() || value.size() > 64) return false;
         (key == "input" ? r.inputPort : r.outputPort) = value;

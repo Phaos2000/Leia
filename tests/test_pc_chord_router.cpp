@@ -198,6 +198,7 @@ int main() {
             "target=0", "target=8", "target=-1", "choice12=maj,0", "choice0=maj,12", "choice0=nonsense,0",
             "choice0=maj", "choicex=maj,0", "colour=purple", "voicing=x", "family=x", "layout=x", "range=x",
             "latch=maybe", "bypass=2", "strum=", "chordnames=3", "chord=zz", "nokey=1", "garbage line",
+            "middlec=6", "middlec=",
         };
         std::vector<std::string> lines(std::begin(bad), std::end(bad));
         lines.push_back("input=" + longName);
@@ -260,11 +261,41 @@ int main() {
 
     // ---- the notes of the last chord sent: names, BASS, log line ----
     {
-        CHECK(noteNameOctave(60) == "C4" && noteNameOctave(70) == "Bb4" && noteNameOctave(0) == "C-1" &&
-              noteNameOctave(127) == "G9" && noteNameOctave(57) == "A3");
+        CHECK(noteNameOctave(60, 4) == "C4" && noteNameOctave(70, 4) == "Bb4" && noteNameOctave(0, 4) == "C-1" &&
+              noteNameOctave(127, 4) == "G9" && noteNameOctave(57, 4) == "A3");
+        // Middle C name: note 60 is C3, C4 or C5; the rest moves with it. Anything else shows as C4.
+        CHECK(noteNameOctave(60, 3) == "C3" && noteNameOctave(0, 3) == "C-2" && noteNameOctave(127, 3) == "G8");
+        CHECK(noteNameOctave(60, 5) == "C5" && noteNameOctave(0, 5) == "C0" && noteNameOctave(127, 5) == "G10");
+        CHECK(noteNameOctave(60, 0) == "C4" && noteNameOctave(60, 9) == "C4");
         const uint8_t chord[] = {48, 52, 58, 62};
-        CHECK(noteNamesText(chord, 4) == "C3 E3 Bb3 D4");
-        CHECK(noteNamesText(chord, 0).empty());
+        CHECK(noteNamesText(chord, 4, 4) == "C3 E3 Bb3 D4");
+        CHECK(noteNamesText(chord, 4, 3) == "C2 E2 Bb2 D3");
+        CHECK(noteNamesText(chord, 4, 5) == "C4 E4 Bb4 D5");
+        CHECK(noteNamesText(chord, 0, 4).empty());
+        {   // The setting: middlec=3|4|5 in the settings file, default 4; a bad value falls back to 4.
+            ChordRouter d = appRouter();
+            CHECK(d.middleC == 4u && saveIni(d).find("\nmiddlec=4\n") != std::string::npos);
+            for (unsigned o = 3; o <= 5; ++o) {
+                ChordRouter m = appRouter();
+                CHECK(loadIni("middlec=" + std::to_string(o) + "\n", m) == 0 && m.middleC == o);
+                CHECK(saveIni(m).find("\nmiddlec=" + std::to_string(o) + "\n") != std::string::npos);
+                ChordRouter back = appRouter();
+                CHECK(loadIni(saveIni(m), back) == 0 && back.middleC == o);
+            }
+            for (const char* bad : {"middlec=6", "middlec=0", "middlec=", "middlec=C5", "middlec=44"}) {
+                ChordRouter m = appRouter();
+                m.middleC = 5;
+                CHECK(loadIni(std::string(bad) + "\n", m) == 1 && m.middleC == 4u);
+            }
+            // Display only: the notes sent are the same whatever middle C is called.
+            ChordRouter x = appRouter(), y = appRouter();
+            y.middleC = 5;
+            Sink sx, sy;
+            x.consume(pack(0x90, 60, 100), 0, sx);
+            y.consume(pack(0x90, 60, 100), 0, sy);
+            CHECK(sx.shortMsgs == sy.shortMsgs && !sx.shortMsgs.empty());
+            CHECK(y.log.back().find(" notes=" + noteNamesText(y.sentNotes, y.sentCount, 5)) != std::string::npos);
+        }
         ChordRouter r = appRouter();
         CHECK(r.sentCount == 0 && r.sentKey == -1);
         Sink s;
@@ -274,7 +305,7 @@ int main() {
             if ((m & 0xFFu) == 0x90) ons.push_back(static_cast<uint8_t>((m >> 8) & 0x7Fu));
         CHECK(ons.size() == r.sentCount);
         for (size_t i = 0; i < ons.size() && i < r.sentCount; ++i) CHECK(ons[i] == r.sentNotes[i]);
-        CHECK(r.log.back().find(" notes=" + noteNamesText(r.sentNotes, r.sentCount)) != std::string::npos);
+        CHECK(r.log.back().find(" notes=" + noteNamesText(r.sentNotes, r.sentCount, r.middleC)) != std::string::npos);
         r.consume(pack(0x80, 60, 0), 0, s);
         const unsigned plain = r.sentCount;
         const uint8_t lowest = r.sentNotes[0];
@@ -288,7 +319,7 @@ int main() {
         r.bassNote = false;
         r.mode = ChordPlayMode::Fixed;
         r.consume(pack(0x90, 48, 100), 0, s);
-        CHECK(noteNamesText(r.sentNotes, r.sentCount).rfind("C3 ", 0) == 0);
+        CHECK(noteNamesText(r.sentNotes, r.sentCount, 4).rfind("C3 ", 0) == 0);
         r.consume(pack(0x80, 48, 0), 0, s);
     }
 

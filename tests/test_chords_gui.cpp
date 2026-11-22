@@ -402,8 +402,10 @@ static void testPresets() {
     // The chord knob and the pads are not part of a preset.
     for (const char* k : {"knobname=", "knobwait=", "knobs=", "knobchannel=", "pads=", "padchannel=", "padcontrols="})
         CHECK(text.find(k) == std::string::npos);
+    CHECK(text.find("middlec=") == std::string::npos);  // the middle-C name belongs to the window
 
     ChordRouter b = appRouter();
+    b.middleC = 3;
     Sink sink;
     b.inputPort = "Keys B";
     b.outputPort = "Out B";
@@ -419,8 +421,9 @@ static void testPresets() {
     knobLearnCc(b, kb, 2, 30);
     const std::string knobBefore = knobText(b, kb);
     const Controls controlsBefore = b.controls;
-    CHECK(applyPresetText(text + "input=Elsewhere\noutput=Elsewhere\nbypass=off\ntheme=light\n", b) == 0);
-    CHECK(b.inputPort == "Keys B" && b.outputPort == "Out B" && b.bypass);
+    CHECK(applyPresetText(text + "input=Elsewhere\noutput=Elsewhere\nbypass=off\ntheme=light\nmiddlec=5\n", b) == 0);
+    CHECK(b.inputPort == "Keys B" && b.outputPort == "Out B" && b.bypass && b.middleC == 3u);
+    b.middleC = a.middleC;
     CHECK(knobText(b, kb) == knobBefore && knobBefore != knobText(a, ka));
     CHECK(sameControls(b.controls, controlsBefore));
     b.controls = a.controls;  // with the same knob, the rest of the setup matches a's
@@ -587,7 +590,7 @@ static void testRender() {
         pr.consume(0x90u | (62u << 8) | (100u << 16), 0, ns);
         View pv;
         fillFromRouter(pv, pr, 2, kl);
-        CHECK(pv.sent == noteNamesText(pr.sentNotes, pr.sentCount) && pv.sent.size() >= 8);
+        CHECK(pv.sent == noteNamesText(pr.sentNotes, pr.sentCount, pr.middleC) && pv.sent.size() >= 8);
         Canvas pc;
         render(pv, pc);
         bool lit = false;  // some lit text right of "SENT"

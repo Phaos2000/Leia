@@ -4,7 +4,8 @@
 // and the chosen chord of every note.
 // Left out on purpose: the MIDI ports (input=, output=) and OFF (bypass=), so loading a preset never
 // changes where notes come from or go to and never turns the chords on or off; the window lines
-// (theme, zoom, last preset), which belong to the window, not to a song; and the chord knob and the
+// (theme, zoom, last preset) and the middle-C name (middlec=), which belong to the window, not to a
+// song; and the chord knob and the
 // pads (knobname=, knobwait=, knobs=, knobchannel=, pads=, padchannel=, padcontrols=), which belong to
 // the keyboard, so loading a preset leaves them as they are. Old presets with those lines load
 // cleanly; the lines are ignored.
@@ -74,7 +75,7 @@ inline bool presetNameKey(std::string& name, unsigned ch) {
 
 // ---- preset text ---------------------------------------------------------------------------------
 inline bool presetSkipsKey(const std::string& key) {
-    static const char* const kSkip[] = {"input", "output", "bypass", "theme", "zoom", "preset",
+    static const char* const kSkip[] = {"input", "output", "bypass", "theme", "zoom", "preset", "middlec",
                                         "knobname", "knobwait", "knobs", "knobchannel",
                                         "pads", "padchannel", "padcontrols"};
     for (const char* s : kSkip)
