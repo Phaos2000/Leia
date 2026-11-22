@@ -778,14 +778,31 @@ void setTheme(bool light) {
     applyTitleBar();
 }
 
-void paint(HDC dc) {
+// Copies the canvas to the window, but only the canvas rows and columns under `clip` (window
+// pixels), so a played chord repaints its tiles, not the whole window (audit P5). The part is
+// widened to whole steps where canvas pixel edges land exactly on window pixels (every 2nd
+// canvas pixel at 1.5x), so each pixel lands exactly where a full copy puts it.
+void paint(HDC dc, const RECT& clip) {
+    const int t = zoomTenths();
+    int gcd = t, b = 10;
+    while (b) { const int m = gcd % b; gcd = b; b = m; }
+    const int step = 10 / gcd;
+    auto down = [&](LONG v) { return static_cast<int>(v) < 0 ? 0 : static_cast<int>(v) * 10 / t / step * step; };
+    auto up = [&](LONG v, int lim) {
+        const int c = (static_cast<int>(v) * 10 + t - 1) / t;
+        const int s = (c + step - 1) / step * step;
+        return s > lim ? lim : s;
+    };
+    const int x0 = down(clip.left), y0 = down(clip.top);
+    const int x1 = up(clip.right, g.canvas.w), y1 = up(clip.bottom, g.canvas.h);
+    if (x0 >= x1 || y0 >= y1) return;
     struct {
         BITMAPINFOHEADER h;
         RGBQUAD c[16];
     } bi{};
     bi.h.biSize = sizeof(BITMAPINFOHEADER);
     bi.h.biWidth = g.canvas.w;
-    bi.h.biHeight = -g.canvas.h;  // top-down
+    bi.h.biHeight = -(y1 - y0);  // top-down, starting at canvas row y0 (avoids StretchDIBits' bottom-up source origin)
     bi.h.biPlanes = 1;
     bi.h.biBitCount = 8;
     bi.h.biCompression = BI_RGB;
@@ -794,10 +811,11 @@ void paint(HDC dc) {
     for (int i = 0; i < 16; ++i)
         bi.c[i] = RGBQUAD{static_cast<BYTE>(pal[i] & 0xFFu), static_cast<BYTE>((pal[i] >> 8) & 0xFFu),
                           static_cast<BYTE>((pal[i] >> 16) & 0xFFu), 0};
-    const int t = zoomTenths();
     SetStretchBltMode(dc, COLORONCOLOR);
     // kW is a multiple of 4, so each canvas row is already a DWORD-aligned DIB row.
-    StretchDIBits(dc, 0, 0, g.canvas.w * t / 10, g.canvas.h * t / 10, 0, 0, g.canvas.w, g.canvas.h, g.canvas.px.data(),
+    const int dx0 = x0 * t / 10, dy0 = y0 * t / 10;
+    StretchDIBits(dc, dx0, dy0, x1 * t / 10 - dx0, y1 * t / 10 - dy0, x0, 0, x1 - x0, y1 - y0,
+                  g.canvas.px.data() + static_cast<size_t>(y0) * static_cast<size_t>(g.canvas.w),
                   reinterpret_cast<const BITMAPINFO*>(&bi), DIB_RGB_COLORS, SRCCOPY);
 }
 
@@ -1222,7 +1240,7 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_PAINT: {
             PAINTSTRUCT ps;
             HDC dc = BeginPaint(h, &ps);
-            paint(dc);
+            paint(dc, ps.rcPaint);
             EndPaint(h, &ps);
             return 0;
         }
@@ -1837,6 +1855,62 @@ int selftest() {
         KillTimer(g.hwnd, TIMER_REFRESH);
         g.refreshTimerOn = false;
         sent.clear();
+    }
+    // 29. Painting only the changed part puts every pixel exactly where a full paint does, at every zoom.
+    {
+        refreshAll();
+        const int bw = g.canvas.w * 2, bh = g.canvas.h * 2;
+        BITMAPINFO bmi{};
+        bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        bmi.bmiHeader.biWidth = bw;
+        bmi.bmiHeader.biHeight = -bh;
+        bmi.bmiHeader.biPlanes = 1;
+        bmi.bmiHeader.biBitCount = 32;
+        bmi.bmiHeader.biCompression = BI_RGB;
+        void* bitsA = nullptr;
+        void* bitsB = nullptr;
+        HDC dcA = CreateCompatibleDC(nullptr), dcB = CreateCompatibleDC(nullptr);
+        HBITMAP bmA = CreateDIBSection(dcA, &bmi, DIB_RGB_COLORS, &bitsA, nullptr, 0);
+        HBITMAP bmB = CreateDIBSection(dcB, &bmi, DIB_RGB_COLORS, &bitsB, nullptr, 0);
+        if (!dcA || !dcB || !bmA || !bmB || !bitsA || !bitsB) return fail(29, "could not make test bitmaps");
+        HGDIOBJ oldA = SelectObject(dcA, bmA), oldB = SelectObject(dcB, bmB);
+        const uint32_t* pa = static_cast<const uint32_t*>(bitsA);
+        uint32_t* pb = static_cast<uint32_t*>(bitsB);
+        const size_t count = static_cast<size_t>(bw) * static_cast<size_t>(bh);
+        const int savedZoom = g.zoom;
+        const char* bad = nullptr;
+        for (int z = 0; z < 3 && !bad; ++z) {
+            g.zoom = z;
+            const int t = zoomTenths();
+            const LONG ww = g.canvas.w * t / 10, wh = g.canvas.h * t / 10;
+            std::fill(static_cast<uint32_t*>(bitsA), static_cast<uint32_t*>(bitsA) + count, 0u);
+            const RECT whole{0, 0, ww, wh};
+            paint(dcA, whole);
+            GdiFlush();
+            // Cover the whole window with small parts of odd sizes and offsets, painted one by one,
+            // then the result must equal the full paint pixel for pixel.
+            const LONG sizes[][4] = {{7, 5, 0, 0}, {11, 13, 3, 2}, {1, 3, 0, 1}};
+            for (const auto& sz : sizes) {
+                std::fill(pb, pb + count, 0x00FF00FFu);
+                for (LONG y = -sz[3]; y < wh; y += sz[1])
+                    for (LONG x = -sz[2]; x < ww; x += sz[0]) paint(dcB, RECT{x, y, x + sz[0], y + sz[1]});
+                GdiFlush();
+                for (LONG y = 0; y < wh && !bad; ++y)
+                    for (LONG x = 0; x < ww; ++x) {
+                        const size_t i = static_cast<size_t>(y) * static_cast<size_t>(bw) + static_cast<size_t>(x);
+                        if (pa[i] != pb[i]) { bad = "painting in parts differs from the full paint"; break; }
+                    }
+                if (bad) break;
+            }
+        }
+        g.zoom = savedZoom;
+        SelectObject(dcA, oldA);
+        SelectObject(dcB, oldB);
+        DeleteObject(bmA);
+        DeleteObject(bmB);
+        DeleteDC(dcA);
+        DeleteDC(dcB);
+        if (bad) return fail(29, bad);
     }
     // 27. The exe path is read whole even when the first buffer is too small.
     {
