@@ -159,7 +159,6 @@ struct App {
     MIDIHDR inHdr[kInBufs]{};
     char inBuf[kInBufs][kInBufSize]{};
     bool inPrepared[kInBufs]{};
-    bool closingIn = false;
     std::vector<HMIDIIN> closedIn;  // our own closes, whose MM_MIM_CLOSE is still on its way
     MIDIHDR outHdr[kOutBufs]{};
     std::vector<char> outBuf[kOutBufs];
@@ -288,7 +287,6 @@ std::vector<std::string> outputNames() { return g.midi->outNames(); }
 
 void closeInput() {
     if (!g.in) return;
-    g.closingIn = true;
     g.midi->inStop(g.in);
     g.midi->inReset(g.in);
     for (unsigned i = 0; i < kInBufs; ++i)
@@ -299,9 +297,8 @@ void closeInput() {
     g.closedIn.push_back(g.in);
     g.in = nullptr;
     g.inName.clear();
-    g.closingIn = false;
     g.router.stop(ShortSender{});            // release any chord notes still sounding
-    g.router.releaseRawHeld(ShortSender{});  // and keys pressed while OFF, whose release cannot come now
+    g.router.releaseRawHeld(ShortSender{});  // and notes that went out raw, whose release cannot come now
 }
 
 void closeOutput() {
@@ -1143,7 +1140,10 @@ LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case MM_MIM_LONGDATA:
         case MM_MIM_LONGERROR: {  // an error buffer must go back too, or SysEx input stops after 4 errors
             MIDIHDR* hdr = reinterpret_cast<MIDIHDR*>(lp);
-            if (!g.in || g.closingIn || reinterpret_cast<HMIDIIN>(wp) != g.in) return 0;
+            // MM_MIM_* messages are posted, so they can arrive after closeInput(). The guards are the handle
+            // check, and MHDR_DONE: a reopen (even one reusing the handle value) resets and re-queues every
+            // buffer, so a stale notice for a freed or re-queued buffer is ignored.
+            if (!g.in || reinterpret_cast<HMIDIIN>(wp) != g.in) return 0;
             if (hdr < &g.inHdr[0] || hdr > &g.inHdr[kInBufs - 1] || !(hdr->dwFlags & MHDR_DONE)) return 0;
             if (msg == MM_MIM_LONGDATA) {
                 g.sysex.feed(reinterpret_cast<const uint8_t*>(hdr->lpData), hdr->dwBytesRecorded,
@@ -1160,7 +1160,7 @@ LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             const HMIDIIN closed = reinterpret_cast<HMIDIIN>(wp);
             const auto mine = std::find(g.closedIn.begin(), g.closedIn.end(), closed);
             if (mine != g.closedIn.end()) { g.closedIn.erase(mine); return 0; }  // our own close
-            if (closed != g.in || !g.in || g.closingIn) return 0;
+            if (closed != g.in || !g.in) return 0;
             // The driver closed the keyboard input (fast unplug and replug): the name may still be
             // listed, so a rescan alone would keep the dead handle. Close it and reopen by name.
             const std::string name = g.inName;
