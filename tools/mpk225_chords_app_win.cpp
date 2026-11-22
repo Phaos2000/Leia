@@ -1323,6 +1323,15 @@ const MidiApi kFakeMidi{&fkInOpen,  &fkInHdr,    &fkInHdr,  &fkInHdr,   &fkInPla
                         &fkInPlain, &fkInClose,  &fkOutOpen, &fkOutShort, &fkOutHdr, &fkOutHdr,
                         &fkOutLong, &fkOutReset, &fkOutClose, &fkInNames, &fkOutNames};
 
+// CPU time this thread has used, in ms (user + kernel, so GDI drawing counts too). Unlike the
+// wall clock it does not grow when other programs keep the machine busy.
+ULONGLONG threadCpuMs() {
+    FILETIME created, ended, kernel, user;
+    if (!GetThreadTimes(GetCurrentThread(), &created, &ended, &kernel, &user)) return GetTickCount64();
+    auto ticks = [](const FILETIME& t) { return (static_cast<ULONGLONG>(t.dwHighDateTime) << 32) | t.dwLowDateTime; };
+    return (ticks(kernel) + ticks(user)) / 10000u;  // 100 ns units
+}
+
 // Write the mockups and the live window, in both themes, into dir.
 bool snapshot(const std::wstring& dir) {
     if (dir.empty()) return true;
@@ -1707,11 +1716,13 @@ int selftest() {
     setMode(1);
     refreshAll();
     const unsigned trayBefore = g.trayCalls;
-    const ULONGLONG t0 = GetTickCount64();
-    ULONGLONG firstPart = 0, lastPart = 0;  // time for the first and the last 500 chords
+    // Timed in thread CPU time, so a busy machine does not make the check fail (audit P7).
+    const ULONGLONG wall0 = GetTickCount64();
+    const ULONGLONG t0 = threadCpuMs();
+    ULONGLONG firstPart = 0, lastPart = 0;  // CPU time for the first and the last 500 chords
     for (int i = 0; i < 3000; ++i) {
-        if (i == 500) firstPart = GetTickCount64() - t0;
-        if (i == 2500) lastPart = GetTickCount64();
+        if (i == 500) firstPart = threadCpuMs() - t0;
+        if (i == 2500) lastPart = threadCpuMs();
         const uint8_t k = static_cast<uint8_t>(48 + (i * 7) % 24);
         onShortIn(pack(0x90, k, 100));
         refreshAll();
@@ -1719,14 +1730,15 @@ int selftest() {
         refreshAll();
         sent.clear();
     }
-    const ULONGLONG ms = GetTickCount64() - t0;
-    lastPart = GetTickCount64() - lastPart;
+    const ULONGLONG ms = threadCpuMs() - t0;
+    lastPart = threadCpuMs() - lastPart;
+    const ULONGLONG wallMs = GetTickCount64() - wall0;
     if (g.trayCalls - trayBefore > 2) return fail(17, "tray icon re-sent while playing (causes lag)");
-    if (ms > 30000) return fail(17, "6000 refreshes took over 30 s");
+    if (ms > 30000) return fail(17, "6000 refreshes took over 30 s of CPU time");
     if (lastPart > firstPart * 2 + 500) return fail(17, "refreshes get slower the more chords are played");
-    std::printf("  many chords: 3000 chords, %u tray updates, %llu ms for 6000 refreshes (first 500: %llu ms, "
-                "last 500: %llu ms)\n",
-                g.trayCalls - trayBefore, static_cast<unsigned long long>(ms),
+    std::printf("  many chords: 3000 chords, %u tray updates, %llu ms CPU (%llu ms wall) for 6000 refreshes "
+                "(first 500: %llu ms, last 500: %llu ms CPU)\n",
+                g.trayCalls - trayBefore, static_cast<unsigned long long>(ms), static_cast<unsigned long long>(wallMs),
                 static_cast<unsigned long long>(firstPart), static_cast<unsigned long long>(lastPart));
     // 23. Output port dies (fake ports): the first failed send marks it Lost, the status line, port box
     //     and tray say so, nothing more is sent to the dead handle, and a rescan reopens it by name.
