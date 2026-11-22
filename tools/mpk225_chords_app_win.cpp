@@ -181,6 +181,7 @@ struct App {
     View view;
     Canvas canvas;          // the frame on screen
     bool painted = false;   // canvas holds a real frame
+    bool refreshTimerOn = false;  // the 50 ms refresh timer runs only while something changes
     bool drawnLight = false;
     bool light = false;
     int zoom = 1;           // index into kZoomTenths
@@ -1127,7 +1128,22 @@ void onKey(WPARAM key, LPARAM lp) {
 }
 
 // ---- window procedure ------------------------------------------------------------------
+// Every change of router state happens while handling a window message (MIDI input, strum
+// tick, clicks, timers), so after each message: if something changed, make sure the refresh
+// timer runs. The timer limits redraws to 20 a second and stops itself when idle (audit P4).
+void armRefresh() {
+    if (!g.router.dirty || g.refreshTimerOn || !g.hwnd) return;
+    g.refreshTimerOn = SetTimer(g.hwnd, TIMER_REFRESH, 50, nullptr) != 0;
+}
+
+LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp);
 LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+    const LRESULT res = handleMessage(h, msg, wp, lp);
+    if (msg != WM_DESTROY && msg != WM_NCDESTROY) armRefresh();
+    return res;
+}
+
+LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == g.taskbarCreated && g.taskbarCreated) {
         g.trayAdded = false;
         updateTray();
@@ -1191,7 +1207,10 @@ LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 SetTimer(h, TIMER_RESCAN_SOON, 400, nullptr);
             return TRUE;
         case WM_TIMER:
-            if (wp == TIMER_REFRESH) { if (g.router.dirty) refreshAll(); }
+            if (wp == TIMER_REFRESH) {
+                if (g.router.dirty) refreshAll();
+                else { KillTimer(h, TIMER_REFRESH); g.refreshTimerOn = false; }  // idle: stop waking up
+            }
             else if (wp == TIMER_RESCAN_SOON) { KillTimer(h, TIMER_RESCAN_SOON); rescan(); }
             else if (wp == TIMER_RESCAN) rescan();
             else if (wp == TIMER_SAVE) saveIfChanged();
@@ -1236,6 +1255,7 @@ LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_DESTROY:
             stopTick();
             KillTimer(h, TIMER_REFRESH);
+            g.refreshTimerOn = false;
             KillTimer(h, TIMER_RESCAN);
             KillTimer(h, TIMER_SAVE);
             closeInput();
@@ -1795,6 +1815,29 @@ int selftest() {
         g.trayAdded = was;
         if (withIcon != SW_HIDE || noIcon != SW_MINIMIZE) return fail(24, "hide without a tray icon must minimise, not hide");
     }
+    // 28. The refresh timer starts after a message that changed something, and stops when idle.
+    {
+        KillTimer(g.hwnd, TIMER_REFRESH);
+        g.refreshTimerOn = false;
+        g.router.dirty = false;
+        wndProc(g.hwnd, WM_NULL, 0, 0);
+        if (g.refreshTimerOn) return fail(28, "refresh timer started with nothing to draw");
+        g.router.dirty = true;
+        wndProc(g.hwnd, WM_NULL, 0, 0);
+        if (!g.refreshTimerOn) return fail(28, "refresh timer not started after a change");
+        wndProc(g.hwnd, WM_TIMER, TIMER_REFRESH, 0);
+        if (g.router.dirty || !g.refreshTimerOn) return fail(28, "refresh tick should draw and keep the timer");
+        wndProc(g.hwnd, WM_TIMER, TIMER_REFRESH, 0);
+        if (g.refreshTimerOn) return fail(28, "refresh timer keeps running while idle");
+        onShortIn(pack(0x90, 60, 100));  // a played key, as MM_MIM_DATA would deliver it
+        wndProc(g.hwnd, WM_NULL, 0, 0);
+        if (!g.refreshTimerOn) return fail(28, "refresh timer not restarted by a played key");
+        onShortIn(pack(0x80, 60, 0));
+        refreshAll();
+        KillTimer(g.hwnd, TIMER_REFRESH);
+        g.refreshTimerOn = false;
+        sent.clear();
+    }
     // 27. The exe path is read whole even when the first buffer is too small.
     {
         const std::wstring full = exePath();
@@ -1920,7 +1963,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     rescan();
     refreshAll();  // adds the tray icon
     if (tray && !g.trayAdded) ShowWindow(g.hwnd, SW_SHOWMINNOACTIVE);  // no tray icon: keep a taskbar button
-    SetTimer(g.hwnd, TIMER_REFRESH, 50, nullptr);
+    g.router.dirty = true;  // one more refresh once the window is up; the timer then stops when idle
+    armRefresh();
     SetTimer(g.hwnd, TIMER_SAVE, 2000, nullptr);
 
     MSG msg;
