@@ -277,6 +277,22 @@ inline std::string knobText(const ChordRouter& r, const KnobLearn& k) {
     return name + " (CC " + std::to_string(cc) + ", ch " + std::to_string(ch) + ")";
 }
 
+// Short form for the one-cell KNOB readout (at most 12 characters after "KNOB "): "K5", "CC 16 CH 1",
+// "TURN K5", "LEARNING", "NONE". The long form (knobText) is on the FOCUS line for LEARN and CLEAR.
+inline std::string knobShortText(const ChordRouter& r, const KnobLearn& k) {
+    if (k.learning) return "LEARNING";
+    const int cc = r.controls.knobs[0];
+    if (cc < 0) return k.awaitK5 ? "TURN K5" : "NONE";
+    std::string name = k.name;
+    if (name.empty() && r.controls.knobChannel == 0)
+        for (int i = 0; i < 4; ++i)
+            if (kStockKnobCc[i] == cc) name = "K" + std::to_string(i + 1);
+    if (name.empty()) return "CC " + std::to_string(cc) + " CH " + std::to_string(r.controls.knobChannel + 1u);
+    for (char& ch : name)
+        if (ch >= 'a' && ch <= 'z') ch = static_cast<char>(ch - 'a' + 'A');
+    return name;
+}
+
 inline constexpr const char* kLayoutNames[] = {"Every key plays its own note", "White keys play the scale"};
 inline constexpr const char* kLayoutShort[] = {"ALL KEYS", "WHITE = SCALE"};
 

@@ -21,44 +21,59 @@
 namespace chordsgui {
 
 // ---- layout grid ---------------------------------------------------------------------------------
-// Every position in the window comes from these numbers; layout() below builds the rows from them.
-// Rules (TECH-WIKI design/USER_DESIGN_PRIORITIES_ERA_GRID_UX_20261101.md, section 2): one size per kind
-// of button, text exactly centred, rows filled edge to edge with equal gaps, equal margins, no 1 px
-// drift. Text is 6n-1 px wide (always odd) and capitals are 7 rows tall, so boxes that centre text have
-// odd widths and odd heights. Deliberate exceptions are marked "Exception:" where they are drawn.
+// Every position in the window comes from these numbers; buildLayout() below places every box on them.
+// Rules (TECH-WIKI design/USER_DESIGN_PRIORITIES_ERA_GRID_UX_20261101.md, section 2; design/chords-gui/
+// DESIGN.md "Grid"): twelve columns, the twelve note tiles. Column k starts at x 8 + 59k and is 55 px
+// wide, 4 px gap. A cell is two columns (114 px); every control is 1, 2 or 6 cells wide (the display 6,
+// nothing 3 except as noted in DESIGN.md), so every box edge is a column edge. Labels sit above their box
+// in their own 19 px row, flush with its left edge. Free text starts on a column edge, text in a box 4 px
+// in, text in a panel (display, list) 10 px in from a column edge and then on the 6 px character grid.
+// Every row top is 29 + 19k. Deliberate exceptions are numbered in DESIGN.md and marked "Exception n:"
+// where they are drawn.
 inline constexpr int kW = 720;                       // a multiple of 4: canvas rows are DWORD-aligned DIB rows
 inline constexpr int kMargin = 8;                    // left, right and bottom margin
 inline constexpr int kContentW = kW - 2 * kMargin;   // 704: content runs from x 8 to x 711
 inline constexpr int kGap = 4;                       // between controls side by side, between rows, between tiles
-inline constexpr int kSectionGap = 12;               // before a text label inside a row
-inline constexpr int kLabelGap = 6;                  // from a text label to its box (and from the icon to the title)
+inline constexpr int kLabelGap = 6;                  // from a lamp to its text, from the icon to the title
 inline constexpr int kCtlH = 15;                     // every control: capitals at y+4 have 4 px above and 4 below
 inline constexpr int kTextDy = 4;                    // text top inside a control or a 15 px text slot
-inline constexpr int kPitch = kCtlH + kGap;          // 19: one row of controls to the next
-inline constexpr int kButtonW = 71;                  // every push button (THEME LIGHT sets it: 65 px + 3 each side)
-inline constexpr int kToggleW = 91;                  // every check-box button (91 px as before PAD CONTROLS went, so no row moves)
-inline constexpr int kRadioW = 45;                   // every mode button (SMART sets it)
-inline constexpr int kTileW = 55, kTileH = 52;       // 12 tiles x 55 + 11 gaps x 4 = 704
+inline constexpr int kPitch = kCtlH + kGap;          // 19: one row to the next
+inline constexpr int kTileW = 55, kTileH = 3 * kPitch - kGap;  // 55 x 53: 12 tiles x 55 + 11 gaps x 4 = 704
+inline constexpr int kColW = kTileW, kColPitch = kTileW + kGap;  // a column is one tile: 55 wide, every 59 px
+inline constexpr int kCellW = 2 * kColW + kGap;      // 114: one cell = two columns
+inline constexpr int kPanelTextDx = 10;              // panel text starts 10 px in from a column edge
+inline constexpr int colX(int k) { return kMargin + k * kColPitch; }   // 8 67 126 185 ... 657
+inline constexpr int cellX(int k) { return colX(2 * k); }             // 8 126 244 362 480 598
+inline constexpr int cellsW(int n) { return n * kCellW + (n - 1) * kGap; }  // 114, 232, 350, 704
 inline constexpr int kHeadH = 24;                    // title bar rows 0..23, then a line at y 24
-// Rows, top to bottom (the y of each row's top edge). "Slot" rows hold one line of text at y+4.
-inline constexpr int kRowPorts = kHeadH + 1 + kGap;              // 29
-inline constexpr int kRowStatus = kRowPorts + kPitch;            // 48, slot
-inline constexpr int kVfdY = kRowStatus + kPitch, kVfdH = 71;    // 67; text 3 px from the dark border, top and bottom
-inline constexpr int kRowMode = kVfdY + kVfdH + kGap;            // 142
-inline constexpr int kRowColour = kRowMode + kPitch;             // 161
-inline constexpr int kRowCaption = kRowColour + kPitch;          // 180, slot
-inline constexpr int kTileY = kRowCaption + kPitch;              // 199
-inline constexpr int kRowListTitle = kTileY + kTileH + kGap;     // 255, slot
-inline constexpr int kListY = kRowListTitle + kPitch, kListH = 160;  // 274: 14 rows of 11 px, 2 px spare top and bottom
-inline constexpr int kRowTools = kListY + kListH + kGap;         // 438
-inline constexpr int kRowKnob = kRowTools + kPitch;              // 457
-inline constexpr int kRowPresets = kRowKnob + kPitch;            // 476
-inline constexpr int kFootY = kRowPresets + kCtlH + kGap;        // 495: three text lines on a 12 px pitch
+inline constexpr int rowY(int k) { return kHeadH + 1 + kGap + k * kPitch; }  // 29 + 19k
 inline constexpr int kFootPitch = 12;
-inline constexpr int kH = kFootY + 2 * kFootPitch + kFontH + kMargin;  // 536: the bottom margin is 8 too
+// Rows of the app's layout (labels above their boxes), top to bottom: the y of each row's top edge.
+// Label rows (KEYBOARD IN / SEND TO, KEY / SCALE / MODE, ...) sit one pitch above the boxes they name.
+inline constexpr int kRowPorts = rowY(1);            // 48 (labels at 29)
+inline constexpr int kRowStatus = rowY(2);           // 67, slot
+inline constexpr int kVfdY = rowY(3), kVfdH = 4 * kPitch - kGap;  // 86, 72 tall
+inline constexpr int kRowKey = rowY(8);              // 181 (labels at 162)
+inline constexpr int kRowPlay = rowY(10);            // 219 (labels at 200)
+inline constexpr int kRowMode = rowY(12);            // 257 (labels at 238)
+inline constexpr int kRowCaption = rowY(13);         // 276, slot
+inline constexpr int kTileY = rowY(14);              // 295
+inline constexpr int kRowListTitle = rowY(17);       // 352, slot
+inline constexpr int kListY = rowY(18), kListH = 8 * kPitch - kGap;  // 371, 148 tall: 13 rows of 11 px, 3 px top, 2 bottom
+inline constexpr int kRowActions = rowY(26);         // 523
+inline constexpr int kRowPresets = rowY(28);         // 561 (labels at 542)
+inline constexpr int kFootY = rowY(29);              // 580: three text lines on a 12 px pitch
+inline constexpr int kFootValueX = colX(1);          // 67: footer values after their labels
+inline constexpr int kH = kFootY + 2 * kFootPitch + kFontH + kMargin;  // 621: the bottom margin is 8 too
 static_assert(kW % 4 == 0, "canvas rows must stay DWORD aligned");
-static_assert(12 * kTileW + 11 * kGap == kContentW, "the tiles fill the content width exactly");
-static_assert(kButtonW % 2 && kToggleW % 2 && kRadioW % 2 && kTileW % 2 && kCtlH % 2, "odd sizes centre odd text");
+static_assert(12 * kTileW + 11 * kGap == kContentW && cellsW(6) == kContentW, "tiles and cells fill the content width");
+static_assert(kVfdY + kVfdH + kGap == rowY(7) && kTileY + kTileH + kGap == kRowListTitle && kListY + kListH + kGap == kRowActions,
+              "panels end on the row grid");
+static_assert(kH == 621, "window height of the labels-above layout");
+// Exception 5: one- and two-cell boxes are 114 and 232 px, even widths, while text is always odd, so
+// centred text cannot be exactly centred. The rule: the spare pixel goes to the right of the text
+// (drawCentred rounds the left gap down); tests/test_chords_gui.cpp checks right gap = left gap + 1.
+static_assert(kCellW % 2 == 0 && cellsW(2) % 2 == 0 && kTileW % 2 && kCtlH % 2 && kTileH % 2, "cell parity as declared");
 
 // ---- palettes ------------------------------------------------------------------------------------
 // Sixteen roles; each theme gives every role one colour, and nothing else is ever drawn.
@@ -89,9 +104,19 @@ struct Rect {
 };
 inline Rect inset(Rect a, int d) { return Rect{a.x + d, a.y + d, a.w - 2 * d, a.h - 2 * d}; }
 
+// Where each piece of text starts, for the grid test (tests/test_chords_gui.cpp checkText).
+struct TextMark {
+    int x = 0, y = 0;
+    std::string s;
+    bool centred = false;
+};
 struct Canvas {
     int w, h;
     std::vector<uint8_t> px;
+    std::vector<TextMark>* marks = nullptr;  // set by the test only
+    void mark(int x, int y, const std::string& s, bool centred) const {
+        if (marks && !s.empty()) marks->push_back(TextMark{x, y, s, centred});
+    }
     explicit Canvas(int width = kW, int height = kH, uint8_t c = R_BG)
         : w(width), h(height), px(static_cast<size_t>(width) * static_cast<size_t>(height), c) {}
     void set(int x, int y, uint8_t c) {
@@ -196,12 +221,15 @@ inline void drawGlyph(Canvas& c, int x, int y, int code, uint8_t col, int scale 
 // Returns the width drawn.
 inline int drawText(Canvas& c, int x, int y, const std::string& s, uint8_t col, int maxW = -1, int scale = 1) {
     const std::vector<int> g = fitGlyphs(glyphs(s), maxW, scale);
+    c.mark(x, y, s, false);
     for (size_t i = 0; i < g.size(); ++i) drawGlyph(c, x + static_cast<int>(i) * kFontAdvance * scale, y, g[i], col, scale);
     return glyphsW(g.size(), scale);
 }
+// Exception 5: in an even-width box the spare pixel goes to the right of the text (the left gap rounds down).
 inline void drawCentred(Canvas& c, Rect r, int y, const std::string& s, uint8_t col) {
     const std::vector<int> g = fitGlyphs(glyphs(s), r.w - 4);
     const int x = r.x + (r.w - glyphsW(g.size())) / 2;
+    c.mark(x, y, s, true);
     for (size_t i = 0; i < g.size(); ++i) drawGlyph(c, x + static_cast<int>(i) * kFontAdvance, y, g[i], col);
 }
 
@@ -212,6 +240,7 @@ inline void drawCentredSqueezed(Canvas& c, Rect r, int y, const std::string& s, 
     const std::vector<int> all = glyphs(s);
     if (glyphsW(all.size()) <= r.w - 4 || squeezedW(all.size()) > r.w - 4) return drawCentred(c, r, y, s, col);
     const int x = r.x + (r.w - squeezedW(all.size())) / 2;
+    c.mark(x, y, s, true);
     for (size_t i = 0; i < all.size(); ++i) drawGlyph(c, x + static_cast<int>(i) * (kFontAdvance - 1), y, all[i], col);
 }
 
@@ -226,6 +255,7 @@ inline std::string upper(std::string s) {
 inline constexpr int kDotCell = 18;
 inline void drawDots(Canvas& c, int x, int y, const std::string& s, int cells) {
     const std::vector<int> g = fitGlyphs(glyphs(s), glyphsW(static_cast<size_t>(cells)));
+    c.mark(x, y, s, false);
     for (int i = 0; i < cells; ++i) {
         const int code = i < static_cast<int>(g.size()) ? g[static_cast<size_t>(i)] : ' ';
         const uint8_t* rows = kFont[code - kFontFirst];
@@ -261,11 +291,17 @@ inline void drawIcon(Canvas& c, int x, int y, int mode, int size, int scale = 1,
 }
 
 // ---- controls ------------------------------------------------------------------------------------
+// In reading order, row by row: Tab follows this order. Exception 13: the order follows the new rows,
+// so SHORTCUT is now in the title bar and LEAD TO in the mode row.
 enum Ctl : int {
-    C_LOGO, C_THEME, C_ZOOM, C_HIDE, C_INPUT, C_OUTPUT, C_OFF, C_SMART, C_FREE, C_KEY, C_SCALE, C_LAYOUT,
-    C_COLOUR, C_RANGE, C_VOICING, C_FAMILY, C_SNAP, C_TILE0, C_LIST = C_TILE0 + 12, C_RESET_NOTE, C_RESET_ALL,
-    C_PANIC, C_SHORTCUT, C_TARGET, C_LEARN, C_CLEAR, C_BASS, C_LATCH, C_STRUM,
-    C_PRESET, C_PRESET_NAME, C_SAVE, C_DELETE, C_COUNT
+    C_LOGO, C_SHORTCUT, C_THEME, C_ZOOM, C_HIDE,                 // title bar
+    C_INPUT, C_OUTPUT,                                           // ports
+    C_KEY, C_SCALE, C_OFF, C_SMART, C_FREE,                      // key row
+    C_VOICING, C_LAYOUT, C_BASS, C_LATCH, C_STRUM,               // play row
+    C_COLOUR, C_RANGE, C_TARGET, C_FAMILY, C_SNAP,               // mode row: SMART half, FREE half
+    C_TILE0, C_LIST = C_TILE0 + 12,                              // tiles, chord list
+    C_RESET_NOTE, C_RESET_ALL, C_PANIC, C_LEARN, C_CLEAR,        // actions
+    C_PRESET, C_PRESET_NAME, C_SAVE, C_DELETE, C_COUNT           // presets
 };
 enum class Kind : uint8_t { Button, Toggle, Radio, Picker, Tile, List, Logo, Edit };
 
@@ -279,6 +315,8 @@ struct Control {
 
 inline constexpr const char* kZoomNames[3] = {"1X", "1.5X", "2X"};
 inline constexpr const char* kZoomWords[3] = {"1", "1.5", "2"};
+// Exception 12: at 2x the 621 px window is 1242 px tall and does not fit a 1080p screen; the app skips
+// zooms that do not fit the work area.
 inline constexpr int kZoomTenths[3] = {10, 15, 20};
 
 // Everything the window shows. The app fills it from the router (fillFromRouter) plus its own port state.
@@ -298,8 +336,12 @@ struct View {
     std::string listTitle;
     std::vector<Row> rows;
     int listTop = 0, listCursor = -1;
-    std::string lastLine, knobText;
+    std::string lastLine, knobText, knobShort;  // knobShort: the KNOB readout; knobText: the FOCUS line
     bool learning = false;
+    // Mockups only: neverSendSpot draws the planned NEVER SEND TO THE INPUT KEYBOARD tick box as a
+    // disabled placeholder (the app leaves it false until that option exists); labelsInside draws
+    // variant D of design/chords-gui/DESIGN.md, labels inside the pickers ("KEY: C"), 526 px tall.
+    bool neverSendSpot = false, labelsInside = false;
     // Presets: the one last loaded or saved, the name typed in the NAME field, whether that name is
     // usable and already saved (SAVE then reads OVERWRITE), and whether DELETE waits for its second press.
     std::string preset, presetName;
@@ -307,115 +349,140 @@ struct View {
     int focus = C_SMART, pressed = -1;
 };
 
-inline constexpr Rect kVfdRect{kMargin, kVfdY, kContentW, kVfdH};
+inline constexpr Rect kVfdRect{kMargin, kVfdY, kContentW, kVfdH};    // the app's layout (variant D moves both up)
 inline constexpr Rect kListRect{kMargin, kListY, kContentW, kListH};
-inline constexpr int kListRow0 = kListY + 3, kListRowH = 11, kListRows = 14;
-inline constexpr int kTitleBtnY = (kHeadH - kCtlH) / 2;  // 4. Exception: a 15 px button in a 24 px bar has 4 px above, 5 below
-inline constexpr int kTitleX = kMargin + 16 + kLabelGap;  // title text, after the 16 px icon
+// Exception 9: the list box is eight rows of the grid, but its text rows are 11 px, so it shows 13 rows.
+inline constexpr int kListRowH = 11, kListRows = 13, kListPadTop = 3;
+inline constexpr int kListRow0 = kListY + kListPadTop;  // 374
+static_assert(kListPadTop + kListRows * kListRowH + 2 == kListH, "13 list rows of 11 px, 3 px above, 2 below");
+inline constexpr int kTitleBtnY = (kHeadH - kCtlH) / 2;  // 4. Exception 1: a 15 px button in a 24 px bar has 4 px above, 5 below
+inline constexpr int kTitleX = kMargin + 16 + kLabelGap;  // 30. Exception 2: the title starts after the 16 px icon, not on a column
 inline constexpr const char* kTitle = "MPK225 CHORDS";
 
-// ---- layout: rows built on the grid --------------------------------------------------------------
-// A row is a list of items: text labels, fixed-size controls and flexible boxes (pickers, the name
-// field, the chord knob readout). justify() puts the first item on the left margin and the last one on
-// the right margin; the gaps are kGap between two controls, kSectionGap before a label and kLabelGap
-// from a label to its box; the flexible boxes share what is left over equally (the last ones take any
-// odd pixels). The test checks every row against these rules at 1x and 2x.
-inline constexpr int kKnobItem = -2;  // the chord knob readout: a box, not a control
-struct LayoutItem {
-    int id = -1;                  // control id, kKnobItem, or -1 for a label
-    const char* label = nullptr;  // set for a text label
-    Rect r;
-    bool flex = false;
-};
-struct LayoutRow {
-    int y = 0;
-    bool fill = true;  // false only for the title bar, whose buttons sit at its right end
-    std::vector<LayoutItem> items;
+// ---- layout: six cells on the twelve columns ----------------------------------------------------------
+// buildLayout walks the rows top to bottom, one 19 px pitch each; a label row (the app's layout) comes
+// before each row whose boxes are named. Every box is 1, 2 or 6 cells wide and starts on a cell edge, so
+// every edge in the window is a column edge. Variant D (inside = true) drops the label rows and draws the
+// names inside the pickers instead ("KEY: C").
+struct LayoutLabel {
+    int x = 0, y = 0;
+    const char* text = nullptr;
 };
 struct Layout {
+    bool inside = false;
     Rect r[C_COUNT];
-    Rect knob;
-    std::vector<LayoutRow> rows;
+    Rect knob, neverSend, vfd, list;
+    int rowPorts = 0, rowStatus = 0, rowKey = 0, rowPlay = 0, rowMode = 0, rowCaption = 0, rowTiles = 0;
+    int rowListTitle = 0, rowActions = 0, rowPresets = 0, foot = 0, h = 0, listRow0 = 0;
+    std::vector<int> rows;             // the top of every row used (label rows too), for the test and the overlay
+    std::vector<LayoutLabel> labels;   // names above their boxes (none in variant D)
 };
-inline int layoutGap(const LayoutItem& prev, const LayoutItem& cur) {
-    return cur.label ? kSectionGap : prev.label ? kLabelGap : kGap;
-}
-inline LayoutRow justify(int y, std::vector<LayoutItem> items) {
-    int used = 0, flex = 0;
-    for (size_t i = 0; i < items.size(); ++i) {
-        used += items[i].r.w + (i ? layoutGap(items[i - 1], items[i]) : 0);
-        flex += items[i].flex ? 1 : 0;
-    }
-    const int spare = kContentW - used;
-    int x = kMargin, k = 0;
-    for (size_t i = 0; i < items.size(); ++i) {
-        LayoutItem& it = items[i];
-        if (i) x += layoutGap(items[i - 1], it);
-        if (it.flex) {
-            it.r.w += spare / flex + (k >= flex - spare % flex ? 1 : 0);
-            ++k;
-        }
-        it.r.x = x;
-        it.r.y = y;
-        x += it.r.w;
-    }
-    return LayoutRow{y, true, std::move(items)};
-}
-inline LayoutItem layLabel(const char* t) { return LayoutItem{-1, t, Rect{0, 0, textW(t), kCtlH}, false}; }
-inline LayoutItem layFixed(int id, int w) { return LayoutItem{id, nullptr, Rect{0, 0, w, kCtlH}, false}; }
-inline LayoutItem layFlex(int id, int minW) { return LayoutItem{id, nullptr, Rect{0, 0, minW, kCtlH}, true}; }
+inline Rect cellRect(int cell, int cells, int y) { return Rect{cellX(cell), y, cellsW(cells), kCtlH}; }
 
-inline const Layout& layout() {
-    static const Layout lay = [] {
-        Layout g{};
-        auto add = [&g](LayoutRow row) {
-            for (const LayoutItem& it : row.items) {
-                if (it.label) continue;
-                if (it.id == kKnobItem) g.knob = it.r;
-                else g.r[it.id] = it.r;
-            }
-            g.rows.push_back(std::move(row));
-        };
-        const LayoutItem B[] = {layFixed(C_THEME, kButtonW), layFixed(C_ZOOM, kButtonW), layFixed(C_HIDE, kButtonW)};
-        LayoutRow title{kTitleBtnY, false, {B[0], B[1], B[2]}};
-        int x = kW - kMargin - 3 * kButtonW - 2 * kGap;
-        for (LayoutItem& it : title.items) {
-            it.r.x = x;
-            it.r.y = kTitleBtnY;
-            x += kButtonW + kGap;
-        }
-        add(title);
-        // Minimum widths of the flexible boxes: the longest value each one shows, plus its padding.
-        add(justify(kRowPorts, {layLabel("KEYBOARD IN"), layFlex(C_INPUT, 30), layLabel("SEND TO"), layFlex(C_OUTPUT, 30)}));
-        add(justify(kRowMode, {layFixed(C_OFF, kRadioW), layFixed(C_SMART, kRadioW), layFixed(C_FREE, kRadioW),
-                               layLabel("KEY"), layFixed(C_KEY, 44), layLabel("SCALE"), layFlex(C_SCALE, 114),
-                               layLabel("KEYS"), layFlex(C_LAYOUT, 186)}));
-        // RANGE's minimum is 103 rather than 102 so its right edge meets SCALE's left edge in the row above
-        // instead of missing it by 1 px.
-        add(justify(kRowColour, {layLabel("COLOUR"), layFlex(C_COLOUR, 54), layLabel("RANGE"), layFlex(C_RANGE, 103),
-                                 layLabel("VOICING"), layFlex(C_VOICING, 66), layLabel("FAMILY"), layFlex(C_FAMILY, 138),
-                                 layFixed(C_SNAP, kToggleW)}));
-        // Four push buttons of one width, then LEAD TO, whose picker takes the rest of the row up to the
-        // right margin (where SNAP TO KEY and STRUM end too).
-        add(justify(kRowTools, {layFixed(C_RESET_NOTE, kButtonW), layFixed(C_RESET_ALL, kButtonW),
-                                layFixed(C_PANIC, kButtonW), layFixed(C_SHORTCUT, kButtonW), layLabel("LEAD TO"),
-                                layFlex(C_TARGET, 90)}));
-        add(justify(kRowKnob, {layLabel("KNOB"), layFlex(kKnobItem, 157), layFixed(C_LEARN, kButtonW),
-                               layFixed(C_CLEAR, kButtonW), layFixed(C_BASS, kToggleW), layFixed(C_LATCH, kToggleW),
-                               layFixed(C_STRUM, kToggleW)}));
-        add(justify(kRowPresets, {layLabel("PRESET"), layFlex(C_PRESET, 90), layLabel("NAME"), layFlex(C_PRESET_NAME, 90),
-                                  layFixed(C_SAVE, kButtonW), layFixed(C_DELETE, kButtonW)}));
-        g.r[C_LOGO] = Rect{kMargin, 0, kTitleX + textW(kTitle, 2) - kMargin, kHeadH};
-        for (int i = 0; i < 12; ++i) g.r[C_TILE0 + i] = Rect{kMargin + i * (kTileW + kGap), kTileY, kTileW, kTileH};
-        g.r[C_LIST] = kListRect;
-        return g;
-    }();
-    return lay;
+// Exception 7: pickers are one or two cells wide (KEY one, SCALE two), not one size per kind; the wider
+// ones hold the long values.
+inline Layout buildLayout(bool inside) {
+    Layout g{};
+    g.inside = inside;
+    int k = 0;
+    auto labelRow = [&] {
+        if (inside) return;
+        g.rows.push_back(rowY(k));
+        ++k;
+    };
+    auto label = [&](int cell, const char* t) {
+        if (!inside) g.labels.push_back(LayoutLabel{cellX(cell), rowY(k - 1) + kTextDy, t});
+    };
+    auto row = [&](int& y) {
+        y = rowY(k);
+        g.rows.push_back(y);
+        ++k;
+    };
+    // Title bar: the icon and the title over cells 0-1, four one-cell buttons in cells 2-5.
+    g.r[C_LOGO] = Rect{kMargin, 0, kTitleX + textW(kTitle, 2) - kMargin, kHeadH};
+    const int title[4] = {C_SHORTCUT, C_THEME, C_ZOOM, C_HIDE};
+    for (int i = 0; i < 4; ++i) g.r[title[i]] = cellRect(2 + i, 1, kTitleBtnY);
+    labelRow();
+    label(0, "KEYBOARD IN");
+    label(2, "SEND TO");
+    row(g.rowPorts);
+    g.r[C_INPUT] = cellRect(0, 2, g.rowPorts);
+    g.r[C_OUTPUT] = cellRect(2, 2, g.rowPorts);
+    g.neverSend = cellRect(4, 2, g.rowPorts);
+    row(g.rowStatus);
+    int y = 0;
+    row(y);
+    k += 3;  // the display is four rows tall
+    g.vfd = Rect{kMargin, y, kContentW, kVfdH};
+    labelRow();
+    label(0, "KEY");
+    label(1, "SCALE");
+    label(3, "MODE");
+    row(g.rowKey);
+    g.r[C_KEY] = cellRect(0, 1, g.rowKey);
+    g.r[C_SCALE] = cellRect(1, 2, g.rowKey);
+    g.r[C_OFF] = cellRect(3, 1, g.rowKey);
+    g.r[C_SMART] = cellRect(4, 1, g.rowKey);
+    g.r[C_FREE] = cellRect(5, 1, g.rowKey);
+    labelRow();
+    label(0, "VOICING");
+    label(1, "KEYS");
+    label(3, "PLAY");
+    row(g.rowPlay);
+    g.r[C_VOICING] = cellRect(0, 1, g.rowPlay);
+    g.r[C_LAYOUT] = cellRect(1, 2, g.rowPlay);
+    g.r[C_BASS] = cellRect(3, 1, g.rowPlay);
+    g.r[C_LATCH] = cellRect(4, 1, g.rowPlay);
+    g.r[C_STRUM] = cellRect(5, 1, g.rowPlay);
+    labelRow();
+    label(0, "COLOUR");
+    label(1, "RANGE");
+    label(2, "LEAD TO");
+    label(3, "FAMILY");
+    row(g.rowMode);
+    g.r[C_COLOUR] = cellRect(0, 1, g.rowMode);
+    g.r[C_RANGE] = cellRect(1, 1, g.rowMode);
+    g.r[C_TARGET] = cellRect(2, 1, g.rowMode);
+    g.r[C_FAMILY] = cellRect(3, 2, g.rowMode);
+    g.r[C_SNAP] = cellRect(5, 1, g.rowMode);
+    row(g.rowCaption);
+    row(g.rowTiles);
+    k += 2;  // the tiles are three rows tall
+    for (int i = 0; i < 12; ++i) g.r[C_TILE0 + i] = Rect{colX(i), g.rowTiles, kTileW, kTileH};
+    row(g.rowListTitle);
+    row(y);
+    k += 7;  // the list is eight rows tall
+    g.list = Rect{kMargin, y, kContentW, kListH};
+    g.listRow0 = y + kListPadTop;
+    g.r[C_LIST] = g.list;
+    row(g.rowActions);
+    g.r[C_RESET_NOTE] = cellRect(0, 1, g.rowActions);
+    g.r[C_RESET_ALL] = cellRect(1, 1, g.rowActions);
+    g.r[C_PANIC] = cellRect(2, 1, g.rowActions);
+    g.knob = cellRect(3, 1, g.rowActions);
+    g.r[C_LEARN] = cellRect(4, 1, g.rowActions);
+    g.r[C_CLEAR] = cellRect(5, 1, g.rowActions);
+    labelRow();
+    label(0, "PRESET");
+    label(2, "NAME");
+    row(g.rowPresets);
+    g.r[C_PRESET] = cellRect(0, 2, g.rowPresets);
+    g.r[C_PRESET_NAME] = cellRect(2, 2, g.rowPresets);
+    g.r[C_SAVE] = cellRect(4, 1, g.rowPresets);
+    g.r[C_DELETE] = cellRect(5, 1, g.rowPresets);
+    row(g.foot);
+    g.h = g.foot + 2 * kFootPitch + kFontH + kMargin;
+    return g;
+}
+// The app's layout (labels above) or variant D (labels inside, mockups only).
+inline const Layout& layout(bool inside = false) {
+    static const Layout above = buildLayout(false), in = buildLayout(true);
+    return inside ? in : above;
 }
 
 inline std::vector<Control> controls(const View& v) {
     std::vector<Control> cs(C_COUNT);
-    const Layout& lay = layout();
+    const Layout& lay = layout(v.labelsInside);
     auto put = [&](int id, Kind k, const std::string& label) -> Control& {
         Control& c = cs[static_cast<size_t>(id)];
         c.id = id;
@@ -456,6 +523,7 @@ inline std::vector<Control> controls(const View& v) {
     put(C_RESET_ALL, Kind::Button, "RESET ALL");
     put(C_PANIC, Kind::Button, "PANIC");
     put(C_SHORTCUT, Kind::Button, "SHORTCUT");
+    // Exception 11: LEAD TO is a one-cell picker, so its values are kept to 15 characters or fewer.
     Control& target = put(C_TARGET, Kind::Picker, "LEAD TO");
     target.value = v.target;
     target.enabled = !free;
@@ -569,7 +637,9 @@ inline void drawControl(Canvas& c, const Control& k, const View& v) {
             const Rect arrow{k.r.x + k.r.w - 13, k.r.y, 13, k.r.h};
             drawBevel(c, arrow, pressed, k.enabled);
             drawGlyph(c, arrow.x + 4 + dy, k.r.y + kTextDy + dy, kGlyphDown, text);
-            drawText(c, k.r.x + 4, k.r.y + kTextDy, k.value, text, k.r.w - 21);
+            // Variant D: the name, dimmed, then the value on the character grid after "NAME: ".
+            const int pre = v.labelsInside ? drawText(c, k.r.x + 4, k.r.y + kTextDy, k.label + ":", R_TEXT_DIM) + 7 : 0;
+            drawText(c, k.r.x + 4 + pre, k.r.y + kTextDy, k.value, text, k.r.w - 21 - pre);
             break;
         }
         case Kind::Edit: {
@@ -578,18 +648,21 @@ inline void drawControl(Canvas& c, const Control& k, const View& v) {
             c.fill(in, R_BG);
             c.hline(in.x, in.y, in.w, R_FACE_LO);
             const bool typing = v.focus == k.id;
+            const int pre = v.labelsInside ? drawText(c, k.r.x + 4, k.r.y + kTextDy, k.label + ":", R_TEXT_DIM) + 7 : 0;
+            const int tx = k.r.x + 4 + pre;
             if (k.value.empty() && !typing) {
-                drawText(c, k.r.x + 4, k.r.y + kTextDy, "type a name", R_TEXT_DIM, k.r.w - 8);
+                drawText(c, tx, k.r.y + kTextDy, "type a name", R_TEXT_DIM, k.r.w - 8 - pre);
                 break;
             }
             // The end of the name stays in view, with room for the caret.
-            const size_t room = static_cast<size_t>((k.r.w - 10) / kFontAdvance);
+            const size_t room = static_cast<size_t>((k.r.w - 10 - pre) / kFontAdvance);
             std::vector<int> g = glyphs(k.value);
             if (g.size() > room) g.erase(g.begin(), g.end() - static_cast<std::ptrdiff_t>(room));
+            c.mark(tx, k.r.y + kTextDy, k.value, false);
             for (size_t i = 0; i < g.size(); ++i)
-                drawGlyph(c, k.r.x + 4 + static_cast<int>(i) * kFontAdvance, k.r.y + kTextDy, g[i], R_TEXT);
+                drawGlyph(c, tx + static_cast<int>(i) * kFontAdvance, k.r.y + kTextDy, g[i], R_TEXT);
             // The caret fills the inside of the field less 1 px top and bottom (rows 2..12).
-            if (typing) c.vline(k.r.x + 4 + glyphsW(g.size()) + 1, k.r.y + 2, 11, R_ACCENT);
+            if (typing) c.vline(tx + glyphsW(g.size()) + 1, k.r.y + 2, 11, R_ACCENT);
             break;
         }
         default: break;
@@ -618,8 +691,9 @@ inline void drawTile(Canvas& c, const Control& k, const View& v) {
     std::string head = t.note;
     if (pc == v.tonicPc) head += " \xE2\x96\xB2";  // up triangle = home note
     // Three text lines on a 13 px pitch, 5 px from the top; the 13 x 3 lamp ends 5 px from the bottom.
-    // Exception: a 9-letter chord name is squeezed 1 px per letter, so its width is even and it sits
-    // half a pixel left of centre.
+    // The tile is 53 px tall (three rows less one gap); the lamp has 11 px of face above it.
+    // Exception 8 (second half): a 9-letter chord name is squeezed 1 px per letter as before, so its
+    // width is even and it sits half a pixel left of centre.
     drawCentred(c, k.r, k.r.y + 5, head, note);
     drawCentredSqueezed(c, k.r, k.r.y + 18, t.chord, chord);
     drawCentred(c, k.r, k.r.y + 31, t.numeral, numeral);
@@ -628,35 +702,39 @@ inline void drawTile(Canvas& c, const Control& k, const View& v) {
     else c.frame(Rect{led.x, led.y, led.w, led.h}, sel ? R_DISP_OFF : R_FACE_LO);
 }
 
-inline void drawList(Canvas& c, const View& v) {
-    const Rect r = kListRect;
+inline void drawList(Canvas& c, const View& v, const Layout& lay) {
+    const Rect r = lay.list;
     c.frame(r, R_LINE);
     c.fill(inset(r, 1), R_DISP_BG);
     const int rowW = r.w - 12;
+    // Columns: the text starts kPanelTextDx into cells 0, 1, 2 and 4, like the display above it.
+    // Exception 8 (first half): the current-row mark ">" sits in the 10 px before the first column.
+    const int xName = cellX(0) + kPanelTextDx, xNum = cellX(1) + kPanelTextDx, xUse = cellX(2) + kPanelTextDx,
+              xTag = cellX(4) + kPanelTextDx;
     const int n = static_cast<int>(v.rows.size());
     for (int i = 0; i < kListRows; ++i) {
         const int idx = v.listTop + i;
         if (idx >= n) break;
         const Row& row = v.rows[static_cast<size_t>(idx)];
-        const int y = kListRow0 + i * kListRowH;
+        const int y = lay.listRow0 + i * kListRowH;
         const bool cursor = v.focus == C_LIST && idx == v.listCursor;
         uint8_t col = row.current ? R_DISP_ON : R_DISP_MID;
         if (row.header) {
             c.fill(Rect{r.x + 2, y, rowW, kListRowH - 1}, cursor ? R_DISP_MID : R_DISP_OFF);
-            drawText(c, r.x + 4, y + 1, upper(row.name), cursor ? R_DISP_BG : R_DISP_ON, rowW - 6);
+            drawText(c, xName, y + 1, upper(row.name), cursor ? R_DISP_BG : R_DISP_ON, r.x + rowW - xName);
             continue;
         }
         if (cursor) {
             c.fill(Rect{r.x + 2, y, rowW, kListRowH - 1}, R_DISP_MID);
             col = R_DISP_BG;
         }
-        if (row.current) drawText(c, r.x + 5, y + 1, ">", col);
-        drawText(c, r.x + 14, y + 1, row.name, col, 74);
-        drawText(c, r.x + 90, y + 1, row.numeral, col, 122);
-        drawText(c, r.x + 216, y + 1, row.purpose, col, 248);
-        drawText(c, r.x + 468, y + 1, row.tag, col, rowW - 468);
+        if (row.current) drawText(c, r.x + 3, y + 1, ">", col);
+        drawText(c, xName, y + 1, row.name, col, cellsW(1));
+        drawText(c, xNum, y + 1, row.numeral, col, cellsW(1));
+        drawText(c, xUse, y + 1, row.purpose, col, cellsW(2));
+        drawText(c, xTag, y + 1, row.tag, col, r.x + rowW - xTag);
     }
-    if (n == 0) drawText(c, r.x + 14, kListRow0 + 1, "(nothing to choose here)", R_DISP_MID);
+    if (n == 0) drawText(c, xName, lay.listRow0 + 1, "(nothing to choose here)", R_DISP_MID);
     // Scroll bar.
     const Rect track{r.x + r.w - 10, r.y + 2, 8, r.h - 4};
     c.fill(track, R_DISP_OFF);
@@ -669,15 +747,18 @@ inline void drawList(Canvas& c, const View& v) {
     }
 }
 
-inline void drawVfd(Canvas& c, const View& v) {
-    const Rect r = kVfdRect;
+inline void drawVfd(Canvas& c, const View& v, const Layout& lay) {
+    const Rect r = lay.vfd;
     c.frame(r, R_LINE);
     c.fill(inset(r, 1), R_FACE_LO);
     c.fill(Rect{r.x + 3, r.y + 3, r.w - 6, r.h - 6}, R_DISP_BG);
-    // Text starts 7 px in from the dark area's edges and its capitals are 3 px from it, top and bottom.
-    // Left: two text lines with the dot-matrix chord name between them. Right: five lines on a 13 px pitch.
-    const int x0 = r.x + 10, x1 = r.x + r.w - 10, yTop = r.y + 6, yDots = r.y + 18, yBottom = r.y + 58;
-    const int xr = r.x + 432, xv = xr + 36, pitch = 13, sx = x0 + 152;
+    // Text starts kPanelTextDx into a cell. The display is 72 px (four rows less one gap), so its text has
+    // 3 px of dark above the capitals and 4 below. Left: two text lines with the dot-matrix chord name
+    // between them; SENT starts in cell 2. Right, from cell 4: five lines on a 13 px pitch, values on
+    // column 9 and the three mode words on columns 8, 9 and 10.
+    const int x0 = cellX(0) + kPanelTextDx, x1 = r.x + r.w - kPanelTextDx;
+    const int yTop = r.y + 6, yDots = r.y + 18, yBottom = r.y + 58;
+    const int xr = cellX(4) + kPanelTextDx, xv = xr + kColPitch, pitch = 13, sx = cellX(2) + kPanelTextDx;
     const Tile& t = v.tiles[v.selKey];
     if (v.mode == 0) {
         drawText(c, x0, yTop, "CHORDS OFF", R_DISP_MID);
@@ -686,24 +767,24 @@ inline void drawVfd(Canvas& c, const View& v) {
     } else {
         std::string line = "NOTE " + t.note;
         if (v.held[v.selKey]) line += "  PLAYING";
-        drawText(c, x0, yTop, line, R_DISP_MID, sx - x0 - 6);
+        drawText(c, x0, yTop, line, R_DISP_MID, sx - x0 - kGap);
         if (!v.sent.empty()) {
             const int lw = drawText(c, sx, yTop, "SENT", R_DISP_MID);
-            drawText(c, sx + lw + 6, yTop, v.sent, R_DISP_ON, xr - 12 - (sx + lw + 6));
+            drawText(c, sx + lw + 7, yTop, v.sent, R_DISP_ON, xr - kPanelTextDx - (sx + lw + 7));
         }
         drawDots(c, x0, yDots, t.chord, 22);
         std::string fn = t.numeral.empty() ? std::string() : "FUNCTION " + t.numeral;
         if (t.custom) fn += fn.empty() ? "YOUR CHOICE" : "   YOUR CHOICE";
         if (!t.inScale) fn += fn.empty() ? "OUTSIDE THE SCALE" : "   OUTSIDE THE SCALE";
-        drawText(c, x0, yBottom, fn, R_DISP_MID, xr - 12 - x0);
+        drawText(c, x0, yBottom, fn, R_DISP_MID, xr - kPanelTextDx - x0);
     }
     // Right-hand readout. Lamps are 5 x 5, 1 px below the text top, so they centre on the capitals.
     static const char* const kModes[3] = {"OFF", "SMART", "FREE"};
-    int mx = xr;
     for (int i = 0; i < 3; ++i) {
         const bool on = v.mode == i;
+        const int mx = xr + i * kColPitch;
         c.fill(Rect{mx, yTop + 1, 5, 5}, on ? R_DISP_ON : R_DISP_OFF);
-        mx += 9 + drawText(c, mx + 9, yTop, kModes[i], on ? R_DISP_ON : R_DISP_MID) + 16;
+        drawText(c, mx + 9, yTop, kModes[i], on ? R_DISP_ON : R_DISP_MID);
     }
     drawText(c, xr, yTop + pitch, "KEY", R_DISP_MID);
     drawText(c, xv, yTop + pitch, v.tonic + " " + upper(v.scale), R_DISP_ON, x1 - xv);
@@ -729,46 +810,62 @@ inline void drawFocus(Canvas& c, Rect r) {
 
 inline void render(const View& v, Canvas& c) {
     c.fill(Rect{0, 0, c.w, c.h}, R_FACE);
-    const Layout& lay = layout();
+    const Layout& lay = layout(v.labelsInside);
     // Title bar: the 16 px icon has 4 px above and below; the 14 px tall title capitals have 5.
     c.fill(Rect{0, 0, kW, kHeadH}, R_HEAD);
     c.hline(0, kHeadH, kW, R_LINE);
     drawIcon(c, kMargin, 4, v.mode, 16);
     drawText(c, kTitleX, 5, kTitle, R_HEAD_TEXT, -1, 2);
     const std::vector<Control> cs = controls(v);
-    // Row labels, on the same text line as the boxes beside them.
-    for (const LayoutRow& row : lay.rows)
-        for (const LayoutItem& it : row.items)
-            if (it.label) drawText(c, it.r.x, row.y + kTextDy, it.label, R_TEXT_DIM);
-    // Status line: a 7 x 7 lamp level with the capitals, then the text after a label gap.
-    const Rect led{kMargin, kRowStatus + kTextDy, 7, 7};
+    // Names, flush with the left edge of the box below them (none in variant D).
+    for (const LayoutLabel& l : lay.labels) drawText(c, l.x, l.y, l.text, R_TEXT_DIM);
+    // Status line. Exception 3: the 7 x 7 lamp sits on column 0 and the text follows it after a label
+    // gap (x 21), not on a column.
+    const Rect led{kMargin, lay.rowStatus + kTextDy, 7, 7};
     c.fill(led, v.statusOk ? R_OK : R_ERR);
     c.frame(led, R_LINE);
-    drawText(c, led.x + led.w + kLabelGap, kRowStatus + kTextDy, v.status, R_TEXT, kContentW - led.w - kLabelGap);
-    drawVfd(c, v);
+    drawText(c, led.x + led.w + kLabelGap, lay.rowStatus + kTextDy, v.status, R_TEXT,
+             kContentW - led.w - kLabelGap);
+    drawVfd(c, v, lay);
     for (const Control& k : cs) {
         if (k.kind == Kind::Tile) drawTile(c, k, v);
         else if (k.kind != Kind::List && k.kind != Kind::Logo) drawControl(c, k, v);
     }
-    drawText(c, kMargin, kRowCaption + kTextDy,
+    if (v.neverSendSpot) {
+        // Exception 6: the planned NEVER SEND TO THE INPUT KEYBOARD option, the only two-cell tick box.
+        // Mockups only, drawn disabled until the option exists.
+        Control ns;
+        ns.id = C_COUNT;
+        ns.kind = Kind::Toggle;
+        ns.r = lay.neverSend;
+        ns.label = "NEVER SEND TO THE INPUT KEYBOARD";
+        ns.enabled = false;
+        drawControl(c, ns, v);
+    }
+    drawText(c, kMargin, lay.rowCaption + kTextDy,
              "CHORD ON EACH NOTE  (\xE2\x96\xB2 = HOME NOTE, * = YOUR CHOICE, DOTTED = OUTSIDE THE SCALE)", R_TEXT_DIM,
              kContentW);
-    drawText(c, kMargin, kRowListTitle + kTextDy, v.listTitle, R_TEXT, kContentW);
-    drawList(c, v);
-    // Chord knob readout: drawn like a text field.
+    drawText(c, kMargin, lay.rowListTitle + kTextDy, v.listTitle, R_TEXT, kContentW);
+    drawList(c, v, lay);
+    // Exception 10: the chord knob readout is one sunken cell with short text ("KNOB  K5"); the long
+    // description moves to the FOCUS line when LEARN KNOB or CLEAR KNOB has the focus.
     const Rect kb = lay.knob;
-    c.frame(kb, R_LINE);
-    c.fill(inset(kb, 1), R_BG);
-    c.hline(kb.x + 1, kb.y + 1, kb.w - 2, R_FACE_LO);
-    drawText(c, kb.x + 4, kb.y + kTextDy, v.knobText, v.learning ? R_ACCENT : R_TEXT, kb.w - 8);
-    // Last event, help: three lines on a 12 px pitch, the last one kMargin from the bottom edge.
-    const int lw = drawText(c, kMargin, kFootY, "LAST", R_TEXT_DIM);
-    drawText(c, kMargin + lw + kLabelGap, kFootY, v.lastLine, R_TEXT, kContentW - lw - kLabelGap);
-    const char* help = controlHelp(v.focus);
-    drawText(c, kMargin, kFootY + kFootPitch, std::string("FOCUS: ") + help, R_TEXT_DIM, kContentW);
-    drawText(c, kMargin, kFootY + 2 * kFootPitch,
+    drawBevel(c, kb, true, true);
+    const int kl = drawText(c, kb.x + 4, kb.y + kTextDy, "KNOB", R_TEXT_DIM);
+    drawText(c, kb.x + 4 + kl + 7, kb.y + kTextDy, v.knobShort, v.learning ? R_ACCENT : R_TEXT,
+             kb.w - 8 - kl - 7);
+    // Exception 4: last event, focus and help on a 12 px pitch, the last line kMargin from the bottom edge.
+    // Names on column 0, values on column 1.
+    drawText(c, kMargin, lay.foot, "LAST", R_TEXT_DIM);
+    drawText(c, kFootValueX, lay.foot, v.lastLine, R_TEXT, kW - kMargin - kFootValueX);
+    drawText(c, kMargin, lay.foot + kFootPitch, "FOCUS", R_TEXT_DIM);
+    std::string help = controlHelp(v.focus);
+    if (v.focus == C_LEARN || v.focus == C_CLEAR) help = "Knob: " + v.knobText + ".  " + help;
+    drawText(c, kFootValueX, lay.foot + kFootPitch, help, R_TEXT_DIM, kW - kMargin - kFootValueX);
+    drawText(c, kMargin, lay.foot + 2 * kFootPitch, "HELP", R_TEXT_DIM);
+    drawText(c, kFootValueX, lay.foot + 2 * kFootPitch,
              "Tray icon = mode: chord + sparkle SMART, chord FREE, one note OFF.  Tab/arrows move, Enter/Space press.",
-             R_TEXT_DIM, kContentW);
+             R_TEXT_DIM, kW - kMargin - kFootValueX);
     if (v.focus >= 0 && v.focus < C_COUNT && cs[static_cast<size_t>(v.focus)].focusable)
         drawFocus(c, cs[static_cast<size_t>(v.focus)].r);
 }
@@ -781,8 +878,9 @@ inline int hitTest(const std::vector<Control>& cs, int x, int y) {
 }
 // Row index under (x, y) in the list, or -1 (also -1 on the scroll bar).
 inline int listRowAt(const View& v, int x, int y) {
-    if (!kListRect.contains(x, y) || x >= kListRect.x + kListRect.w - 10 || y < kListRow0) return -1;
-    const int i = (y - kListRow0) / kListRowH;
+    const Layout& lay = layout(v.labelsInside);
+    if (!lay.list.contains(x, y) || x >= lay.list.x + lay.list.w - 10 || y < lay.listRow0) return -1;
+    const int i = (y - lay.listRow0) / kListRowH;
     if (i >= kListRows) return -1;
     const int idx = v.listTop + i;
     return idx < static_cast<int>(v.rows.size()) ? idx : -1;
@@ -953,6 +1051,7 @@ inline void fillFromRouter(View& v, ChordRouter& r, int selKey, const KnobLearn&
     v.listTop = listTopFor(v.listTop, -1, n);
     v.lastLine = r.log.empty() ? std::string("Play a key: its chord shows above.") : r.log.back();
     v.knobText = knobText(r, k);
+    v.knobShort = knobShortText(r, k);
     v.learning = k.learning;
 }
 
@@ -1162,7 +1261,7 @@ inline bool writeFile(const std::string& path, const std::vector<uint8_t>& bytes
     return !f.fail();
 }
 inline bool writeViewPng(const std::string& path, const View& v) {
-    Canvas c;
+    Canvas c(kW, layout(v.labelsInside).h);
     render(v, c);
     return writeFile(path, encodePng(c, palette(v.light), 16));
 }
@@ -1189,6 +1288,7 @@ inline void buildDemo(int state, bool light, View& v) {
     v.input = "MPK225";
     v.output = "loopMIDI Port";
     v.status = "Running: IN  ->  chords  ->  OUT.  In your music program, use OUT as the MIDI input.";
+    v.neverSendSpot = true;  // the planned tick box, drawn disabled in every mockup
     int sel = 0;
     switch (state) {
         case 0: sel = 9; break;
@@ -1281,6 +1381,48 @@ inline bool writeMockups(const std::string& dir, std::string& error) {
     const std::vector<uint32_t> pal = contactPalette();
     const std::string path = dir + "/chords-contact-sheet.png";
     if (!writeFile(path, encodePng(contactSheet(), pal.data(), 32))) { error = "could not write " + path; return false; }
+    return true;
+}
+
+// ---- grid overlay and variant D (review images only; never committed as mockups) -------------------
+// Draws the twelve column edges (accent) and every row top and bottom (OK green) as dotted lines over a
+// rendered window, so the alignment can be checked by eye.
+inline void drawGridOverlay(Canvas& c, const Layout& lay) {
+    for (int k = 0; k < 12; ++k)
+        for (int y = 0; y < c.h; y += 2) {
+            c.set(colX(k), y, R_ACCENT);
+            c.set(colX(k) + kColW - 1, y, R_ACCENT);
+        }
+    for (int y0 : lay.rows)
+        for (int x = 0; x < c.w; x += 2) {
+            c.set(x, y0, R_OK);
+            c.set(x, y0 + kCtlH - 1, R_OK);
+        }
+}
+// Writes chords-overlay-F-<theme>.png and chords-overlay-D-<theme>.png (the smart-list state) and
+// chords-<state>-D-<theme>.png for every demo state into dir.
+inline bool writeReviewImages(const std::string& dir, std::string& error) {
+    for (int d = 0; d < 2; ++d)
+        for (int t = 0; t < 2; ++t) {
+            View v;
+            buildDemo(0, t == 1, v);
+            v.labelsInside = d == 1;
+            const Layout& lay = layout(v.labelsInside);
+            Canvas c(kW, lay.h);
+            render(v, c);
+            drawGridOverlay(c, lay);
+            const std::string path =
+                dir + "/chords-overlay-" + (d ? "D" : "F") + (t ? "-light.png" : "-dark.png");
+            if (!writeFile(path, encodePng(c, palette(v.light), 16))) { error = "could not write " + path; return false; }
+        }
+    for (int s = 0; s < kDemoCount; ++s)
+        for (int t = 0; t < 2; ++t) {
+            View v;
+            buildDemo(s, t == 1, v);
+            v.labelsInside = true;
+            const std::string path = dir + "/chords-" + kDemoStates[s] + (t ? "-D-light.png" : "-D-dark.png");
+            if (!writeViewPng(path, v)) { error = "could not write " + path; return false; }
+        }
     return true;
 }
 

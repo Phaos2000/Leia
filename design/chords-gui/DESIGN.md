@@ -7,72 +7,104 @@ live window, the mockups in `mockups/` and the self-test snapshots, so the mocku
 
 ## Canvas and grid
 
-- 720 x 536 canvas pixels, 16 colours (indexed). Shown at 1x, 1.5x or 2x (ZOOM button, saved as `zoom=`
+- 720 x 621 canvas pixels, 16 colours (indexed). Shown at 1x, 1.5x or 2x (ZOOM button, saved as `zoom=`
   in the settings file; 0 = 1x, 1 = 1.5x, 2 = 2x). Zoom is a plain nearest-neighbour stretch
   (StretchDIBits, COLORONCOLOR); zooms that do not fit the screen's work area are skipped.
-- One declared grid (the constants at the top of `include/ChordsGui.h`); `layout()` builds every row from
-  it and `controls()` takes each control's box from `layout()`. Rules (TECH-WIKI
-  `design/USER_DESIGN_PRIORITIES_ERA_GRID_UX_20261101.md`, section 2): one size per kind of control, text
-  exactly centred, every row filled edge to edge with equal gaps, equal margins, no 1 px drift.
-- Text is 6n-1 px wide (always odd) and capitals are 7 rows tall, so every box that centres text is odd
-  in both directions. The canvas width stays a multiple of 4 (DIB rows).
+- Layout F, "six cells on the twelve columns, labels above" (2026-11-22). One declared grid, the
+  constants at the top of `include/ChordsGui.h`; `buildLayout()` places every box on it and `controls()`
+  takes each control's box from `layout()`. Rules (TECH-WIKI
+  `design/EURYTHMY_DESIGN_NECESSITY_20261121.md` and
+  `design/USER_DESIGN_PRIORITIES_ERA_GRID_UX_20261101.md`, section 2): like goes with like, one grid,
+  text exactly centred, every row filled edge to edge with equal gaps, equal margins, no 1 px drift.
+  Every departure is one of the numbered exceptions below and is marked "Exception n:" in the code.
+
+Columns. The twelve note tiles set them: a column is one tile, 55 px wide, every 59 px.
 
 | Number | Value | Meaning |
 |--------|-------|---------|
 | kMargin | 8 | Left, right and bottom margin; content runs from x 8 to x 711 (704 wide) |
-| kGap | 4 | Between controls side by side, between rows, between tiles |
-| kSectionGap | 12 | Before a text label inside a row |
-| kLabelGap | 6 | From a text label to its box |
-| kCtlH | 15 | Every control's height; capitals at y+4 have 4 px above and 4 below |
-| kPitch | 19 | One row of controls to the next |
-| kButtonW | 71 | Every push button (THEME LIGHT sets it) |
-| kToggleW | 91 | Every check-box button (kept at the width PAD CONTROLS set, so no row moved when it went) |
-| kRadioW | 45 | OFF / SMART / FREE (SMART sets it) |
-| Tiles | 55 x 52 | Twelve tiles with 4 px gaps fill the 704 px exactly |
+| colX(k) | 8 + 59k | Left edge of column k, k = 0..11 (8, 67, 126, ... 657) |
+| kColW | 55 | Column width; 12 x 55 + 11 x 4 = 704 |
+| cellX(k) | colX(2k) | A cell is two columns: 8, 126, 244, 362, 480, 598 |
+| cellsW(n) | 114n + 4(n-1) | Width of n cells side by side: 114, 232, 350, ... 704 |
+| kGap | 4 | Between boxes side by side, between rows, between tiles |
+| kCtlH | 15 | Every control's height; capitals at y+4 (kTextDy) have 4 px above and 4 below |
+| rowY(k) | 29 + 19k | Top of grid row k (kPitch 19 = 15 + 4) |
+| kHeadH | 24 | Title bar rows 0-23, a line at y 24 |
+| kLabelGap | 6 | From a lamp to its text, from the icon to the title |
+| kPanelTextDx | 10 | Text in the display and the list starts 10 px into a column |
+| kFootPitch | 12 | The three footer lines |
+| Font | 5 x 9, 6 px advance | Text is 6n-1 px wide (always odd) |
 
-Rows, top to bottom (y of the row's top edge):
+Every box is one or more whole cells (a tile is one column). Every row is six cells: the first box starts
+on the left margin, the last ends on the right margin, gaps are kGap. A name sits on the grid row above
+its box, flush with the box's left edge, in TEXT_DIM.
 
-| y | Row |
-|---|-----|
-| 0-24 | Title bar: icon, title, then THEME, ZOOM, HIDE flush to the right margin |
-| 29 | KEYBOARD IN and SEND TO port pickers |
-| 48 | Status line with its lamp |
-| 67-137 | Display: big dot-matrix chord name, function, mode, key, ports, PLAYING |
-| 142 | OFF / SMART / FREE, KEY, SCALE, KEYS (layout) |
-| 161 | COLOUR, RANGE, VOICING, FAMILY, SNAP TO KEY |
-| 180 | Caption line |
-| 199 | Twelve note tiles |
-| 255 | List title |
-| 274 | Chord list, 704 x 160: 14 rows of 11 px, 10 px scroll bar on the right |
-| 438 | RESET NOTE, RESET ALL, PANIC, SHORTCUT (one push-button width), LEAD TO picker to the right margin |
-| 457 | KNOB box, LEARN, CLEAR, BASS, LATCH, STRUM |
-| 476 | PRESET picker, NAME field, SAVE / OVERWRITE, DELETE / CONFIRM |
-| 495-519 | Last event line, focus help line, legend (12 px pitch); bottom margin 8 |
+Rows, top to bottom (y of the row's top edge; the label rows sit one pitch above):
 
-- Each row is justified: the first box sits on the left margin, the last on the right margin, gaps are
-  kGap between boxes and kSectionGap before a label; pickers, the NAME field and the knob box share the
-  spare width (the last ones take any odd pixel). Shared edges: RANGE ends where SCALE starts, FAMILY
-  and LATCH end together, SNAP TO KEY and STRUM share one column, and SNAP TO KEY, LEAD TO and STRUM all
-  end on the right margin; SAVE sits under ZOOM and DELETE under HIDE. Neighbouring rows' box edges either
-  line up or are at least kGap apart.
-- The tools row is four push buttons of one width, flush from the left margin, then LEAD TO, whose picker
-  takes the rest of the row. PAD CONTROLS used to end this row; it was removed (pads always pass straight
-  through), and the picker grew to fill its place. Tab order is the `Ctl` enum order.
-- Arrow keys prefer a control level with the current one (no sideways gap) over one that is not; ties go
-  to the closer centre, then to tab order. So Left from LEAD TO goes to SHORTCUT; LEAD TO ends its row, so
-  Right from it goes to LATCH just below (the nearest control whose centre is further right).
+| y | Row | Cells |
+|---|-----|-------|
+| 0-24 | Title bar | icon and title over cells 0-1; SHORTCUT, THEME, ZOOM, HIDE one cell each in cells 2-5 |
+| 48 | Ports (labels at 29) | KEYBOARD IN 2, SEND TO 2, NEVER SEND tick box 2 (mockups only, disabled) |
+| 67 | Status line | lamp and text |
+| 86-157 | Display | 72 px (four rows less a gap): chord name, function, SENT; mode, key, keys, ports, PLAYING from cell 4 |
+| 181 | Key row (labels at 162) | KEY 1, SCALE 2, OFF 1, SMART 1, FREE 1 |
+| 219 | Play row (labels at 200) | VOICING 1, KEYS 2, BASS 1, LATCH 1, STRUM 1 |
+| 257 | Mode row (labels at 238) | COLOUR 1, RANGE 1, LEAD TO 1 (SMART half); FAMILY 2, SNAP TO KEY 1 (FREE half) |
+| 276 | Caption line | |
+| 295 | Note tiles | twelve tiles, 55 x 53, one per column |
+| 352 | List title | |
+| 371-518 | Chord list | 704 x 148 (eight rows less a gap): 13 rows of 11 px, 10 px scroll bar |
+| 523 | Actions | RESET NOTE, RESET ALL, PANIC, knob readout, LEARN, CLEAR: one cell each |
+| 561 | Presets (labels at 542) | PRESET 2, NAME 2, SAVE 1, DELETE 1 |
+| 580-612 | Footer | LAST, FOCUS, HELP on a 12 px pitch, names on column 0, values on column 1; bottom margin 8 |
+
+Columns line up down the window: SAVE sits under ZOOM and LEARN, DELETE under HIDE and CLEAR; the mode
+words in the display sit on columns 8, 9 and 10; the list's name, function, use and tag columns start
+10 px into cells 0, 1, 2 and 4, like the display above it.
+
 - Labels inside buttons, radios (lamp + label) and toggles (check box + label) are centred as a group.
-- Exceptions, each marked "Exception:" in the code: the title-bar buttons (odd 15 px in the 24 px bar,
-  4 px above and 5 below); the check mark inside the 9 x 9 box (1 px above, 2 below: the mark has an even height);
-  tile names of 9 letters squeezed to fit 55 px; and 1.5x zoom, where nearest-neighbour rounding moves
-  odd edges by up to 1 px.
-- `tests/test_chords_gui.cpp` checks all of this at 1x and 2x (`checkGrid`) and checks by pixels that every
-  enabled button's text and marks are centred inside its bevel (`testCentred`).
-
+- Arrow keys pick the nearest control in that direction (centre to centre along the arrow, plus twice the
+  sideways gap), skip anything more than 45 degrees off the arrow, and prefer a control level with the
+  current one. Tab order is the `Ctl` enum order, row by row.
 - Buttons are 1 px LINE outline with a 1 px bevel (FACE_HI top-left, FACE_LO bottom-right; swapped when
-  pressed). Disabled controls are a FACE/BG checker dither. Radios show a 5 x 5 lamp, toggles a 9 x 9 check box.
+  pressed). Disabled controls are a FACE/BG checker dither. Radios show a 5 x 5 lamp, toggles a 9 x 9 check
+  box (the check mark has an even height: 1 px above, 2 below).
 - Keyboard focus is a marching 2-on/2-off ACCENT/LINE rectangle 2 px outside the control, always drawn,
-  and the line "FOCUS: ..." at the bottom says what the focused control does.
+  and the FOCUS line at the bottom says what the focused control does.
+
+### Exceptions
+
+1. Title bar: 24 px tall; its 15 px buttons sit at y 4 (4 px above, 5 below), not on a grid row.
+2. The title starts at x 30, after the 16 px icon and a label gap, not on a column.
+3. Status line: the 7 x 7 lamp sits on column 0; its text follows at x 21, not on a column.
+4. Footer lines use a 12 px pitch and list rows 11 px, not the 19 px row pitch.
+5. One- and two-cell boxes are even widths (114, 232) and text is always odd, so centred text cannot be
+   exact: the spare pixel goes to the right of the text.
+6. The NEVER SEND TO THE INPUT KEYBOARD tick box is the only two-cell toggle (it is planned; the mockups
+   draw it disabled).
+7. Pickers are one or two cells wide, not one size per kind: the wider ones hold long values.
+8. The list's current-row mark ">" sits at x 11, in the 10 px before the first text column; tile names of
+   9 letters are squeezed 1 px per letter to fit 55 px.
+9. The list box is eight grid rows, but shows 13 rows of 11 px.
+10. The chord knob readout is one sunken cell, "KNOB" plus short text ("K5", "TURN K5", "LEARNING",
+    "CC 20 CH 2", "NONE"); the long description moves to the FOCUS line when LEARN or CLEAR has the focus.
+11. LEAD TO is a one-cell picker, so its values are 15 characters or fewer (the longest is
+    "III (F#quartal)").
+12. At 2x the window is 1440 x 1242 and does not fit a 1080p screen; that zoom is skipped there. At 1.5x
+    nearest-neighbour rounding moves odd edges by up to 1 px.
+13. Arrow and Tab order follow the new rows: SHORTCUT is now in the title bar, LEAD TO in the mode row.
+
+### Variant D (mockup only)
+
+`View.labelsInside` draws variant D, "labels inside": no label rows, each picker shows its name inside the
+box ("KEY: C"), and the window is 526 px tall. It exists only for comparison images; the app always draws
+F. In D the one-cell pickers cut long values ("In key + spice" in RANGE, "Rootless" in VOICING).
+
+- `tests/test_chords_gui.cpp` checks all of this in both variants at 1x and 2x (`checkGrid`): every box
+  on a column edge and a grid row, kinds at their declared sizes, rows filled with kGap gaps, labels flush
+  above their boxes, the exceptions above, text on the column positions (`testTextGrid`), centred text by
+  pixels (`testCentred`) and every picker value fitting its box (`testPickerFit`).
 
 ## Palettes
 
@@ -150,7 +182,7 @@ taskbar and desktop shortcut use icon 1.
 | PANIC | Stop every sounding note |
 | SHORTCUT | Make a desktop shortcut to this app |
 | LEAD TO | SMART: add chords that lead into this chord of the key to each note's list |
-| Knob box | Which knob is the chord knob: "K5: turn it once to learn", "K5 (CC 16, ch 1)", "CC 20 ch 2" or "None" |
+| Knob readout | Which knob is the chord knob, short: "KNOB K5", "KNOB TURN K5", "KNOB CC 20 CH 2" or "KNOB NONE"; the FOCUS line gives the full text |
 | LEARN | Press, then turn any knob: that knob steps the last note's chord (Esc cancels) |
 | CLEAR | No chord knob: every knob goes to your music program |
 | BASS | Add the root an octave below |
@@ -167,7 +199,7 @@ Enter or Space presses. Mouse wheel scrolls the list or steps a picker (not KEYB
 In the NAME field, keys type the name (letters, digits, spaces and most punctuation; not `< > : " / \ | ? *`),
 Backspace deletes, Space types a space and Enter saves.
 
-The NAME field is the one edit box: an inset box like the knob box, the name's last characters always
+The NAME field is the one edit box: an inset box like the knob readout, the name's last characters always
 visible, an ACCENT caret when focused, and a TEXT_DIM placeholder "type a name" when empty.
 
 ## Chord knob
@@ -194,4 +226,6 @@ note on the window thread, so nothing hangs. The settings file remembers the las
   `chords-live-light.png` (the real window after the self-test's steps) into DIR.
 - `node tools/chords_gui/check_palette.js DIR` checks each file against its theme's 16 colours.
 - `tests/test_chords_gui.cpp` tests the drawing, layout, focus order, list, settings lines and knob learn
-  without Windows.
+  without Windows. `test_chords_gui.exe MOCKUPDIR REVIEWDIR` also writes the mockups and, into REVIEWDIR,
+  every state in variant D plus `chords-overlay-F-*.png` and `chords-overlay-D-*.png`, the window with its
+  12 column lines and its row lines drawn over it.
