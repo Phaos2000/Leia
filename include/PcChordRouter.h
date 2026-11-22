@@ -6,7 +6,10 @@
 // user chose to give to the chord logic) leaves unchanged: pads, channel pressure, CCs,
 // pitch bend, system common and real-time bytes, and whole SysEx messages.
 #include "ChordEngine.h"
+#include "ChordPins.h"
+#include "ChordTrail.h"
 #include "ChordFamilies.h"
+#include "MidiLearn.h"
 #include "SmartChordDisplay.h"
 #include "SmartChordMap.h"
 #include "SmartHarmony.h"
@@ -221,7 +224,7 @@ struct ChordRouter {
     uint32_t emitted = 0;
     ChordPlayMode mode = ChordPlayMode::Fixed;  // main() starts in SMART
     SmartChordMap map;
-    VoicingStyle style = VoicingStyle::Smooth;
+    VoicingStyle style = VoicingStyle::Close;  // CLOSE by default; a settings file keeps its own voicing=
     ChordFamily family = ChordFamily::Major;
     unsigned shape = 0;
     bool snap = false;
@@ -256,6 +259,54 @@ struct ChordRouter {
     int knobLast[4] = {-1, -1, -1, -1};
     int knobTravel[4] = {0, 0, 0, 0};       // knob values moved since the last step
     static constexpr int kKnobStepSize = 8;  // knob values per step (about 16 steps per full turn)
+    // Chord memory (ChordTrail.h, ChordPins.h) and the learned KEEP LAST / UNDO PIN controls.
+    ChordTrail trail;
+    ChordPins pins;
+    MidiActions actions;
+    SwitchPedal selectPedal;  // CHORD SELECT: tells a 0/127 switch pedal from a knob (MidiLearn.h)
+
+    std::string keyName(uint8_t key) const { return noteNameOctave(key, middleC); }
+    std::string pinLabel(uint8_t key) const {
+        const PinnedChord* p = pins.find(key);
+        if (!p) return "";
+        return p->name.empty() ? noteNamesText(p->notes, p->count, middleC) : p->name;
+    }
+    // A click on Trail cell i (0 = newest): unpins the key if it holds exactly that chord, else pins it.
+    bool pinTrail(int i) {
+        if (i < 0 || i >= trail.size) return false;
+        const TrailEntry e = trail.newest(i);
+        if (pins.holds(e.key, e.notes, e.count)) {
+            pins.unpin(e.key);
+            note("UNPIN: " + keyName(e.key) + " follows the chord settings again");
+        } else {
+            pins.set(e.key, e.notes, e.count, e.name);
+            note("PIN: " + keyName(e.key) + " now always plays " + e.name + " (" +
+                 noteNamesText(e.notes, e.count, middleC) + ")");
+        }
+        return true;
+    }
+    // KEEP LAST: pins the newest Trail chord to its key (never unpins).
+    void pinNewest() {
+        if (trail.empty()) { note("KEEP LAST: play a chord first"); return; }
+        const TrailEntry& e = trail.newest(0);
+        if (pins.holds(e.key, e.notes, e.count)) {
+            note("KEEP LAST: " + keyName(e.key) + " already keeps " + e.name);
+            return;
+        }
+        (void)pinTrail(0);
+    }
+    // UNDO PIN: the newest Trail chord's key goes back to what it had before its last pin change.
+    void undoNewest() {
+        if (trail.empty()) { note("UNDO PIN: play a chord first"); return; }
+        const uint8_t key = trail.newest(0).key;
+        if (!pins.undo(key)) { note("UNDO PIN: " + keyName(key) + " has no pin change to undo"); return; }
+        note("UNDO PIN: " + keyName(key) +
+             (pins.pinned(key) ? " plays " + pinLabel(key) + " again" : " is not pinned any more"));
+    }
+    void clearPins() {
+        pins.clearAll();
+        note("CLEAR PINS: no key is pinned");
+    }
 
     void note(const std::string& line) {
         log.push_back(line);
@@ -310,7 +361,19 @@ struct ChordRouter {
         unsigned index = 0, count = 0;
         bool missing = false, fallback = false;
         uint8_t rootlessRoot = 0xFF;     // set when a rootless voicing left the root out
-        if (mode == ChordPlayMode::Fixed) {
+        TrailEntry entry;
+        entry.key = key;
+        const PinnedChord* pinned = pins.find(key);
+        if (pinned) {
+            // A pinned key sends exactly its stored notes: no voicing, no BASS note, no chord settings.
+            v.count = pinned->count;
+            for (uint8_t i = 0; i < v.count; ++i) v.notes[i] = pinned->notes[i];
+            std::snprintf(name, sizeof(name), "%s", pinLabel(key).c_str());
+            entry.mode = TrailMode::Pinned;
+            previous = v;  // the next unpinned chord leads on from what actually sounded
+        } else if (mode == ChordPlayMode::Fixed) {
+            entry.mode = TrailMode::Fixed;
+            entry.type = static_cast<int>(engine.chordType());
             const ChordDefinition& c = kChords[static_cast<unsigned>(engine.chordType())];
             for (uint8_t i = 0; i < c.count; ++i) {
                 const unsigned pitch = static_cast<unsigned>(key) + c.semitone[i];
@@ -334,6 +397,9 @@ struct ChordRouter {
                     index = sel.index;
                     count = sel.count;
                     missing = sel.choiceMissing;
+                    entry.mode = TrailMode::Smart;
+                    entry.degree = SmartChordMap::degreeOf(map.settings(), static_cast<uint8_t>(t % 12u));
+                    entry.type = static_cast<int>(sel.chord.type);
                 }
             } else {
                 const ChordType type = ChordFamilies::shape(family, shape);
@@ -344,6 +410,8 @@ struct ChordRouter {
                 if (ok) rootlessRoot = root;
                 index = shape;
                 count = ChordFamilies::size(family);
+                entry.mode = TrailMode::Free;
+                entry.type = static_cast<int>(type);
             }
             if (ok) {
                 previous = v;
@@ -356,7 +424,7 @@ struct ChordRouter {
                 previous = VoicedChord{};
             }
         }
-        if (bassNote) {
+        if (bassNote && !pinned) {
             if (style == VoicingStyle::Rootless && rootlessRoot < 12 && v.count && v.notes[0] % 12u != rootlessRoot)
                 addRootBass(v.notes, v.count, rootlessRoot);
             else
@@ -365,10 +433,19 @@ struct ChordRouter {
         sentCount = v.count;
         for (uint8_t i = 0; i < v.count; ++i) sentNotes[i] = v.notes[i];
         sentKey = key;
+        if (!fallback) {
+            entry.count = v.count;
+            for (uint8_t i = 0; i < v.count; ++i) entry.notes[i] = v.notes[i];
+            entry.name = name;
+            (void)trail.push(entry);
+        }
         const MidiBatch batch = engine.noteOnVoicing(key, velocity, v.notes, v.count);
         emitBatch(batch, now, send);
         char line[160];
-        if (fallback)
+        if (pinned)
+            std::snprintf(line, sizeof(line), "PINNED key=%u chord=%s voices=%u", static_cast<unsigned>(key), name,
+                          static_cast<unsigned>(v.count));
+        else if (fallback)
             std::snprintf(line, sizeof(line), "%s key=%u chord=single note (no voicing fits) voices=1",
                           kPlayModeNames[static_cast<unsigned>(mode)], static_cast<unsigned>(key));
         else if (count)
@@ -444,7 +521,11 @@ struct ChordRouter {
 
     void chordStep(int delta) {
         if (mode == ChordPlayMode::Smart) {
-            if (lastKey < 0) { note("Touch a key first, then turn the chord knob"); return; }
+            if (lastKey < 0) { note("Touch a key first, then move CHORD SELECT"); return; }
+            if (pins.pinned(static_cast<uint8_t>(lastKey))) {
+                note(keyName(static_cast<uint8_t>(lastKey)) + " is pinned: unpin it to change its chord");
+                return;
+            }
             SmartChordMap::Selection sel;
             (void)map.step(static_cast<uint8_t>(targetKey(static_cast<uint8_t>(lastKey)) % 12u), delta, sel);
             ++chordSteps;
@@ -468,9 +549,14 @@ struct ChordRouter {
         // Absolute knob: one step per kKnobStepSize values of travel, so a small turn (which sends
         // many messages) moves one chord, not several. Turning back starts the count again. At the
         // ends of travel (0 or 127, where the knob sends no further change) one message is one step.
+        // CHORD SELECT from a switch pedal (only 0 and 127): one step per press, nothing on release.
         int delta = 0;
         const int v = value;
-        if (knobLast[k] < 0 || v == knobLast[k]) {
+        int pedalStep = 0;
+        if (k == 0 && selectPedal.feed(value, pedalStep)) {
+            delta = pedalStep;
+            knobTravel[k] = 0;
+        } else if (knobLast[k] < 0 || v == knobLast[k]) {
             delta = v == 0 ? -1 : (v == 127 ? 1 : 0);
             knobTravel[k] = 0;
         } else {
@@ -558,6 +644,15 @@ struct ChordRouter {
             rawHeld[channel][key] = false;  // went out raw: release it the way it went out
             send(raw & 0x00FFFFFFu);
             ++emitted;
+            return;
+        }
+        // Learned KEEP LAST and UNDO PIN: used here, never passed on.
+        if (type == 0xB0 && actions.keep.cc.is(channel, key)) {
+            if (actions.keep.press(velocity)) pinNewest();
+            return;
+        }
+        if (type == 0xB0 && actions.undo.cc.is(channel, key)) {
+            if (actions.undo.press(velocity)) undoNewest();
             return;
         }
         if (type == 0xB0 && channel == controls.knobChannel) {
@@ -718,6 +813,12 @@ inline std::string saveIni(const ChordRouter& r) {
         else o << r.controls.knobs[k];
     }
     o << "\n";
+    if (r.actions.keep.cc.valid()) o << "keepcc=" << r.actions.keep.cc.iniValue() << "\n";
+    if (r.actions.undo.cc.valid()) o << "undocc=" << r.actions.undo.cc.iniValue() << "\n";
+    if (r.pins.countPinned()) {
+        o << "# Pinned keys: key:notes (MIDI note numbers); that key always plays exactly these notes\n";
+        o << r.pins.saveLines();
+    }
     return o.str();
 }
 
@@ -804,6 +905,10 @@ inline bool applySetting(ChordRouter& r, const std::string& key, const std::stri
         r.controls = c;
         return true;
     }
+    if (key == "keepcc") return r.actions.keep.cc.parse(lower(value));
+    if (key == "undocc") return r.actions.undo.cc.parse(lower(value));
+    if (key == "pin") return r.pins.parsePin(value);
+    if (key == "pinname") return r.pins.parseName(value);
     return false;
 }
 
@@ -827,6 +932,7 @@ inline unsigned loadIni(const std::string& text, ChordRouter& r) {
     }
     const unsigned n = ChordFamilies::size(r.family);
     if (n && r.shape >= n) r.shape = n - 1u;
+    r.pins.finishLoad();
     return bad;
 }
 

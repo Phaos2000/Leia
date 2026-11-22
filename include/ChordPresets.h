@@ -78,7 +78,8 @@ inline bool presetNameKey(std::string& name, unsigned ch) {
 inline bool presetSkipsKey(const std::string& key) {
     static const char* const kSkip[] = {"input", "output", "protectinput", "bypass", "theme", "zoom", "preset", "middlec",
                                         "knobname", "knobwait", "knobs", "knobchannel",
-                                        "pads", "padchannel", "padcontrols"};
+                                        "pads", "padchannel", "padcontrols",
+                                        "pin", "pinname", "keepcc", "undocc"};
     for (const char* s : kSkip)
         if (key == s) return true;
     return false;
@@ -105,7 +106,9 @@ inline std::string presetText(const ChordRouter& r) {
         if (end == std::string::npos) end = all.size();
         const std::string line = all.substr(start, end - start);
         start = end + 1;
-        if (line.rfind("# Leia settings", 0) == 0 || presetSkipsKey(lineKey(line))) continue;
+        if (line.rfind("# Leia settings", 0) == 0 || line.rfind("# Pinned keys", 0) == 0 ||
+            presetSkipsKey(lineKey(line)))
+            continue;
         o += line;
         o += '\n';
     }

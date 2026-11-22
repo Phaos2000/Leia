@@ -1,6 +1,7 @@
 // Host tests for the PC chord router used with Renoise: pass-through of everything
 // that is not a chord key, OFF bypass, the optional chord knob, settings file,
-// port-name matching, choosing a chord from the list, and function labels.
+// port-name matching, choosing a chord from the list, function labels, and chord memory (the Trail,
+// pins, KEEP LAST / UNDO PIN learned controls, CHORD SELECT from a switch pedal).
 #include "PcChordRouter.h"
 #include "ChordFunctionLabel.h"
 #include <algorithm>
@@ -601,6 +602,223 @@ int main() {
                         }
                     }
         CHECK(labelled > 1000);
+    }
+
+    // ---- Voicing: CLOSE by default; an old settings file keeps its own voicing ----
+    {
+        ChordRouter r = appRouter();
+        CHECK(r.style == VoicingStyle::Close);
+        CHECK(loadIni("mode=smart\ntonic=C\n", r) == 0 && r.style == VoicingStyle::Close);
+        ChordRouter o = appRouter();
+        CHECK(loadIni("mode=smart\nvoicing=smooth\n", o) == 0 && o.style == VoicingStyle::Smooth);
+        CHECK(saveIni(appRouter()).find("voicing=close\n") != std::string::npos);
+    }
+
+    // ---- Trail: the last 64 chords, newest first; the same chord twice in a row is one entry ----
+    {
+        ChordTrail t;
+        TrailEntry e;
+        e.count = 1;
+        for (int i = 0; i < 70; ++i) {
+            e.key = static_cast<uint8_t>(i);
+            e.notes[0] = static_cast<uint8_t>(i);
+            CHECK(t.push(e));
+        }
+        CHECK(ChordTrail::kCapacity == 64 && t.size == 64);
+        CHECK(t.newest(0).key == 69 && t.newest(1).key == 68 && t.newest(63).key == 6);
+        CHECK(!t.push(e) && t.size == 64);  // same key, same notes
+        e.notes[0] = 1;
+        CHECK(t.push(e) && t.newest(0).notes[0] == 1 && t.newest(1).key == 69);  // same key, other notes
+        TrailEntry none;
+        CHECK(!t.push(none));
+        t.clear();
+        CHECK(t.empty() && t.size == 0);
+
+        ChordRouter r = appRouter();
+        CHECK(loadIni("mode=smart\ntonic=C\nscale=major\n", r) == 0);
+        Sink s;
+        r.consume(pack(0x90, 60, 100), 0, s);
+        r.consume(pack(0x80, 60, 0), 0, s);
+        CHECK(r.trail.size == 1 && r.trail.newest(0).key == 60 && r.trail.newest(0).mode == TrailMode::Smart);
+        CHECK(r.trail.newest(0).count == r.sentCount && !r.trail.newest(0).name.empty());
+        for (uint8_t i = 0; i < r.sentCount; ++i) CHECK(r.trail.newest(0).notes[i] == r.sentNotes[i]);
+        r.consume(pack(0x90, 60, 100), 0, s);
+        r.consume(pack(0x80, 60, 0), 0, s);
+        CHECK(r.trail.size == 1);
+        r.consume(pack(0x90, 62, 100), 0, s);
+        r.consume(pack(0x80, 62, 0), 0, s);
+        CHECK(r.trail.size == 2 && r.trail.newest(0).key == 62 && r.trail.newest(1).key == 60);
+        CHECK(countStatus(s.shortMsgs, 0x90) == countStatus(s.shortMsgs, 0x80));
+    }
+
+    // ---- Pins: a pinned key keeps its exact notes through voicing, key, BASS and CHORD SELECT ----
+    for (const char* modeLine : {"mode=smart\n", "mode=free\n"}) {
+        ChordRouter r = appRouter();
+        CHECK(loadIni(std::string(modeLine) + "tonic=C\nscale=major\nbass=off\n", r) == 0);
+        r.controls.knobs[0] = 16;  // CHORD SELECT on CC 16, channel 1
+        std::vector<uint8_t> got;
+        auto play = [&](uint8_t key) {
+            Sink s;
+            r.consume(pack(0x90, key, 100), 0, s);
+            r.consume(pack(0x80, key, 0), 0, s);
+            got.assign(r.sentNotes, r.sentNotes + r.sentCount);
+            CHECK(countStatus(s.shortMsgs, 0x90) == countStatus(s.shortMsgs, 0x80));
+        };
+        play(60);
+        const std::vector<uint8_t> kept = got;
+        CHECK(!kept.empty() && !r.pins.pinned(60));
+        r.pinNewest();  // KEEP LAST
+        CHECK(r.pins.pinned(60) && r.pins.holds(60, kept.data(), static_cast<uint8_t>(kept.size())));
+        CHECK(r.pins.countPinned() == 1 && !r.pinLabel(60).empty());
+        r.style = VoicingStyle::Wide;
+        play(60);
+        CHECK(got == kept);
+        CHECK(loadIni("tonic=D\nscale=minor\nfamily=minor\nshape=2\n", r) == 0);
+        play(60);
+        CHECK(got == kept);
+        r.bassNote = true;
+        play(60);
+        CHECK(got == kept);
+        Sink k;  // CHORD SELECT moves with C4 the last key: it is pinned, so nothing changes
+        for (int v : {20, 40, 60, 80, 100, 127}) r.consume(pack(0xB0, 16, static_cast<uint8_t>(v)), 0, k);
+        play(60);
+        CHECK(got == kept);
+        r.chordStep(1);
+        play(60);
+        CHECK(got == kept);
+        // The pinned chord is the same as the newest Trail entry, so it is not added again.
+        CHECK(r.trail.newest(0).key == 60 && r.trail.size == 1);
+        r.pins.unpin(60);
+        play(62);
+        r.pins.set(62, kept.data(), static_cast<uint8_t>(kept.size()), "");
+        play(62);
+        CHECK(r.trail.newest(0).mode == TrailMode::Pinned && r.trail.newest(0).key == 62 && got == kept);
+        // Another key still follows the settings.
+        play(64);
+        CHECK(!r.pins.pinned(64) && r.trail.newest(0).key == 64);
+    }
+
+    // ---- Unpin and one level of undo ----
+    {
+        ChordRouter r = appRouter();
+        CHECK(loadIni("mode=smart\ntonic=C\nscale=major\n", r) == 0);
+        Sink s;
+        r.consume(pack(0x90, 60, 100), 0, s);
+        r.consume(pack(0x80, 60, 0), 0, s);
+        const TrailEntry e = r.trail.newest(0);
+        CHECK(!r.pins.canUndo[60]);
+        CHECK(r.pinTrail(0) && r.pins.holds(60, e.notes, e.count) && r.pins.canUndo[60]);
+        r.pinNewest();  // KEEP LAST on an already-kept chord changes nothing
+        CHECK(r.pins.holds(60, e.notes, e.count) && r.pins.canUndo[60]);
+        CHECK(r.pinTrail(0) && !r.pins.pinned(60));  // a click on a pinned cell unpins
+        r.undoNewest();                               // UNDO PIN: pinned again
+        CHECK(r.pins.holds(60, e.notes, e.count) && !r.pins.canUndo[60]);
+        CHECK(!r.pins.undo(60) && r.pins.pinned(60));  // one level only
+        CHECK(!r.pinTrail(1) && !r.pinTrail(-1));      // no such cell
+        r.pins.unpin(60);
+        r.undoNewest();
+        CHECK(r.pins.pinned(60));
+        r.pins.set(61, e.notes, e.count, "x");
+        CHECK(r.pins.countPinned() == 2);
+        r.clearPins();
+        CHECK(r.pins.countPinned() == 0 && !r.pins.canUndo[60] && !r.pins.canUndo[61]);
+        ChordRouter empty = appRouter();
+        empty.pinNewest();
+        empty.undoNewest();
+        CHECK(empty.pins.countPinned() == 0 && !empty.pinTrail(0));
+    }
+
+    // ---- Settings file: pins and the learned controls round trip; bad lines are ignored ----
+    {
+        ChordRouter r = appRouter();
+        const uint8_t a[3] = {57, 60, 64}, b[4] = {48, 55, 64, 71};
+        CHECK(r.pins.set(60, a, 3, "Am"));
+        CHECK(r.pins.set(48, b, 4, ""));
+        r.actions.keep.cc.cc = 64;
+        r.actions.undo.cc.cc = 65;
+        r.actions.undo.cc.channel = 1;
+        const std::string text = saveIni(r);
+        CHECK(text.find("pin=60:57,60,64\n") != std::string::npos && text.find("pinname=60:Am\n") != std::string::npos);
+        CHECK(text.find("pin=48:48,55,64,71\n") != std::string::npos && text.find("pinname=48:") == std::string::npos);
+        CHECK(text.find("keepcc=64,1\n") != std::string::npos && text.find("undocc=65,2\n") != std::string::npos);
+        ChordRouter c = appRouter();
+        CHECK(loadIni(text, c) == 0);
+        CHECK(c.pins.holds(60, a, 3) && c.pins.holds(48, b, 4) && c.pins.countPinned() == 2);
+        CHECK(c.pinLabel(60) == "Am" && !c.pins.canUndo[60]);
+        CHECK(c.actions.keep.cc.is(0, 64) && c.actions.undo.cc.is(1, 65));
+        CHECK(saveIni(c) == text);
+        ChordRouter d = appRouter();
+        CHECK(loadIni("pinname=62:Lonely\npin=200:1\npin=60:\npin=60:1,2,3,4,5,6,7\npin=61:1,x\npin=63:-1\n"
+                      "keepcc=130,1\nkeepcc=5,17\nundocc=lots\n",
+                      d) == 8);
+        CHECK(d.pins.countPinned() == 0 && d.pins.pin[62].name.empty());
+        CHECK(!d.actions.keep.cc.valid() && !d.actions.undo.cc.valid());
+        ChordRouter n = appRouter();  // a name may come before its pin
+        CHECK(loadIni("pinname=60:My Chord\npin=60:60,64,67\nkeepcc=none\n", n) == 0);
+        CHECK(n.pinLabel(60) == "My Chord" && !n.actions.keep.cc.valid());
+        CHECK(saveIni(appRouter()).find("pin=") == std::string::npos);  // nothing pinned, no pin lines
+    }
+
+    // ---- Learned KEEP LAST and UNDO PIN: used, never passed on, except in OFF ----
+    {
+        ChordRouter r = appRouter();
+        CHECK(loadIni("mode=smart\ntonic=C\nscale=major\n", r) == 0);
+        r.actions.keep.cc.cc = 20;
+        r.actions.undo.cc.cc = 21;
+        Sink s;
+        r.consume(pack(0x90, 62, 100), 0, s);
+        r.consume(pack(0x80, 62, 0), 0, s);
+        Sink k;
+        r.consume(pack(0xB0, 20, 127), 0, k);
+        CHECK(k.shortMsgs.empty() && r.pins.pinned(62));
+        r.consume(pack(0xB0, 20, 100), 0, k);  // still down: no second press
+        r.consume(pack(0xB0, 20, 0), 0, k);
+        CHECK(k.shortMsgs.empty() && r.pins.pinned(62) && r.pins.canUndo[62]);
+        r.consume(pack(0xB0, 21, 127), 0, k);
+        r.consume(pack(0xB0, 21, 0), 0, k);
+        CHECK(k.shortMsgs.empty() && !r.pins.pinned(62));
+        CHECK(passesUnchanged(r, pack(0xB1, 20, 127)));  // the same CC on another channel is not it
+        r.setBypass(true, s);
+        CHECK(passesUnchanged(r, pack(0xB0, 20, 127)) && passesUnchanged(r, pack(0xB0, 21, 127)));
+        CHECK(!r.pins.pinned(62));
+    }
+
+    // ---- CHORD SELECT from a switch pedal: one step per press; a knob value switches to travel ----
+    {
+        ChordRouter r = appRouter();
+        CHECK(loadIni("mode=smart\ntonic=C\nscale=major\n", r) == 0);
+        r.controls.knobs[0] = 64;
+        Sink s;
+        r.consume(pack(0x90, 62, 100), 0, s);
+        r.consume(pack(0x80, 62, 0), 0, s);
+        ChordRouter one = r;  // the same, stepped once by hand
+        one.chordStep(1);
+        ChordRouter two = one;
+        two.chordStep(1);
+        auto chordOf = [](ChordRouter& x) {
+            Sink t;
+            x.consume(pack(0x90, 62, 100), 0, t);
+            x.consume(pack(0x80, 62, 0), 0, t);
+            return std::vector<uint8_t>(x.sentNotes, x.sentNotes + x.sentCount);
+        };
+        Sink k;
+        r.consume(pack(0xB0, 64, 127), 0, k);
+        r.consume(pack(0xB0, 64, 0), 0, k);
+        CHECK(k.shortMsgs.empty() && r.selectPedal.onlyEnds);
+        CHECK(chordOf(r) == chordOf(one));
+        r.consume(pack(0xB0, 64, 127), 0, k);
+        r.consume(pack(0xB0, 64, 0), 0, k);
+        CHECK(chordOf(r) == chordOf(two));
+        r.consume(pack(0xB0, 64, 50), 0, k);  // a value between the ends: it is a knob after all
+        CHECK(!r.selectPedal.onlyEnds);
+        SwitchPedal ped;
+        int step = 9;
+        CHECK(ped.feed(0, step) && step == 0 && ped.feed(127, step) && step == 1 && ped.feed(127, step) && step == 0);
+        CHECK(ped.feed(0, step) && step == 0 && !ped.feed(64, step) && !ped.feed(127, step));
+        ped.reset();
+        CHECK(ped.feed(127, step) && step == 1);
+        MomentaryCc m;
+        CHECK(m.press(127) && !m.press(100) && !m.press(64) && !m.press(63) && m.press(64));
     }
 
     if (failures) { printf("pc chord router: %d failures\n", failures); return 1; }

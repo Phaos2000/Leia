@@ -184,7 +184,11 @@ inline bool applyRow(ChordRouter& r, uint8_t pc, const Row& row) {
         return true;
     }
     if (!chooseCandidate(r, pc, static_cast<size_t>(row.value))) return false;
-    r.note(std::string(kTonicNames[pc]) + " now plays " + row.name);
+    // A pinned key keeps its pin: the list choice reaches only the keys of this note that are not pinned.
+    std::string kept;
+    for (unsigned key = 0; key < 128; ++key)
+        if (r.pins.pinned(static_cast<uint8_t>(key)) && r.targetKey(static_cast<uint8_t>(key)) % 12u == pc) kept += (kept.empty() ? "" : ", ") + r.keyName(static_cast<uint8_t>(key));
+    r.note(std::string(kTonicNames[pc]) + " now plays " + row.name + (kept.empty() ? "" : " (pinned, unchanged: " + kept + ")"));
     return true;
 }
 
@@ -204,16 +208,20 @@ inline std::string trayTip(const ChordRouter& r, bool inputOk, bool outputOk) {
     return t.size() > 120 ? t.substr(0, 120) : t;
 }
 
-// ---- chord knob learn ----------------------------------------------------------
-// The router holds the chord knob itself: controls.knobs[0] = CC number (-1 = none) and
-// controls.knobChannel. The window adds a learn step and a name for it.
-//   learning: LEARN was pressed, so the next knob move (any CC, any channel) becomes the chord knob.
-//   awaitK5:  the default. The user wants K5, whose CC is not known, so the first move of a knob that is
-//             not K1-K4, the mod wheel, sustain or another standard controller is taken as K5.
+// ---- MIDI learn: CHORD SELECT, KEEP LAST, UNDO PIN ------------------------------
+// The router holds what is learned: CHORD SELECT is controls.knobs[0] (CC number, -1 = none) and
+// controls.knobChannel; KEEP LAST and UNDO PIN are actions.keep / actions.undo (MidiLearn.h). The
+// window adds the learn step, the choice of which of the three LEARN and CLEAR act on, and a name.
+//   learning: LEARN was pressed, so the next control that moves (any CC 0-119, any channel) is taken
+//             for the chosen target.
+//   awaitK5:  the default for CHORD SELECT. The user wants K5, whose CC is not known, so the first move
+//             of a knob that is not K1-K4, the mod wheel, sustain or another standard controller is
+//             taken as K5.
 struct KnobLearn {
     bool learning = false;
     bool awaitK5 = true;
     std::string name;  // "K5" once learned through awaitK5; empty otherwise
+    LearnTarget target = LearnTarget::ChordSelect;  // what LEARN and CLEAR act on (not saved)
 };
 
 // K1-K4: the CCs of the chord knob's K1-K4 choices (kChordKnobCc), CC 7, 8, 14 and 15 on channel 1.
@@ -235,19 +243,49 @@ inline bool k5Candidate(uint8_t channel, uint8_t cc) {
     return cc < 120;
 }
 
-// Offer a CC message (channel 0-15) to the learn step. Returns true when it was taken as the chord knob.
+inline bool isActionCc(const ChordRouter& r, uint8_t channel, uint8_t cc) {
+    return r.actions.keep.cc.is(channel, cc) || r.actions.undo.cc.is(channel, cc);
+}
+// CHORD SELECT starts again from nothing: a new control may be a knob or a switch pedal.
+inline void resetSelectTravel(ChordRouter& r) {
+    r.selectPedal.reset();
+    r.knobLast[0] = -1;
+    r.knobTravel[0] = 0;
+}
+
+// Offer a CC message (channel 0-15) to the learn step. Returns true when it was taken. One control
+// does one job: learning it for one target removes it from the other two.
 inline bool knobLearnCc(ChordRouter& r, KnobLearn& k, uint8_t channel, uint8_t cc) {
     if (!knobWanted(r, k) || channel > 15 || cc > 127) return false;
     if (k.learning) {
-        if (cc >= 120) return false;
+        if (!learnableCc(cc)) return false;
+        if (k.target != LearnTarget::ChordSelect) {
+            LearnedCc& mine = r.actions.of(k.target);
+            LearnedCc& other =
+                r.actions.of(k.target == LearnTarget::KeepLast ? LearnTarget::UndoPin : LearnTarget::KeepLast);
+            mine.cc = cc;
+            mine.channel = channel;
+            if (other.is(channel, cc)) other.clear();
+            if (r.controls.knobs[0] == cc && r.controls.knobChannel == channel) {
+                for (int& n : r.controls.knobs) n = -1;
+                k.name.clear();
+                k.awaitK5 = false;
+            }
+            r.actions.keep.down = r.actions.undo.down = false;
+            k.learning = false;
+            return true;
+        }
         k.name.clear();
     } else {
-        if (!k5Candidate(channel, cc)) return false;
+        if (!k5Candidate(channel, cc) || isActionCc(r, channel, cc)) return false;
         k.name = "K5";
     }
+    if (r.actions.keep.cc.is(channel, cc)) r.actions.keep.cc.clear();
+    if (r.actions.undo.cc.is(channel, cc)) r.actions.undo.cc.clear();
     for (int& n : r.controls.knobs) n = -1;
     r.controls.knobs[0] = cc;
     r.controls.knobChannel = channel;
+    resetSelectTravel(r);
     k.learning = false;
     k.awaitK5 = false;
     return true;
@@ -258,14 +296,21 @@ inline void knobStartLearn(KnobLearn& k) { k.learning = true; }
 inline void knobClear(ChordRouter& r, KnobLearn& k) {
     for (int& n : r.controls.knobs) n = -1;
     r.controls.knobChannel = 0;
+    resetSelectTravel(r);
     k.learning = false;
     k.awaitK5 = false;
     k.name.clear();
 }
+// CLEAR for the chosen target.
+inline void learnClear(ChordRouter& r, KnobLearn& k) {
+    if (k.target == LearnTarget::ChordSelect) return knobClear(r, k);
+    r.actions.of(k.target).clear();
+    k.learning = false;
+}
 
-// Plain text for the knob box: "K5 (CC 16, ch 1)", "CC 16 ch 1", "K5: turn it once to learn", "None".
+// Plain text for CHORD SELECT: "K5 (CC 16, ch 1)", "CC 16 ch 1", "K5: turn it once to learn", "None".
 inline std::string knobText(const ChordRouter& r, const KnobLearn& k) {
-    if (k.learning) return "Learning: turn a knob";
+    if (k.learning && k.target == LearnTarget::ChordSelect) return "Learning: move a control";
     const int cc = r.controls.knobs[0];
     if (cc < 0) return k.awaitK5 ? "K5: turn it once to learn" : "None";
     const unsigned ch = r.controls.knobChannel + 1u;
@@ -277,10 +322,10 @@ inline std::string knobText(const ChordRouter& r, const KnobLearn& k) {
     return name + " (CC " + std::to_string(cc) + ", ch " + std::to_string(ch) + ")";
 }
 
-// Short form for the one-cell KNOB readout (at most 12 characters after "KNOB "): "K5", "CC 16 CH 1",
-// "TURN K5", "LEARNING", "NONE". The long form (knobText) is on the FOCUS line for LEARN and CLEAR.
+// Short form of CHORD SELECT for the one-cell MIDI readout (at most 12 characters after "MIDI"):
+// "K5", "CC 16 CH 1", "TURN K5", "LEARNING", "NONE".
 inline std::string knobShortText(const ChordRouter& r, const KnobLearn& k) {
-    if (k.learning) return "LEARNING";
+    if (k.learning && k.target == LearnTarget::ChordSelect) return "LEARNING";
     const int cc = r.controls.knobs[0];
     if (cc < 0) return k.awaitK5 ? "TURN K5" : "NONE";
     std::string name = k.name;
@@ -291,6 +336,20 @@ inline std::string knobShortText(const ChordRouter& r, const KnobLearn& k) {
     for (char& ch : name)
         if (ch >= 'a' && ch <= 'z') ch = static_cast<char>(ch - 'a' + 'A');
     return name;
+}
+
+// The same two texts for the chosen target: "CHORD SELECT: K5 (CC 16, ch 1)" for the FOCUS line, the
+// short form ("CC 64 CH 1", "LEARNING", "NONE") for the readout.
+inline std::string learnText(const ChordRouter& r, const KnobLearn& k) {
+    const std::string t = learnTargetName(k.target);
+    if (k.target == LearnTarget::ChordSelect) return t + ": " + knobText(r, k);
+    return t + ": " + (k.learning ? std::string("Learning: move a control") : r.actions.of(k.target).text());
+}
+inline std::string learnShortText(const ChordRouter& r, const KnobLearn& k) {
+    if (k.target == LearnTarget::ChordSelect) return knobShortText(r, k);
+    if (k.learning) return "LEARNING";
+    const LearnedCc& c = r.actions.of(k.target);
+    return c.valid() ? "CC " + std::to_string(c.cc) + " CH " + std::to_string(c.channel + 1u) : std::string("NONE");
 }
 
 inline constexpr const char* kLayoutNames[] = {"Every key plays its own note", "White keys play the scale"};

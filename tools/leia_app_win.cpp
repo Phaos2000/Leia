@@ -8,7 +8,7 @@
 // Safety: with NEVER SEND TO THE INPUT KEYBOARD ticked (the default) the app refuses any output named
 // like the chosen input, so it never sends anything back to the keyboard it reads.
 //
-// The window is one hand-drawn pixel canvas (include/ChordsGui.h): 720 x 526 pixels in 16 colours,
+// The window is one hand-drawn pixel canvas (include/ChordsGui.h): 720 x 583 pixels in 16 colours,
 // a dark and a light theme, shown at 1x, 1.5x or 2x. Every control works from the keyboard too.
 //
 // Build (MSVC, from the repository root):
@@ -786,16 +786,24 @@ void deletePressed() {
     saveIfChanged();
 }
 
-// One short MIDI message from the keyboard. A knob move the learn step wants becomes the chord knob
-// (that one move still passes through); everything else goes to the router as before.
+// One short MIDI message from the keyboard. A control move the learn step wants becomes CHORD SELECT,
+// KEEP LAST or UNDO PIN (a CHORD SELECT move still passes through once, as before; a KEEP LAST or UNDO
+// PIN move does not, so a pedal learned for them never reaches the music program); everything else goes
+// to the router as before.
 void onShortIn(uint32_t m) {
     ChordRouter& r = g.router;
     const uint8_t status = static_cast<uint8_t>(m & 0xFFu);
+    const LearnTarget target = g.knob.learning ? g.knob.target : LearnTarget::ChordSelect;
     if ((status & 0xF0u) == 0xB0u &&
         knobLearnCc(r, g.knob, static_cast<uint8_t>(status & 0x0Fu), static_cast<uint8_t>((m >> 8) & 0x7Fu))) {
-        sendShortRaw(m);
-        r.note("Chord knob learned: " + knobText(r, g.knob) +
-               ". It steps the last-played note's chord and no longer reaches your music program");
+        if (target == LearnTarget::ChordSelect) {
+            sendShortRaw(m);
+            r.note("CHORD SELECT learned: " + knobText(r, g.knob) +
+                   ". It steps the last-played note's chord and no longer reaches your music program");
+        } else {
+            r.note(std::string(learnTargetName(target)) + " learned: " + r.actions.of(target).text() +
+                   ". It no longer reaches your music program");
+        }
         r.dirty = true;
         return;
     }
@@ -1037,9 +1045,12 @@ void act(int id) {
     const std::vector<Control> cs = controls(g.view);
     if (id < 0 || id >= C_COUNT || !cs[static_cast<size_t>(id)].enabled) return;
     if (id != C_DELETE) g.view.deleteArmed = false;  // CONFIRM must be the very next press
+    if (id != C_CLEAR_PINS) g.view.clearPinsArmed = false;
     const Control& c = cs[static_cast<size_t>(id)];
     if (id >= C_TILE0 && id < C_TILE0 + 12) {
         g.selKey = id - C_TILE0;
+    } else if (id >= C_TRAIL0 && id < C_TRAIL0 + kTrailCells) {
+        r.pinTrail(id - C_TRAIL0);
     } else switch (id) {
         case C_LOGO: case C_THEME: setTheme(!g.light); break;
         case C_ZOOM: cycleZoom(); break;
@@ -1077,11 +1088,35 @@ void act(int id) {
             else r.note("Could not make the desktop shortcut");
             break;
         }
+        case C_KEEP: r.pinNewest(); break;
+        case C_UNDO: r.undoNewest(); break;
+        case C_CLEAR_PINS:
+            if (!g.view.clearPinsArmed) {
+                g.view.clearPinsArmed = true;
+                r.note("Press CONFIRM to unpin every key (any other button keeps them)");
+            } else {
+                g.view.clearPinsArmed = false;
+                r.clearPins();
+            }
+            break;
+        case C_LT_SELECT: case C_LT_KEEP: case C_LT_UNDO:
+            if (g.knob.learning) r.note("Learn cancelled");
+            g.knob.learning = false;
+            g.knob.target = static_cast<LearnTarget>(id - C_LT_SELECT);
+            break;
         case C_LEARN:
             if (g.knob.learning) { g.knob.learning = false; r.note("Learn cancelled"); }
-            else { knobStartLearn(g.knob); r.note("Learn: turn the knob you want as the chord knob (Esc cancels)"); }
+            else {
+                knobStartLearn(g.knob);
+                r.note(std::string("Learn: move the knob, slider or pedal for ") + learnTargetName(g.knob.target) +
+                       " (Esc or LEARN again cancels)");
+            }
             break;
-        case C_CLEAR: knobClear(r, g.knob); r.note("No chord knob: all knobs go to your music program"); break;
+        case C_CLEAR:
+            learnClear(r, g.knob);
+            r.note(std::string(learnTargetName(g.knob.target)) +
+                   ": no control. It goes to your music program again");
+            break;
         case C_BASS: r.bassNote = !r.bassNote; break;
         case C_LATCH:
             r.latch = !r.latch;
@@ -1763,11 +1798,11 @@ int selftest() {
     onShortIn(pack(0x80, 64, 0));
     if (r.bypass || sent.size() != 1 || sent[0] != pack(0x80, 64, 0)) return fail(8, "key held across OFF not released raw");
     // 9. Chord knob: waits for K5, learns any knob, clears.
-    if (v.knobText != "K5: turn it once to learn") return fail(9, "knob box should wait for K5");
+    if (v.knobText != "CHORD SELECT: K5: turn it once to learn") return fail(9, "knob box should wait for K5");
     sent.clear();
     onShortIn(pack(0xB0, 16, 70));
     refreshAll();
-    if (r.controls.knobs[0] != 16 || r.controls.knobChannel != 0 || v.knobText != "K5 (CC 16, ch 1)")
+    if (r.controls.knobs[0] != 16 || r.controls.knobChannel != 0 || v.knobText != "CHORD SELECT: K5 (CC 16, ch 1)")
         return fail(9, "first unknown knob should be learned as K5");
     if (sent.size() != 1 || sent[0] != pack(0xB0, 16, 70)) return fail(9, "the learning move should pass through once");
     sent.clear();
@@ -1798,19 +1833,19 @@ int selftest() {
     onShortIn(pack(0xB0, 7, 50));
     if (sent.size() != 1 || sent[0] != pack(0xB0, 7, 50)) return fail(9, "K1 should still pass through");
     act(C_LEARN);
-    if (!g.knob.learning || v.knobText != "Learning: turn a knob") return fail(9, "LEARN should wait for a knob");
+    if (!g.knob.learning || v.knobText != "CHORD SELECT: Learning: move a control") return fail(9, "LEARN should wait for a knob");
     sent.clear();
     onShortIn(pack(0xB1, 20, 5));
     refreshAll();
-    if (v.knobText != "CC 20 ch 2" || sent.size() != 1) return fail(9, "LEARN should take CC 20 on channel 2");
+    if (v.knobText != "CHORD SELECT: CC 20 ch 2" || sent.size() != 1) return fail(9, "LEARN should take CC 20 on channel 2");
     act(C_CLEAR);
     sent.clear();
     onShortIn(pack(0xB1, 20, 6));
-    if (v.knobText != "None" || sent.size() != 1 || sent[0] != pack(0xB1, 20, 6)) return fail(9, "CLEAR should free the knob");
+    if (v.knobText != "CHORD SELECT: None" || sent.size() != 1 || sent[0] != pack(0xB1, 20, 6)) return fail(9, "CLEAR should free the knob");
     act(C_LEARN);
     onShortIn(pack(0xB1, 20, 7));
     refreshAll();
-    if (v.knobText != "CC 20 ch 2") return fail(9, "relearn");
+    if (v.knobText != "CHORD SELECT: CC 20 ch 2") return fail(9, "relearn");
     // 10. Settings file round trip, with the window lines.
     {
         const std::string file = saveIni(r) + guiIni(true, 2, g.knob);
@@ -2181,12 +2216,123 @@ int selftest() {
         std::filesystem::remove_all(top, ec);
         g.iniPath.clear();
     }
+    // 32. Chord memory and MIDI learn (fake ports). KEEP LAST is learned from a pedal on CC 64 and never
+    //     reaches the output; a press pins the last chord; the pinned key keeps its notes across a key
+    //     change, a voicing change and CHORD SELECT; UNDO PIN, the Trail cells and CLEAR PINS work; the
+    //     settings file keeps the pins and the learned control.
+    {
+        fk = FakeMidi{};
+        fk.inNames = {r.inputPort};
+        fk.outNames = {r.outputPort};
+        g.capture = nullptr;
+        rescan();
+        if (!g.in || !outRunning()) return fail(32, "fake ports did not open");
+        setMode(1);
+        r.pins.clearAll();
+        r.trail.clear();
+        refreshAll();
+        if (controls(v)[C_KEEP].enabled || controls(v)[C_UNDO].enabled || controls(v)[C_TRAIL0].enabled)
+            return fail(32, "KEEP LAST, UNDO PIN and the Trail should be off with nothing played");
+        act(C_LT_KEEP);
+        act(C_LEARN);
+        refreshAll();
+        if (!g.knob.learning || v.knobText != "KEEP LAST: Learning: move a control") return fail(32, "LEARN for KEEP LAST");
+        act(C_LEARN);
+        refreshAll();
+        if (g.knob.learning || v.knobText != "KEEP LAST: None") return fail(32, "a second LEARN should cancel");
+        act(C_LEARN);
+        fk.sent.clear();
+        onShortIn(pack(0xB0, 64, 127));
+        refreshAll();
+        if (g.knob.learning || v.knobText != "KEEP LAST: CC 64 ch 1" || v.knobShort != "CC 64 CH 1" || !fk.sent.empty())
+            return fail(32, "KEEP LAST should take CC 64 and not pass it on");
+        onShortIn(pack(0xB0, 64, 0));
+        onShortIn(pack(0x90, 60, 100));
+        onShortIn(pack(0x80, 60, 0));
+        refreshAll();
+        if (r.trail.size != 1 || !v.trailSet[0] || v.trailSet[1] || r.pins.pinned(60)) return fail(32, "Trail after one chord");
+        uint8_t kept[6]{};
+        const uint8_t keptCount = r.sentCount;
+        for (int i = 0; i < 6; ++i) kept[i] = r.sentNotes[i];
+        fk.sent.clear();
+        onShortIn(pack(0xB0, 64, 127));
+        onShortIn(pack(0xB0, 64, 0));
+        refreshAll();
+        if (!fk.sent.empty()) return fail(32, "the KEEP LAST pedal reached the output");
+        if (!r.pins.holds(60, kept, keptCount) || !v.trailOn[0] || !v.anyPinned || !v.tilePinned[r.targetKey(60) % 12])
+            return fail(32, "KEEP LAST did not pin the last chord to C4");
+        auto playsKept = [&]() {
+            onShortIn(pack(0x90, 60, 100));
+            onShortIn(pack(0x80, 60, 0));
+            if (r.sentCount != keptCount) return false;
+            for (int i = 0; i < keptCount; ++i)
+                if (r.sentNotes[i] != kept[i]) return false;
+            return true;
+        };
+        const unsigned oldTonic = r.map.settings().tonic;
+        const VoicingStyle oldStyle = r.style;
+        setTonic((oldTonic + 5) % 12);
+        r.style = VoicingStyle::Wide;
+        if (!playsKept()) return fail(32, "a pinned key changed with the key or voicing");
+        onShortIn(pack(0xB1, 20, 100));  // CHORD SELECT (CC 20 ch 2 from step 9)
+        if (!playsKept()) return fail(32, "CHORD SELECT changed a pinned key");
+        setTonic(oldTonic);
+        r.style = oldStyle;
+        // The settings file keeps the pin and KEEP LAST; a preset does not.
+        {
+            const std::string file = saveIni(r) + guiIni(false, 0, g.knob);
+            ChordRouter copy;
+            applyAppDefaults(copy);
+            KnobLearn k;
+            GuiPrefs gp;
+            if (loadIni(splitGuiIni(file, gp, k), copy) != 0) return fail(32, "settings with pins have bad lines");
+            if (!copy.pins.holds(60, kept, keptCount) || !copy.actions.keep.cc.is(0, 64))
+                return fail(32, "settings round trip lost the pin or KEEP LAST");
+        }
+        act(C_UNDO);
+        refreshAll();
+        if (r.pins.pinned(60) || v.trailOn[0] || v.anyPinned) return fail(32, "UNDO PIN should unpin C4 again");
+        act(C_TRAIL0);
+        refreshAll();
+        if (!r.pins.holds(60, kept, keptCount) || !v.trailOn[0]) return fail(32, "a Trail click should pin");
+        act(C_TRAIL0);
+        refreshAll();
+        if (r.pins.pinned(60) || v.trailOn[0]) return fail(32, "a click on a pinned Trail cell should unpin");
+        act(C_KEEP);
+        act(C_CLEAR_PINS);
+        refreshAll();
+        if (!v.clearPinsArmed || controls(v)[C_CLEAR_PINS].label != "CONFIRM" || !r.pins.pinned(60))
+            return fail(32, "CLEAR PINS should ask for CONFIRM first");
+        act(C_BASS);
+        act(C_BASS);
+        refreshAll();
+        if (v.clearPinsArmed || !r.pins.pinned(60)) return fail(32, "another button should keep the pins");
+        act(C_CLEAR_PINS);
+        act(C_CLEAR_PINS);
+        refreshAll();
+        if (r.pins.pinned(60) || v.anyPinned) return fail(32, "CONFIRM did not unpin");
+        act(C_CLEAR);
+        act(C_LT_SELECT);
+        refreshAll();
+        if (r.actions.keep.cc.valid() || v.knobText != "CHORD SELECT: CC 20 ch 2") return fail(32, "CLEAR for KEEP LAST");
+        fk.sent.clear();
+        onShortIn(pack(0xB0, 64, 127));
+        if (fk.sent.size() != 1 || fk.sent[0] != pack(0xB0, 64, 127)) return fail(32, "a cleared pedal should pass through");
+        closeOutput();
+        closeInput();
+        g.capture = &sent;
+        g.inState = g.outState = PortState::Missing;
+        refreshAll();
+        KillTimer(g.hwnd, TIMER_RESCAN);
+        KillTimer(g.hwnd, TIMER_RESCAN_SOON);
+    }
     DestroyWindow(g.hwnd);
     g.hwnd = nullptr;
     g.capture = nullptr;
     std::printf("PASS: Leia app self-test (pass-through, SMART, SysEx, window, list choice, OFF, "
-                "chord knob learn/clear, settings, keyboard, theme, tray text, icons, many chords, presets, "
-                "never send to the input, first input, old settings file)\n");
+                "CHORD SELECT learn/clear, settings, keyboard, theme, tray text, icons, many chords, presets, "
+                "never send to the input, first input, old settings file, "
+                "chord memory: Trail, pins, KEEP LAST, UNDO PIN, CLEAR PINS)\n");
     return 0;
 }
 

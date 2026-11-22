@@ -7,7 +7,7 @@ live window, the mockups in `mockups/` and the self-test snapshots, so the mocku
 
 ## Canvas and grid
 
-- 720 x 526 canvas pixels, 16 colours (indexed). Shown at 1x, 1.5x or 2x (ZOOM button, saved as `zoom=`
+- 720 x 583 canvas pixels, 16 colours (indexed). Shown at 1x, 1.5x or 2x (ZOOM button, saved as `zoom=`
   in the settings file; 0 = 1x, 1 = 1.5x, 2 = 2x). Zoom is a plain nearest-neighbour stretch
   (StretchDIBits, COLORONCOLOR); zooms that do not fit the screen's work area are skipped.
 - Layout D, "six cells on the twelve columns, names inside" (chosen 2026-11-22). One declared grid, the
@@ -57,9 +57,14 @@ Rows, top to bottom (y of the row's top edge):
 | 219 | Note tiles | twelve tiles, 55 x 53, one per column |
 | 276 | List title | |
 | 295-442 | Chord list | 704 x 148 (eight rows less a gap): 13 rows of 11 px, 10 px scroll bar |
-| 447 | Actions | RESET NOTE, RESET ALL, PANIC, knob readout, LEARN, CLEAR: one cell each |
-| 466 | Presets | PRESET 2, NAME 2, SAVE 1, DELETE 1 |
-| 485-517 | Footer | LAST, FOCUS, HELP on a 12 px pitch, names on column 0, values on column 1; bottom margin 8 |
+| 447 | Actions | RESET NOTE, RESET ALL, PANIC, KEEP LAST, UNDO PIN, CLEAR PINS: one cell each |
+| 466 | Trail caption | what the Trail is on cells 0-2; the pinned keys on cells 3-5 |
+| 485 | Trail | six cells, the last six chords, newest on the left |
+| 504 | MIDI | CHORD SELECT, KEEP LAST, UNDO PIN radios, MIDI readout, LEARN, CLEAR: one cell each |
+| 523 | Presets | PRESET 2, NAME 2, SAVE 1, DELETE 1 |
+| 542-574 | Footer | LAST, FOCUS, HELP on a 12 px pitch, names on column 0, values on column 1; bottom margin 8 |
+
+The window is 583 px tall.
 
 Columns line up down the window: SAVE sits under ZOOM and LEARN, DELETE under HIDE and CLEAR; the mode
 words in the display sit on columns 8, 9 and 10; the list's name, function, use and tag columns start
@@ -90,10 +95,11 @@ words in the display sit on columns 8, 9 and 10; the list's name, function, use 
 8. The list's current-row mark ">" sits at x 11, in the 10 px before the first text column; tile names of
    9 letters are squeezed 1 px per letter to fit 55 px.
 9. The list box is eight grid rows, but shows 13 rows of 11 px.
-10. The chord knob readout is one sunken cell, "KNOB" plus short text ("K5", "TURN K5", "LEARNING",
-    "CC 20 CH 2", "NONE"); the long description moves to the FOCUS line when LEARN or CLEAR has the focus.
+10. The MIDI readout is one sunken cell, "MIDI" plus short text for the control the three radios choose
+    ("K5", "TURN K5", "LEARNING", "CC 20 CH 2", "NONE"); the long description moves to the FOCUS line
+    when LEARN, CLEAR or one of the radios has the focus.
 11. LEAD TO is a one-cell picker; its box shows only the numeral (exception 14).
-12. At 2x the window is 1440 x 1052, more than a 1080p screen less its taskbar; that zoom is skipped there.
+12. At 2x the window is 1440 x 1166, more than a 1080p screen less its taskbar; that zoom is skipped there.
     At 1.5x nearest-neighbour rounding moves odd edges by up to 1 px.
 13. Arrow and Tab order follow the rows: SHORTCUT is in the title bar, LEAD TO in the mode row. In FREE,
     Left from FAMILY goes to BASS in the play row just above (the SMART half of the mode row is off).
@@ -103,14 +109,19 @@ words in the display sit on columns 8, 9 and 10; the list's name, function, use 
     - VOICING is named "VOICE" in its box ("VOICE: Rootless"); the control and its help keep "VOICING".
     - RANGE "In key + spice" shows "Spice" ("In key" and "Anything" fit as they are).
     - LEAD TO shows the numeral only ("LEAD TO: III" for "III (F#quartal)"); the chord stays in the menu.
+15. A note tile whose key is pinned gets a 3 x 3 ACCENT square 3 px right of its lamp, off the grid: it is
+    a mark on the tile, not a control.
+16. The Trail caption is one text row split in two halves on column 6: the Trail's description on cells
+    0-2 in TEXT_DIM, the pinned keys ("PINNED: E4 Em7, A4 Am7") on cells 3-5, cut to fit.
 
 ### Variant F (mockup only)
 
 `View.labelsInside = false` draws variant F, "labels above": each named row gets a label row above it, the
 names sit flush with the left edge of their boxes in TEXT_DIM, the boxes show the full values, and the
-window is 621 px tall (five label rows more). It exists only for comparison images; the app always draws
+window is 678 px tall (five label rows more). It exists only for comparison images; the app always draws
 D. Its rows: ports 48 (labels at 29), status 67, display 86, key 181, play 219, mode 257, caption 276,
-tiles 295, list title 352, list 371, actions 523, presets 561, footer 580.
+tiles 295, list title 352, list 371, actions 523, Trail caption 542, Trail 561, MIDI 580, presets 618,
+footer 637.
 
 - `tests/test_chords_gui.cpp` checks all of this in both layouts at 1x and 2x (`checkGrid`): every box
   on a column edge and a grid row, kinds at their declared sizes, rows filled with kGap gaps, labels flush
@@ -198,9 +209,14 @@ shortcut (`Leia.lnk`) use icon 1, the light SMART icon. The tray icon follows th
 | PANIC | Stop every sounding note |
 | SHORTCUT | Make a desktop shortcut to this app |
 | LEAD TO | SMART: add chords that lead into this chord of the key to each note's list |
-| Knob readout | Which knob is the chord knob, short: "KNOB K5", "KNOB TURN K5", "KNOB CC 20 CH 2" or "KNOB NONE"; the FOCUS line gives the full text |
-| LEARN | Press, then turn any knob: that knob steps the last note's chord (Esc cancels) |
-| CLEAR | No chord knob: every knob goes to your music program |
+| KEEP LAST | Pin the last chord you played to its key: that key then always plays exactly those notes |
+| UNDO PIN | The last chord's key goes back to what it had before its last pin or unpin (one step) |
+| CLEAR PINS / CONFIRM | Unpin every key: the first press turns it into CONFIRM, the second unpins; any other button cancels |
+| Trail cells | The last six chords played, newest on the left. Click (or Enter/Space) pins that chord to its key and plays nothing; on a cell whose chord is pinned it unpins. Pinned cells are drawn lit |
+| CHORD SELECT, KEEP LAST, UNDO PIN radios | Which job the MIDI readout, LEARN and CLEAR are about |
+| MIDI readout | The control learned for the chosen job, short: "MIDI K5", "MIDI CC 64 CH 1" or "MIDI NONE"; the FOCUS line gives the full text |
+| LEARN | Press, then move any knob, slider, wheel or pedal: it does the chosen job (Esc or LEARN again cancels) |
+| CLEAR | The chosen job has no control: that control goes to your music program again |
 | BASS | Add the root an octave below |
 | LATCH | Chords keep sounding after you let go, until the next one |
 | STRUM | Play chord notes one after another, low to high |
@@ -218,18 +234,38 @@ Backspace deletes, Space types a space and Enter saves.
 The NAME field is the one edit box: an inset box like the knob readout, the name's last characters always
 visible, an ACCENT caret when focused, and a TEXT_DIM placeholder "type a name" when empty.
 
-## Chord knob
+## Chord memory: Trail and pins
 
-The chord knob is never guessed. On a fresh start it waits for K5: the first knob CC that is not one of
-the stock K1-K4 CCs (7, 8, 14, 15 on channel 1) or a standard controller (bank, mod wheel, breath, volume, pan, expression, sustain and the other pedals, data entry, RPN/NRPN, channel mode) is taken as K5. LEARN takes the next knob
-of any kind. The learned channel and CC are saved in the settings file. That one learning move still
-passes through to your music program; after it, the chord knob no longer reaches it.
+The Trail is the last 64 chords played, kept in memory only (`include/ChordTrail.h`); the window shows
+the newest six. The same chord twice in a row is one entry. A pin (`include/ChordPins.h`) ties exact
+notes to one key: in SMART and in FREE that key then plays those notes and nothing changes them, not the
+key, scale, voicing, BASS, family, shape or CHORD SELECT. Every key has one level of undo. Pins are saved
+in the settings file as `pin=<key>:<notes>` lines (MIDI note numbers) with an optional
+`pinname=<key>:<name>`; a line that does not read correctly is skipped. Presets do not keep pins.
+
+There is no "hold a key to pin" gesture: holding a chord is normal playing and would pin by accident,
+and KEEP LAST already pins with one press.
+
+## CHORD SELECT, KEEP LAST, UNDO PIN
+
+Each job can be given any one MIDI control (a knob, slider, wheel or pedal), and one control does one
+job. CHORD SELECT (`include/MidiLearn.h`) is never guessed. On a fresh start it waits for K5: the first
+knob CC that is not one of the stock K1-K4 CCs (7, 8, 14, 15 on channel 1) or a standard controller
+(bank, mod wheel, breath, volume, pan, expression, sustain and the other pedals, data entry, RPN/NRPN,
+channel mode) is taken as K5. LEARN takes the next control that moves, of any kind. That one learning
+move still passes through to your music program; after it, CHORD SELECT no longer reaches it. A control
+that only ever sends 0 and 127 is a switch pedal: each press steps the chord once. Any value in between
+shows it is a knob, and from then on it steps by travel.
+
+KEEP LAST and UNDO PIN work like buttons: a value above 63 is a press. Their learning move and every
+later move are kept from your music program, except in OFF, where everything passes through.
+The learned controls are saved in the settings file (`keepcc=<cc>,<channel>`, `undocc=`), not in presets.
 
 ## Presets
 
 A preset is the chord setup in the settings file's own lines, saved as `presets\<name>.ini` next to the
 settings file (`include/ChordPresets.h`): key, scale, colour, range, voicing, LEAD TO, mode, family and
-shape, snap, keys layout, bass, latch, strum, every note's chosen chord. Not the chord knob or the pads, which belong to the keyboard. Left out on purpose: the MIDI ports and OFF (a preset never changes where notes come
+shape, snap, keys layout, bass, latch, strum, every note's chosen chord. Not CHORD SELECT, KEEP LAST, UNDO PIN or the pads, which belong to the keyboard, and not the pins. Left out on purpose: the MIDI ports and OFF (a preset never changes where notes come
 from or go to, and never switches the chords on or off) and the window lines (theme, zoom). Names are
 made file-safe (forbidden characters dropped, spaces and trailing dots trimmed, at most 32 characters,
 Windows device names such as CON or NUL refused). Loading first releases every sounding and latched
