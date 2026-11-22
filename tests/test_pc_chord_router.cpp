@@ -186,6 +186,36 @@ int main() {
         CHECK(v.shortMsgs.empty());
     }
 
+    // ---- settings file: each bad value is one rejected line and changes nothing (audit P12) ----
+    {
+        const std::string longName(65, 'x');
+        const char* bad[] = {
+            "scale=99", "scale=-1", "scale=", "tonic=H", "tonic=13", "tonic=c#x", "mode=loud", "mode=",
+            "padchannel=40", "padchannel=0", "padchannel=-1", "padchannel=5x", "knobchannel=17",
+            "knobs=-5,1,2,3", "knobs=1,2,3", "knobs=128,1,2,3", "knobs=1,2,3,4,5", "knobs=off,off,off,x",
+            "pads=1,2,3", "pads=1,2,3,4,5,6,7,200", "pads=1,2,3,4,5,6,7,-8", "pads=,,,,,,,",
+            "input=", "output=", "shape=64", "shape=abc", "shape=4294967297", "shape=0000064",
+            "target=0", "target=8", "target=-1", "choice12=maj,0", "choice0=maj,12", "choice0=nonsense,0",
+            "choice0=maj", "choicex=maj,0", "colour=purple", "voicing=x", "family=x", "layout=x", "range=x",
+            "latch=maybe", "bypass=2", "strum=", "chordnames=3", "chord=zz", "nokey=1", "garbage line",
+        };
+        std::vector<std::string> lines(std::begin(bad), std::end(bad));
+        lines.push_back("input=" + longName);
+        lines.push_back("output=" + longName);
+        for (const std::string& line : lines) {
+            ChordRouter r = appRouter();
+            const std::string before = saveIni(r);
+            const unsigned rejected = loadIni(line + "\n", r);
+            if (rejected != 1 || saveIni(r) != before) {
+                printf("bad settings line accepted or changed something: %s\n", line.c_str());
+                CHECK(false);
+            }
+        }
+        ChordRouter r = appRouter();                         // a bad line does not stop the good ones
+        CHECK(loadIni("scale=99\ntonic=D\npadchannel=40\npadchannel=3\n", r) == 2);
+        CHECK(r.map.settings().tonic == 2 && r.controls.padChannel == 2);
+    }
+
     // ---- unplug also releases notes passed through on other channels (audit P10) ----
     {
         ChordRouter r = appRouter();
