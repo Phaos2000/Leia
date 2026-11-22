@@ -41,8 +41,6 @@ jobs:
           /tmp/test_update_mode_smart
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -Iinclude -DMPK225_CANDIDATE_CHORD_ON_BOOT=1 -DMPK225_CANDIDATE_SMART_ON_BOOT=1 -DMPK225_CANDIDATE_PANEL_BUTTONS=1 tests/test_update_mode.cpp -o /tmp/test_update_mode_panel
           /tmp/test_update_mode_panel
-          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic -Iinclude tools/mpk225_live_chords_win.cpp -o /tmp/mpk225_host_bridge
-          /tmp/mpk225_host_bridge --selftest
       - name: Compile MPK225 composite USB peripheral for Cortex-M3 without apt
         shell: bash
         run: |
@@ -173,32 +171,27 @@ jobs:
     steps:
       - name: Checkout same chord engine source
         uses: actions/checkout@v4
-      - name: Build native WinMM audition program and run offline selftest
+      - name: Build the Leia app and run its offline self-test
         shell: cmd
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
-          cl /nologo /std:c++17 /EHsc /O2 /W4 /MT /Iinclude tools\mpk225_live_chords_win.cpp /link winmm.lib user32.lib /OUT:MPK225-Live-Chords.exe
-          MPK225-Live-Chords.exe --selftest
-          MPK225-Live-Chords.exe --suggest G --tonic C --scale major --filter strict
-          MPK225-Live-Chords.exe --suggest all --tonic C --scale major --filter strict
-          rc /nologo /fo mpk225-chords.res tools\chords_gui\mpk225-chords.rc
+          rc /nologo /fo leia.res tools\chords_gui\leia.rc
           if errorlevel 1 exit /b 1
-          cl /nologo /std:c++17 /EHsc /O2 /W4 /WX /MT /Iinclude tools\mpk225_chords_app_win.cpp /Fe:MPK225-Chords.exe /link /SUBSYSTEM:WINDOWS mpk225-chords.res
+          cl /nologo /std:c++17 /EHsc /O2 /W4 /WX /MT /Iinclude tools\leia_app_win.cpp /Fe:Leia.exe /link /SUBSYSTEM:WINDOWS leia.res
           if errorlevel 1 exit /b 1
-          MPK225-Chords.exe --selftest --snapshot chords-snapshots > app-selftest.txt
+          Leia.exe --selftest --snapshot chords-snapshots > app-selftest.txt
           if errorlevel 1 (type app-selftest.txt & exit /b 1)
           type app-selftest.txt
-      - name: Check the Chords window snapshots use only their theme's 16 colours
+      - name: Check the Leia window snapshots use only their theme's 16 colours
         shell: cmd
         run: |
           node tools\chords_gui\check_palette.js chords-snapshots
           if errorlevel 1 exit /b 1
           node tools\chords_gui\check_palette.js design\chords-gui\mockups
-      - name: Publish host-side executable for stock-firmware testing
+      - name: Publish the Leia app (not firmware)
         uses: actions/upload-artifact@v4
         with:
-          name: MPK225-Live-Chords-Win64-NOT-FIRMWARE
+          name: Leia-Win64-NOT-FIRMWARE
           path: |
-            MPK225-Live-Chords.exe
-            MPK225-Chords.exe
+            Leia.exe
           retention-days: 7

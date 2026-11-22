@@ -1,5 +1,5 @@
-// MPK225 Chords window, drawn pixel by pixel on a 720x542 canvas of 16 palette colours (no Windows code).
-// The Windows app (tools/mpk225_chords_app_win.cpp) fills a View from the router, renders it here and
+// Leia window, drawn pixel by pixel on a 720x542 canvas of 16 palette colours (no Windows code).
+// The Windows app (tools/leia_app_win.cpp) fills a View from the router, renders it here and
 // blits the canvas scaled 1x / 1.5x / 2x. tests/test_chords_gui.cpp renders the same View on the host and
 // writes the PNG mockups. Design notes: design/chords-gui/DESIGN.md.
 #pragma once
@@ -298,7 +298,7 @@ inline void drawIcon(Canvas& c, int x, int y, int mode, int size, int scale = 1,
 // so SHORTCUT is now in the title bar and LEAD TO in the mode row.
 enum Ctl : int {
     C_LOGO, C_SHORTCUT, C_THEME, C_ZOOM, C_HIDE,                 // title bar
-    C_INPUT, C_OUTPUT,                                           // ports
+    C_INPUT, C_OUTPUT, C_NEVER_SEND,                             // ports
     C_KEY, C_SCALE, C_OFF, C_SMART, C_FREE,                      // key row
     C_VOICING, C_LAYOUT, C_BASS, C_LATCH, C_STRUM,               // play row
     C_COLOUR, C_RANGE, C_TARGET, C_FAMILY, C_SNAP,               // mode row: SMART half, FREE half
@@ -341,11 +341,10 @@ struct View {
     int listTop = 0, listCursor = -1;
     std::string lastLine, knobText, knobShort;  // knobShort: the KNOB readout; knobText: the FOCUS line
     bool learning = false;
-    // Mockups only: neverSendSpot draws the planned NEVER SEND TO THE INPUT KEYBOARD tick box as a
-    // disabled placeholder (the app leaves it false until that option exists). labelsInside is the app's
+    // protectInput: the NEVER SEND TO THE INPUT KEYBOARD tick box. labelsInside is the app's
     // layout D of design/chords-gui/DESIGN.md, names inside the pickers ("KEY: C"), 526 px tall; false
     // draws variant F (names above the boxes, 621 px tall), kept for comparison images only.
-    bool neverSendSpot = false, labelsInside = true;
+    bool protectInput = true, labelsInside = true;
     // Presets: the one last loaded or saved, the name typed in the NAME field, whether that name is
     // usable and already saved (SAVE then reads OVERWRITE), and whether DELETE waits for its second press.
     std::string preset, presetName;
@@ -361,7 +360,7 @@ inline constexpr int kListRow0 = kListY + kListPadTop;  // 298
 static_assert(kListPadTop + kListRows * kListRowH + 2 == kListH, "13 list rows of 11 px, 3 px above, 2 below");
 inline constexpr int kTitleBtnY = (kHeadH - kCtlH) / 2;  // 4. Exception 1: a 15 px button in a 24 px bar has 4 px above, 5 below
 inline constexpr int kTitleX = kMargin + 16 + kLabelGap;  // 30. Exception 2: the title starts after the 16 px icon, not on a column
-inline constexpr const char* kTitle = "MPK225 CHORDS";
+inline constexpr const char* kTitle = "LEIA";
 
 // ---- layout: six cells on the twelve columns ----------------------------------------------------------
 // buildLayout walks the rows top to bottom, one 19 px pitch each; a label row (variant F only) comes
@@ -375,7 +374,7 @@ struct LayoutLabel {
 struct Layout {
     bool inside = false;
     Rect r[C_COUNT];
-    Rect knob, neverSend, vfd, list;
+    Rect knob, vfd, list;
     int rowPorts = 0, rowStatus = 0, rowKey = 0, rowPlay = 0, rowMode = 0, rowCaption = 0, rowTiles = 0;
     int rowListTitle = 0, rowActions = 0, rowPresets = 0, foot = 0, h = 0, listRow0 = 0;
     std::vector<int> rows;             // the top of every row used (label rows too), for the test and the overlay
@@ -412,7 +411,8 @@ inline Layout buildLayout(bool inside) {
     row(g.rowPorts);
     g.r[C_INPUT] = cellRect(0, 2, g.rowPorts);
     g.r[C_OUTPUT] = cellRect(2, 2, g.rowPorts);
-    g.neverSend = cellRect(4, 2, g.rowPorts);
+    // Exception 6: NEVER SEND TO THE INPUT KEYBOARD is the only two-cell tick box (its label needs both).
+    g.r[C_NEVER_SEND] = cellRect(4, 2, g.rowPorts);
     row(g.rowStatus);
     int y = 0;
     row(y);
@@ -502,6 +502,7 @@ inline std::vector<Control> controls(const View& v) {
     put(C_HIDE, Kind::Button, "HIDE");
     put(C_INPUT, Kind::Picker, "KEYBOARD IN").value = v.input;
     put(C_OUTPUT, Kind::Picker, "SEND TO").value = v.output;
+    put(C_NEVER_SEND, Kind::Toggle, "NEVER SEND TO THE INPUT KEYBOARD").on = v.protectInput;
     put(C_OFF, Kind::Radio, "OFF").on = v.mode == 0;
     put(C_SMART, Kind::Radio, "SMART").on = v.mode == 1;
     put(C_FREE, Kind::Radio, "FREE").on = v.mode == 2;
@@ -554,6 +555,7 @@ inline const char* controlHelp(int id) {
         case C_HIDE: return "Hide to the tray; the chords keep running";
         case C_INPUT: return "The keyboard to read (MIDI input)";
         case C_OUTPUT: return "Where chords go: the loopMIDI port your music program reads";
+        case C_NEVER_SEND: return "Refuse any output named like the keyboard in, so chords never go back into it";
         case C_OFF: return "OFF: every key and control passes through unchanged";
         case C_SMART: return "SMART: each note plays a chord that fits the key and scale";
         case C_FREE: return "FREE: every key plays the same chord shape on its own note";
@@ -850,17 +852,6 @@ inline void render(const View& v, Canvas& c) {
         if (k.kind == Kind::Tile) drawTile(c, k, v);
         else if (k.kind != Kind::List && k.kind != Kind::Logo) drawControl(c, k, v);
     }
-    if (v.neverSendSpot) {
-        // Exception 6: the planned NEVER SEND TO THE INPUT KEYBOARD option, the only two-cell tick box.
-        // Mockups only, drawn disabled until the option exists.
-        Control ns;
-        ns.id = C_COUNT;
-        ns.kind = Kind::Toggle;
-        ns.r = lay.neverSend;
-        ns.label = "NEVER SEND TO THE INPUT KEYBOARD";
-        ns.enabled = false;
-        drawControl(c, ns, v);
-    }
     drawText(c, kMargin, lay.rowCaption + kTextDy,
              "CHORD ON EACH NOTE  (\xE2\x96\xB2 = HOME NOTE, * = YOUR CHOICE, DOTTED = OUTSIDE THE SCALE)", R_TEXT_DIM,
              kContentW);
@@ -1029,6 +1020,7 @@ inline int currentChoice(int ctl, const ChordRouter& r) {
 
 // ---- router -> view --------------------------------------------------------------------------------
 inline void fillFromRouter(View& v, ChordRouter& r, int selKey, const KnobLearn& k) {
+    v.protectInput = r.protectInput;
     const SmartChordSettings& s = r.map.settings();
     v.mode = modeIndex(r);
     v.tonicPc = s.tonic;
@@ -1304,10 +1296,9 @@ inline void buildDemo(int state, bool light, View& v) {
     NullSend ns;
     v = View{};
     v.light = light;
-    v.input = "MPK225";
+    v.input = "USB MIDI Keyboard";
     v.output = "loopMIDI Port";
     v.status = "Running: IN  ->  chords  ->  OUT.  In your music program, use OUT as the MIDI input.";
-    v.neverSendSpot = true;  // the planned tick box, drawn disabled in every mockup
     int sel = 0;
     switch (state) {
         case 0: sel = 9; break;
@@ -1319,10 +1310,10 @@ inline void buildDemo(int state, bool light, View& v) {
             sel = r.targetKey(69) % 12;
             break;
         case 5:
-            v.input = "MPK225 (not connected)";
+            v.input = "USB MIDI Keyboard (not connected)";
             v.inOk = false;
             v.statusOk = false;
-            v.status = "MPK225 not found: plug the keyboard in";
+            v.status = "USB MIDI Keyboard not found: plug the keyboard in";
             break;
         case 6: knobStartLearn(k); v.focus = C_LEARN; break;
         default: break;
@@ -1354,7 +1345,7 @@ inline Canvas contactSheet() {
     const int pad = 16, label = 16, cellH = kH + label + pad, iconH = 256 + label + pad;
     const int W = pad * 3 + kW * 2, H = pad + 28 + kDemoCount * cellH + 2 * iconH;
     Canvas sheet(W, H, R_BG);
-    drawText(sheet, pad, pad, "MPK225 CHORDS  -  GUI STATES  (LEFT DARK, RIGHT LIGHT)", R_TEXT, -1, 2);
+    drawText(sheet, pad, pad, "LEIA  -  GUI STATES  (LEFT DARK, RIGHT LIGHT)", R_TEXT, -1, 2);
     int y = pad + 28;
     for (int s = 0; s < kDemoCount; ++s) {
         for (int t = 0; t < 2; ++t) {

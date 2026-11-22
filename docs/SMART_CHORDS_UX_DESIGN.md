@@ -1,7 +1,7 @@
 # Smart Chords — UX design (v1, 2026-11-20)
 
-Status: design agreed for implementation. Target first: the Windows live bridge
-(`tools/mpk225_live_chords_win.cpp`) driven by the **stock** MPK225 over USB MIDI,
+Status: design agreed for implementation. Target first: the Windows app Leia
+(`tools/leia_app_win.cpp`) driven by the **stock** keyboard over USB MIDI,
 because nothing is flashable yet. All musical logic lives in no-heap headers under
 `include/` so the same code can later run in firmware and drive the 16x2 LCD.
 
@@ -48,7 +48,7 @@ Classic one-finger chords: every key plays the **same chord shape** transposed t
 - Optional **Scale snap** (off by default): keys outside the scale snap to the nearest
   scale note before the shape is applied.
 
-## Controls (stock MPK225, bridge reads CCs/notes; learnable)
+## Controls (stock keyboard, Leia reads CCs/notes; learnable)
 
 | Control | SMART | FREE |
 |---|---|---|
@@ -64,12 +64,12 @@ Classic one-finger chords: every key plays the **same chord shape** transposed t
 | Pad 7 **STRUM** | toggle up-strum (≈15 ms between voices, velocity-scaled) | |
 | Pad 8 **PANIC** | all notes off | |
 
-Removed later (Q46): pads are no longer controls in the bridge or the Chords app; they always pass
+Removed later (Q46): pads are no longer controls in Leia; they always pass
 straight through. The pad rows above are kept as design history.
 
-Knobs are treated as **relative**: the bridge watches direction of change, so a knob at
+Knobs are treated as **relative**: Leia watches direction of change, so a knob at
 its end stop still works by turning back, and jumps never skip options. Pads/CC numbers are
-learned once (`--learn`) and saved, because they depend on the Akai preset.
+learned once (`--learn`) and saved, because they depend on the keyboard preset.
 
 **Layout option** (`--layout degrees`): white keys play the 7 scale degrees in order
 (C key = I, D = II ... B = VII) whatever the tonic, black keys play spice. For players who
@@ -77,7 +77,7 @@ want "always in key" fingering. Default is `chromatic` (the key you press is the
 
 ## Display
 
-Bridge console keeps a single redrawn status line plus a one-line event log:
+The old console tool kept a single redrawn status line plus a one-line event log:
 
 ```
 SMART  C Major  7ths  Smooth        E: Em9 (3/14)   [BASS] [LATCH]
@@ -95,8 +95,8 @@ C MAJ SMART  7th
 - Per-key choices are stored **relative to the tonic** (degree + candidate id), so changing
   key transposes them; changing scale keeps a choice if it still fits, otherwise falls back
   to that key's default and the status line says so.
-- The bridge saves state (mode, tonic, scale, colour, voicing, range, per-key choices,
-  learned controls) to `mpk225-chords.ini` beside the executable and reloads it.
+- Leia saves state (mode, tonic, scale, colour, voicing, range, per-key choices,
+  learned controls) to `leia.ini` beside the executable and reloads it.
 - Velocity of the pressed key applies to all voices; note-offs use the existing note
   ownership (shared notes never cut early).
 
@@ -106,7 +106,7 @@ C MAJ SMART  7th
   spice table, per-key selection, colour/range) and `include/ChordFamilies.h` (FREE-mode
   grouping/order of the 49 shapes). Extend `VoicingPlanner` for a forced bass note (slash
   chords) and the four voicing styles.
-- `EmbeddedSmartChordController` should call the same map so firmware and bridge agree.
+- `EmbeddedSmartChordController` should call the same map so firmware and Leia agree.
 - Tests: every candidate on a scale key fits the scale (in-key range); every key in every
   tonic × scale has ≥1 candidate; defaults equal the diatonic chord; spice lists are
   non-empty for off-scale keys; transposition of stored choices; voicing styles produce
@@ -126,7 +126,7 @@ What was built differs from the plan above in these places:
   a dim7 or dominant 7 on that key is offered so the key still plays a chord.
 - **"In key" range on an off-scale key** uses the list of the nearest scale key (a tie goes
   to the lower one), instead of playing nothing.
-- **Default range** is "In key + spice" (was Strict in the old bridge). The firmware's old
+- **Default range** is "In key + spice" (was Strict in the old tool). The firmware's old
   Strict/Borrowed/Any filter is mapped onto the three ranges.
 - **Single-note fallback** happens only when no voicing fits the MIDI range (for example
   key 127), never because a key is off-scale.
@@ -137,9 +137,9 @@ What was built differs from the plan above in these places:
 - **RESET**: hold fires at 1 second (timed, not on release). In FREE, tap resets the shape
   to the first one; hold resets the family to Major and the shape to the first one.
 - **FIXED** mode ignores the degrees layout and the voicing style.
-- **The ini** is written when the bridge stops (and by `--learn`), not on every change.
+- **The ini** is written when Leia stops (and by `--learn`), not on every change.
 - **Not confirmed on hardware**: pad notes 36-43 on channel 10 and the knob CC numbers.
-  A read-only `--monitor` run on the plugged-in MPK225 received no messages because
+  A read-only `--monitor` run on the plugged-in keyboard received no messages because
   nothing was played during it.
 - Example: `--candidates E --tonic C --scale major` at 7ths lists 21 chords with Em7 as the
   default (2/21). C# at 9ths defaults to A7/C#.

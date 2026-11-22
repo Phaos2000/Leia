@@ -1,5 +1,5 @@
-// What the MPK225 Chords window shows, worked out from the chord router (no Windows code).
-// Used by tools/mpk225_chords_app_win.cpp and checked by tests/test_chords_gui.cpp.
+// What the Leia window shows, worked out from the chord router (no Windows code).
+// Used by tools/leia_app_win.cpp and checked by tests/test_chords_gui.cpp.
 #pragma once
 
 #include <cstdint>
@@ -12,7 +12,7 @@
 
 namespace chordsgui {
 
-using namespace mpk225;
+using namespace mpk225;  // the shared chord engine keeps its old namespace (see DESIGN.md)
 
 // One of the twelve note tiles. Strings are UTF-8.
 struct Tile {
@@ -197,7 +197,7 @@ inline const char* modeText(const ChordRouter& r) {
 }
 
 inline std::string trayTip(const ChordRouter& r, bool inputOk, bool outputOk) {
-    std::string t = std::string("MPK225 Chords: ") + modeText(r) + ", " + kTonicNames[r.map.settings().tonic] + " " +
+    std::string t = std::string("Leia: ") + modeText(r) + ", " + kTonicNames[r.map.settings().tonic] + " " +
                     kScaleLongNames[static_cast<unsigned>(r.map.settings().scale)];
     if (!inputOk) t += " (keyboard not connected)";
     else if (!outputOk) t += " (output port missing)";
@@ -216,7 +216,7 @@ struct KnobLearn {
     std::string name;  // "K5" once learned through awaitK5; empty otherwise
 };
 
-// K1-K4 as this keyboard sends them (measured on the hardware): CC 7, 8, 14, 15 on channel 1.
+// K1-K4: the CCs of the chord knob's K1-K4 choices (kChordKnobCc), CC 7, 8, 14 and 15 on channel 1.
 inline constexpr int kStockKnobCc[4] = {7, 8, 14, 15};
 
 inline bool knobWanted(const ChordRouter& r, const KnobLearn& k) {

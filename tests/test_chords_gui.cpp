@@ -1,4 +1,4 @@
-// Host tests for the MPK225 Chords window (include/ChordsGui.h): font, palettes, layout, keyboard focus,
+// Host tests for the Leia window (include/ChordsGui.h): font, palettes, layout, keyboard focus,
 // chord knob learn, window settings in the .ini, presets (include/ChordPresets.h), PNG output and the
 // demo states.
 // With a folder argument it also writes the mockups there:
@@ -123,7 +123,7 @@ static void testLayout() {
         fv.labelsInside = false;
         CHECK(hitTest(controls(fv), 10, layout(false).rowKey - kPitch + 5) == -1);  // nor is a label row (variant F)
     }
-    CHECK(hitTest(cs, 500, kRowPorts + 5) == -1);       // nor the planned NEVER SEND tick box
+    CHECK(hitTest(cs, 500, kRowPorts + 5) == C_NEVER_SEND);  // the NEVER SEND tick box is a control
     CHECK(hitTest(cs, cellX(3) + 20, kRowActions + 5) == -1);  // nor the knob readout
     // FREE disables colour and range, enables family and snap.
     v.mode = 2;
@@ -148,7 +148,7 @@ static void checkGrid(bool inside, int t) {
     const Layout& lay = layout(inside);
     View v;
     v.labelsInside = inside;
-    v.neverSendSpot = true;
+    v.protectInput = true;
     const std::vector<Control> cs = controls(v);
     // Every box starts on a column's left edge and ends on a column's right edge (scaled, the same
     // scaled edges), and every box below the title bar starts on a row.
@@ -156,7 +156,6 @@ static void checkGrid(bool inside, int t) {
     for (const Control& c : cs)
         if (c.kind != Kind::Logo) boxes.push_back(c.r);
     boxes.push_back(lay.knob);
-    boxes.push_back(lay.neverSend);
     boxes.push_back(lay.vfd);
     for (const Rect& r : boxes) {
         if (!onColumnLeft(r.x) || !onColumnRight(r.x + r.w)) printf("off grid x: %d..%d\n", r.x, r.x + r.w);
@@ -166,12 +165,18 @@ static void checkGrid(bool inside, int t) {
         if (r.y > kHeadH) CHECK(onRow(r.y));
     }
     // One size for each kind: 15 px tall controls; buttons, tick boxes and radio buttons one cell;
-    // pickers one or two cells (exception 7); the name field two cells; tiles one column.
+    // pickers one or two cells (exception 7); the name field two cells; tiles one column. The NEVER SEND
+    // tick box is two cells (exception 6).
     for (const Control& c : cs) {
         CHECK(c.r.x == lay.r[c.id].x && c.r.y == lay.r[c.id].y && c.r.w == lay.r[c.id].w && c.r.h == lay.r[c.id].h);
         switch (c.kind) {
             case Kind::Button:
             case Kind::Toggle:
+                if (c.id == C_NEVER_SEND) {
+                    CHECK(c.r.w == cellsW(2) && c.r.h == kCtlH && c.r.x == cellX(4));
+                    break;
+                }
+                [[fallthrough]];
             case Kind::Radio: CHECK(c.r.w == cellsW(1) && c.r.h == kCtlH && (c.r.x - kMargin) % (2 * kColPitch) == 0); break;
             case Kind::Picker: CHECK((c.r.w == cellsW(1) || c.r.w == cellsW(2)) && c.r.h == kCtlH); break;
             case Kind::Edit: CHECK(c.r.w == cellsW(2) && c.r.h == kCtlH); break;
@@ -180,7 +185,7 @@ static void checkGrid(bool inside, int t) {
         }
     }
     // Exception 6: the planned never-send tick box is the only two-cell toggle.
-    CHECK(lay.neverSend.w == cellsW(2) && lay.neverSend.x == cellX(4) && lay.neverSend.y == lay.rowPorts);
+    CHECK(lay.r[C_NEVER_SEND].w == cellsW(2) && lay.r[C_NEVER_SEND].x == cellX(4) && lay.r[C_NEVER_SEND].y == lay.rowPorts);
     // Exception 1: the title-bar buttons are one cell each in cells 2-5, 4 px from the top of the 24 px bar.
     for (int c : {C_SHORTCUT, C_THEME, C_ZOOM, C_HIDE}) CHECK(lay.r[c].y == 4 && lay.r[c].y + kCtlH + 5 == kHeadH);
     CHECK(lay.r[C_SHORTCUT].x == cellX(2) && lay.r[C_HIDE].x == cellX(5));
@@ -268,7 +273,6 @@ static void testTextGrid() {
                 bool inGroup = false;  // radio buttons and tick boxes centre the lamp or box and the word together
                 for (const Control& k : cs)
                     if ((k.kind == Kind::Radio || k.kind == Kind::Toggle) && k.r.contains(m.x, m.y)) inGroup = true;
-                if (layout(v.labelsInside).neverSend.contains(m.x, m.y)) inGroup = true;
                 if (inGroup) continue;
                 bool ok = m.x == kTitleX                                   // exception 2
                           || m.x == kMargin + 7 + kLabelGap                // exception 3: status text after the lamp
@@ -384,7 +388,8 @@ static void testFocus() {
     CHECK(tabNext(cs, C_SHORTCUT, true) == C_PRESET_NAME);  // SAVE and DELETE are off until a name is typed
     CHECK(tabNext(cs, tabNext(cs, C_SCALE, false), true) == C_SCALE);
     // Exception 13: Tab runs row by row, left to right, in the new rows.
-    CHECK(tabNext(cs, C_HIDE, false) == C_INPUT && tabNext(cs, C_OUTPUT, false) == C_KEY);
+    CHECK(tabNext(cs, C_HIDE, false) == C_INPUT && tabNext(cs, C_OUTPUT, false) == C_NEVER_SEND &&
+          tabNext(cs, C_NEVER_SEND, false) == C_KEY);
     CHECK(tabNext(cs, C_FREE, false) == C_VOICING && tabNext(cs, C_STRUM, false) == C_COLOUR);
     CHECK(tabNext(cs, C_PANIC, false) == C_LEARN && tabNext(cs, C_CLEAR, false) == C_PRESET);
     // Arrows go to the neighbour on screen.
@@ -561,7 +566,8 @@ static void testPresets() {
     a.inputPort = "Keys A";
     a.outputPort = "Out A";
     const std::string text = presetText(a);
-    CHECK(text.rfind("# MPK225 Chords preset", 0) == 0);
+    CHECK(text.rfind("# Leia preset", 0) == 0);
+    CHECK(text.find("protectinput=") == std::string::npos);  // the output safety belongs to this computer
     CHECK(text.find("input=") == std::string::npos && text.find("output=") == std::string::npos &&
           text.find("bypass=") == std::string::npos && text.find("theme=") == std::string::npos);
     // The chord knob and the pads are not part of a preset.
@@ -618,7 +624,7 @@ static void testPresets() {
 
     // Files, in a folder of the test's own.
     std::error_code ec;
-    const std::filesystem::path top = std::filesystem::temp_directory_path(ec) / "mpk225-chords-gui-test-presets";
+    const std::filesystem::path top = std::filesystem::temp_directory_path(ec) / "leia-gui-test-presets";
     std::filesystem::remove_all(top, ec);
     const std::string dir = (top / "presets").string();
     CHECK(listPresets(dir).empty() && !presetExists(dir, "beta"));

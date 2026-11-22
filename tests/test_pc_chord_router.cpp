@@ -4,9 +4,10 @@
 #include "PcChordRouter.h"
 #include "ChordFunctionLabel.h"
 #include <algorithm>
+#include <filesystem>
 #include <stdio.h>
 #include <vector>
-using namespace mpk225;
+using namespace mpk225;  // the shared chord engine keeps its old namespace (see DESIGN.md)
 
 static int failures = 0;
 #define CHECK(x) do { if (!(x)) { ++failures; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #x); } } while (0)
@@ -60,7 +61,7 @@ int main() {
         }
         CHECK(passesUnchanged(r, pack(0xD9, 77, 0)));        // pad channel pressure
         CHECK(passesUnchanged(r, pack(0xA9, 36, 50)));       // pad poly pressure
-        for (int cc : kMpkKnobCc) CHECK(passesUnchanged(r, pack(0xB0, static_cast<uint8_t>(cc), 64)));
+        for (int cc : kChordKnobCc) CHECK(passesUnchanged(r, pack(0xB0, static_cast<uint8_t>(cc), 64)));
         CHECK(passesUnchanged(r, pack(0xE0, 0x00, 0x40)));   // pitch bend centre
         CHECK(passesUnchanged(r, pack(0xE0, 0x7F, 0x7F)));   // pitch bend top
         CHECK(passesUnchanged(r, pack(0xB0, 1, 90)));        // mod wheel
@@ -392,7 +393,7 @@ int main() {
     // ---- settings file round trip, including ports and the new switches ----
     {
         ChordRouter a = appRouter();
-        a.inputPort = "2- MPK225";
+        a.inputPort = "2- USB Keys";
         a.outputPort = "loopMIDI Port 1";
         a.bypass = true;
         setChordKnob(a, 4);
@@ -400,7 +401,8 @@ int main() {
         (void)a.map.setScale(ScaleMode::Dorian);
         CHECK(chooseCandidate(a, 2, 1));
         const std::string text = saveIni(a);
-        CHECK(text.find("input=2- MPK225\n") != std::string::npos);
+        CHECK(text.find("input=2- USB Keys\n") != std::string::npos);
+        CHECK(text.find("protectinput=on\n") != std::string::npos);
         CHECK(text.find("output=loopMIDI Port 1\n") != std::string::npos);
         CHECK(text.find("padcontrols=") == std::string::npos && text.find("pads=") == std::string::npos &&
               text.find("padchannel=") == std::string::npos);
@@ -409,11 +411,30 @@ int main() {
         ChordRouter b = appRouter();
         CHECK(loadIni(text, b) == 0);
         CHECK(saveIni(b) == text);
-        CHECK(b.inputPort == "2- MPK225" && b.outputPort == "loopMIDI Port 1");
+        CHECK(b.inputPort == "2- USB Keys" && b.outputPort == "loopMIDI Port 1");
         CHECK(b.bypass && chordKnobOption(b) == 4);
         ChordRouter c = appRouter();
         CHECK(loadIni("input=\npadcontrols=maybe\nbypass=off\n", c) == 1);  // only input= is bad
-        CHECK(c.inputPort == "MPK225" && !c.bypass);
+        CHECK(c.inputPort.empty() && !c.bypass);  // no input chosen until the app finds one
+        CHECK(saveIni(c).find("\ninput=") == std::string::npos);  // an empty input is not written
+    }
+
+    // ---- NEVER SEND TO THE INPUT KEYBOARD: protectinput=on|off, on when bad or missing ----
+    {
+        ChordRouter a = appRouter();
+        CHECK(a.protectInput);
+        CHECK(loadIni("protectinput=off\n", a) == 0 && !a.protectInput);
+        CHECK(saveIni(a).find("protectinput=off\n") != std::string::npos);
+        CHECK(loadIni("protectinput=on\n", a) == 0 && a.protectInput);
+        a.protectInput = false;
+        CHECK(loadIni("protectinput=maybe\n", a) == 1 && a.protectInput);  // a bad value means on
+        ChordRouter b = appRouter();
+        b.protectInput = false;
+        const std::string noKey = "tonic=D\n";
+        ChordRouter c = appRouter();
+        CHECK(loadIni(noKey, c) == 0 && c.protectInput);  // a missing key means on
+        ChordRouter d = appRouter();
+        CHECK(loadIni(saveIni(b), d) == 0 && !d.protectInput);
     }
 
     // ---- an old settings file with pad-control lines loads cleanly; pads still pass straight through (Q46) ----
@@ -459,17 +480,44 @@ int main() {
 
     // ---- port names ----
     {
-        const std::vector<std::string> ins = {"MIDIIN2 (MPK225)", "MPK225", "loopMIDI Port"};
-        CHECK(findPortByName(ins, "MPK225") == 1);
-        CHECK(findPortByName(ins, "mpk225") == 1);
+        const std::vector<std::string> ins = {"MIDIIN2 (USB Keys)", "USB Keys", "loopMIDI Port"};
+        CHECK(findPortByName(ins, "USB Keys") == 1);
+        CHECK(findPortByName(ins, "usb keys") == 1);
         CHECK(findPortByName(ins, "Missing") == -1);
         CHECK(findPortByName(ins, "") == -1);
-        const std::vector<std::string> again = {"2- MPK225", "loopMIDI Port"};
-        CHECK(findPortByName(again, "MPK225") == 0);
+        const std::vector<std::string> again = {"2- USB Keys", "loopMIDI Port"};
+        CHECK(findPortByName(again, "USB Keys") == 0);
         CHECK(findPortByName(again, "loopmidi port") == 1);
-        CHECK(isMpk225PortName("MIDIOUT2 (MPK225)") && isMpk225PortName("2- mpk225"));
-        CHECK(!isMpk225PortName("loopMIDI Port"));
+        // NEVER SEND TO THE INPUT KEYBOARD: the same name, ignoring an "N- " prefix and case.
+        CHECK(outputBlocked(true, "USB Keys", "USB Keys") && outputBlocked(true, "USB Keys", "2- usb keys"));
+        CHECK(outputBlocked(true, "3- USB Keys", "USB KEYS"));
+        CHECK(!outputBlocked(false, "USB Keys", "USB Keys"));  // unticked: allowed
+        CHECK(!outputBlocked(true, "USB Keys", "loopMIDI Port") && !outputBlocked(true, "", ""));
+        CHECK(!outputBlocked(true, "USB Keys", "MIDIOUT2 (USB Keys)"));  // only the same name is blocked
+        // The first input: not loopMIDI and not the output; -1 when none fits.
+        CHECK(pickDefaultInput({"loopMIDI Port", "USB Keys", "Other"}, "loopMIDI Port") == 1);
+        CHECK(pickDefaultInput({"Thru", "USB Keys"}, "2- thru") == 1);
+        CHECK(pickDefaultInput({"loopMIDI Port", "LoopMIDI Port 2"}, "Out") == -1);
+        CHECK(pickDefaultInput({}, "loopMIDI Port") == -1);
         CHECK(basePortName("12- Name") == "Name" && basePortName("Name") == "Name" && basePortName("3-x") == "3-x");
+    }
+
+    // ---- the settings file of the earlier version is read when leia.ini is missing ----
+    {
+        std::error_code ec;
+        const std::filesystem::path top = std::filesystem::temp_directory_path(ec) / "leia-router-test-ini";
+        std::filesystem::remove_all(top, ec);
+        std::filesystem::create_directories(top, ec);
+        const std::string np = (top / "leia.ini").string(), op = (top / "mpk225-chords-app.ini").string();
+        std::string text;
+        bool fromOld = true;
+        CHECK(!readSettingsWithFallback(np, op, text, fromOld) && !fromOld);  // neither file
+        CHECK(writeFile(op, "tonic=D\n"));
+        CHECK(readSettingsWithFallback(np, op, text, fromOld) && fromOld && text == "tonic=D\n");
+        CHECK(!readSettingsWithFallback(np, "", text, fromOld) && !fromOld);  // no old path given
+        CHECK(writeFile(np, "tonic=E\n"));
+        CHECK(readSettingsWithFallback(np, op, text, fromOld) && !fromOld && text == "tonic=E\n");
+        std::filesystem::remove_all(top, ec);
     }
 
     // ---- choosing a chord from a key's list ----

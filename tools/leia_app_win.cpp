@@ -1,22 +1,23 @@
-// MPK225 Chords: a small Windows app that turns MPK225 keys into chords for any music program (DAW).
+// Leia: a small Windows app that turns the keys of any MIDI keyboard into chords for any music program (DAW).
 //
-// It reads the MPK225 MIDI input, plays SMART or FREE chords from the keys, passes
+// It reads one MIDI input, plays SMART or FREE chords from the keys, passes
 // everything else through unchanged (pads, knobs, wheels, sustain, transport, SysEx),
 // and sends the result to a virtual MIDI port (loopMIDI). Your music program (Renoise, or any DAW) opens that port
 // instead of the keyboard. No plugin is involved.
 //
-// Safety: the app never opens an output whose name contains "MPK225" and never sends
-// anything to the keyboard. It only reads the keyboard's input.
+// Safety: with NEVER SEND TO THE INPUT KEYBOARD ticked (the default) the app refuses any output named
+// like the chosen input, so it never sends anything back to the keyboard it reads.
 //
 // The window is one hand-drawn pixel canvas (include/ChordsGui.h): 720 x 526 pixels in 16 colours,
 // a dark and a light theme, shown at 1x, 1.5x or 2x. Every control works from the keyboard too.
 //
 // Build (MSVC, from the repository root):
-//   rc /nologo /fo mpk225-chords.res tools\chords_gui\mpk225-chords.rc
-//   cl /std:c++17 /EHsc /O2 /W4 /MT /Iinclude tools\mpk225_chords_app_win.cpp
-//      /Fe:MPK225-Chords.exe /link /SUBSYSTEM:WINDOWS mpk225-chords.res
-// Libraries are pulled in with #pragma comment below. The .res holds the icons (1 SMART = the app icon,
-// 2 OFF, 3 FREE); without it the app still runs with the stock Windows icon.
+//   rc /nologo /fo leia.res tools\chords_gui\leia.rc
+//   cl /std:c++17 /EHsc /O2 /W4 /MT /Iinclude tools\leia_app_win.cpp
+//      /Fe:Leia.exe /link /SUBSYSTEM:WINDOWS leia.res
+// Libraries are pulled in with #pragma comment below. The .res holds the icons: 1 SMART, 2 OFF, 3 FREE in
+// the light colours (1 is the app icon), 4-6 the same in the dark colours for the tray in the dark theme.
+// Without it the app still runs with the stock Windows icon.
 // Options: --tray (start hidden in the tray), --ini PATH, --no-ini,
 //          --selftest [--snapshot DIR]  (DIR gets the mockups plus chords-live-dark.png / -light.png).
 #ifndef UNICODE
@@ -59,7 +60,7 @@
 
 namespace {
 
-using namespace mpk225;
+using namespace mpk225;  // the shared chord engine keeps its old namespace (see DESIGN.md)
 using namespace chordsgui;
 
 // ---- text helpers ------------------------------------------------------------
@@ -90,7 +91,7 @@ uint64_t nowMs() {
 }
 
 // ---- app state ---------------------------------------------------------------
-constexpr wchar_t kClassName[] = L"MPK225ChordsApp";
+constexpr wchar_t kClassName[] = L"LeiaApp";
 constexpr UINT WM_APP_TICK = WM_APP + 1;
 constexpr UINT WM_APP_TRAY = WM_APP + 2;
 constexpr UINT WM_APP_SHOW = WM_APP + 3;
@@ -105,8 +106,11 @@ enum Id : int {
     ID_TRAY_MIDDLEC3 = 360,             // 360..362: middle C called C3, C4, C5
 };
 
-// Icon resource per mode (0 OFF, 1 SMART, 2 FREE); see tools/chords_gui/mpk225-chords.rc.
-constexpr int kModeIconId[3] = {2, 1, 3};
+// Icon resource per mode (0 OFF, 1 SMART, 2 FREE) in each theme's colours; see tools/chords_gui/leia.rc.
+constexpr int kModeIconLight[3] = {2, 1, 3};
+constexpr int kModeIconDark[3] = {5, 4, 6};
+// The settings file of the app before it was called Leia, read once when leia.ini is missing.
+constexpr const char* kOldIniName = "mpk225-chords-app.ini";
 
 // Lost: the port was open, but sending to it failed (loopMIDI restarted or its port re-created under
 // the same name, often without a device-change message). It is closed and reopened by name.
@@ -334,8 +338,14 @@ PortState openInput(UINT id, const std::string& name) {
     return PortState::Open;
 }
 
+// NEVER SEND TO THE INPUT KEYBOARD: an output named like the chosen (or open) input is refused.
+bool outputRefused(const std::string& name) {
+    return outputBlocked(g.router.protectInput, g.router.inputPort, name) ||
+           outputBlocked(g.router.protectInput, g.inName, name);
+}
+
 PortState openOutput(UINT id, const std::string& name) {
-    if (isMpk225PortName(name)) return PortState::Refused;  // never send anything to the keyboard
+    if (outputRefused(name)) return PortState::Refused;  // never send anything back to the keyboard
     HMIDIOUT h = nullptr;
     const MMRESULT r = g.midi->outOpen(&h, id, 0, 0, CALLBACK_NULL);
     if (r == MMSYSERR_ALLOCATED) return PortState::Busy;
@@ -354,6 +364,13 @@ void rescan() {
     if (g.selftest && g.midi == &kRealMidi) return;  // the self-test runs this only against fake ports
     g.inNames = inputNames();
     g.outNames = outputNames();
+    if (g.router.inputPort.empty()) {  // none chosen yet: take the first keyboard that is not our own output
+        const int pick = pickDefaultInput(g.inNames, g.router.outputPort);
+        if (pick >= 0) {
+            g.router.inputPort = g.inNames[static_cast<size_t>(pick)];
+            g.router.note("Keyboard in: " + g.router.inputPort + " (the first input found)");
+        }
+    }
     const int wantIn = findPortByName(g.inNames, g.router.inputPort);
     if (g.in && wantIn < 0) {
         closeInput();
@@ -372,6 +389,9 @@ void rescan() {
         g.router.note("Output port gone: waiting for " + g.router.outputPort);
     } else if (g.out && g.outState == PortState::Lost) {
         closeOutput();  // the name is still listed, but the old handle is dead: reopen it below
+    } else if (g.out && outputRefused(g.outName)) {
+        closeOutput();  // the input changed to the keyboard behind this output: stop sending to it
+        g.router.note("Stopped sending to " + g.router.outputPort + ": it is the input keyboard");
     }
     if (!g.out) {
         if (wantOut < 0) g.outState = PortState::Missing;
@@ -392,7 +412,9 @@ std::string statusText(bool& ok) {
     const std::string& outN = g.router.outputPort;
     switch (g.inState) {
         case PortState::Open: break;
-        case PortState::Missing: add(inN + " not found: plug the keyboard in"); break;
+        case PortState::Missing:
+            add(inN.empty() ? std::string("No input chosen: pick a keyboard in KEYBOARD IN") : inN + " not found: plug the keyboard in");
+            break;
         case PortState::Busy: add(inN + " is in use by another program: in your music program, deselect it as a MIDI input"); break;
         default: add(inN + " could not be opened"); break;
     }
@@ -400,7 +422,7 @@ std::string statusText(bool& ok) {
         case PortState::Open: break;
         case PortState::Missing: add(outN + " not found: start loopMIDI"); break;
         case PortState::Busy: add(outN + " is busy"); break;
-        case PortState::Refused: add("That output is the keyboard itself: pick the loopMIDI port"); break;
+        case PortState::Refused: add(outN + " is the input keyboard: pick the loopMIDI port, or untick NEVER SEND"); break;
         case PortState::Lost: add(outN + " stopped working: reconnecting"); break;
         default: add(outN + " could not be opened"); break;
     }
@@ -439,6 +461,32 @@ void saveIfChanged() {
     if (writeFile(g.iniPath, text)) g.savedIni = text;
 }
 
+// Reads the settings file. When it is missing and oldIni (the settings of the app before it was called
+// Leia) exists, that one is read once and saved straight away under the new name; the old file is kept.
+// The presets folder is presets\ next to the settings file under both names, so presets need no move.
+bool loadSettings(const std::string& ini, const std::string& oldIni) {
+    g.iniPath = ini;
+    std::string text;
+    bool fromOld = false;
+    if (!readSettingsWithFallback(ini, oldIni, text, fromOld)) return false;
+    GuiPrefs p;
+    const std::string rest = splitGuiIni(text, p, g.knob);
+    const unsigned bad = loadIni(rest, g.router);
+    finishKnobLoad(g.router, g.knob, p);
+    if (p.themeSet) g.light = p.light;
+    g.zoom = p.zoom;
+    if (presetNameOk(p.preset)) g.view.preset = g.view.presetName = p.preset;
+    if (fromOld) {
+        const std::string now = settingsText();
+        if (writeFile(ini, now)) g.savedIni = now;
+        g.router.note("Settings brought over from the earlier version and saved to " + ini + (bad ? " (some lines ignored)" : ""));
+    } else {
+        g.router.note("Settings loaded from " + ini + (bad ? " (some lines ignored)" : ""));
+        g.savedIni = text;
+    }
+    return true;
+}
+
 // Windows' own app theme (Settings > Personalisation > Colours), used until the user picks one here.
 bool systemPrefersLight() {
     DWORD value = 1, size = sizeof(value);
@@ -458,6 +506,9 @@ HICON appIcon(int id, bool tiny) {
     return i ? i : LoadIconW(nullptr, IDI_APPLICATION);
 }
 
+// The tray icon for the current mode, in the colours of the app's theme.
+int trayIconId() { return (g.light ? kModeIconLight : kModeIconDark)[modeIndex(g.router)]; }
+
 void updateTray() {
     if (!g.hwnd) return;
     g.nid.cbSize = sizeof(g.nid);
@@ -469,7 +520,7 @@ void updateTray() {
     // 50 ms refresh while playing made the whole window lag after many chords.
     static int lastIcon = -1;
     static std::wstring lastTip;
-    const int iconId = kModeIconId[modeIndex(g.router)];
+    const int iconId = trayIconId();
     const std::wstring tip = widen(trayTip(g.router, g.in != nullptr, outRunning()));
     if ((g.trayAdded || g.selftest) && iconId == lastIcon && tip == lastTip) return;
     lastIcon = iconId;
@@ -547,12 +598,12 @@ bool makeDesktopShortcut(std::wstring& where) {
         return false;
     link->SetPath(exe);
     link->SetWorkingDirectory(widen(exeDir()).c_str());
-    link->SetDescription(L"MPK225 chords (via loopMIDI)");
+    link->SetDescription(L"Leia chords (via loopMIDI)");
     link->SetIconLocation(exe, 0);  // icon 1 (SMART), the first icon in the exe
     IPersistFile* file = nullptr;
     bool ok = false;
     if (SUCCEEDED(link->QueryInterface(IID_IPersistFile, reinterpret_cast<void**>(&file)))) {
-        where = std::wstring(desk) + L"\\MPK225 Chords.lnk";
+        where = std::wstring(desk) + L"\\Leia.lnk";
         ok = SUCCEEDED(file->Save(where.c_str(), TRUE));
         file->Release();
     }
@@ -790,6 +841,7 @@ void applyTitleBar() {
 void setTheme(bool light) {
     g.light = light;
     applyTitleBar();
+    updateTray();  // the tray icon follows the theme at once
 }
 
 // Copies the canvas to the window, but only the canvas rows and columns under `clip` (window
@@ -862,7 +914,7 @@ void refreshAll() {
         v.listCursor = current;
         v.listTop = listTopFor(v.listTop, current, n);
     }
-    v.input = r.inputPort + (g.in ? "" : " (not connected)");
+    v.input = r.inputPort.empty() ? std::string("(none chosen)") : r.inputPort + (g.in ? "" : " (not connected)");
     v.output = r.outputPort + (outRunning() ? "" : " (not running)");
     v.inOk = g.in != nullptr;
     v.outOk = outRunning();
@@ -943,9 +995,9 @@ void pickInput(const Control& c) {
 
 void pickOutput(const Control& c) {
     g.outNames = outputNames();
-    std::vector<std::string> items;  // never offers the keyboard itself
+    std::vector<std::string> items;  // with NEVER SEND ticked, never offers the input keyboard
     for (const auto& n : g.outNames)
-        if (!n.empty() && !isMpk225PortName(n)) items.push_back(n);
+        if (!n.empty() && !outputRefused(n)) items.push_back(n);
     const int i = popupUnder(c, items, findPortByName(items, g.router.outputPort));
     if (i < 0) return;
     g.router.outputPort = items[static_cast<size_t>(i)];
@@ -975,6 +1027,12 @@ void act(int id) {
         case C_HIDE: if (!g.selftest) ShowWindow(g.hwnd, hideCommand()); break;
         case C_INPUT: pickInput(c); break;
         case C_OUTPUT: pickOutput(c); break;
+        case C_NEVER_SEND:
+            r.protectInput = !r.protectInput;
+            r.note(r.protectInput ? "Never sends to the input keyboard" : "May send to an output named like the input keyboard");
+            closeOutput();
+            rescan();
+            break;
         case C_OFF: setMode(0); break;
         case C_SMART: setMode(1); break;
         case C_FREE: setMode(2); break;
@@ -1312,7 +1370,7 @@ bool createMainWindow(bool visible) {
     RegisterClassExW(&wc);
     while (g.zoom > 0 && !zoomFits(g.zoom)) --g.zoom;
     const RECT f = frameFor(g.zoom);
-    g.hwnd = CreateWindowExW(0, kClassName, L"MPK225 Chords", kStyle, CW_USEDEFAULT, CW_USEDEFAULT, f.right - f.left,
+    g.hwnd = CreateWindowExW(0, kClassName, L"Leia", kStyle, CW_USEDEFAULT, CW_USEDEFAULT, f.right - f.left,
                              f.bottom - f.top, nullptr, nullptr, g.inst, nullptr);
     if (!g.hwnd) return false;
     while (g.zoom > 0 && !zoomFits(g.zoom)) --g.zoom;  // now against the monitor the window landed on
@@ -1538,7 +1596,7 @@ int selftest() {
     {
         wchar_t tmp[MAX_PATH];
         const DWORD tn = GetTempPathW(MAX_PATH, tmp);
-        const std::string top = narrow(std::wstring(tmp, tn)) + "mpk225-chords-selftest-" + std::to_string(GetCurrentProcessId());
+        const std::string top = narrow(std::wstring(tmp, tn)) + "leia-selftest-" + std::to_string(GetCurrentProcessId());
         std::error_code ec;
         std::filesystem::remove_all(top, ec);
         g.presetDir = top + "\\presets";
@@ -1748,11 +1806,19 @@ int selftest() {
     if (g.light == wasLight || v.light == wasLight) return fail(14, "THEME should switch the theme");
     act(C_LOGO);
     if (g.light != wasLight) return fail(14, "the logo should switch the theme back");
+    // The tray icon follows the theme: the light icons in the light theme, the dark ones in the dark.
+    for (int pass = 0; pass < 2; ++pass) {
+        const auto calls = g.trayCalls;
+        act(C_THEME);
+        const int* set = g.light ? kModeIconLight : kModeIconDark;
+        if (trayIconId() != set[modeIndex(r)] || g.trayCalls == calls) return fail(14, "tray icon should follow the theme");
+    }
+    if (g.light != wasLight) return fail(14, "theme not restored");
     // 13. Tray text.
-    if (trayTip(r, true, true) != "MPK225 Chords: SMART, C Major") return fail(10, "tray text");
+    if (trayTip(r, true, true) != "Leia: SMART, C Major") return fail(10, "tray text");
     if (trayTip(r, false, true).find("not connected") == std::string::npos) return fail(10, "tray text, unplugged");
     // 14. Icons are in the exe.
-    for (int id = 1; id <= 3; ++id)
+    for (int id = 1; id <= 6; ++id)
         if (!resourceIcon(id, true) || !resourceIcon(id, false)) return fail(15, "icon resource missing (build with the .res)");
     // 15. Every note in every scale and mode gets a tile and a list.
     for (unsigned sc = 0; sc < static_cast<unsigned>(ScaleMode::Count); ++sc)
@@ -1798,6 +1864,7 @@ int selftest() {
     // 23. Output port dies (fake ports): the first failed send marks it Lost, the status line, port box
     //     and tray say so, nothing more is sent to the dead handle, and a rescan reopens it by name.
     {
+        r.inputPort = "Test Keyboard";  // the fake keyboard the port tests below open
         fk = FakeMidi{};
         fk.inNames = {r.inputPort};
         fk.outNames = {"Other port", r.outputPort};
@@ -1978,11 +2045,91 @@ int selftest() {
         KillTimer(g.hwnd, TIMER_RESCAN);
         KillTimer(g.hwnd, TIMER_RESCAN_SOON);
     }
+    // 30. NEVER SEND TO THE INPUT KEYBOARD and the first input (fake ports): with no input chosen the
+    //     first input that is not loopMIDI is taken; an output named like it is refused while the box is
+    //     ticked, opens when it is unticked and closes again when it is ticked; with only loopMIDI ports
+    //     no input is chosen and the status line says so.
+    {
+        const std::string keepIn = r.inputPort, keepOut = r.outputPort;
+        fk = FakeMidi{};
+        fk.inNames = {"loopMIDI Port", "Test Keyboard"};
+        fk.outNames = {"loopMIDI Port", "Test Keyboard"};
+        g.capture = nullptr;
+        g.closedIn.clear();
+        r.inputPort.clear();
+        r.protectInput = true;
+        rescan();
+        if (r.inputPort != "Test Keyboard" || !g.in) return fail(30, "with no input chosen, the first keyboard input should be taken");
+        if (!outRunning() || g.outName != "loopMIDI Port") return fail(30, "the loopMIDI output should open");
+        closeOutput();
+        r.outputPort = "Test Keyboard";
+        rescan();
+        bool ok = true;
+        if (g.out || g.outState != PortState::Refused) return fail(30, "the input keyboard was opened as the output");
+        if (statusText(ok).find("NEVER SEND") == std::string::npos || ok) return fail(30, "a refused output should say why");
+        if (settingsText().find("protectinput=on") == std::string::npos) return fail(30, "protectinput=on not saved");
+        act(C_NEVER_SEND);
+        if (r.protectInput || !outRunning()) return fail(30, "unticked, the output named like the input should open");
+        if (settingsText().find("protectinput=off") == std::string::npos) return fail(30, "protectinput=off not saved");
+        act(C_NEVER_SEND);
+        if (!r.protectInput || g.out || g.outState != PortState::Refused) return fail(30, "ticked again, that output should close");
+        closeInput();
+        closeOutput();
+        r.inputPort.clear();
+        r.outputPort = keepOut;
+        fk.inNames = {"loopMIDI Port"};
+        rescan();
+        if (!r.inputPort.empty() || g.in || statusText(ok).find("No input chosen") == std::string::npos)
+            return fail(30, "with only loopMIDI ports, no input should be chosen");
+        closeInput();
+        closeOutput();
+        r.inputPort = keepIn;
+        g.closedIn.clear();
+        g.capture = &sent;
+        g.inState = g.outState = PortState::Missing;
+        refreshAll();
+        KillTimer(g.hwnd, TIMER_RESCAN);
+        KillTimer(g.hwnd, TIMER_RESCAN_SOON);
+    }
+    // 31. Settings of the earlier version: with leia.ini missing, mpk225-chords-app.ini is read once and
+    //     saved as leia.ini (the old file is kept); the next start reads leia.ini.
+    {
+        wchar_t tmp[MAX_PATH];
+        const DWORD tn = GetTempPathW(MAX_PATH, tmp);
+        const std::string top = narrow(std::wstring(tmp, tn)) + "leia-selftest-ini-" + std::to_string(GetCurrentProcessId());
+        std::error_code ec;
+        std::filesystem::remove_all(top, ec);
+        std::filesystem::create_directories(top, ec);
+        const std::string oldP = top + "\\" + kOldIniName, newP = top + "\\leia.ini";
+        auto failI = [&](const char* what) {
+            std::error_code e;
+            std::filesystem::remove_all(top, e);
+            g.iniPath.clear();
+            return fail(31, what);
+        };
+        std::string oldText = settingsText();
+        const auto h = oldText.find('\n');
+        oldText = "# MPK225 Chords app settings\n" + (h == std::string::npos ? oldText : oldText.substr(h + 1));
+        if (!writeFile(oldP, oldText)) return failI("could not write the old settings file");
+        r.log.clear();
+        if (!loadSettings(newP, oldP)) return failI("the old settings file was not read");
+        std::string got;
+        if (!readFile(newP, got) || got.rfind("# Leia settings", 0) != 0) return failI("leia.ini not written from the old file");
+        if (!std::filesystem::exists(oldP)) return failI("the old settings file should be kept");
+        if (r.log.empty() || r.log.back().find("earlier version") == std::string::npos)
+            return failI("no note about bringing the old settings over");
+        if (!writeFile(oldP, "# old\nmode=off\n")) return failI("could not rewrite the old settings file");
+        if (!loadSettings(newP, oldP) || r.log.back().find("Settings loaded from") == std::string::npos)
+            return failI("the second start should read leia.ini, not the old file");
+        std::filesystem::remove_all(top, ec);
+        g.iniPath.clear();
+    }
     DestroyWindow(g.hwnd);
     g.hwnd = nullptr;
     g.capture = nullptr;
-    std::printf("PASS: MPK225 Chords app self-test (pass-through, SMART, SysEx, window, list choice, OFF, "
-                "chord knob learn/clear, settings, keyboard, theme, tray text, icons, many chords, presets)\n");
+    std::printf("PASS: Leia app self-test (pass-through, SMART, SysEx, window, list choice, OFF, "
+                "chord knob learn/clear, settings, keyboard, theme, tray text, icons, many chords, presets, "
+                "never send to the input, first input, old settings file)\n");
     return 0;
 }
 
@@ -1993,14 +2140,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     bool tray = false, test = false, useIni = true;
-    std::string ini = exeDir() + "mpk225-chords-app.ini";
+    std::string ini = exeDir() + "leia.ini", oldIni = exeDir() + kOldIniName;
     for (int i = 1; i < argc; ++i) {
         const std::wstring a = argv[i];
         if (a == L"--tray") tray = true;
         else if (a == L"--selftest") test = true;
         else if (a == L"--no-ini") useIni = false;
         else if (a == L"--snapshot" && i + 1 < argc) g_snapshot = argv[++i];
-        else if (a == L"--ini" && i + 1 < argc) ini = narrow(argv[++i]);
+        else if (a == L"--ini" && i + 1 < argc) { ini = narrow(argv[++i]); oldIni.clear(); }
     }
     LocalFree(argv);
     if (test) {
@@ -2018,7 +2165,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     }
 
     // One copy only: the keyboard input can be opened by one program at a time.
-    HANDLE once = CreateMutexW(nullptr, TRUE, L"Local\\MPK225ChordsApp");
+    HANDLE once = CreateMutexW(nullptr, TRUE, L"Local\\LeiaApp");
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
         if (HWND other = waitForWindow([] { return FindWindowW(kClassName, nullptr); }, 20, 50))  // up to 1 s
             PostMessageW(other, WM_APP_SHOW, 0, 0);
@@ -2029,23 +2176,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
 
     applyAppDefaults(g.router);
     g.light = systemPrefersLight();
-    if (useIni) {
-        g.iniPath = ini;
-        std::string text;
-        if (readFile(ini, text)) {
-            GuiPrefs p;
-            const std::string rest = splitGuiIni(text, p, g.knob);
-            const unsigned bad = loadIni(rest, g.router);
-            finishKnobLoad(g.router, g.knob, p);
-            if (p.themeSet) g.light = p.light;
-            g.zoom = p.zoom;
-            if (presetNameOk(p.preset)) g.view.preset = g.view.presetName = p.preset;
-            g.router.note("Settings loaded from " + ini + (bad ? " (some lines ignored)" : ""));
-            g.savedIni = text;
-        }
-    }
+    if (useIni) loadSettings(ini, oldIni);
     if (g.router.mode == ChordPlayMode::Fixed) g.router.mode = ChordPlayMode::Smart;
-    if (isMpk225PortName(g.router.outputPort)) g.router.outputPort = "loopMIDI Port";
+    if (outputRefused(g.router.outputPort)) g.router.outputPort = "loopMIDI Port";
     presetNameChanged();
     if (!g.view.presetExists) g.view.preset = g.view.presetName = std::string();  // deleted since
     presetNameChanged();

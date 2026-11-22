@@ -1,18 +1,19 @@
-# MPK225 chords on the PC (any music program; Renoise as the example)
+# Leia: chords on the PC (any music program; Renoise as the example)
 
-This is the recommended way to play SMART and FREE chords from the MPK225. The keyboard keeps its stock Akai firmware. A small Windows program, **MPK225 Chords** (`MPK225-Chords.exe`), reads the keyboard, turns keys into chords and sends the result to a virtual MIDI port. Your music program listens to that port instead of the keyboard. Nothing in the app is specific to Renoise: any DAW that can take MIDI input from loopMIDI works. The setup steps below use Renoise as the example. No plugin and no firmware change are needed. Work on replacement firmware is paused.
+This is the recommended way to play SMART and FREE chords from your MIDI keyboard. The keyboard keeps its own firmware. A small Windows program, **Leia** (`Leia.exe`), reads the keyboard, turns keys into chords and sends the result to a virtual MIDI port. Your music program listens to that port instead of the keyboard. Nothing in the app is specific to Renoise: any DAW that can take MIDI input from loopMIDI works. The setup steps below use Renoise as the example. No plugin and no firmware change are needed. Work on replacement firmware is paused.
 
-![MPK225 Chords window](images/mpk225-chords-app.png)
+![Leia window](images/leia-app.png)
 
 ## How it fits together
 
 ```
-MPK225 (USB)  ->  MPK225 Chords  ->  loopMIDI Port  ->  Renoise
-               reads only           virtual cable       In Device A
+Keyboard (USB)  ->  Leia  ->  loopMIDI Port  ->  Renoise
+               reads only    virtual cable       In Device A
 ```
 
-- The program only **reads** the MPK225. It never opens an output whose name contains "MPK225" and never sends MIDI or SysEx to the keyboard.
-- A Windows (WinMM) MIDI input can be opened by **one program at a time**. If Renoise also has the MPK225 selected, whichever program opens it second gets "already allocated" (`MMSYSERR_ALLOCATED` in the `midiInOpen` documentation, [Microsoft](https://learn.microsoft.com/en-us/windows/win32/api/mmeapi/nf-mmeapi-midiinopen)). That is why Renoise must use the virtual port and not the keyboard. The status line in the app says so in red when this happens.
+- The program only **reads** the keyboard. With the tick box **NEVER SEND TO THE INPUT KEYBOARD** ticked (the default, saved as `protectinput=on` in the settings file) it refuses any output that has the same name as the chosen input (an "N- " prefix and upper or lower case do not matter), so chords can never go back into the keyboard they came from. Untick it only if you really want that. A missing or unreadable `protectinput` line means ticked.
+- **First start:** with no saved choice Leia takes the first MIDI input that is not loopMIDI and not the chosen output. If there is none the window says "No input chosen: pick a keyboard in KEYBOARD IN".
+- A Windows (WinMM) MIDI input can be opened by **one program at a time**. If Renoise also has the keyboard selected, whichever program opens it second gets "already allocated" (`MMSYSERR_ALLOCATED` in the `midiInOpen` documentation, [Microsoft](https://learn.microsoft.com/en-us/windows/win32/api/mmeapi/nf-mmeapi-midiinopen)). That is why Renoise must use the virtual port and not the keyboard. The status line in the app says so in red when this happens.
 
 ## The virtual port: loopMIDI
 
@@ -25,9 +26,9 @@ Both are virtual MIDI drivers; nothing new needs installing here because loopMID
 ## Setup, once
 
 1. Start loopMIDI and keep the port `loopMIDI Port` (loopMIDI can start with Windows from its tray menu).
-2. Copy `MPK225-Chords.exe` anywhere (it is built into `D:\000 software projects\MPK225 OpenKlave\local-test\`). Run it. Click **SHORTCUT** if you want one icon to start it. To start it with Windows, put a shortcut in the Startup folder (Win+R, `shell:startup`) and add `--tray` to the shortcut's target so it starts hidden.
-3. In Renoise: **Edit > Preferences > MIDI**, group **MIDI Master Keyboard/Mapping**: set **In Device A** to `loopMIDI Port` and set any slot that names the MPK225 to none ([Renoise manual, Preferences](https://tutorials.renoise.com/wiki/Preferences)). If you use the MPK225 as MIDI clock source under **MIDI Clock Slave > In-Device**, choose `loopMIDI Port` there too: clock and transport pass through.
-4. The app's status line turns green: `Running: MPK225 -> chords -> loopMIDI Port`.
+2. Copy `Leia.exe` anywhere (it is built into `D:\000 software projects\MPK225 OpenKlave\local-test\`). Run it. Click **SHORTCUT** if you want one icon to start it. To start it with Windows, put a shortcut in the Startup folder (Win+R, `shell:startup`) and add `--tray` to the shortcut's target so it starts hidden.
+3. In Renoise: **Edit > Preferences > MIDI**, group **MIDI Master Keyboard/Mapping**: set **In Device A** to `loopMIDI Port` and set any slot that names the keyboard to none ([Renoise manual, Preferences](https://tutorials.renoise.com/wiki/Preferences)). If you use the keyboard as MIDI clock source under **MIDI Clock Slave > In-Device**, choose `loopMIDI Port` there too: clock and transport pass through.
+4. The app's status line turns green: `Running: <your keyboard> -> chords -> loopMIDI Port`.
 
 ## Everyday use
 
@@ -37,7 +38,7 @@ Both are virtual MIDI drivers; nothing new needs installing here because loopMID
 - **THEME** (or a click on the logo) switches between the dark and the light theme; the first run follows Windows' own light/dark app setting. **ZOOM** shows the window at 1x, 1.5x or 2x. Both are saved.
 - Everything works from the keyboard: Tab / Shift+Tab move through the controls, arrows move to the nearest one, Up/Down move inside the chord list, Enter or Space presses. The dotted orange frame shows where you are, and the bottom line says what that control does.
 - Minimise or **HIDE** keeps chords running. Left-click the tray icon to show or hide the window. Closing the window (X) quits and saves.
-- Settings are saved automatically to `mpk225-chords-app.ini` next to the exe. `--ini PATH` uses another file.
+- Settings are saved automatically to `leia.ini` next to the exe. `--ini PATH` uses another file. If `leia.ini` does not exist but `mpk225-chords-app.ini` (the file of the earlier version, same folder) does, Leia reads it once and saves it as `leia.ini`; the old file stays. The `presets` folder sits next to the settings file under both names, so presets need no move.
 - **Presets**, one per song: type a name in **NAME** and press **SAVE** (or Enter). Pick one from **PRESET** to load it. A preset keeps the whole chord setup: key, scale, colour, range, voicing, LEAD TO, SMART or FREE, family and shape, keys layout, bass, latch, strum, every note's chosen chord. It does not keep the chord knob or the pads, which belong to the keyboard, so loading a preset leaves them as they are (older presets that still list them load fine; those lines are ignored). It does not keep the MIDI ports or OFF either, so loading never changes where notes come from or go to; theme and zoom stay as they are too. When the name is already saved, the button reads **OVERWRITE** and only then replaces it. **DELETE** turns into **CONFIRM**; press it again to delete, or any other button to keep the preset. Loading stops every sounding and latched note first. Presets are plain text files in the `presets` folder next to the settings file (`presets\Ballad in A.ini`); names lose the characters Windows does not allow in file names and are at most 32 characters. The last preset you loaded or saved is shown again next time. With `--no-ini` there are no presets.
 - Unplug and replug: the app notices, closes the lost port, and reconnects by name when the keyboard comes back. Same for the loopMIDI port. Notes that were sounding are released.
 - Only one copy runs; starting it again shows the open window.
@@ -69,7 +70,7 @@ Everything except the keys that make chords:
 - Knobs K1-K4: CC 7, 8, 14, 15 on channel 1.
 - Pitch bend, mod wheel, sustain pedal, all other CCs, program changes.
 - MIDI clock, start, stop, continue, and transport messages.
-- SysEx, as whole messages (the app; the older command-line tool `MPK225-Live-Chords.exe` does not forward SysEx).
+- SysEx, as whole messages, from any input.
 
 ## Controls the app can take, only if you ask
 
@@ -81,13 +82,14 @@ Off by default, so your music program gets every control:
 
 | Status line shows | Do this |
 |---|---|
-| `MPK225 ... not found: plug the keyboard in` | Plug the keyboard in; the app reconnects by itself. |
-| `MPK225 ... is in use by another program` | In Renoise Preferences > MIDI, remove the MPK225 from In Device A-D (and Clock In-Device). Close other MIDI programs. |
+| `<keyboard> not found: plug the keyboard in` | Plug the keyboard in; the app reconnects by itself. |
+| `<keyboard> is in use by another program` | In Renoise Preferences > MIDI, remove the keyboard from In Device A-D (and Clock In-Device). Close other MIDI programs. |
 | `loopMIDI Port not found: start loopMIDI` | Start loopMIDI and make sure the port is named `loopMIDI Port`, or pick your port in **Send to**. |
+| `No input chosen: pick a keyboard in KEYBOARD IN` | Pick your keyboard in **KEYBOARD IN**. |
 | Notes stuck | Click **Panic** (or the tray menu Panic). |
 
 ## Testing
 
-`MPK225-Chords.exe --selftest` runs without touching any MIDI device: pass-through, SMART chord, SysEx forwarding, the window (tiles, list, choosing a chord, reset, FREE, OFF), the chord knob option, tray text, the settings file and presets (in a temporary folder, never your own presets). It prints `PASS` and exits 0. It also tests the chord knob (learn K5, LEARN, CLEAR), the keyboard controls, both themes and the icons. `--selftest --snapshot DIR` also writes every mockup and the live window in both themes into DIR; `node tools\chords_gui\check_palette.js DIR` checks that each picture uses only its theme's 16 colours. CI builds the icons and the app, and runs the self-test with snapshots and the palette check (job `windows-live-bridge`).
+`Leia.exe --selftest` runs without touching any MIDI device (fake ports only): pass-through, never send to the input keyboard, first input, old settings file, SMART chord, SysEx forwarding, the window (tiles, list, choosing a chord, reset, FREE, OFF), the chord knob option, tray text, the settings file and presets (in a temporary folder, never your own presets). It prints `PASS` and exits 0. It also tests the chord knob (learn K5, LEARN, CLEAR), the keyboard controls, both themes and the icons. `--selftest --snapshot DIR` also writes every mockup and the live window in both themes into DIR; `node tools\chords_gui\check_palette.js DIR` checks that each picture uses only its theme's 16 colours. CI builds the icons and the app, and runs the self-test with snapshots and the palette check (job `windows-live-bridge`).
 
-Source: `tools\mpk225_chords_app_win.cpp`, shared logic in `include\PcChordRouter.h` and `include\ChordFunctionLabel.h`, window drawing in `include\ChordsGui.h` and `include\ChordsGuiModel.h` (design notes: `design\chords-gui\DESIGN.md`), tests in `tests\test_pc_chord_router.cpp` and `tests\test_chords_gui.cpp`.
+Source: `tools\leia_app_win.cpp`, shared logic in `include\PcChordRouter.h` and `include\ChordFunctionLabel.h`, window drawing in `include\ChordsGui.h` and `include\ChordsGuiModel.h` (design notes: `design\chords-gui\DESIGN.md`), tests in `tests\test_pc_chord_router.cpp` and `tests\test_chords_gui.cpp`.

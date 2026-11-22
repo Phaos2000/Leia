@@ -1,4 +1,4 @@
-// Named chord presets for the MPK225 Chords app: presets\<name>.ini next to the settings file.
+// Named chord presets for the Leia app: presets\<name>.ini next to the settings file.
 // A preset is the chord part of the settings file, in the same key=value text: key, scale, colour,
 // range, voicing, LEAD TO, mode (SMART / FREE), family, shape, snap, keys layout, bass, latch, strum,
 // and the chosen chord of every note.
@@ -75,7 +75,7 @@ inline bool presetNameKey(std::string& name, unsigned ch) {
 
 // ---- preset text ---------------------------------------------------------------------------------
 inline bool presetSkipsKey(const std::string& key) {
-    static const char* const kSkip[] = {"input", "output", "bypass", "theme", "zoom", "preset", "middlec",
+    static const char* const kSkip[] = {"input", "output", "protectinput", "bypass", "theme", "zoom", "preset", "middlec",
                                         "knobname", "knobwait", "knobs", "knobchannel",
                                         "pads", "padchannel", "padcontrols"};
     for (const char* s : kSkip)
@@ -97,14 +97,14 @@ inline std::string lineKey(const std::string& line) {
 // The preset file text for the router's chord setup.
 inline std::string presetText(const ChordRouter& r) {
     const std::string all = saveIni(r);
-    std::string o = "# MPK225 Chords preset. Plain text, same lines as the settings file; ports, OFF, knob and pads are not kept.\n";
+    std::string o = "# Leia preset. Plain text, same lines as the settings file; ports, OFF, knob and pads are not kept.\n";
     size_t start = 0;
     while (start < all.size()) {
         size_t end = all.find('\n', start);
         if (end == std::string::npos) end = all.size();
         const std::string line = all.substr(start, end - start);
         start = end + 1;
-        if (line.rfind("# MPK225 Live Chords settings", 0) == 0 || presetSkipsKey(lineKey(line))) continue;
+        if (line.rfind("# Leia settings", 0) == 0 || presetSkipsKey(lineKey(line))) continue;
         o += line;
         o += '\n';
     }

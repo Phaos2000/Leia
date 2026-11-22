@@ -1,4 +1,4 @@
-# MPK225 Chords bitmap font: 5x9 glyphs on a 6-pixel advance (7 rows above the baseline, 2 below).
+# Leia bitmap font: 5x9 glyphs on a 6-pixel advance (7 rows above the baseline, 2 below).
 # Drawn by hand for this project (2026-11-21); not derived from any other font. Licence: same as the project.
 # Format: a "codes" line lists the code points of a band, then 9 rows; each glyph is 5 columns, '#' = ink.
 # Codes 127-131 are app glyphs: 127 degree sign, 128 o-slash (half-diminished), 129 down triangle,

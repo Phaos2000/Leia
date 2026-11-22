@@ -1,0 +1,15 @@
+// Icons for Leia.exe (drawn by tools/chords_gui/gen_icon.js; no letters, the mode is the shape).
+// 1-3 are in the light colours, 4-6 the same shapes in the dark colours.
+//   1 = SMART light (the app icon: window, taskbar, desktop shortcut via SetIconLocation(exe, 0))
+//   2 = OFF   light (tray, light theme)
+//   3 = FREE  light (tray, light theme)
+//   4 = SMART dark  (tray, dark theme)
+//   5 = OFF   dark  (tray, dark theme)
+//   6 = FREE  dark  (tray, dark theme)
+// Build from the repository root: rc /nologo /fo leia.res tools\chords_gui\leia.rc
+1 ICON "leia-smart-light.ico"
+2 ICON "leia-off-light.ico"
+3 ICON "leia-free-light.ico"
+4 ICON "leia-smart-dark.ico"
+5 ICON "leia-off-dark.ico"
+6 ICON "leia-free-dark.ico"

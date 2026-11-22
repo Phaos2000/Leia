@@ -1,6 +1,6 @@
-# MPK225 Chords window: design
+# Leia window: design
 
-The window of `MPK225-Chords.exe` (`tools/mpk225_chords_app_win.cpp`) is one hand-drawn pixel canvas,
+The window of `Leia.exe` (`tools/leia_app_win.cpp`) is one hand-drawn pixel canvas,
 drawn by `include/ChordsGui.h`. No Windows controls, no system fonts, no images from other products:
 every pixel is placed by our own code, from our own font and our own icon grids. The same code draws the
 live window, the mockups in `mockups/` and the self-test snapshots, so the mockups are what you get.
@@ -47,7 +47,7 @@ Rows, top to bottom (y of the row's top edge):
 | y | Row | Cells |
 |---|-----|-------|
 | 0-24 | Title bar | icon and title over cells 0-1; SHORTCUT, THEME, ZOOM, HIDE one cell each in cells 2-5 |
-| 29 | Ports | KEYBOARD IN 2, SEND TO 2, NEVER SEND tick box 2 (mockups only, disabled) |
+| 29 | Ports | KEYBOARD IN 2, SEND TO 2, NEVER SEND tick box 2 |
 | 48 | Status line | lamp and text |
 | 67-138 | Display | 72 px (four rows less a gap): chord name, function, SENT; mode, key, keys, ports, PLAYING from cell 4 |
 | 143 | Key row | KEY 1, SCALE 2, OFF 1, SMART 1, FREE 1 |
@@ -83,8 +83,9 @@ words in the display sit on columns 8, 9 and 10; the list's name, function, use 
 4. Footer lines use a 12 px pitch and list rows 11 px, not the 19 px row pitch.
 5. One- and two-cell boxes are even widths (114, 232) and text is always odd, so centred text cannot be
    exact: the spare pixel goes to the right of the text.
-6. The NEVER SEND TO THE INPUT KEYBOARD tick box is the only two-cell toggle (it is planned; the mockups
-   draw it disabled).
+6. The NEVER SEND TO THE INPUT KEYBOARD tick box is the only two-cell toggle. It is on by default and saved
+   as `protectinput=on|off` (a bad value or a missing line means on). Its tests cover on, off, a bad value
+   and a missing key.
 7. Pickers are one or two cells wide, not one size per kind: the wider ones hold long values.
 8. The list's current-row mark ">" sits at x 11, in the 10 px before the first text column; tile names of
    9 letters are squeezed 1 px per letter to fit 55 px.
@@ -149,7 +150,7 @@ switches, the choice is saved as `theme=dark|light`.
 
 ## Type
 
-- One font, `font/mpk-5x9.txt`: 5 x 9 glyphs on a 6 px advance (7 rows above the baseline, 2 below),
+- One font, `font/font-5x9.txt`: 5 x 9 glyphs on a 6 px advance (7 rows above the baseline, 2 below),
   codes 32-126 plus five app glyphs (127 degree, 128 half-diminished o-slash, 129/130 triangles,
   131 check). Drawn by hand for this project on 2026-11-21, not derived from any other font; licence: the
   project's own. `tools/chords_gui/gen_font.js` turns it into `include/ChordsGuiFont.h`.
@@ -162,10 +163,13 @@ No letters: the mode is the shape. The icon is a stylized chord glyph, noteheads
 display-coloured frame. SMART = a triad on one stem plus a sparkle at top left (the app icon), FREE = the
 same triad without the sparkle, OFF = a single dim note on its stem.
 Hand-drawn grids at 16, 24 and 32 px in `icon/icon-<mode>-<size>.txt`; `tools/chords_gui/gen_icon.js`
-builds the PNGs in `icon/png/`, one .ico per mode in `tools/chords_gui/` (16, 24, 32, 48, 256 px) and
-`include/ChordsGuiIcon.h` (the logo in the title bar). `tools/chords_gui/mpk225-chords.rc` puts them in
-the exe as icons 1 (SMART), 2 (OFF), 3 (FREE); the tray swaps between them with the mode, the window,
-taskbar and desktop shortcut use icon 1.
+builds the PNGs in `icon/png/` (`icon-<mode>-<px>-<light|dark>.png`, and `icon-preview.png` with four bands: light icons on the
+light and on the dark background, dark icons on the dark and on the light background), one .ico per mode and
+theme in `tools/chords_gui/` (`leia-<mode>-<theme>.ico`, 16, 24, 32, 48, 256 px) and `include/ChordsGuiIcon.h` (the logo in the
+title bar). `tools/chords_gui/leia.rc` puts them in the exe as icons 1 to 3 (SMART, OFF, FREE in the light
+colours) and 4 to 6 (the same in the dark colours). The exe, the window, the taskbar and the desktop
+shortcut (`Leia.lnk`) use icon 1, the light SMART icon. The tray icon follows the app's light or dark setting
+(icons 1 to 3 or 4 to 6), swaps with the mode and switches at once when the theme changes.
 
 ## Controls
 
@@ -175,7 +179,7 @@ taskbar and desktop shortcut use icon 1.
 | ZOOM | Window size: 1x, 1.5x or 2x |
 | HIDE | Hide to the tray; the chords keep running |
 | KEYBOARD IN | The keyboard to read (MIDI input) |
-| SEND TO | Where chords go: the loopMIDI port your music program reads (never offers the MPK225 itself) |
+| SEND TO | Where chords go: the loopMIDI port your music program reads (never offers the input keyboard while NEVER SEND is ticked) |
 | OFF | Every key and control passes through unchanged |
 | SMART | Each note plays a chord that fits the key and scale |
 | FREE | Every key plays the same chord shape on its own note |
@@ -232,9 +236,26 @@ Windows device names such as CON or NUL refused). Loading first releases every s
 note on the window thread, so nothing hangs. The settings file remembers the last preset as
 `preset=<name>`; it is shown again at start if the file still exists.
 
+## Names, ports and settings
+
+- The app is called Leia everywhere the user can see: window title, tray, `Leia.exe`, the desktop shortcut
+  `Leia.lnk`, the settings file `leia.ini`, the window class, the single-copy lock, the icons and the docs.
+- **Default input.** With no saved choice the app takes the first MIDI input that is not loopMIDI and not
+  the chosen output, or shows "No input chosen: pick a keyboard in KEYBOARD IN" when there is none. No
+  keyboard model is built in. SysEx from any input passes through unchanged.
+- **NEVER SEND TO THE INPUT KEYBOARD** (exception 6): on by default. While ticked, an output with the same
+  name as the input (ignoring an "N- " prefix and upper or lower case) is refused and is not offered in
+  SEND TO. Saved as `protectinput=on|off`; a bad value or a missing line means on. Presets never store it.
+- **Old settings.** If `leia.ini` is missing and `mpk225-chords-app.ini` (the file of the earlier version) is next to the
+  exe, it is loaded once and saved as `leia.ini`; the old file is kept. The `presets` folder sits next to the
+  settings file under both names, so presets need no move.
+- **Shared engine keeps its old namespace.** The engine headers shared with the firmware (`SmartHarmony.h`,
+  `ChordEngine.h`, `VoicingPlanner.h` and similar) keep `namespace mpk225`; the app files say
+  `using namespace mpk225;` once and show the name nowhere to the user.
+
 ## Checking
 
-- `MPK225-Chords.exe --selftest --snapshot DIR` writes every mockup plus `chords-live-dark.png` and
+- `Leia.exe --selftest --snapshot DIR` writes every mockup plus `chords-live-dark.png` and
   `chords-live-light.png` (the real window after the self-test's steps) into DIR.
 - `node tools/chords_gui/check_palette.js DIR` checks each file against its theme's 16 colours.
 - `tests/test_chords_gui.cpp` tests the drawing, layout, focus order, list, settings lines and knob learn

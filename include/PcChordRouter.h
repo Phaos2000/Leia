@@ -1,6 +1,6 @@
 #pragma once
-// Host-side chord router shared by the command-line tool (tools/mpk225_live_chords_win.cpp)
-// and the Windows app (tools/mpk225_chords_app_win.cpp). Not firmware; no device writes.
+// Host-side chord router of the Leia Windows app (tools/leia_app_win.cpp). Not firmware; no
+// device writes. It reads any MIDI input and assumes no particular keyboard.
 //
 // Pass-through rule: everything that is not a key on the keybed channel (or a control the
 // user chose to give to the chord logic) leaves unchanged: pads, channel pressure, CCs,
@@ -24,7 +24,7 @@
 #include <string>
 #include <vector>
 
-using namespace mpk225;
+using namespace mpk225;  // the shared chord engine keeps its old namespace (see DESIGN.md)
 
 inline uint32_t pack(uint8_t status, uint8_t key, uint8_t velocity) {
     return static_cast<uint32_t>(status) |
@@ -206,8 +206,8 @@ inline std::string noteNamesText(const uint8_t* notes, unsigned count, unsigned 
     return out;
 }
 
-// The chord knob (K1-K4) the user taught the chord logic. Pads are never taken: they always pass
-// straight through to the music program.
+// The chord knob (K1-K4, see kChordKnobCc) the user taught the chord logic. Pads are never
+// taken: they always pass straight through to the music program.
 struct Controls {
     uint8_t knobChannel = 0;                     // 0-based: MIDI channel 1
     int knobs[4] = {-1, -1, -1, -1};             // CC numbers; -1 = not learned
@@ -217,7 +217,7 @@ struct PendingNote { uint64_t due; uint8_t note; uint8_t velocity; };
 
 struct ChordRouter {
     ChordEngine engine;
-    uint8_t inputChannel = 0; // 0=channel 1, default factory keybed MIDI ch
+    uint8_t inputChannel = 0; // 0 = MIDI channel 1, where most keyboards send their keys
     uint32_t emitted = 0;
     ChordPlayMode mode = ChordPlayMode::Fixed;  // main() starts in SMART
     SmartChordMap map;
@@ -235,7 +235,8 @@ struct ChordRouter {
     bool bypass = false;
     bool rawHeld[16][128]{};
     uint32_t sysexForwarded = 0;
-    std::string inputPort = "MPK225";          // matched by exact name, then by prefix
+    std::string inputPort;                      // matched by exact name, then by prefix; empty = none chosen
+    bool protectInput = true;                   // never open an output named like the input (protectinput=)
     std::string outputPort = "loopMIDI Port";  // the virtual port the music program opens
     VoicedChord previous{};
     unsigned fallbacks = 0;
@@ -674,15 +675,16 @@ struct ChordRouter {
     }
 };
 
-// ---- settings file (mpk225-chords.ini: plain key=value text) ----------------
+// ---- settings file (leia.ini: plain key=value text) -------------------------
 inline std::string saveIni(const ChordRouter& r) {
     const SmartChordSettings& s = r.map.settings();
     auto sw = [](bool b) { return b ? "on" : "off"; };
     std::ostringstream o;
-    o << "# MPK225 Live Chords settings. Plain text; edit freely. Lines starting with # are ignored.\n";
+    o << "# Leia settings. Plain text; edit freely. Lines starting with # are ignored.\n";
     o << "chordnames=2\n";
-    o << "input=" << r.inputPort << "\n";
+    if (!r.inputPort.empty()) o << "input=" << r.inputPort << "\n";
     o << "output=" << r.outputPort << "\n";
+    o << "protectinput=" << sw(r.protectInput) << "\n";
     o << "mode=" << kModeWords[static_cast<unsigned>(r.mode)] << "\n";
     o << "bypass=" << sw(r.bypass) << "\n";
     o << "chord=" << kChords[static_cast<unsigned>(r.engine.chordType())].name << "\n";
@@ -724,6 +726,11 @@ inline bool applySetting(ChordRouter& r, const std::string& key, const std::stri
     if (key == "chordnames") return value == "1" || value == "2";
     if (key == "mode") return tryParseMode(value, r.mode);
     if (key == "bypass") return tryParseSwitch(value, r.bypass);
+    if (key == "protectinput") {  // on or off; anything else keeps the protection on (and counts as not understood)
+        if (tryParseSwitch(value, r.protectInput)) return true;
+        r.protectInput = true;
+        return false;
+    }
     // Pad lines from older versions (pads used to be chord buttons): understood and ignored.
     if (key == "padcontrols" || key == "pads" || key == "padchannel") return true;
     if (key == "middlec") {  // 3, 4 or 5; anything else falls back to 4 (and counts as not understood)
@@ -863,44 +870,10 @@ struct SysexAssembler {
         }
     }
 };
-// One-line description, e.g. "Akai MPK225, command 0x10, \"Generic \" (byte 7 = 25)".
-// Byte 7 is NOT simply the preset number: LiveLite (preset 1) arrived with 1,
-// Hybrid 3 (preset 3) with 2. The name is the reliable label.
-inline std::string describeSysex(const std::vector<uint8_t>& m) {
-    char buf[160];
-    std::string head;
-    for (size_t i = 0; i < m.size() && i < 8; ++i) {
-        std::snprintf(buf, sizeof(buf), "%s%02X", i ? " " : "", m[i]); head += buf;
-    }
-    if (m.size() < 9 || m[1] != 0x47) return head + (m.size() > 1 && m[1] != 0x47 ? "  (not Akai)" : "");
-    const char* model = m[3] == 0x23 ? "MPK225" : m[3] == 0x24 ? "MPK249" : m[3] == 0x25 ? "MPK261" : "unknown model";
-    std::snprintf(buf, sizeof(buf), "  Akai %s, command 0x%02X", model, m[4]); head += buf;
-    if (m.size() >= 17) {
-        std::string name;
-        for (size_t i = 8; i < 16; ++i) name += (m[i] >= 0x20 && m[i] < 0x7F) ? static_cast<char>(m[i]) : '.';
-        std::snprintf(buf, sizeof(buf), ", \"%s\" (byte 7 = %u)", name.c_str(), m[7]); head += buf;
-    }
-    return head;
-}
-// File name "mpk-sysex-YYYYMMDD-HHMMSS-NN[-MPK225-Name].syx".
-inline std::string sysexFileName(unsigned y, unsigned mo, unsigned d, unsigned h, unsigned mi, unsigned s,
-                                 unsigned seq, const std::vector<uint8_t>& m) {
-    char buf[96];
-    std::snprintf(buf, sizeof(buf), "mpk-sysex-%04u%02u%02u-%02u%02u%02u-%02u", y, mo, d, h, mi, s, seq % 100u);
-    std::string name(buf);
-    if (m.size() >= 17 && m[1] == 0x47 && m[3] == 0x23) {
-        name += "-MPK225-";
-        for (size_t i = 8; i < 16; ++i) {
-            const char c = static_cast<char>(m[i]);
-            if (std::isalnum(static_cast<unsigned char>(c))) name += c;
-        }
-    }
-    return name + ".syx";
-}
 
 // ---- Windows app helpers (pure logic, tested on the host) --------------------
-// The MPK225's K1-K4 send CC 7, 8, 14 and 15 on channel 1 in its factory preset.
-inline constexpr int kMpkKnobCc[4] = {7, 8, 14, 15};
+// The CC numbers the K1-K4 choices stand for, on MIDI channel 1 (CC 7, 8, 14 and 15).
+inline constexpr int kChordKnobCc[4] = {7, 8, 14, 15};
 
 // App start state: chords on in SMART, and no control taken from the DAW. Pads always pass
 // through untouched; the knobs do until the user gives one to the chord logic.
@@ -914,16 +887,12 @@ inline void applyAppDefaults(ChordRouter& r) {
 inline void setChordKnob(ChordRouter& r, int option) {
     for (int& k : r.controls.knobs) k = -1;
     r.controls.knobChannel = 0;
-    if (option >= 1 && option <= 4) r.controls.knobs[0] = kMpkKnobCc[option - 1];
+    if (option >= 1 && option <= 4) r.controls.knobs[0] = kChordKnobCc[option - 1];
 }
 inline int chordKnobOption(const ChordRouter& r) {
     for (int i = 0; i < 4; ++i)
-        if (r.controls.knobs[0] == kMpkKnobCc[i] && r.controls.knobChannel == 0) return i + 1;
+        if (r.controls.knobs[0] == kChordKnobCc[i] && r.controls.knobChannel == 0) return i + 1;
     return 0;
-}
-
-inline bool isMpk225PortName(const std::string& name) {
-    return lower(name).find("mpk225") != std::string::npos;
 }
 
 // Windows numbers a second device of the same name "2- Name"; drop that prefix.
@@ -943,6 +912,40 @@ inline int findPortByName(const std::vector<std::string>& names, const std::stri
     for (size_t i = 0; i < names.size(); ++i)
         if (lower(basePortName(names[i])) == w) return static_cast<int>(i);
     return -1;
+}
+
+// Same port by the matching rule above: equal names ignoring case and any "N- " prefix.
+inline bool samePortName(const std::string& a, const std::string& b) {
+    const std::string x = lower(basePortName(a)), y = lower(basePortName(b));
+    return !x.empty() && x == y;
+}
+
+// NEVER SEND TO THE INPUT KEYBOARD: with the protection on, an output named like the chosen
+// input is refused, so chords never go back into the keyboard they came from.
+inline bool outputBlocked(bool protect, const std::string& inputPort, const std::string& outName) {
+    return protect && samePortName(inputPort, outName);
+}
+
+// The input used when none was chosen yet: the first one that is not the output port and not
+// a loopMIDI port (those carry the app's own chords). -1 = none suitable.
+inline int pickDefaultInput(const std::vector<std::string>& ins, const std::string& outputPort) {
+    for (size_t i = 0; i < ins.size(); ++i) {
+        if (samePortName(ins[i], outputPort)) continue;
+        if (lower(ins[i]).find("loopmidi") != std::string::npos) continue;
+        return static_cast<int>(i);
+    }
+    return -1;
+}
+
+// Reads the settings file; when it is missing, reads the file the app used under its old name
+// once (fromOld = true), so the caller can save it under the new name. The old file is kept.
+inline bool readSettingsWithFallback(const std::string& newPath, const std::string& oldPath,
+                                     std::string& text, bool& fromOld) {
+    fromOld = false;
+    if (readFile(newPath, text)) return true;
+    if (oldPath.empty() || !readFile(oldPath, text)) return false;
+    fromOld = true;
+    return true;
 }
 
 // Make list entry `index` of key `keyPc` that key's chord (SMART). Returns false when

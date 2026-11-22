@@ -1,8 +1,7 @@
 #pragma once
 // MPK225 on-board chord controls: maps the decoded panel inputs (data
 // encoder, K1..K4, pads 1..8, panel buttons) to EmbeddedSmartChordController,
-// following docs/SMART_CHORDS_UX_DESIGN.md (the same rules as the Windows
-// bridge tools/mpk225_live_chords_win.cpp). No heap, no exceptions. C++17.
+// following docs/SMART_CHORDS_UX_DESIGN.md. No heap, no exceptions. C++17.
 //
 // Only active in the explicit lab build MPK225_CANDIDATE_PANEL_BUTTONS=1
 // (which itself needs SMART_ON_BOOT=1 and CHORD_ON_BOOT=1). In every other
