@@ -160,6 +160,7 @@ struct App {
     char inBuf[kInBufs][kInBufSize]{};
     bool inPrepared[kInBufs]{};
     bool closingIn = false;
+    std::vector<HMIDIIN> closedIn;  // our own closes, whose MM_MIM_CLOSE is still on its way
     MIDIHDR outHdr[kOutBufs]{};
     std::vector<char> outBuf[kOutBufs];
     bool outPrepared[kOutBufs]{};
@@ -293,6 +294,9 @@ void closeInput() {
     for (unsigned i = 0; i < kInBufs; ++i)
         if (g.inPrepared[i]) { g.midi->inUnprepare(g.in, &g.inHdr[i], sizeof(MIDIHDR)); g.inPrepared[i] = false; }
     g.midi->inClose(g.in);
+    // The close notice is posted, so it arrives after a new open that may reuse this handle value.
+    if (g.closedIn.size() >= 8) g.closedIn.erase(g.closedIn.begin());
+    g.closedIn.push_back(g.in);
     g.in = nullptr;
     g.inName.clear();
     g.closingIn = false;
@@ -1130,9 +1134,21 @@ LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             g.midi->inAddBuffer(g.in, hdr, sizeof(MIDIHDR));
             return 0;
         }
-        case MM_MIM_CLOSE:
-            if (reinterpret_cast<HMIDIIN>(wp) == g.in && !g.closingIn) SetTimer(h, TIMER_RESCAN_SOON, 300, nullptr);
+        case MM_MIM_CLOSE: {
+            const HMIDIIN closed = reinterpret_cast<HMIDIIN>(wp);
+            const auto mine = std::find(g.closedIn.begin(), g.closedIn.end(), closed);
+            if (mine != g.closedIn.end()) { g.closedIn.erase(mine); return 0; }  // our own close
+            if (closed != g.in || !g.in || g.closingIn) return 0;
+            // The driver closed the keyboard input (fast unplug and replug): the name may still be
+            // listed, so a rescan alone would keep the dead handle. Close it and reopen by name.
+            const std::string name = g.inName;
+            closeInput();
+            g.inState = PortState::Missing;
+            g.router.note(name + " was closed by the driver: reconnecting");
+            g.router.dirty = true;
+            SetTimer(h, TIMER_RESCAN_SOON, 300, nullptr);
             return 0;
+        }
         case WM_APP_TICK:
             g.tickPosted = false;
             g.router.tick(nowMs(), ShortSender{});
@@ -1744,6 +1760,41 @@ int selftest() {
         const int noIcon = hideCommand();
         g.trayAdded = was;
         if (withIcon != SW_HIDE || noIcon != SW_MINIMIZE) return fail(24, "hide without a tray icon must minimise, not hide");
+    }
+    // 25. Input closed under us (fake ports): the late close notice of our own close is ignored even
+    //     when the new open got the same handle value; a close by the driver closes and reopens the input.
+    {
+        fk = FakeMidi{};
+        fk.inNames = {r.inputPort};
+        fk.outNames = {r.outputPort};
+        g.capture = nullptr;
+        g.closedIn.clear();
+        rescan();
+        const HMIDIIN first = g.in;
+        if (!first || fk.inOpens != 1) return fail(25, "fake input did not open");
+        closeInput();
+        fk.reuseHandle = true;  // the reopen gets the same handle value
+        fk.nextHandle = reinterpret_cast<uintptr_t>(first);
+        rescan();
+        if (g.in != first || fk.inOpens != 2) return fail(25, "fake input did not reopen with the same handle");
+        wndProc(g.hwnd, MM_MIM_CLOSE, reinterpret_cast<WPARAM>(first), 0);  // late notice of our own close
+        if (g.in != first || fk.inCloses != 1 || !g.closedIn.empty()) return fail(25, "our own late close notice closed the new input");
+        wndProc(g.hwnd, MM_MIM_CLOSE, reinterpret_cast<WPARAM>(first), 0);  // now the driver closes it
+        if (g.in || fk.inCloses != 2) return fail(25, "a close by the driver should close the input");
+        if (std::none_of(r.log.begin(), r.log.end(), [](const std::string& l) { return l.find("closed by the driver") != std::string::npos; }))
+            return fail(25, "no note about the driver closing the input");
+        rescan();
+        if (!g.in || g.inState != PortState::Open || fk.inOpens != 3) return fail(25, "rescan should reopen the input by name");
+        wndProc(g.hwnd, MM_MIM_CLOSE, 0x1234, 0);  // a stranger handle: ignored
+        if (!g.in || fk.inCloses != 2) return fail(25, "an unknown close notice closed the input");
+        closeInput();
+        closeOutput();
+        g.closedIn.clear();
+        g.capture = &sent;
+        g.inState = g.outState = PortState::Missing;
+        refreshAll();
+        KillTimer(g.hwnd, TIMER_RESCAN);
+        KillTimer(g.hwnd, TIMER_RESCAN_SOON);
     }
     DestroyWindow(g.hwnd);
     g.hwnd = nullptr;
