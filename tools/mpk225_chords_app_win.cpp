@@ -412,10 +412,21 @@ std::string statusText(bool& ok) {
 }
 
 // ---- settings ----------------------------------------------------------------
+// Full path of this exe. The buffer grows while the call reports it was cut off, so install
+// folders deeper than MAX_PATH still work. start is the first buffer size (small in the self-test).
+std::wstring exePath(DWORD start = MAX_PATH) {
+    std::wstring p(start ? start : 1, wchar_t(0));
+    for (;;) {
+        const DWORD n = GetModuleFileNameW(nullptr, p.data(), static_cast<DWORD>(p.size()));
+        if (n == 0) return std::wstring();
+        if (n < p.size()) { p.resize(n); return p; }  // n == size means cut off
+        if (p.size() >= 32768) return std::wstring();  // longer than any Windows path
+        p.resize(p.size() * 2);
+    }
+}
+
 std::string exeDir() {
-    wchar_t p[MAX_PATH];
-    const DWORD n = GetModuleFileNameW(nullptr, p, MAX_PATH);
-    std::wstring w(p, n);
+    const std::wstring w = exePath();
     const size_t slash = w.find_last_of(L"\\/");
     return narrow(slash == std::wstring::npos ? std::wstring() : w.substr(0, slash + 1));
 }
@@ -522,8 +533,9 @@ void trayMenu() {
 bool makeDesktopShortcut(std::wstring& where) {
     wchar_t desk[MAX_PATH];
     if (FAILED(SHGetFolderPathW(nullptr, CSIDL_DESKTOPDIRECTORY, nullptr, 0, desk))) return false;
-    wchar_t exe[MAX_PATH];
-    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    const std::wstring exePathW = exePath();
+    if (exePathW.empty()) return false;
+    const wchar_t* exe = exePathW.c_str();
     IShellLinkW* link = nullptr;
     if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_IShellLinkW,
                                 reinterpret_cast<void**>(&link))))
@@ -1770,6 +1782,12 @@ int selftest() {
         const int noIcon = hideCommand();
         g.trayAdded = was;
         if (withIcon != SW_HIDE || noIcon != SW_MINIMIZE) return fail(24, "hide without a tray icon must minimise, not hide");
+    }
+    // 27. The exe path is read whole even when the first buffer is too small.
+    {
+        const std::wstring full = exePath();
+        if (full.size() < 5 || exePath(4) != full || exePath(static_cast<DWORD>(full.size())) != full)
+            return fail(27, "exe path cut off when the buffer is too small");
     }
     // 26. The second copy keeps looking for the first copy's window for a while.
     {
