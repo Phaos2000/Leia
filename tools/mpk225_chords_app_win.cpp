@@ -107,7 +107,40 @@ enum Id : int {
 // Icon resource per mode (0 OFF, 1 SMART, 2 FREE); see tools/chords_gui/mpk225-chords.rc.
 constexpr int kModeIconId[3] = {2, 1, 3};
 
-enum class PortState { Open, Missing, Busy, Failed, Refused };
+// Lost: the port was open, but sending to it failed (loopMIDI restarted or its port re-created under
+// the same name, often without a device-change message). It is closed and reopened by name.
+enum class PortState { Open, Missing, Busy, Failed, Refused, Lost };
+
+std::vector<std::string> realInputNames();
+std::vector<std::string> realOutputNames();
+
+// Every MIDI call the app makes goes through this table: the real winmm functions, or fakes in the
+// self-test, which never touches a real device.
+struct MidiApi {
+    decltype(&::midiInOpen) inOpen;
+    decltype(&::midiInPrepareHeader) inPrepare;
+    decltype(&::midiInUnprepareHeader) inUnprepare;
+    decltype(&::midiInAddBuffer) inAddBuffer;
+    decltype(&::midiInStart) inStart;
+    decltype(&::midiInStop) inStop;
+    decltype(&::midiInReset) inReset;
+    decltype(&::midiInClose) inClose;
+    decltype(&::midiOutOpen) outOpen;
+    decltype(&::midiOutShortMsg) outShort;
+    decltype(&::midiOutPrepareHeader) outPrepare;
+    decltype(&::midiOutUnprepareHeader) outUnprepare;
+    decltype(&::midiOutLongMsg) outLong;
+    decltype(&::midiOutReset) outReset;
+    decltype(&::midiOutClose) outClose;
+    std::vector<std::string> (*inNames)();
+    std::vector<std::string> (*outNames)();
+};
+
+const MidiApi kRealMidi{&::midiInOpen,  &::midiInPrepareHeader, &::midiInUnprepareHeader, &::midiInAddBuffer,
+                        &::midiInStart, &::midiInStop,          &::midiInReset,           &::midiInClose,
+                        &::midiOutOpen, &::midiOutShortMsg,     &::midiOutPrepareHeader,  &::midiOutUnprepareHeader,
+                        &::midiOutLongMsg, &::midiOutReset,     &::midiOutClose,          &realInputNames,
+                        &realOutputNames};
 
 struct App {
     HINSTANCE inst = nullptr;
@@ -117,6 +150,7 @@ struct App {
     std::string savedIni;
     std::string presetDir;  // self-test: a temporary presets folder instead of the one next to the settings file
     bool selftest = false;
+    const MidiApi* midi = &kRealMidi;
 
     HMIDIIN in = nullptr;
     HMIDIOUT out = nullptr;
@@ -160,9 +194,21 @@ struct App {
 App g;
 
 // ---- MIDI out ----------------------------------------------------------------
+bool outRunning() { return g.out && g.outState == PortState::Open; }
+
+// A send failed: the handle is dead. Only flags are set here (this runs inside the send path);
+// rescan() closes and reopens the port by name shortly after. Nothing more is sent until then.
+void outputFailed() {
+    if (g.outState != PortState::Open) return;
+    g.outState = PortState::Lost;
+    g.router.note(g.outName + " stopped working: reconnecting");
+    g.router.dirty = true;
+    if (g.hwnd) SetTimer(g.hwnd, TIMER_RESCAN_SOON, 500, nullptr);
+}
+
 void sendShortRaw(uint32_t m) {
     if (g.capture) { g.capture->push_back(m); return; }
-    if (g.out) midiOutShortMsg(g.out, m);
+    if (outRunning() && g.midi->outShort(g.out, m) != MMSYSERR_NOERROR) outputFailed();
 }
 struct ShortSender {
     void operator()(uint32_t m) const { sendShortRaw(m); }
@@ -173,24 +219,28 @@ void sendLongRaw(const uint8_t* data, size_t size) {
         for (size_t i = 0; i < size; ++i) g.capture->push_back(0x100u | data[i]);
         return;
     }
-    if (!g.out || size == 0) return;
+    if (!outRunning() || size == 0) return;
     if (size > 65536) { ++g.sysexDropped; return; }  // counted, so the status line reports it
     for (unsigned i = 0; i < kOutBufs; ++i) {
         MIDIHDR& h = g.outHdr[i];
         if (g.outPrepared[i]) {
             if (!(h.dwFlags & MHDR_DONE)) continue;
-            midiOutUnprepareHeader(g.out, &h, sizeof(MIDIHDR));
+            g.midi->outUnprepare(g.out, &h, sizeof(MIDIHDR));
             g.outPrepared[i] = false;
         }
         g.outBuf[i].assign(data, data + size);
         h = MIDIHDR{};
         h.lpData = g.outBuf[i].data();
         h.dwBufferLength = static_cast<DWORD>(size);
-        if (midiOutPrepareHeader(g.out, &h, sizeof(MIDIHDR)) != MMSYSERR_NOERROR) break;
+        if (g.midi->outPrepare(g.out, &h, sizeof(MIDIHDR)) != MMSYSERR_NOERROR) {
+            outputFailed();
+            break;
+        }
         g.outPrepared[i] = true;
-        if (midiOutLongMsg(g.out, &h, sizeof(MIDIHDR)) != MMSYSERR_NOERROR) {
-            midiOutUnprepareHeader(g.out, &h, sizeof(MIDIHDR));
+        if (g.midi->outLong(g.out, &h, sizeof(MIDIHDR)) != MMSYSERR_NOERROR) {
+            g.midi->outUnprepare(g.out, &h, sizeof(MIDIHDR));
             g.outPrepared[i] = false;
+            outputFailed();
             break;
         }
         return;
@@ -214,7 +264,7 @@ void stopTick() {
 }
 
 // ---- ports -------------------------------------------------------------------
-std::vector<std::string> inputNames() {
+std::vector<std::string> realInputNames() {
     std::vector<std::string> v;
     const UINT n = midiInGetNumDevs();
     for (UINT i = 0; i < n; ++i) {
@@ -223,7 +273,7 @@ std::vector<std::string> inputNames() {
     }
     return v;
 }
-std::vector<std::string> outputNames() {
+std::vector<std::string> realOutputNames() {
     std::vector<std::string> v;
     const UINT n = midiOutGetNumDevs();
     for (UINT i = 0; i < n; ++i) {
@@ -232,15 +282,17 @@ std::vector<std::string> outputNames() {
     }
     return v;
 }
+std::vector<std::string> inputNames() { return g.midi->inNames(); }
+std::vector<std::string> outputNames() { return g.midi->outNames(); }
 
 void closeInput() {
     if (!g.in) return;
     g.closingIn = true;
-    midiInStop(g.in);
-    midiInReset(g.in);
+    g.midi->inStop(g.in);
+    g.midi->inReset(g.in);
     for (unsigned i = 0; i < kInBufs; ++i)
-        if (g.inPrepared[i]) { midiInUnprepareHeader(g.in, &g.inHdr[i], sizeof(MIDIHDR)); g.inPrepared[i] = false; }
-    midiInClose(g.in);
+        if (g.inPrepared[i]) { g.midi->inUnprepare(g.in, &g.inHdr[i], sizeof(MIDIHDR)); g.inPrepared[i] = false; }
+    g.midi->inClose(g.in);
     g.in = nullptr;
     g.inName.clear();
     g.closingIn = false;
@@ -250,18 +302,18 @@ void closeInput() {
 
 void closeOutput() {
     if (!g.out) return;
-    g.router.stop(ShortSender{});
-    midiOutReset(g.out);
+    g.router.stop(ShortSender{});  // nothing is sent when the port is Lost
+    g.midi->outReset(g.out);
     for (unsigned i = 0; i < kOutBufs; ++i)
-        if (g.outPrepared[i]) { midiOutUnprepareHeader(g.out, &g.outHdr[i], sizeof(MIDIHDR)); g.outPrepared[i] = false; }
-    midiOutClose(g.out);
+        if (g.outPrepared[i]) { g.midi->outUnprepare(g.out, &g.outHdr[i], sizeof(MIDIHDR)); g.outPrepared[i] = false; }
+    g.midi->outClose(g.out);
     g.out = nullptr;
     g.outName.clear();
 }
 
 PortState openInput(UINT id, const std::string& name) {
     HMIDIIN h = nullptr;
-    const MMRESULT r = midiInOpen(&h, id, reinterpret_cast<DWORD_PTR>(g.hwnd), 0, CALLBACK_WINDOW);
+    const MMRESULT r = g.midi->inOpen(&h, id, reinterpret_cast<DWORD_PTR>(g.hwnd), 0, CALLBACK_WINDOW);
     if (r == MMSYSERR_ALLOCATED) return PortState::Busy;
     if (r != MMSYSERR_NOERROR) return PortState::Failed;
     g.in = h;
@@ -269,12 +321,12 @@ PortState openInput(UINT id, const std::string& name) {
         g.inHdr[i] = MIDIHDR{};
         g.inHdr[i].lpData = g.inBuf[i];
         g.inHdr[i].dwBufferLength = kInBufSize;
-        if (midiInPrepareHeader(h, &g.inHdr[i], sizeof(MIDIHDR)) != MMSYSERR_NOERROR) continue;
+        if (g.midi->inPrepare(h, &g.inHdr[i], sizeof(MIDIHDR)) != MMSYSERR_NOERROR) continue;
         g.inPrepared[i] = true;
-        midiInAddBuffer(h, &g.inHdr[i], sizeof(MIDIHDR));
+        g.midi->inAddBuffer(h, &g.inHdr[i], sizeof(MIDIHDR));
     }
     g.sysex = SysexAssembler{};
-    if (midiInStart(h) != MMSYSERR_NOERROR) { closeInput(); return PortState::Failed; }
+    if (g.midi->inStart(h) != MMSYSERR_NOERROR) { closeInput(); return PortState::Failed; }
     g.inName = name;
     return PortState::Open;
 }
@@ -282,7 +334,7 @@ PortState openInput(UINT id, const std::string& name) {
 PortState openOutput(UINT id, const std::string& name) {
     if (isMpk225PortName(name)) return PortState::Refused;  // never send anything to the keyboard
     HMIDIOUT h = nullptr;
-    const MMRESULT r = midiOutOpen(&h, id, 0, 0, CALLBACK_NULL);
+    const MMRESULT r = g.midi->outOpen(&h, id, 0, 0, CALLBACK_NULL);
     if (r == MMSYSERR_ALLOCATED) return PortState::Busy;
     if (r != MMSYSERR_NOERROR) return PortState::Failed;
     g.out = h;
@@ -296,7 +348,7 @@ void updateTray();
 // Find the wanted ports by name and (re)open whatever is missing. Called at start,
 // after device changes (unplug / replug) and every 2 s while something is missing.
 void rescan() {
-    if (g.selftest) return;
+    if (g.selftest && g.midi == &kRealMidi) return;  // the self-test runs this only against fake ports
     g.inNames = inputNames();
     g.outNames = outputNames();
     const int wantIn = findPortByName(g.inNames, g.router.inputPort);
@@ -315,6 +367,8 @@ void rescan() {
     if (g.out && wantOut < 0) {
         closeOutput();
         g.router.note("Output port gone: waiting for " + g.router.outputPort);
+    } else if (g.out && g.outState == PortState::Lost) {
+        closeOutput();  // the name is still listed, but the old handle is dead: reopen it below
     }
     if (!g.out) {
         if (wantOut < 0) g.outState = PortState::Missing;
@@ -344,6 +398,7 @@ std::string statusText(bool& ok) {
         case PortState::Missing: add(outN + " not found: start loopMIDI"); break;
         case PortState::Busy: add(outN + " is busy"); break;
         case PortState::Refused: add("That output is the keyboard itself: pick the loopMIDI port"); break;
+        case PortState::Lost: add(outN + " stopped working: reconnecting"); break;
         default: add(outN + " could not be opened"); break;
     }
     ok = problems.empty();
@@ -401,7 +456,7 @@ void updateTray() {
     static int lastIcon = -1;
     static std::wstring lastTip;
     const int iconId = kModeIconId[modeIndex(g.router)];
-    const std::wstring tip = widen(trayTip(g.router, g.in != nullptr, g.out != nullptr));
+    const std::wstring tip = widen(trayTip(g.router, g.in != nullptr, outRunning()));
     if ((g.trayAdded || g.selftest) && iconId == lastIcon && tip == lastTip) return;
     lastIcon = iconId;
     lastTip = tip;
@@ -748,9 +803,9 @@ void refreshAll() {
         v.listTop = listTopFor(v.listTop, current, n);
     }
     v.input = r.inputPort + (g.in ? "" : " (not connected)");
-    v.output = r.outputPort + (g.out ? "" : " (not running)");
+    v.output = r.outputPort + (outRunning() ? "" : " (not running)");
     v.inOk = g.in != nullptr;
-    v.outOk = g.out != nullptr;
+    v.outOk = outRunning();
     bool ok = false;
     const std::string st = statusText(ok);
     v.statusOk = g.selftest || ok;
@@ -1068,7 +1123,7 @@ LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 g.sysex.cur.clear();
                 g.sysex.inMsg = false;
             }
-            midiInAddBuffer(g.in, hdr, sizeof(MIDIHDR));
+            g.midi->inAddBuffer(g.in, hdr, sizeof(MIDIHDR));
             return 0;
         }
         case MM_MIM_CLOSE:
@@ -1186,6 +1241,46 @@ int fail(int code, const char* what) {
 
 std::wstring g_snapshot;
 
+// Fake MIDI ports for the self-test: names, handles and results are set by the test; nothing reaches winmm.
+struct FakeMidi {
+    std::vector<std::string> inNames, outNames;
+    uintptr_t nextHandle = 0x7100;
+    bool reuseHandle = false;  // the next open hands out the last handle value again
+    MMRESULT outResult = MMSYSERR_NOERROR;  // what every send returns
+    unsigned inOpens = 0, inCloses = 0, outOpens = 0, outCloses = 0, outSends = 0;
+    std::vector<uint32_t> sent;
+};
+FakeMidi fk;
+
+uintptr_t fakeHandle() { return fk.reuseHandle ? fk.nextHandle : ++fk.nextHandle; }
+MMRESULT WINAPI fkInOpen(LPHMIDIIN h, UINT, DWORD_PTR, DWORD_PTR, DWORD) {
+    ++fk.inOpens;
+    *h = reinterpret_cast<HMIDIIN>(fakeHandle());
+    return MMSYSERR_NOERROR;
+}
+MMRESULT WINAPI fkInHdr(HMIDIIN, LPMIDIHDR, UINT) { return MMSYSERR_NOERROR; }
+MMRESULT WINAPI fkInPlain(HMIDIIN) { return MMSYSERR_NOERROR; }
+MMRESULT WINAPI fkInClose(HMIDIIN) { ++fk.inCloses; return MMSYSERR_NOERROR; }
+MMRESULT WINAPI fkOutOpen(LPHMIDIOUT h, UINT, DWORD_PTR, DWORD_PTR, DWORD) {
+    ++fk.outOpens;
+    *h = reinterpret_cast<HMIDIOUT>(fakeHandle());
+    return MMSYSERR_NOERROR;
+}
+MMRESULT WINAPI fkOutShort(HMIDIOUT, DWORD m) {
+    ++fk.outSends;
+    if (fk.outResult == MMSYSERR_NOERROR) fk.sent.push_back(m);
+    return fk.outResult;
+}
+MMRESULT WINAPI fkOutHdr(HMIDIOUT, LPMIDIHDR, UINT) { return MMSYSERR_NOERROR; }
+MMRESULT WINAPI fkOutLong(HMIDIOUT, LPMIDIHDR, UINT) { ++fk.outSends; return fk.outResult; }
+MMRESULT WINAPI fkOutReset(HMIDIOUT) { return MMSYSERR_NOERROR; }
+MMRESULT WINAPI fkOutClose(HMIDIOUT) { ++fk.outCloses; return MMSYSERR_NOERROR; }
+std::vector<std::string> fkInNames() { return fk.inNames; }
+std::vector<std::string> fkOutNames() { return fk.outNames; }
+const MidiApi kFakeMidi{&fkInOpen,  &fkInHdr,    &fkInHdr,  &fkInHdr,   &fkInPlain,  &fkInPlain,
+                        &fkInPlain, &fkInClose,  &fkOutOpen, &fkOutShort, &fkOutHdr, &fkOutHdr,
+                        &fkOutLong, &fkOutReset, &fkOutClose, &fkInNames, &fkOutNames};
+
 // Write the mockups and the live window, in both themes, into dir.
 bool snapshot(const std::wstring& dir) {
     if (dir.empty()) return true;
@@ -1205,6 +1300,7 @@ bool snapshot(const std::wstring& dir) {
 
 int selftest() {
     g.selftest = true;
+    g.midi = &kFakeMidi;  // first: from here on no MIDI call can reach a real device
     applyAppDefaults(g.router);
     g.knob = KnobLearn{};
     std::vector<uint32_t> sent;
@@ -1590,6 +1686,52 @@ int selftest() {
                 "last 500: %llu ms)\n",
                 g.trayCalls - trayBefore, static_cast<unsigned long long>(ms),
                 static_cast<unsigned long long>(firstPart), static_cast<unsigned long long>(lastPart));
+    // 23. Output port dies (fake ports): the first failed send marks it Lost, the status line, port box
+    //     and tray say so, nothing more is sent to the dead handle, and a rescan reopens it by name.
+    {
+        fk = FakeMidi{};
+        fk.inNames = {r.inputPort};
+        fk.outNames = {"Other port", r.outputPort};
+        g.capture = nullptr;
+        rescan();
+        bool ok = false;
+        (void)statusText(ok);
+        if (!g.in || !outRunning() || !ok || fk.outOpens != 1) return fail(23, "fake ports did not open");
+        onShortIn(pack(0x90, 60, 100));
+        onShortIn(pack(0x80, 60, 0));
+        if (fk.sent.size() < 6) return fail(23, "chord not sent to the fake output");
+        fk.outResult = MMSYSERR_INVALHANDLE;
+        fk.outSends = 0;
+        onShortIn(pack(0x90, 62, 100));
+        if (g.outState != PortState::Lost || fk.outSends != 1) return fail(23, "a failed send should mark the output Lost at once");
+        onShortIn(pack(0x80, 62, 0));
+        const uint8_t idReq[] = {0xF0, 0x7E, 0x7F, 0x06, 0x01, 0xF7};
+        g.router.consumeSysex(idReq, sizeof(idReq), LongSender{});
+        if (fk.outSends != 1) return fail(23, "kept sending to a dead output");
+        refreshAll();
+        if (statusText(ok).find("stopped working") == std::string::npos || ok || v.outOk ||
+            v.output.find("not running") == std::string::npos ||
+            std::none_of(r.log.begin(), r.log.end(), [](const std::string& l) { return l.find("stopped working") != std::string::npos; }))
+            return fail(23, "a dead output should show in the status line and the port box");
+        if (trayTip(r, g.in != nullptr, outRunning()).find("output") == std::string::npos) return fail(23, "tray text, dead output");
+        fk.outResult = MMSYSERR_NOERROR;
+        fk.sent.clear();
+        rescan();
+        if (!outRunning() || fk.outCloses != 1 || fk.outOpens != 2) return fail(23, "rescan should close and reopen the dead output");
+        onShortIn(pack(0x90, 60, 100));
+        onShortIn(pack(0x80, 60, 0));
+        if (fk.sent.size() < 6) return fail(23, "reopened output does not send");
+        // A port that is simply gone is not reopened.
+        fk.outNames = {"Other port"};
+        rescan();
+        if (g.out || g.outState != PortState::Missing || fk.outOpens != 2) return fail(23, "a missing port should stay closed");
+        closeInput();
+        g.capture = &sent;
+        g.inState = g.outState = PortState::Missing;
+        refreshAll();
+        KillTimer(g.hwnd, TIMER_RESCAN);
+        KillTimer(g.hwnd, TIMER_RESCAN_SOON);
+    }
     DestroyWindow(g.hwnd);
     g.hwnd = nullptr;
     g.capture = nullptr;
