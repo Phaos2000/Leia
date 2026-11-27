@@ -7,9 +7,13 @@ live window, the mockups in `mockups/` and the self-test snapshots, so the mocku
 
 ## Canvas and grid
 
-- 720 x 583 canvas pixels, 16 colours (indexed). Shown at 1x, 1.5x or 2x (ZOOM button, saved as `zoom=`
-  in the settings file; 0 = 1x, 1 = 1.5x, 2 = 2x). Zoom is a plain nearest-neighbour stretch
-  (StretchDIBits, COLORONCOLOR); zooms that do not fit the screen's work area are skipped.
+- 720 x 583 canvas pixels, 16 colours (indexed). Shown at 1x, 1.1x, 1.2x, 1.3x, 1.5x or 2x (ZOOM button,
+  saved as `zoom=1|1.1|1.2|1.3|1.5|2` in the settings file; 1.5x when unset). Zoom is a plain
+  nearest-neighbour stretch done by the app (canvas pixel c starts at window pixel c x zoom, rounded down;
+  GDI's own stretch is not used because a partial repaint did not match a full one at 1.1x and 1.3x); zooms that do not fit the screen's work area are
+  skipped. ZOOM steps to the next bigger size that fits, then back to 1x, and the LAST line says which; when no
+  bigger size fits it says "no bigger size fits this screen". On a 1024 x 768 screen (728 px usable) only
+  1x (622 px tall with its frame) and 1.1x (680 px) fit.
 - Layout D, "six cells on the twelve columns, names inside" (chosen 2026-11-22). One declared grid, the
   constants at the top of `include/ChordsGui.h`; `buildLayout()` places every box on it and `controls()`
   takes each control's box from `layout()`. Rules (TECH-WIKI
@@ -102,7 +106,7 @@ words in the display sit on columns 8, 9 and 10; the list's name, function, use 
     LEARN, CLEAR or one of the radios has the focus.
 11. LEAD TO is a one-cell picker; its box shows only the numeral (exception 14).
 12. At 2x the window is 1440 x 1166, more than a 1080p screen less its taskbar; that zoom is skipped there.
-    At 1.5x nearest-neighbour rounding moves odd edges by up to 1 px.
+    At 1.1x to 1.5x nearest-neighbour rounding moves odd edges by up to 1 px.
 13. Arrow and Tab order follow the rows: SHORTCUT is in the title bar, LEAD TO in the mode row. In FREE,
     Left from FAMILY goes to BASS in the play row just above (the SMART half of the mode row is off).
 14. Short forms in the boxes. With the name inside, a one-cell picker has room for 8 characters after
@@ -189,7 +193,7 @@ shortcut (`Leia.lnk`) use icon 1, the light SMART icon. The tray icon follows th
 | Control | What it does |
 |---------|--------------|
 | Logo, THEME | Switch between the dark and the light theme |
-| ZOOM | Window size: 1x, 1.5x or 2x |
+| ZOOM | Window size: 1x, 1.1x, 1.2x, 1.3x, 1.5x or 2x, only the sizes that fit the screen |
 | HIDE | Hide to the tray; the chords keep running |
 | KEYBOARD IN | The keyboard to read (MIDI input) |
 | SEND TO | Where chords go: the loopMIDI port your music program reads (never offers the input keyboard while NEVER SEND is ticked) |

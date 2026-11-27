@@ -760,13 +760,13 @@ static void testIni() {
     knobStartLearn(k);
     knobLearnCc(r, k, 0, 16);
     k.name = "K5";
-    const std::string text = saveIni(r) + guiIni(true, 2, k);
-    CHECK(text.find("theme=light") != std::string::npos && text.find("zoom=2") != std::string::npos);
+    const std::string text = saveIni(r) + guiIni(true, kZoomCount - 1, k);
+    CHECK(text.find("theme=light") != std::string::npos && text.find("\nzoom=2\n") != std::string::npos);
     GuiPrefs p;
     KnobLearn k2;
     const std::string rest = splitGuiIni(text, p, k2);
     CHECK(rest.find("theme=") == std::string::npos && rest.find("knobwait") == std::string::npos);
-    CHECK(p.light && p.themeSet && p.zoom == 2 && p.knobWaitSet);
+    CHECK(p.light && p.themeSet && p.zoom == kZoomCount - 1 && p.knobWaitSet);
     CHECK(k2.name == "K5" && !k2.awaitK5);
     ChordRouter r2 = appRouter();
     CHECK(loadIni(rest, r2) == 0);
@@ -783,7 +783,7 @@ static void testIni() {
     CHECK(rest3 == old || rest3 + "\n" == old || rest3 == old + "\n");
     CHECK(loadIni(rest3, r3) == 0);
     finishKnobLoad(r3, k3, p3);
-    CHECK(!p3.themeSet && p3.zoom == 1 && k3.awaitK5);
+    CHECK(!p3.themeSet && p3.zoom == kZoomDefault && std::string(kZoomNames[kZoomDefault]) == "1.5X" && k3.awaitK5);
     // Cleared knob is remembered as cleared (no K5 wait after a restart).
     KnobLearn k4;
     ChordRouter r4 = appRouter();
@@ -798,7 +798,40 @@ static void testIni() {
     GuiPrefs p6;
     KnobLearn k6;
     splitGuiIni("zoom=7\ntheme=purple\n", p6, k6);
-    CHECK(p6.zoom == 1 && !p6.themeSet);
+    CHECK(p6.zoom == kZoomDefault && !p6.themeSet);
+    // Every ZOOM size is written and read back as itself; old files with 1, 1.5 or 2 keep their size.
+    for (int z = 0; z < kZoomCount; ++z) {
+        GuiPrefs pz;
+        KnobLearn kz;
+        splitGuiIni(guiIni(false, z, kz), pz, kz);
+        CHECK(pz.zoom == z);
+        CHECK(std::string(kZoomNames[z]) == std::string(kZoomWords[z]) + "X");
+        CHECK(z == 0 || kZoomTenths[z] > kZoomTenths[z - 1]);
+    }
+    for (const char* w : {"1", "1.5", "2"}) {
+        GuiPrefs pw;
+        KnobLearn kw;
+        splitGuiIni(std::string("zoom=") + w + "\n", pw, kw);
+        CHECK(kZoomWords[pw.zoom] == std::string(w));
+    }
+}
+
+static void testZoomSteps() {
+    // The 1024x768 case: only 1X and 1.1X fit, so ZOOM goes 1X -> 1.1X -> 1X.
+    auto smallScreen = [](int z) { return kZoomTenths[z] <= 11; };
+    CHECK(nextZoom(0, smallScreen) == 1);
+    CHECK(nextZoom(1, smallScreen) == 0);
+    // A 1080p screen: up to 1.5X fits; every size is visited in order, then back to 1X.
+    auto fullHd = [](int z) { return kZoomTenths[z] <= 15; };
+    int z = 0, steps = 0;
+    do { z = nextZoom(z, fullHd); ++steps; } while (z != 0 && steps < 20);
+    CHECK(steps == 5);
+    // Nothing bigger fits: ZOOM stays at 1X (the app then says so on the LAST line).
+    CHECK(nextZoom(0, [](int t) { return t == 0; }) == 0);
+    // Everything fits: 1.5X -> 2X -> 1X. A bad saved index starts from the default.
+    auto all = [](int) { return true; };
+    CHECK(nextZoom(kZoomDefault, all) == kZoomCount - 1 && nextZoom(kZoomCount - 1, all) == 0);
+    CHECK(nextZoom(99, all) == kZoomDefault + 1);
 }
 
 static void testPng() {
@@ -1055,6 +1088,7 @@ int main(int argc, char** argv) {
     testFocus();
     testKnobLearn();
     testIni();
+    testZoomSteps();
     testPresets();
     testBuiltinPresets();
     testPng();

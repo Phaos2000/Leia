@@ -189,7 +189,7 @@ struct App {
     bool refreshTimerOn = false;  // the 50 ms refresh timer runs only while something changes
     bool drawnLight = false;
     bool light = false;
-    int zoom = 1;           // index into kZoomTenths
+    int zoom = kZoomDefault;  // index into kZoomTenths
     KnobLearn knob;
     int selKey = 0, seenLastKey = -1;
     unsigned seenKeyPresses = 0, seenChordSteps = 0;
@@ -813,7 +813,7 @@ void onShortIn(uint32_t m) {
 }
 
 // ---- window: zoom, theme, painting ---------------------------------------------
-int zoomTenths() { return kZoomTenths[g.zoom < 0 || g.zoom > 2 ? 1 : g.zoom]; }
+int zoomTenths() { return kZoomTenths[zoomIndex(g.zoom)]; }
 
 RECT frameFor(int zoom) {
     RECT rc{0, 0, kW * kZoomTenths[zoom] / 10, kH * kZoomTenths[zoom] / 10};
@@ -848,14 +848,16 @@ void sizeWindow() {
     InvalidateRect(g.hwnd, nullptr, FALSE);
 }
 
+// ZOOM steps to the next bigger size that fits this screen, then back to 1X. It always says what it did,
+// so a press never looks dead when no bigger size fits.
 void cycleZoom() {
-    int z = g.zoom;
-    for (int i = 0; i < 3; ++i) {
-        z = (z + 1) % 3;
-        if (zoomFits(z)) break;
-    }
+    const int was = zoomIndex(g.zoom);
+    const int z = nextZoom(was, zoomFits);
     g.zoom = z;
     sizeWindow();
+    if (z > was) g.router.note(std::string("ZOOM ") + kZoomNames[z]);
+    else if (was == 0) g.router.note("ZOOM stays at 1X: no bigger size fits this screen");
+    else g.router.note("ZOOM back to 1X: no bigger size fits this screen");
 }
 
 void applyTitleBar() {
@@ -871,31 +873,37 @@ void setTheme(bool light) {
     updateTray();  // the tray icon follows the theme at once
 }
 
-// Copies the canvas to the window, but only the canvas rows and columns under `clip` (window
-// pixels), so a played chord repaints its tiles, not the whole window (audit P5). The part is
-// widened to whole steps where canvas pixel edges land exactly on window pixels (every 2nd
-// canvas pixel at 1.5x), so each pixel lands exactly where a full copy puts it.
+// Copies the canvas to the window, but only the window pixels under `clip`, so a played chord
+// repaints its tiles, not the whole window (audit P5). The stretch is done here, not by GDI:
+// canvas pixel c starts at window pixel c * t / 10 (the same mapping the grid test checks), and
+// every window pixel takes the canvas pixel that covers it. A part therefore paints exactly what a
+// full copy paints at every ZOOM size, 1.1x and 1.3x included, where GDI's own stretch does not.
 void paint(HDC dc, const RECT& clip) {
     const int t = zoomTenths();
-    int gcd = t, b = 10;
-    while (b) { const int m = gcd % b; gcd = b; b = m; }
-    const int step = 10 / gcd;
-    auto down = [&](LONG v) { return static_cast<int>(v) < 0 ? 0 : static_cast<int>(v) * 10 / t / step * step; };
-    auto up = [&](LONG v, int lim) {
-        const int c = (static_cast<int>(v) * 10 + t - 1) / t;
-        const int s = (c + step - 1) / step * step;
-        return s > lim ? lim : s;
-    };
-    const int x0 = down(clip.left), y0 = down(clip.top);
-    const int x1 = up(clip.right, g.canvas.w), y1 = up(clip.bottom, g.canvas.h);
-    if (x0 >= x1 || y0 >= y1) return;
+    const int cw = g.canvas.w, ch = g.canvas.h, W = cw * t / 10, H = ch * t / 10;
+    const int dx0 = std::max(0, static_cast<int>(clip.left)), dy0 = std::max(0, static_cast<int>(clip.top));
+    const int dx1 = std::min(W, static_cast<int>(clip.right)), dy1 = std::min(H, static_cast<int>(clip.bottom));
+    if (dx0 >= dx1 || dy0 >= dy1) return;
+    // The canvas pixel under window pixel d: the last c with c * t / 10 <= d.
+    auto src = [t](int d, int lim) { const int c = (10 * d + 9 + t) / t - 1; return c < lim ? c : lim - 1; };
+    const int w = dx1 - dx0, h = dy1 - dy0, stride = (w + 3) & ~3;
+    static std::vector<uint8_t> px;
+    static std::vector<int> col;
+    px.assign(static_cast<size_t>(stride) * static_cast<size_t>(h), 0);
+    col.resize(static_cast<size_t>(w));
+    for (int x = 0; x < w; ++x) col[static_cast<size_t>(x)] = src(dx0 + x, cw);
+    for (int y = 0; y < h; ++y) {
+        const uint8_t* s = g.canvas.px.data() + static_cast<size_t>(src(dy0 + y, ch)) * static_cast<size_t>(cw);
+        uint8_t* d = px.data() + static_cast<size_t>(y) * static_cast<size_t>(stride);
+        for (int x = 0; x < w; ++x) d[x] = s[col[static_cast<size_t>(x)]];
+    }
     struct {
         BITMAPINFOHEADER h;
         RGBQUAD c[16];
     } bi{};
     bi.h.biSize = sizeof(BITMAPINFOHEADER);
-    bi.h.biWidth = g.canvas.w;
-    bi.h.biHeight = -(y1 - y0);  // top-down, starting at canvas row y0 (avoids StretchDIBits' bottom-up source origin)
+    bi.h.biWidth = w;
+    bi.h.biHeight = -h;  // top-down
     bi.h.biPlanes = 1;
     bi.h.biBitCount = 8;
     bi.h.biCompression = BI_RGB;
@@ -904,12 +912,8 @@ void paint(HDC dc, const RECT& clip) {
     for (int i = 0; i < 16; ++i)
         bi.c[i] = RGBQUAD{static_cast<BYTE>(pal[i] & 0xFFu), static_cast<BYTE>((pal[i] >> 8) & 0xFFu),
                           static_cast<BYTE>((pal[i] >> 16) & 0xFFu), 0};
-    SetStretchBltMode(dc, COLORONCOLOR);
-    // kW is a multiple of 4, so each canvas row is already a DWORD-aligned DIB row.
-    const int dx0 = x0 * t / 10, dy0 = y0 * t / 10;
-    StretchDIBits(dc, dx0, dy0, x1 * t / 10 - dx0, y1 * t / 10 - dy0, x0, 0, x1 - x0, y1 - y0,
-                  g.canvas.px.data() + static_cast<size_t>(y0) * static_cast<size_t>(g.canvas.w),
-                  reinterpret_cast<const BITMAPINFO*>(&bi), DIB_RGB_COLORS, SRCCOPY);
+    SetDIBitsToDevice(dc, dx0, dy0, static_cast<DWORD>(w), static_cast<DWORD>(h), 0, 0, 0, static_cast<UINT>(h),
+                      px.data(), reinterpret_cast<const BITMAPINFO*>(&bi), DIB_RGB_COLORS);
 }
 
 // Rebuild the view from the router and the ports, render it, and repaint only what changed.
@@ -2055,7 +2059,7 @@ int selftest() {
         const size_t count = static_cast<size_t>(bw) * static_cast<size_t>(bh);
         const int savedZoom = g.zoom;
         const char* bad = nullptr;
-        for (int z = 0; z < 3 && !bad; ++z) {
+        for (int z = 0; z < kZoomCount && !bad; ++z) {
             g.zoom = z;
             const int t = zoomTenths();
             const LONG ww = g.canvas.w * t / 10, wh = g.canvas.h * t / 10;

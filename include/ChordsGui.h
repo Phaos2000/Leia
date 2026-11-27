@@ -322,16 +322,28 @@ struct Control {
     bool enabled = true, on = false, focusable = true;
 };
 
-inline constexpr const char* kZoomNames[3] = {"1X", "1.5X", "2X"};
-inline constexpr const char* kZoomWords[3] = {"1", "1.5", "2"};
-// Exception 12: at 2x the 583 px window is 1166 px tall, more than a 1080p screen less its taskbar; the app skips
-// zooms that do not fit the work area.
-inline constexpr int kZoomTenths[3] = {10, 15, 20};
+// ZOOM sizes, smallest first. Exception 12: at 2x the 583 px window is 1166 px tall, more than a 1080p screen
+// less its taskbar; the app skips sizes that do not fit the work area. The in-between sizes are there so a small
+// screen still gets one step up: on a 1024x768 screen (728 px usable) 1.1X fits and 1.2X does not.
+inline constexpr int kZoomCount = 6;
+inline constexpr const char* kZoomNames[kZoomCount] = {"1X", "1.1X", "1.2X", "1.3X", "1.5X", "2X"};
+inline constexpr const char* kZoomWords[kZoomCount] = {"1", "1.1", "1.2", "1.3", "1.5", "2"};
+inline constexpr int kZoomTenths[kZoomCount] = {10, 11, 12, 13, 15, 20};
+inline constexpr int kZoomDefault = 4;  // 1.5X; the app steps down to the biggest size that fits
+inline constexpr int zoomIndex(int z) { return z < 0 || z >= kZoomCount ? kZoomDefault : z; }
+
+// The ZOOM size after `z`: the next bigger one that fits, or 1X when none does. fits(i) says whether size i fits.
+template <class Fits>
+inline int nextZoom(int z, Fits fits) {
+    for (int n = zoomIndex(z) + 1; n < kZoomCount; ++n)
+        if (fits(n)) return n;
+    return 0;
+}
 
 // Everything the window shows. The app fills it from the router (fillFromRouter) plus its own port state.
 struct View {
     bool light = false;
-    int zoom = 1;  // index into kZoomTenths
+    int zoom = kZoomDefault;  // index into kZoomTenths
     int mode = 1;  // 0 OFF, 1 SMART, 2 FREE
     std::string input, output, status;
     bool statusOk = true, inOk = true, outOk = true;
@@ -524,7 +536,7 @@ inline std::vector<Control> controls(const View& v) {
     const bool free = v.mode == 2;
     put(C_LOGO, Kind::Logo, "").focusable = false;
     put(C_THEME, Kind::Button, v.light ? "THEME LIGHT" : "THEME DARK");
-    put(C_ZOOM, Kind::Button, std::string("ZOOM ") + kZoomNames[v.zoom]);
+    put(C_ZOOM, Kind::Button, std::string("ZOOM ") + kZoomNames[zoomIndex(v.zoom)]);
     put(C_HIDE, Kind::Button, "HIDE");
     put(C_INPUT, Kind::Picker, "KEYBOARD IN").value = v.input;
     put(C_OUTPUT, Kind::Picker, "SEND TO").value = v.output;
@@ -1149,12 +1161,12 @@ inline void fillFromRouter(View& v, ChordRouter& r, int selKey, const KnobLearn&
 }
 
 // ---- window-only settings in the .ini ---------------------------------------------------------------
-// theme=dark|light, zoom=1|1.5|2, knobname=K5 (CHORD SELECT's name, empty for none), knobwait=0|1,
+// theme=dark|light, zoom=1|1.1|1.2|1.3|1.5|2, knobname=K5 (CHORD SELECT's name, empty for none), knobwait=0|1,
 // preset=<name of the last preset loaded or saved> (empty for none).
 // The router's loadIni counts unknown keys as errors, so these lines are split off before it runs.
 struct GuiPrefs {
     bool light = false, themeSet = false;
-    int zoom = 1;
+    int zoom = kZoomDefault;
     bool knobWaitSet = false;
     std::string preset;  // last preset loaded or saved (shown in the PRESET picker on start)
 };
@@ -1182,7 +1194,7 @@ inline std::string splitGuiIni(const std::string& text, GuiPrefs& p, KnobLearn& 
             p.light = value == "light";
             p.themeSet = value == "light" || value == "dark";
         } else if (key == "zoom") {
-            for (int z = 0; z < 3; ++z)
+            for (int z = 0; z < kZoomCount; ++z)
                 if (value == kZoomWords[z]) p.zoom = z;
         } else if (key == "knobname") {
             k.name = value.substr(0, 16);
@@ -1207,9 +1219,9 @@ inline void finishKnobLoad(const ChordRouter& r, KnobLearn& k, const GuiPrefs& p
     k.learning = false;
 }
 inline std::string guiIni(bool light, int zoom, const KnobLearn& k, const std::string& preset = std::string()) {
-    std::string o = "# Window: theme=dark|light, zoom=1|1.5|2; CHORD SELECT name, whether it still waits for K5; last preset\n";
+    std::string o = "# Window: theme=dark|light, zoom=1|1.1|1.2|1.3|1.5|2; CHORD SELECT name, whether it still waits for K5; last preset\n";
     o += std::string("theme=") + (light ? "light" : "dark") + "\n";
-    o += std::string("zoom=") + kZoomWords[zoom < 0 || zoom > 2 ? 1 : zoom] + "\n";
+    o += std::string("zoom=") + kZoomWords[zoomIndex(zoom)] + "\n";
     o += "knobname=" + k.name + "\n";
     o += std::string("knobwait=") + (k.awaitK5 ? "1" : "0") + "\n";
     o += "preset=" + preset + "\n";
