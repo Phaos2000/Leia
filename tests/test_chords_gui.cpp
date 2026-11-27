@@ -754,16 +754,39 @@ static void testPresets() {
     CHECK(sv.x == cs[C_LEARN].r.x && dl.x == cs[C_CLEAR].r.x);
     for (int id : {C_DELETE, C_CLEAR, C_CLEAR_PINS, C_STRUM, C_SNAP, C_FREE})
         CHECK(cs[id].r.x == cs[C_MENU].r.x && cs[id].r.w == cs[C_MENU].r.w);
-    // MENU holds THEME, ZOOM and HIDE, each naming the current theme and size like the buttons they replaced.
+    // MENU holds THEME and ZOOM (naming the current theme and size like the buttons they replaced), a
+    // separator, then Remember settings and Stay in tray when closed, ticked while on.
     {
         View mv;
         mv.light = true;
         mv.zoom = 1;
-        CHECK(titleMenu(mv) == (std::vector<std::string>{"THEME LIGHT", "ZOOM 1.1X", "HIDE"}));
+        CHECK(titleMenu(mv) == (std::vector<std::string>{"THEME LIGHT", "ZOOM 1.1X", "", "Remember settings",
+                                                          "Stay in tray when closed"}));
+        CHECK(titleMenu(mv).size() == M_COUNT && titleMenuTicks(mv).size() == M_COUNT);
+        CHECK(titleMenuTicks(mv) == (std::vector<bool>{false, false, false, true, false}));  // the defaults
+        mv.remember = false;
+        mv.trayOnClose = true;
+        CHECK(titleMenuTicks(mv) == (std::vector<bool>{false, false, false, false, true}));
         mv.light = false;
         mv.zoom = -1;  // unset: the default size
         CHECK(titleMenu(mv)[M_THEME] == "THEME DARK" && titleMenu(mv)[M_ZOOM] == "ZOOM 1.5X");
-        CHECK(controls(mv)[C_MENU].label == "MENU" && std::string(controlHelp(C_MENU)).find("HIDE") != std::string::npos);
+        CHECK(controls(mv)[C_MENU].label == "MENU" && std::string(controlHelp(C_MENU)).find("tray") != std::string::npos);
+        CHECK(std::string(controlHelp(C_MENU)).find("HIDE") == std::string::npos);
+    }
+    // The two options in the settings file: on by default / off by default, read back, and with Remember
+    // settings off only the option lines change.
+    {
+        GuiPrefs gp;
+        KnobLearn gk;
+        splitGuiIni("theme=light\n", gp, gk);
+        CHECK(gp.remember && !gp.trayOnClose);
+        const std::string left = splitGuiIni("mode=smart\n" + optionsIni(false, true), gp, gk);
+        CHECK(!gp.remember && gp.trayOnClose && left == "mode=smart\n");
+        const std::string kept = "# Leia settings\nmode=smart\ntheme=dark\n" + optionsIni(true, false);
+        const std::string now = replaceOptionsIni(kept, false, true);
+        CHECK(now == "# Leia settings\nmode=smart\ntheme=dark\n" + optionsIni(false, true));
+        CHECK(replaceOptionsIni(now, false, true) == now);
+        CHECK(replaceOptionsIni("", true, false) == optionsIni(true, false));
     }
     CHECK(sv.y - cs[C_LEARN].r.y == kPitch);
     CHECK(textW("OVERWRITE") <= sv.w - 6 && textW("CONFIRM") <= dl.w - 6);

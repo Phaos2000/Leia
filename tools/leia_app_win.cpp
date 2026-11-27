@@ -193,7 +193,10 @@ struct App {
     int pressed = -1;       // control held down by the mouse
     int wheelRest = 0;      // wheel movement short of one notch (touchpads send less than 120 at a time)
     int testPick = -1;  // self-test: the row the next popup menu "chooses" (-1: closed without a choice)
-    unsigned hides = 0;  // times MENU > HIDE was chosen (the self-test checks it; it does not hide its window)
+    bool remember = true;      // MENU > Remember settings (remember= in the settings file)
+    bool trayOnClose = false;  // MENU > Stay in tray when closed (trayclose= in the settings file)
+    std::string keptIni;       // with Remember settings off: the settings file as it was, rewritten only for the options
+    unsigned hides = 0;  // times the close button hid the window (the self-test checks it; it does not hide its window)
 };
 
 App g;
@@ -451,11 +454,14 @@ std::string exeDir() {
     return narrow(slash == std::wstring::npos ? std::wstring() : w.substr(0, slash + 1));
 }
 
-std::string settingsText() { return saveIni(g.router) + guiIni(g.light, g.zoom, g.knob, g.view.preset); }
+std::string settingsText() {
+    return saveIni(g.router) + guiIni(g.light, g.zoom, g.knob, g.view.preset) + optionsIni(g.remember, g.trayOnClose);
+}
 
+// With Remember settings off nothing but the two option lines is written, so Stay in tray when closed is kept.
 void saveIfChanged() {
     if (g.iniPath.empty()) return;
-    const std::string text = settingsText();
+    const std::string text = g.remember ? settingsText() : replaceOptionsIni(g.keptIni, g.remember, g.trayOnClose);
     if (text == g.savedIni) return;
     if (writeFile(g.iniPath, text)) g.savedIni = text;
 }
@@ -469,7 +475,16 @@ bool loadSettings(const std::string& ini, const std::string& oldIni) {
     bool fromOld = false;
     if (!readSettingsWithFallback(ini, oldIni, text, fromOld)) return false;
     GuiPrefs p;
-    const std::string rest = splitGuiIni(text, p, g.knob);
+    KnobLearn knob = g.knob;
+    const std::string rest = splitGuiIni(text, p, knob);
+    g.remember = p.remember;
+    g.trayOnClose = p.trayOnClose;
+    if (!p.remember) {  // start from the defaults; the file is kept as it is apart from the option lines
+        g.keptIni = g.savedIni = text;
+        g.router.note("Settings not loaded: Remember settings is off (MENU)");
+        return true;
+    }
+    g.knob = knob;
     const unsigned bad = loadIni(rest, g.router);
     finishKnobLoad(g.router, g.knob, p);
     if (p.themeSet) g.light = p.light;
@@ -536,9 +551,13 @@ void updateTray() {
 // yet at sign-in, or adding the icon failed) minimise to the taskbar so the window stays reachable.
 int hideCommand() { return g.trayAdded ? SW_HIDE : SW_MINIMIZE; }
 
-void hideWindow() {
+// The close button. With Stay in tray when closed on it hides the window (to the tray, or minimised when there
+// is no tray icon) and returns true; otherwise it returns false and the window closes: Leia saves and quits.
+bool closeToTray() {
+    if (!g.trayOnClose) return false;
     ++g.hides;
     if (!g.selftest && g.hwnd) ShowWindow(g.hwnd, hideCommand());
+    return true;
 }
 
 // Ask find() up to tries times, waitMs apart. The second copy uses it to find the first copy's
@@ -953,6 +972,8 @@ void refreshAll() {
     if (g.sysexDropped) v.lastLine += "   (SysEx messages dropped: " + std::to_string(g.sysexDropped) + ")";
     v.light = g.light;
     v.zoom = g.zoom;
+    v.remember = g.remember;
+    v.trayOnClose = g.trayOnClose;
     v.pressed = g.pressed;
     const std::vector<Control> cs = controls(v);
     if (v.focus < 0 || v.focus >= C_COUNT || !canFocus(cs[static_cast<size_t>(v.focus)]))
@@ -992,19 +1013,23 @@ void refreshAll() {
 }
 
 // ---- window: menus for pickers and ports ------------------------------------------
-// Pop a menu under control c; returns the chosen index or -1.
-int popupUnder(const Control& c, const std::vector<std::string>& items, int current) {
+// Pop a menu under control c; returns the chosen index or -1. `current` is ticked, and so is every item whose
+// entry in `ticks` is true; an empty item is a separator.
+int popupUnder(const Control& c, const std::vector<std::string>& items, int current,
+               const std::vector<bool>& ticks = std::vector<bool>()) {
     if (g.selftest) {
         const int pick = g.testPick;
         g.testPick = -1;
-        return pick < static_cast<int>(items.size()) ? pick : -1;
+        return pick < static_cast<int>(items.size()) && !items[static_cast<size_t>(pick < 0 ? 0 : pick)].empty() ? pick : -1;
     }
     if (!g.hwnd) return -1;
     HMENU m = CreatePopupMenu();
     if (items.empty()) AppendMenuW(m, MF_STRING | MF_GRAYED, 1, L"(none found)");
-    for (size_t i = 0; i < items.size(); ++i)
-        AppendMenuW(m, MF_STRING | (static_cast<int>(i) == current ? MF_CHECKED : 0u), static_cast<UINT_PTR>(i + 1),
-                    widen(items[i]).c_str());
+    for (size_t i = 0; i < items.size(); ++i) {
+        const bool tick = static_cast<int>(i) == current || (i < ticks.size() && ticks[i]);
+        if (items[i].empty()) AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+        else AppendMenuW(m, MF_STRING | (tick ? MF_CHECKED : 0u), static_cast<UINT_PTR>(i + 1), widen(items[i]).c_str());
+    }
     const int t = zoomTenths();
     POINT pt{c.r.x * t / 10, (c.r.y + c.r.h) * t / 10};
     ClientToScreen(g.hwnd, &pt);
@@ -1108,10 +1133,25 @@ void act(int id) {
     } else switch (id) {
         case C_LOGO: setTheme(!g.light); break;
         case C_MENU:
-            switch (popupUnder(c, titleMenu(g.view), -1)) {
+            switch (popupUnder(c, titleMenu(g.view), -1, titleMenuTicks(g.view))) {
                 case M_THEME: setTheme(!g.light); break;
                 case M_ZOOM: cycleZoom(); break;
-                case M_HIDE: hideWindow(); break;
+                case M_REMEMBER:
+                    if (g.remember) {  // save the settings as they are now; from here on only the options are written
+                        saveIfChanged();
+                        g.keptIni = g.savedIni;
+                    }
+                    g.remember = !g.remember;
+                    g.router.note(g.remember ? "Remember settings on: saved now and loaded at every start"
+                                             : "Remember settings off: the next start uses the defaults");
+                    saveIfChanged();
+                    break;
+                case M_TRAY_ON_CLOSE:
+                    g.trayOnClose = !g.trayOnClose;
+                    g.router.note(g.trayOnClose ? "Stay in tray when closed on: the close button hides to the tray"
+                                                : "Stay in tray when closed off: the close button quits");
+                    saveIfChanged();
+                    break;
                 default: break;
             }
             break;
@@ -1450,6 +1490,9 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_KEYDOWN: onKey(wp, lp); return 0;
         case WM_CHAR: onChar(static_cast<unsigned>(wp)); return 0;
         case WM_COMMAND: onTrayCommand(LOWORD(wp)); return 0;
+        case WM_CLOSE:  // the close button (the tray menu's Quit destroys the window directly)
+            if (closeToTray()) return 0;
+            break;
         case WM_ENDSESSION:  // shutdown or sign-out: WM_DESTROY may never arrive, so save now
             if (wp) saveIfChanged();
             return 0;
@@ -2000,8 +2043,9 @@ int selftest() {
     const int before = v.listCursor;
     onKey(VK_DOWN, 0);
     if (v.listCursor == before || v.rows[static_cast<size_t>(v.listCursor)].header) return fail(12, "Down should move in the list");
-    // 12. Theme: MENU > THEME and the logo both switch it; MENU > ZOOM and MENU > HIDE act too, and
-    //     closing the menu without a choice does nothing.
+    // 12. Theme: MENU > THEME and the logo both switch it; MENU > ZOOM steps the size; MENU > Stay in tray
+    //     when closed makes the close button hide instead of quit; the separator and closing the menu without
+    //     a choice do nothing.
     const bool wasLight = g.light;
     auto menuPick = [&](int item) {
         g.testPick = item;
@@ -2011,8 +2055,11 @@ int selftest() {
     {
         const std::vector<std::string> items = titleMenu(v);
         if (items.size() != M_COUNT || items[M_THEME].rfind("THEME ", 0) != 0 || items[M_ZOOM].rfind("ZOOM ", 0) != 0 ||
-            items[M_HIDE] != "HIDE")
-            return fail(14, "MENU should hold THEME, ZOOM and HIDE");
+            !items[M_SEPARATOR].empty() || items[M_REMEMBER] != "Remember settings" ||
+            items[M_TRAY_ON_CLOSE] != "Stay in tray when closed")
+            return fail(14, "MENU should hold THEME, ZOOM, a separator and the two options");
+        if (!g.remember || g.trayOnClose || !titleMenuTicks(v)[M_REMEMBER] || titleMenuTicks(v)[M_TRAY_ON_CLOSE])
+            return fail(14, "Remember settings should start on and Stay in tray when closed off");
     }
     menuPick(M_THEME);
     if (g.light == wasLight || v.light == wasLight) return fail(14, "MENU > THEME should switch the theme");
@@ -2028,12 +2075,18 @@ int selftest() {
         g.zoom = zoomWas;
         sizeWindow();
         const unsigned hidesWas = g.hides;
-        menuPick(M_HIDE);
-        if (g.hides != hidesWas + 1) return fail(14, "MENU > HIDE should hide the window");
+        if (closeToTray() || g.hides != hidesWas) return fail(14, "the close button should quit while Stay in tray is off");
+        menuPick(M_TRAY_ON_CLOSE);
+        if (!g.trayOnClose || !v.trayOnClose || !titleMenuTicks(v)[M_TRAY_ON_CLOSE])
+            return fail(14, "MENU > Stay in tray when closed should tick it");
+        if (!closeToTray() || g.hides != hidesWas + 1) return fail(14, "the close button should hide while Stay in tray is on");
+        menuPick(M_TRAY_ON_CLOSE);
+        if (g.trayOnClose || titleMenuTicks(v)[M_TRAY_ON_CLOSE]) return fail(14, "a second pick should untick it");
         const bool lightNow = g.light;
+        menuPick(M_SEPARATOR);
         menuPick(-1);
-        if (g.light != lightNow || g.zoom != zoomWas || g.hides != hidesWas + 1)
-            return fail(14, "MENU closed without a choice should change nothing");
+        if (g.light != lightNow || g.zoom != zoomWas || g.trayOnClose || !g.remember)
+            return fail(14, "the separator or MENU closed without a choice should change nothing");
     }
     // The tray icon follows the theme: the light icons in the light theme, the dark ones in the dark.
     for (int pass = 0; pass < 2; ++pass) {
@@ -2350,6 +2403,39 @@ int selftest() {
         if (!writeFile(oldP, "# old\nmode=off\n")) return failI("could not rewrite the old settings file");
         if (!loadSettings(newP, oldP) || r.log.back().find("Settings loaded from") == std::string::npos)
             return failI("the second start should read leia.ini, not the old file");
+        // Remember settings off: the file keeps its other lines as they were, a later change is not written,
+        // Stay in tray when closed is still saved, and the next start does not load the rest.
+        {
+            const bool lightKept = g.light;
+            g.testPick = M_REMEMBER;
+            act(C_MENU);
+            if (g.remember || !readFile(newP, got) || got.find("\nremember=off\n") == std::string::npos)
+                return failI("Remember settings off should be saved");
+            g.light = !lightKept;
+            saveIfChanged();
+            g.testPick = M_TRAY_ON_CLOSE;
+            act(C_MENU);
+            GuiPrefs gp;
+            KnobLearn gk;
+            if (!readFile(newP, got)) return failI("settings file gone");
+            splitGuiIni(got, gp, gk);
+            if (gp.light != lightKept || gp.remember || !gp.trayOnClose)
+                return failI("with Remember settings off only the options should be written");
+            if (got.find("# Leia settings") != 0) return failI("Remember settings off should keep the other lines");
+            g.light = lightKept;
+            g.remember = true;
+            g.trayOnClose = false;
+            r.log.clear();
+            if (!loadSettings(newP, oldP) || g.remember || !g.trayOnClose || r.log.empty() ||
+                r.log.back().find("Remember settings is off") == std::string::npos)
+                return failI("a start with Remember settings off should read only the options");
+            g.testPick = M_REMEMBER;
+            act(C_MENU);
+            if (!g.remember || !readFile(newP, got) || got.find("\nremember=on\n") == std::string::npos ||
+                got.find("\ntrayclose=on\n") == std::string::npos)
+                return failI("Remember settings on again should save everything");
+            g.trayOnClose = false;
+        }
         std::filesystem::remove_all(top, ec);
         g.iniPath.clear();
     }

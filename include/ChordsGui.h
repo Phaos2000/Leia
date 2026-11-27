@@ -344,6 +344,8 @@ inline int nextZoom(int z, Fits fits) {
 struct View {
     bool light = false;
     int zoom = kZoomDefault;  // index into kZoomTenths
+    bool remember = true;      // MENU > Remember settings: load the settings file at start, save it on close
+    bool trayOnClose = false;  // MENU > Stay in tray when closed: the close button hides to the tray
     int mode = 1;  // 0 OFF, 1 SMART, 2 FREE
     std::string input, output, status;
     bool statusOk = true, inOk = true, outOk = true;
@@ -594,12 +596,15 @@ inline std::vector<Control> controls(const View& v) {
     return cs;
 }
 
-// The MENU drop-down, in order. Each item reads like the button it replaced: the current theme and size, then
-// what a click does (THEME switches dark/light, ZOOM steps to the next size that fits, HIDE goes to the tray).
-enum TitleMenuItem : int { M_THEME, M_ZOOM, M_HIDE, M_COUNT };
+// The MENU drop-down, in order. THEME and ZOOM read like the buttons they replaced: the current theme and
+// size (a click switches dark/light, or steps to the next size that fits). After a separator (an empty
+// item) come two options, each ticked while on: Remember settings, and Stay in tray when closed.
+enum TitleMenuItem : int { M_THEME, M_ZOOM, M_SEPARATOR, M_REMEMBER, M_TRAY_ON_CLOSE, M_COUNT };
 inline std::vector<std::string> titleMenu(const View& v) {
-    return {v.light ? "THEME LIGHT" : "THEME DARK", std::string("ZOOM ") + kZoomNames[zoomIndex(v.zoom)], "HIDE"};
+    return {v.light ? "THEME LIGHT" : "THEME DARK", std::string("ZOOM ") + kZoomNames[zoomIndex(v.zoom)], "",
+            "Remember settings", "Stay in tray when closed"};
 }
+inline std::vector<bool> titleMenuTicks(const View& v) { return {false, false, false, v.remember, v.trayOnClose}; }
 
 // One-line help for each control (shown on the last line while it has keyboard focus; also in DESIGN.md).
 inline const char* controlHelp(int id) {
@@ -607,7 +612,7 @@ inline const char* controlHelp(int id) {
     if (id >= C_TRAIL0 && id < C_TRAIL0 + kTrailCells)
         return "Click to pin this chord to its key; click a pinned one to unpin it";
     switch (id) {
-        case C_MENU: return "THEME (the logo does the same), ZOOM (window size) and HIDE (to the tray)";
+        case C_MENU: return "THEME (the logo does the same), ZOOM, Remember settings, Stay in tray when closed";
         case C_INPUT: return "The keyboard to read (MIDI input)";
         case C_OUTPUT: return "Where chords go: the loopMIDI port your music program reads";
         case C_NEVER_SEND: return "Refuse any output named like the keyboard in, so chords never go back into it";
@@ -1164,11 +1169,13 @@ inline void fillFromRouter(View& v, ChordRouter& r, int selKey, const KnobLearn&
 // ---- window-only settings in the .ini ---------------------------------------------------------------
 // theme=dark|light, zoom=1|1.1|1.2|1.3|1.5|2, knobname=K5 (CHORD SELECT's name, empty for none), knobwait=0|1,
 // preset=<name of the last preset loaded or saved> (empty for none).
+// The two MENU options: remember=on|off (default on), trayclose=on|off (default off).
 // The router's loadIni counts unknown keys as errors, so these lines are split off before it runs.
 struct GuiPrefs {
     bool light = false, themeSet = false;
     int zoom = kZoomDefault;
     bool knobWaitSet = false;
+    bool remember = true, trayOnClose = false;
     std::string preset;  // last preset loaded or saved (shown in the PRESET picker on start)
 };
 
@@ -1190,7 +1197,11 @@ inline std::string splitGuiIni(const std::string& text, GuiPrefs& p, KnobLearn& 
         while (!key.empty() && (key.back() == ' ' || key.back() == '\t')) key.pop_back();
         while (!value.empty() && (value[0] == ' ' || value[0] == '\t')) value.erase(0, 1);
         for (char& ch : key) ch = static_cast<char>(ch >= 'A' && ch <= 'Z' ? ch - 'A' + 'a' : ch);
-        if (t.rfind("# Window:", 0) == 0) {
+        if (t.rfind("# Window:", 0) == 0 || t.rfind("# Options:", 0) == 0) {
+        } else if (key == "remember") {
+            p.remember = value != "off" && value != "0";
+        } else if (key == "trayclose") {
+            p.trayOnClose = value == "on" || value == "1";
         } else if (key == "theme") {
             p.light = value == "light";
             p.themeSet = value == "light" || value == "dark";
@@ -1227,6 +1238,32 @@ inline std::string guiIni(bool light, int zoom, const KnobLearn& k, const std::s
     o += std::string("knobwait=") + (k.awaitK5 ? "1" : "0") + "\n";
     o += "preset=" + preset + "\n";
     return o;
+}
+// The two MENU options, written last in the settings file.
+inline std::string optionsIni(bool remember, bool trayOnClose) {
+    return std::string("# Options: remember=on|off (load these settings at start), trayclose=on|off (close hides to the tray)\n") +
+           "remember=" + (remember ? "on" : "off") + "\ntrayclose=" + (trayOnClose ? "on" : "off") + "\n";
+}
+// With Remember settings off, only the option lines change: `kept` (the file as it was) keeps every other
+// line as it is, its old option lines are dropped and the current ones added at the end.
+inline std::string replaceOptionsIni(const std::string& kept, bool remember, bool trayOnClose) {
+    std::string o, line;
+    size_t start = 0;
+    while (start < kept.size()) {
+        size_t end = kept.find('\n', start);
+        if (end == std::string::npos) end = kept.size();
+        line = kept.substr(start, end - start);
+        start = end + 1;
+        size_t a = 0;
+        while (a < line.size() && (line[a] == ' ' || line[a] == '\t')) ++a;
+        std::string key = line.substr(a, line.find('=', a) == std::string::npos ? 0 : line.find('=', a) - a);
+        while (!key.empty() && (key.back() == ' ' || key.back() == '\t')) key.pop_back();
+        for (char& ch : key) ch = static_cast<char>(ch >= 'A' && ch <= 'Z' ? ch - 'A' + 'a' : ch);
+        if (key == "remember" || key == "trayclose" || line.compare(a, 10, "# Options:") == 0) continue;
+        o += line;
+        o += '\n';
+    }
+    return o + optionsIni(remember, trayOnClose);
 }
 
 // ---- PNG (indexed colour, fixed-Huffman deflate) -----------------------------------------------------

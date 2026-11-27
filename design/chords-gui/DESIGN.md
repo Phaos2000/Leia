@@ -50,7 +50,7 @@ Rows, top to bottom (y of the row's top edge):
 
 | y | Row | Cells |
 |---|-----|-------|
-| 0-24 | Title bar | icon and title over cells 0-1; MENU one cell in cell 5 (THEME, ZOOM, HIDE drop down from it); cells 2-4 empty |
+| 0-24 | Title bar | icon and title over cells 0-1; MENU one cell in cell 5 (THEME, ZOOM and the two options drop down from it); cells 2-4 empty |
 | 29 | Ports | KEYBOARD IN 2, SEND TO 2, NEVER SEND tick box 2 |
 | 48 | Status line | lamp and text |
 | 67-138 | Display | 72 px (four rows less a gap): chord name, function, SENT; mode, key, keys, ports, PLAYING from cell 4 |
@@ -196,7 +196,7 @@ to the exe use icon 1, the light SMART icon. The tray icon follows the app's lig
 | Control | What it does |
 |---------|--------------|
 | Logo | Switch between the dark and the light theme (the same as MENU > THEME) |
-| MENU | A drop-down with THEME (dark or light), ZOOM (window size: 1x, 1.1x, 1.2x, 1.3x, 1.5x or 2x, only the sizes that fit the screen; each pick goes to the next size) and HIDE (to the tray; the chords keep running) |
+| MENU | A drop-down with THEME (dark or light), ZOOM (window size: 1x, 1.1x, 1.2x, 1.3x, 1.5x or 2x, only the sizes that fit the screen; each pick goes to the next size), a separator, then two options ticked while on: Remember settings (on by default: the settings file is loaded at start and saved; off: the next start uses the defaults and only the two option lines are written) and Stay in tray when closed (off by default: the close button quits; on: it hides to the tray and the chords keep running; the tray icon or its Show window brings it back, its Quit quits) |
 | KEYBOARD IN | The keyboard to read (MIDI input) |
 | SEND TO | Where chords go: the loopMIDI port your music program reads (never offers the input keyboard while NEVER SEND is ticked) |
 | OFF | Every key and control passes through unchanged |
@@ -296,6 +296,13 @@ note on the window thread, so nothing hangs. The settings file remembers the las
 - **Old settings.** If `leia.ini` is missing and `mpk225-chords-app.ini` (the file of the earlier version) is next to the
   exe, it is loaded once and saved as `leia.ini`; the old file is kept. The `presets` folder sits next to the
   settings file under both names, so presets need no move.
+- **MENU options.** `remember=on|off` (on when missing) and `trayclose=on|off` (off when missing), written last
+  under `# Options:`. The defaults keep the behaviour from before the options existed: settings are loaded and
+  saved, and the close button quits. With `remember=off` a start reads only these two lines and keeps the
+  defaults; saving then rewrites only these two lines and leaves every other line as it was, so Stay in tray
+  when closed is never lost. Turning Remember settings off first saves the settings as they are at that moment.
+  Stay in tray when closed hides with `SW_HIDE` when there is a tray icon and minimises when there is none
+  (the same rule as minimise); the tray menu's Quit always quits.
 - **Shared engine keeps its old namespace.** The engine headers shared with the firmware (`SmartHarmony.h`,
   `ChordEngine.h`, `VoicingPlanner.h` and similar) keep `namespace mpk225`; the app files say
   `using namespace mpk225;` once and show the name nowhere to the user.
