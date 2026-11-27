@@ -18,9 +18,12 @@ engine (phase 1). Researched progressions are phase 2 and use the same format.
   Like any preset, it leaves the ports, OFF, the window, the chord knob and the pads alone.
 - **Read-only.** Built-ins are never written to the presets folder. DELETE is greyed out for them,
   and a delete request is refused with "Built-in presets cannot be deleted".
-  SAVE AS with a new name makes an ordinary user preset that keeps the KEY.
-- **In the picker** they follow the saved presets, labelled `<group>: <name>`. A saved name cannot
-  contain `:`, so a label can never clash with a saved preset.
+  SAVE with a new name makes an ordinary user preset; SAVE asks whether to keep the KEY ("With KEY",
+  the old behaviour) or not ("Without KEY": no `tonic=` line, so it plays in the window's KEY like a built-in).
+  The ticked choice is the default: a saved preset keeps its form, a new one keeps the KEY. Enter in
+  NAME saves that way without the menu. Loading a preset without KEY says "(no KEY: plays in <KEY>)".
+- **In the picker** each group is its own pop-out (see "The PRESET picker" below). The status line
+  names a loaded built-in `<group>: <name>`; a saved name cannot contain `:`, so the two never mix.
 
 ## The key-free format
 
@@ -183,14 +186,24 @@ Each claim is in our own words. Pages were read, nothing downloaded; no tab site
 - Harmony Improvisator ideas (docs\SMART_CHORDS_IDEAS_FROM_HARMONY_IMPROVISATOR.md) are used only as
   ideas in our own words. No product preset names are copied, and no name carries product branding.
 
-## Picker proposal (not built)
+## The PRESET picker
 
-The window layout is unchanged: the PRESET popup is one flat list (saved presets, then 253 built-ins).
-Proposed for the layout rework, on the window's grid:
+Built in `include\PresetMenu.h` (pure code, tested) and shown as native pop-out menus by the Leia app.
+Pictures: `design\chords-gui\mockups\chords-preset-menu-light.png` and `-dark.png`.
 
-- **Grouped submenus**: SAVED, then one submenu per group (Jazz, Gospel, Sad, Dream ...), each
-  sorted by name; or
-- **A scrolling list** with a group column and a mood column (sad, ethereal), plus a type-to-filter
-  box that matches name, group and mood ("dorian open", "sad", "dream").
+- **Top menu**: `USER (n)`, the saved presets, which appear only inside this pop-out ("(none yet)",
+  greyed, when there are none); a line; then one pop-out per built-in group in the table's order,
+  each labelled with its count: Jazz (85), Gospel (33), Sad (45), Dream (30), Hymn (7) ... Celtic (4).
+- **At most 24 entries per pop-out**, so no list runs off the screen or needs scroll arrows. A
+  bigger group splits by musical sub-type: its scale (in the SCALE picker's order), then "Lead-ins"
+  (presets with LEAD TO set), then "Parallel chords" (FREE mode). Jazz: Major 10, Dorian 10,
+  Lydian 10, Mixolydian 10, Minor 10, Melodic minor 10, Lead-ins 4, Parallel chords 21. Anything still
+  longer than 24, and USER, splits into name ranges ("A-G", "G-M" ...; a letter can end one range and
+  start the next).
+- **Alphabetical** inside every pop-out.
+- **Check marks** on the current preset and on each pop-out on the way to it.
+- **Mouse wheel over PRESET** loads the next or previous preset without opening the menu, in menu
+  order (USER first, then the built-in groups), and wraps at both ends; wheel up goes back. The
+  status line names each one as it loads.
 
-Either way the description line ("Also: ...") would show under the list for the highlighted preset.
+Not built: a mood column, a type-to-filter box, and a description line under the list.
