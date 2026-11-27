@@ -48,6 +48,7 @@
 #include <vector>
 
 #include "ChordPresets.h"
+#include "PresetMenu.h"
 
 #pragma comment(lib, "winmm.lib")
 #pragma comment(lib, "user32.lib")
@@ -195,6 +196,7 @@ struct App {
     unsigned seenKeyPresses = 0, seenChordSteps = 0;
     int pressed = -1;       // control held down by the mouse
     int wheelRest = 0;      // wheel movement short of one notch (touchpads send less than 120 at a time)
+    int testPick = -1;  // self-test: the row the next popup menu "chooses" (-1: closed without a choice)
 };
 
 App g;
@@ -706,7 +708,8 @@ void onChar(unsigned ch) {
 
 // SAVE / OVERWRITE. A preset is only replaced when the button already read OVERWRITE: a file of that
 // name that appeared since (saved by another copy, copied in by hand) turns the button to OVERWRITE first.
-void savePressed() {
+// withKey false leaves the KEY out, so the preset plays in whatever KEY is set when it is loaded.
+void savePressed(bool withKey) {
     View& v = g.view;
     ChordRouter& r = g.router;
     const std::string name = sanitizePresetName(v.presetName);
@@ -722,14 +725,29 @@ void savePressed() {
         r.note("A preset named " + name + " is already saved: press OVERWRITE to replace it");
         return;
     }
-    if (!savePreset(folder, name, presetText(r))) {
+    if (!savePreset(folder, name, presetText(r, withKey))) {
         r.note("Could not save preset " + name);
         return;
     }
     v.preset = v.presetName = name;
     presetNameChanged();
-    r.note(std::string(exists ? "Preset replaced: " : "Preset saved: ") + name);
+    r.note(std::string(exists ? "Preset replaced: " : "Preset saved: ") + name + (withKey ? "" : " (no KEY)"));
     saveIfChanged();
+}
+
+// How SAVE saves unless told otherwise (Q72): a preset that is already saved keeps its form (with or
+// without the KEY); a new one keeps the KEY.
+bool saveWithKeyDefault() {
+    std::string text;
+    const std::string name = sanitizePresetName(g.view.presetName);
+    if (!name.empty() && loadPresetFile(presetsFolder(), name, text)) return presetTextHasKey(text);
+    return true;
+}
+
+// The two ways to save, shown under SAVE.
+std::vector<std::string> saveChoices() {
+    const std::string key = kTonicNames[g.router.map.settings().tonic];
+    return {"With KEY " + key + ": always plays in " + key, "Without KEY: plays in the KEY that is set when loaded"};
 }
 
 // Loads a preset. Sounding notes (held and latched) are released first, here on the window thread
@@ -746,7 +764,9 @@ bool loadPresetNamed(const std::string& name) {
     const unsigned bad = applyPresetText(text, r);
     g.view.preset = g.view.presetName = name;
     presetNameChanged();
-    r.note("Preset loaded: " + name + (bad ? " (" + std::to_string(bad) + " lines not understood, skipped)" : ""));
+    r.note("Preset loaded: " + name +
+           (presetTextHasKey(text) ? std::string() : std::string(" (no KEY: plays in ") + kTonicNames[r.map.settings().tonic] + ")") +
+           (bad ? " (" + std::to_string(bad) + " lines not understood, skipped)" : ""));
     saveIfChanged();
     return true;
 }
@@ -993,7 +1013,12 @@ void refreshAll() {
 // ---- window: menus for pickers and ports ------------------------------------------
 // Pop a menu under control c; returns the chosen index or -1.
 int popupUnder(const Control& c, const std::vector<std::string>& items, int current) {
-    if (g.selftest || !g.hwnd) return -1;
+    if (g.selftest) {
+        const int pick = g.testPick;
+        g.testPick = -1;
+        return pick < static_cast<int>(items.size()) ? pick : -1;
+    }
+    if (!g.hwnd) return -1;
     HMENU m = CreatePopupMenu();
     if (items.empty()) AppendMenuW(m, MF_STRING | MF_GRAYED, 1, L"(none found)");
     for (size_t i = 0; i < items.size(); ++i)
@@ -1006,6 +1031,54 @@ int popupUnder(const Control& c, const std::vector<std::string>& items, int curr
         TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, 0, g.hwnd, nullptr));
     DestroyMenu(m);
     return items.empty() ? -1 : pick - 1;
+}
+
+// The PRESET picker: USER (saved presets) and one pop-out per built-in group (include\PresetMenu.h builds the tree).
+HMENU buildPresetMenu(const PresetMenuNode& n) {
+    HMENU m = CreatePopupMenu();
+    for (const PresetMenuNode& k : n.kids) {
+        if (k.separator) {
+            AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+            continue;
+        }
+        const UINT check = k.checked ? MF_CHECKED : 0u;
+        const std::wstring text = widen(menuText(k.label));
+        if (!k.kids.empty())
+            AppendMenuW(m, MF_POPUP | check, reinterpret_cast<UINT_PTR>(buildPresetMenu(k)), text.c_str());
+        else if (k.leaf >= 0)
+            AppendMenuW(m, MF_STRING | check, static_cast<UINT_PTR>(k.leaf + 1), text.c_str());
+        else
+            AppendMenuW(m, MF_STRING | MF_GRAYED, 0, text.c_str());
+    }
+    return m;
+}
+
+void loadPresetRef(const std::vector<std::string>& names, const PresetRef& p) {
+    if (p.builtin) loadBuiltin(kBuiltinPresets[p.index]);
+    else loadPresetNamed(names[p.index]);
+}
+
+void pickPreset(const Control& c) {
+    if (g.selftest || !g.hwnd) return;
+    const std::vector<std::string> names = listPresets(presetsFolder());
+    const PresetMenu pm = presetMenu(names, g.view.preset);
+    HMENU m = buildPresetMenu(pm.root);
+    const int t = zoomTenths();
+    POINT pt{c.r.x * t / 10, (c.r.y + c.r.h) * t / 10};
+    ClientToScreen(g.hwnd, &pt);
+    const int pick = static_cast<int>(
+        TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, 0, g.hwnd, nullptr));
+    DestroyMenu(m);  // also destroys the pop-outs
+    if (pick >= 1 && pick <= static_cast<int>(pm.order.size())) loadPresetRef(names, pm.order[static_cast<size_t>(pick - 1)]);
+}
+
+// Mouse wheel over PRESET: the previous (wheel up) or next preset in menu order, loaded at once.
+void wheelPreset(int notches) {
+    const std::vector<std::string> names = listPresets(presetsFolder());
+    const PresetMenu pm = presetMenu(names, g.view.preset);
+    const int i = presetWheelStep(pm, notches);
+    if (i < 0 || i == pm.current) return;
+    loadPresetRef(names, pm.order[static_cast<size_t>(i)]);
 }
 
 void pickInput(const Control& c) {
@@ -1123,27 +1196,14 @@ void act(int id) {
             if (!r.latch) r.releaseLatched(nowMs(), send, -1);
             break;
         case C_STRUM: r.strum = !r.strum; break;
-        case C_PRESET: {
-            // Saved presets first, then the built-ins as "<group>: <name>" (a saved one wins a shared name).
-            const std::vector<std::string> names = listPresets(presetsFolder());
-            const std::vector<std::string> items = presetPickerItems(names);
-            int at = -1;
-            const auto s = std::find(names.begin(), names.end(), g.view.preset);
-            if (s != names.end()) {
-                at = static_cast<int>(s - names.begin());
-            } else if (const BuiltinPreset* b = findBuiltin(g.view.preset)) {
-                at = static_cast<int>(names.size() + static_cast<size_t>(b - kBuiltinPresets));
-            }
-            const int i = popupUnder(c, items, at);
-            if (i < 0) break;
-            if (const BuiltinPreset* b = builtinAtPickerRow(names, static_cast<size_t>(i)))
-                loadBuiltin(*b);
-            else
-                loadPresetNamed(names[static_cast<size_t>(i)]);
+        case C_PRESET: pickPreset(c); break;
+        case C_PRESET_NAME: break;  // a click only puts the caret there; Enter saves (onKey)
+        case C_SAVE: {  // with or without the KEY; the way it would save anyway is ticked
+            const int i = popupUnder(c, saveChoices(), saveWithKeyDefault() ? 0 : 1);
+            if (i < 0) return;
+            savePressed(i == 0);
             break;
         }
-        case C_PRESET_NAME: break;  // a click only puts the caret there; Enter saves (onKey)
-        case C_SAVE: savePressed(); break;
         case C_DELETE: deletePressed(); break;
         default: return;
     }
@@ -1228,6 +1288,10 @@ void onWheel(int x, int y, int notches) {
     View& v = g.view;
     if (id == C_LIST) {
         v.listTop = listTopFor(v.listTop - 3 * notches, -1, static_cast<int>(v.rows.size()));
+    } else if (id == C_PRESET) {
+        v.deleteArmed = false;
+        wheelPreset(notches);
+        g.router.dirty = true;
     } else if (cs[static_cast<size_t>(id)].kind == Kind::Picker && id != C_INPUT && id != C_OUTPUT && id != C_PRESET) {
         const int n = static_cast<int>(choicesFor(id, &g.router).size());
         const int cur = currentChoice(id, g.router);
@@ -1250,8 +1314,13 @@ void onKey(WPARAM key, LPARAM lp) {
     };
     if (v.focus == C_PRESET_NAME) {  // typing: letters and Backspace arrive as WM_CHAR (onChar)
         if (key == VK_SPACE || key == VK_LEFT || key == VK_RIGHT) return;
-        if (key == VK_RETURN) {
-            if (!repeat) act(C_SAVE);
+        if (key == VK_RETURN) {  // saves straight away, the way SAVE would by default
+            if (!repeat && cs[C_SAVE].enabled) {
+                v.deleteArmed = false;
+                savePressed(saveWithKeyDefault());
+                g.router.dirty = true;
+                refreshAll();
+            }
             return;
         }
     }
@@ -1732,10 +1801,12 @@ int selftest() {
         g.view.presetName = "Other";
         presetNameChanged();
         if (!savePreset(g.presetDir, "Other", "# made by hand\n")) return failP("could not write the test file");
+        g.testPick = 0;
         act(C_SAVE);
         std::string text;
         if (!loadPresetFile(g.presetDir, "Other", text) || text != "# made by hand\n" || controls(v)[C_SAVE].label != "OVERWRITE")
             return failP("SAVE replaced a preset without showing OVERWRITE");
+        g.testPick = 0;
         act(C_SAVE);
         if (!loadPresetFile(g.presetDir, "Other", text) || text == "# made by hand\n") return failP("OVERWRITE did not replace it");
         if (listPresets(g.presetDir) != std::vector<std::string>{"Other", "Song1"}) return failP("preset list wrong");
@@ -1774,6 +1845,63 @@ int selftest() {
             refreshAll();
             if (v.deleteArmed || v.lastLine.find("Built-in presets cannot be deleted") == std::string::npos)
                 return failP("deleting a built-in was not refused");
+            sent.clear();
+            applyPresetText(setup, r);
+        }
+        // SAVE without KEY (Q72, as in d144fc2): closing the SAVE menu saves nothing; Without KEY writes no
+        // tonic= line; it loads in the KEY that is set; SAVE then ticks Without KEY, and Enter keeps that form.
+        {
+            const std::string setup = presetText(r);
+            const unsigned before = r.map.settings().tonic, other = (before + 7u) % 12u;
+            g.view.presetName = "Any key";
+            presetNameChanged();
+            act(C_SAVE);
+            if (presetExists(g.presetDir, "Any key")) return failP("closing the SAVE menu saved a preset");
+            if (!saveWithKeyDefault() || saveChoices().size() != 2) return failP("a new preset should save with its KEY");
+            g.testPick = 1;
+            act(C_SAVE);
+            std::string nk;
+            if (!loadPresetFile(g.presetDir, "Any key", nk) || presetTextHasKey(nk) || nk.find("\ntonic=") != std::string::npos ||
+                nk.find("scale=") == std::string::npos)
+                return failP("SAVE without KEY wrote a KEY line");
+            if (saveWithKeyDefault()) return failP("a preset saved without KEY should save that way again");
+            setTonic(other);
+            if (!loadPresetNamed("Any key")) return failP("preset without KEY did not load");
+            refreshAll();
+            if (r.map.settings().tonic != other) return failP("a preset without KEY changed the KEY");
+            if (v.lastLine.find("(no KEY: plays in ") == std::string::npos) return failP("no-KEY load not shown");
+            g.view.focus = C_PRESET_NAME;
+            onKey(VK_RETURN, 0);
+            if (!loadPresetFile(g.presetDir, "Any key", nk) || presetTextHasKey(nk)) return failP("Enter put a KEY into a no-KEY preset");
+            setTonic(before);
+            if (!deletePreset(g.presetDir, "Any key")) return failP("could not remove the no-KEY test preset");
+            applyPresetText(setup, r);
+            g.view.presetName = "Song1";
+            presetNameChanged();
+            refreshAll();
+        }
+        // Mouse wheel over PRESET: down = the next preset in menu order (USER, then the groups), up = back,
+        // wrapping at the ends; each step loads the preset and shows its name.
+        {
+            const std::string setup = presetText(r);
+            if (!loadPresetNamed("Song1")) return failP("preset did not load for the wheel");
+            refreshAll();
+            const Control pc = controls(v)[C_PRESET];
+            const int cx = pc.r.x + pc.r.w / 2, cy = pc.r.y + pc.r.h / 2;
+            const PresetMenu pm = presetMenu(listPresets(g.presetDir), "Song1");
+            const BuiltinPreset& first = kBuiltinPresets[pm.order[1].index];
+            const BuiltinPreset& last = kBuiltinPresets[pm.order.back().index];
+            onWheel(cx, cy, -1);
+            if (v.preset != first.name || v.lastLine.find("Built-in preset loaded: " + builtinLabel(first)) == std::string::npos ||
+                controls(v)[C_PRESET].value != first.name)
+                return failP("wheel down over PRESET did not load the next preset");
+            onWheel(cx, cy, 1);
+            if (v.preset != "Song1" || v.lastLine.find("Preset loaded: Song1") == std::string::npos)
+                return failP("wheel up over PRESET did not go back");
+            onWheel(cx, cy, 1);
+            if (v.preset != last.name) return failP("wheel up from the first preset did not wrap to the last");
+            onWheel(cx, cy, -1);
+            if (v.preset != "Song1") return failP("wheel down from the last preset did not wrap to the first");
             sent.clear();
             applyPresetText(setup, r);
         }

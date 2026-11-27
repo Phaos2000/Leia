@@ -96,23 +96,42 @@ inline std::string lineKey(const std::string& line) {
     return key;
 }
 
-// The preset file text for the router's chord setup.
-inline std::string presetText(const ChordRouter& r) {
+// The preset file text for the router's chord setup. Without the KEY (withKey false) there is no
+// tonic= line, so the preset plays in whatever KEY the window is set to, like a built-in; everything
+// else stays, so at the same KEY it plays exactly the same notes.
+inline std::string presetText(const ChordRouter& r, bool withKey = true) {
     const std::string all = saveIni(r);
     std::string o = "# Leia preset. Plain text, same lines as the settings file; ports, OFF, knob and pads are not kept.\n";
+    if (!withKey) o += "# No KEY: plays in the KEY the window is set to.\n";
     size_t start = 0;
     while (start < all.size()) {
         size_t end = all.find('\n', start);
         if (end == std::string::npos) end = all.size();
         const std::string line = all.substr(start, end - start);
         start = end + 1;
+        const std::string key = lineKey(line);
         if (line.rfind("# Leia settings", 0) == 0 || line.rfind("# Pinned keys", 0) == 0 ||
-            presetSkipsKey(lineKey(line)))
+            presetSkipsKey(key) || (!withKey && key == "tonic"))
             continue;
         o += line;
         o += '\n';
     }
     return o;
+}
+
+// Whether a preset text sets the KEY (has a tonic= line): old presets and those saved with the KEY do.
+// One without plays in the current KEY.
+inline bool presetTextHasKey(const std::string& text) {
+    size_t start = 0;
+    while (start < text.size()) {
+        size_t end = text.find('\n', start);
+        if (end == std::string::npos) end = text.size();
+        std::string line = text.substr(start, end - start);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        start = end + 1;
+        if (lineKey(line) == "tonic") return true;
+    }
+    return false;
 }
 
 // Puts a preset's chord setup into the router. Every note's chosen chord is cleared first (a preset
@@ -202,27 +221,16 @@ inline bool deletePreset(const std::string& folder, const std::string& name) {
 
 // ---- built-in presets --------------------------------------------------------------------------------
 // The library in include\BuiltinPresets.h (generated, read-only, inside the exe; never written to the
-// presets folder). A built-in has no KEY line, so it plays in the KEY the window is set to. In the
-// picker it shows as "<group>: <name>"; ':' cannot be in a saved name, so the two lists never mix.
+// presets folder). A built-in has no KEY line, so it plays in the KEY the window is set to. The picker
+// shows it in its group's pop-out (PresetMenu.h); the status line says "<group>: <name>", and ':'
+// cannot be in a saved name, so the two never mix.
 inline const BuiltinPreset* findBuiltin(const std::string& name) {
     for (const BuiltinPreset& p : kBuiltinPresets)
         if (name == p.name) return &p;
     return nullptr;
 }
 
+// "<group>: <name>", for the status line. The picker itself is a tree of pop-outs (PresetMenu.h).
 inline std::string builtinLabel(const BuiltinPreset& p) { return std::string(p.group) + ": " + p.name; }
-
-// The picker list: saved presets (as listPresets gives them), then every built-in label.
-inline std::vector<std::string> presetPickerItems(const std::vector<std::string>& saved) {
-    std::vector<std::string> items = saved;
-    for (const BuiltinPreset& p : kBuiltinPresets) items.push_back(builtinLabel(p));
-    return items;
-}
-
-// Which built-in a picker row is, or nullptr for a saved preset.
-inline const BuiltinPreset* builtinAtPickerRow(const std::vector<std::string>& saved, size_t row) {
-    if (row < saved.size() || row >= saved.size() + kBuiltinPresetCount) return nullptr;
-    return &kBuiltinPresets[row - saved.size()];
-}
 
 }  // namespace chordsgui

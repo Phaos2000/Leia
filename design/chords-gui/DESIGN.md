@@ -222,14 +222,14 @@ shortcut (`Leia.lnk`) use icon 1, the light SMART icon. The tray icon follows th
 | BASS | Add the root an octave below |
 | LATCH | Chords keep sounding after you let go, until the next one |
 | STRUM | Play chord notes one after another, low to high |
-| PRESET | Load a saved preset (the list of files in the presets folder) |
+| PRESET | Load a preset: USER (the saved ones) or a built-in group, each a pop-out of at most 24 (docs\PRESET_LIBRARY.md, "The PRESET picker"); the wheel steps through them |
 | NAME | Type a preset name; Enter saves |
-| SAVE / OVERWRITE | Save under the typed name; reads OVERWRITE when that name is already saved, and only then replaces it |
+| SAVE / OVERWRITE | Save under the typed name, With KEY or Without KEY (a small menu asks; Enter in NAME saves the ticked way); reads OVERWRITE when that name is already saved, and only then replaces it |
 | DELETE / CONFIRM | Delete the preset of the typed name: the first press turns it into CONFIRM, the second deletes; any other button cancels |
 
 Keyboard: Tab / Shift+Tab move through every control, arrows move to the nearest control in that
 direction (Up/Down move inside the list when it has focus), PgUp/PgDn/Home/End page the list,
-Enter or Space presses. Mouse wheel scrolls the list or steps a picker (not KEYBOARD IN, SEND TO or PRESET).
+Enter or Space presses. Mouse wheel scrolls the list or steps a picker (not KEYBOARD IN or SEND TO); over PRESET it loads the next or previous preset.
 In the NAME field, keys type the name (letters, digits, spaces and most punctuation; not `< > : " / \ | ? *`),
 Backspace deletes, Space types a space and Enter saves.
 

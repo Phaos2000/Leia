@@ -3,6 +3,8 @@
 // Files with "-dark" in the name may use only kPaletteDark, "-light" only kPaletteLight (both read from
 // include/ChordsGui.h). Any other PNG (the contact sheet, icon previews) may use both palettes and nothing else.
 // Fully transparent pixels are ignored. Exit code 1 on any stray colour.
+// Pictures of a Windows menu open over the window (kNativeMenu) are not checked: Windows draws its own
+// menus in its own colours (light even in the dark theme), outside the window's palette.
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -10,6 +12,7 @@ const { readPng } = require("./pngio");
 const { palettes } = require("./palettes");
 
 const pal = palettes();
+const kNativeMenu = new Set(["chords-preset-menu-dark.png", "chords-preset-menu-light.png"]);
 const hex = (v) => "#" + v.toString(16).padStart(6, "0");
 const root = path.resolve(__dirname, "..", "..");
 const args = process.argv.slice(2);
@@ -27,6 +30,7 @@ if (!files.length) { console.error("no PNG files to check"); process.exit(1); }
 let bad = 0;
 for (const f of files) {
   const name = path.basename(f).toLowerCase();
+  if (kNativeMenu.has(name)) { console.log(`skip ${path.basename(f)} (a Windows menu, drawn in Windows colours)`); continue; }
   const theme = name.includes("-dark") ? "dark" : name.includes("-light") ? "light" : "both";
   const allowed = new Set(theme === "both" ? [...pal.dark, ...pal.light] : pal[theme]);
   const { w, h, rgba } = readPng(fs.readFileSync(f));

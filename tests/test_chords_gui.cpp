@@ -5,6 +5,7 @@
 //   test_chords_gui design/chords-gui/mockups
 // With --write-presets <file> it only writes the built-in preset table (include\BuiltinPresets.h).
 #include "ChordPresets.h"
+#include "PresetMenu.h"
 #include "../tools/presets/BuiltinPresetGenerator.h"
 #include <stdio.h>
 #include <string.h>
@@ -949,6 +950,9 @@ static void testRender() {
 }
 
 
+static void testPresetMenu();
+static void testSaveWithoutKey();
+
 // The built-in library (tools/presets/BuiltinPresetGenerator.h, include/BuiltinPresets.h): the table is
 // what the generator makes, every preset loads cleanly and plays a chord on every key in every KEY,
 // names are unique, valid and at most 32 characters, and no two presets are too similar.
@@ -1018,18 +1022,191 @@ static void testBuiltinPresets() {
         CHECK(applyPresetText(presetText(u), r) == 0);
         CHECK(r.map.settings().tonic == 4);
     }
-    // The picker: saved names first, then "<group>: <name>" for every built-in.
-    {
-        const std::vector<std::string> saved = {"Song1"};
-        const std::vector<std::string> items = presetPickerItems(saved);
-        CHECK(items.size() == 1 + kBuiltinPresetCount);
-        CHECK(builtinAtPickerRow(saved, 0) == nullptr);
-        CHECK(builtinAtPickerRow(saved, 1) == &kBuiltinPresets[0]);
-        CHECK(items[1] == builtinLabel(kBuiltinPresets[0]));
-        CHECK(builtinAtPickerRow(saved, items.size()) == nullptr);
-        CHECK(!presetNameOk(items[1]));  // a label can never be a saved name
-        CHECK(findBuiltin("no such preset") == nullptr);
+    CHECK(!presetNameOk(builtinLabel(kBuiltinPresets[0])));  // a status label can never be a saved name
+    CHECK(findBuiltin("no such preset") == nullptr);
+    testPresetMenu();
+    testSaveWithoutKey();
+}
+
+// Walks the picker tree: every pop-out fits (kPresetMenuMax), entries are alphabetical, leaves come
+// in wheel order, and checked marks only the path to the current preset.
+struct MenuWalk {
+    std::vector<int> leaves;
+    size_t popouts = 0, tooTall = 0, unsorted = 0, checked = 0, ranges = 0;
+    void walk(const PresetMenuNode& n, bool top) {
+        if (n.kids.size() > kPresetMenuMax) ++tooTall;
+        bool allLeaves = !n.kids.empty();
+        for (const PresetMenuNode& k : n.kids) allLeaves = allLeaves && k.leaf >= 0;
+        if (allLeaves)
+            for (size_t i = 1; i < n.kids.size(); ++i)
+                if (presetmenu_detail::nameLess(n.kids[i].label, n.kids[i - 1].label)) ++unsorted;
+        for (const PresetMenuNode& k : n.kids) {
+            if (k.checked) ++checked;
+            if (k.leaf >= 0) leaves.push_back(k.leaf);
+            if (!k.kids.empty()) {
+                ++popouts;
+                if (!top && k.label.find('(') == std::string::npos) ++ranges;  // "A-F" has no count
+                walk(k, false);
+            }
+        }
     }
+};
+
+static const PresetMenuNode* child(const PresetMenuNode& n, const std::string& label) {
+    for (const PresetMenuNode& k : n.kids)
+        if (k.label == label) return &k;
+    return nullptr;
+}
+
+static void testPresetMenu() {
+    // Top level: USER, a line, then the 17 groups in library order with their counts.
+    {
+        const PresetMenu m = presetMenu({}, "");
+        CHECK(m.root.kids.size() == 2 + 17);
+        CHECK(m.root.kids[0].label == "USER (0)" && m.root.kids[0].kids.size() == 1);
+        CHECK(m.root.kids[0].kids[0].label == "(none yet)" && m.root.kids[0].kids[0].grayed &&
+              m.root.kids[0].kids[0].leaf < 0);
+        CHECK(m.root.kids[1].separator);
+        const char* const kGroups[] = {"Jazz (85)", "Gospel (33)", "Sad (45)", "Dream (30)", "Hymn (7)", "Chant (9)",
+                                       "Byzantine (2)", "Maqam (3)", "Raga (6)", "Gamelan (4)", "Japanese (3)",
+                                       "Flamenco (4)", "Klezmer (5)", "Ethiopian (1)", "Highlife (3)", "Bossa (9)",
+                                       "Celtic (4)"};
+        for (size_t i = 0; i < 17; ++i) CHECK(m.root.kids[2 + i].label == kGroups[i]);
+        CHECK(m.order.size() == kBuiltinPresetCount && m.current == -1);
+        MenuWalk w;
+        w.walk(m.root, true);
+        CHECK(w.tooTall == 0 && w.unsorted == 0 && w.checked == 0 && w.ranges == 0);
+        CHECK(w.leaves.size() == kBuiltinPresetCount);
+        bool inOrder = w.leaves.size() == m.order.size();
+        for (size_t i = 0; inOrder && i < w.leaves.size(); ++i) inOrder = w.leaves[i] == static_cast<int>(i);
+        CHECK(inOrder);  // the wheel walks the menu top to bottom
+        std::vector<int> seen(kBuiltinPresetCount, 0);
+        for (const PresetRef& p : m.order)
+            if (p.builtin && p.index < kBuiltinPresetCount) ++seen[p.index];
+        CHECK(std::count(seen.begin(), seen.end(), 1) == static_cast<std::ptrdiff_t>(kBuiltinPresetCount));
+        // The big groups split by sub-type; the small ones are plain lists.
+        const PresetMenuNode* jazz = child(m.root, "Jazz (85)");
+        CHECK(jazz && jazz->kids.size() == 8);
+        if (jazz) {
+            const char* const kJazz[] = {"Major (10)", "Dorian (10)", "Lydian (10)", "Mixolydian (10)", "Minor (10)",
+                                         "Melodic minor (10)", "Lead-ins (4)", "Parallel chords (21)"};
+            for (size_t i = 0; i < 8 && i < jazz->kids.size(); ++i) CHECK(jazz->kids[i].label == kJazz[i]);
+        }
+        const PresetMenuNode* sad = child(m.root, "Sad (45)");
+        CHECK(sad && sad->kids.size() == 5 && sad->kids[0].label == "Dorian (9)");
+        const PresetMenuNode* gospel = child(m.root, "Gospel (33)");
+        CHECK(gospel && child(*gospel, "Lead-ins (3)") && child(*gospel, "Mixolydian (7)"));
+        const PresetMenuNode* dream = child(m.root, "Dream (30)");
+        CHECK(dream && child(*dream, "Lydian (8)") && child(*dream, "Minor (2)"));
+        const PresetMenuNode* bossa = child(m.root, "Bossa (9)");
+        CHECK(bossa && bossa->kids.size() == 9 && bossa->kids[0].leaf >= 0);
+    }
+    // The current preset is checked, and so is every pop-out on the way to it; nothing else.
+    {
+        const PresetMenu m = presetMenu({"Song1"}, "Minor 9ths, open");
+        CHECK(m.current >= 1 && m.order[static_cast<size_t>(m.current)].builtin);
+        const PresetMenuNode* jazz = child(m.root, "Jazz (85)");
+        const PresetMenuNode* minor = jazz ? child(*jazz, "Minor (10)") : nullptr;
+        const PresetMenuNode* leaf = minor ? child(*minor, "Minor 9ths, open") : nullptr;
+        CHECK(jazz && jazz->checked && minor && minor->checked && leaf && leaf->checked && leaf->leaf == m.current);
+        MenuWalk w;
+        w.walk(m.root, true);
+        CHECK(w.checked == 3);
+        CHECK(!m.root.kids[0].checked && m.root.kids[0].label == "USER (1)");
+    }
+    // A saved preset of a built-in's name wins, as when loading.
+    {
+        const PresetMenu m = presetMenu({"Zed", "Major 9ths, rootless"}, "Major 9ths, rootless");
+        CHECK(m.current == 0 && !m.order[0].builtin && m.order[0].index == 1);  // USER is alphabetical
+        CHECK(m.root.kids[0].checked && m.root.kids[0].kids[0].checked);
+        MenuWalk w;
+        w.walk(m.root, true);
+        CHECK(w.checked == 2);
+    }
+    // Many saved presets: USER splits into name ranges, every one still there exactly once.
+    {
+        std::vector<std::string> saved;
+        for (int i = 0; i < 60; ++i) saved.push_back(std::string(1, static_cast<char>('A' + i % 26)) + "song" + std::to_string(i));
+        const PresetMenu m = presetMenu(saved, "Csong28");
+        MenuWalk w;
+        w.walk(m.root, true);
+        CHECK(w.tooTall == 0 && w.unsorted == 0 && w.ranges == 3);
+        CHECK(m.order.size() == 60 + kBuiltinPresetCount && w.leaves.size() == m.order.size());
+        CHECK(m.root.kids[0].kids.size() == 3 && m.root.kids[0].kids[0].label == "A-G");
+        CHECK(m.current >= 0 && saved[m.order[static_cast<size_t>(m.current)].index] == "Csong28");
+        CHECK(w.checked == 3);  // USER, its range, the preset
+        std::vector<int> seen(60, 0);
+        for (const PresetRef& p : m.order)
+            if (!p.builtin && p.index < 60) ++seen[p.index];
+        CHECK(std::count(seen.begin(), seen.end(), 1) == 60);
+    }
+    // Mouse wheel: up is the one before, down the one after, wrapping; from nothing, down = first.
+    {
+        PresetMenu m = presetMenu({"A1", "B2"}, "");
+        const int n = static_cast<int>(m.order.size());
+        CHECK(n == 2 + static_cast<int>(kBuiltinPresetCount));
+        CHECK(presetWheelStep(m, -1) == 0 && presetWheelStep(m, 1) == n - 1);
+        m.current = 0;
+        CHECK(presetWheelStep(m, -1) == 1 && presetWheelStep(m, 1) == n - 1 && presetWheelStep(m, -3) == 3);
+        CHECK(presetWheelStep(m, 0) == 0);
+        m.current = n - 1;
+        CHECK(presetWheelStep(m, -1) == 0 && presetWheelStep(m, 2) == n - 3);
+        CHECK(presetWheelStep(m, -n) == n - 1);
+        PresetMenu empty;
+        CHECK(presetWheelStep(empty, -1) == -1);
+        // The wheel goes from the last saved preset into the first built-in of the first group.
+        m = presetMenu({"A1", "B2"}, "B2");
+        CHECK(m.current == 1 && m.order[static_cast<size_t>(presetWheelStep(m, -1))].builtin);
+        const PresetMenuNode* jazz = child(m.root, "Jazz (85)");
+        CHECK(jazz && !jazz->kids.empty() && !jazz->kids[0].kids.empty() &&
+              jazz->kids[0].kids[0].leaf == presetWheelStep(m, -1));
+    }
+    CHECK(menuText("Rock & Roll") == "Rock && Roll");
+}
+
+// Q72: SAVE without KEY leaves out only the tonic= line. Loaded in the same KEY it plays exactly the
+// same notes as the preset saved with its KEY; in another KEY it keeps that KEY.
+static void testSaveWithoutKey() {
+    ChordRouter u = appRouter();
+    u.map.setTonic(4);
+    CHECK(applySetting(u, "scale", "dorian") && applySetting(u, "colour", "9ths") && applySetting(u, "voicing", "open"));
+    u.bassNote = true;
+    const std::string with = presetText(u), without = presetText(u, false);
+    CHECK(presetTextHasKey(with) && !presetTextHasKey(without));
+    CHECK(!presetTextHasKey(kBuiltinPresets[0].text));
+    CHECK(presetTextHasKey("# x\r\ntonic=E\r\n"));
+    CHECK(without.find("tonic=") == std::string::npos);
+    {  // the same text less the tonic= line, plus a note saying so (d144fc2)
+        const size_t at = with.find("\ntonic=");
+        CHECK(at != std::string::npos);
+        if (at != std::string::npos) {
+            std::string expect = with;
+            expect.erase(at, with.find('\n', at + 1) - at);
+            expect.insert(expect.find('\n') + 1, "# No KEY: plays in the KEY the window is set to.\n");
+            CHECK(without == expect);
+        }
+    }
+    CHECK(without.find("scale=dorian") != std::string::npos);
+    auto play = [](ChordRouter& r) {
+        std::vector<uint32_t> out;
+        auto send = [&](uint32_t m) { out.push_back(m); };
+        uint64_t now = 0;
+        for (unsigned k = 48; k <= 83; ++k) {
+            r.keyOn(static_cast<uint8_t>(k), 100, now, send);
+            r.keyOff(static_cast<uint8_t>(k), now + 10, send);
+            now += 1000;
+        }
+        return out;
+    };
+    ChordRouter a = appRouter(), b = appRouter();
+    a.map.setTonic(9);
+    b.map.setTonic(4);
+    CHECK(applyPresetText(with, a) == 0 && applyPresetText(without, b) == 0);
+    CHECK(a.map.settings().tonic == 4 && b.map.settings().tonic == 4);
+    CHECK(play(a) == play(b));
+    ChordRouter c = appRouter();
+    c.map.setTonic(9);
+    CHECK(applyPresetText(without, c) == 0 && c.map.settings().tonic == 9);
 }
 
 int main(int argc, char** argv) {

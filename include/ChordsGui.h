@@ -625,9 +625,9 @@ inline const char* controlHelp(int id) {
         case C_BASS: return "Add the lowest chord note again, an octave lower";
         case C_LATCH: return "Chords keep sounding after you let go, until the next one";
         case C_STRUM: return "Play chord notes one after another, low to high";
-        case C_PRESET: return "Load a saved preset: key, scale, chord choices and options (ports stay as they are)";
+        case C_PRESET: return "Load a preset: USER (your saved ones) or a built-in group. Mouse wheel steps through them";
         case C_PRESET_NAME: return "Type a preset name; Enter saves it. Backspace deletes a letter";
-        case C_SAVE: return "Save the chord setup under the name typed; OVERWRITE replaces the preset of that name";
+        case C_SAVE: return "Save the chord setup under the name typed, with its KEY or without; OVERWRITE replaces that preset";
         case C_DELETE: return "Delete the preset named in NAME: press once, then CONFIRM";
         default: return "";
     }
