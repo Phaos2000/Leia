@@ -95,21 +95,39 @@ inline std::string lineKey(const std::string& line) {
     return key;
 }
 
-// The preset file text for the router's chord setup.
-inline std::string presetText(const ChordRouter& r) {
+// The preset file text for the router's chord setup. Without the KEY (withKey false) there is no
+// tonic= line, so the preset plays in whatever KEY the window is set to, like a built-in.
+inline std::string presetText(const ChordRouter& r, bool withKey = true) {
     const std::string all = saveIni(r);
     std::string o = "# MPK225 Chords preset. Plain text, same lines as the settings file; ports, OFF, knob and pads are not kept.\n";
+    if (!withKey) o += "# No KEY: plays in the KEY the window is set to.\n";
     size_t start = 0;
     while (start < all.size()) {
         size_t end = all.find('\n', start);
         if (end == std::string::npos) end = all.size();
         const std::string line = all.substr(start, end - start);
         start = end + 1;
-        if (line.rfind("# MPK225 Live Chords settings", 0) == 0 || presetSkipsKey(lineKey(line))) continue;
+        const std::string key = lineKey(line);
+        if (line.rfind("# MPK225 Live Chords settings", 0) == 0 || presetSkipsKey(key) || (!withKey && key == "tonic"))
+            continue;
         o += line;
         o += '\n';
     }
     return o;
+}
+
+// Whether a preset text sets the KEY (has a tonic= line). One without plays in the current KEY.
+inline bool presetTextHasKey(const std::string& text) {
+    size_t start = 0;
+    while (start < text.size()) {
+        size_t end = text.find('\n', start);
+        if (end == std::string::npos) end = text.size();
+        std::string line = text.substr(start, end - start);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        start = end + 1;
+        if (lineKey(line) == "tonic") return true;
+    }
+    return false;
 }
 
 // Puts a preset's chord setup into the router. Every note's chosen chord is cleared first (a preset

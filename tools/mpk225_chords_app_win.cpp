@@ -151,6 +151,7 @@ struct App {
     std::string savedIni;
     std::string presetDir;  // self-test: a temporary presets folder instead of the one next to the settings file
     bool selftest = false;
+    int testPick = -1;  // self-test: the row the next popup menu "chooses" (-1: closed without a choice)
     const MidiApi* midi = &kRealMidi;
 
     HMIDIIN in = nullptr;
@@ -655,7 +656,8 @@ void onChar(unsigned ch) {
 
 // SAVE / OVERWRITE. A preset is only replaced when the button already read OVERWRITE: a file of that
 // name that appeared since (saved by another copy, copied in by hand) turns the button to OVERWRITE first.
-void savePressed() {
+// withKey false leaves the KEY out, so the preset plays in whatever KEY is set when it is loaded.
+void savePressed(bool withKey) {
     View& v = g.view;
     ChordRouter& r = g.router;
     const std::string name = sanitizePresetName(v.presetName);
@@ -671,14 +673,29 @@ void savePressed() {
         r.note("A preset named " + name + " is already saved: press OVERWRITE to replace it");
         return;
     }
-    if (!savePreset(folder, name, presetText(r))) {
+    if (!savePreset(folder, name, presetText(r, withKey))) {
         r.note("Could not save preset " + name);
         return;
     }
     v.preset = v.presetName = name;
     presetNameChanged();
-    r.note(std::string(exists ? "Preset replaced: " : "Preset saved: ") + name);
+    r.note(std::string(exists ? "Preset replaced: " : "Preset saved: ") + name + (withKey ? "" : " (no KEY)"));
     saveIfChanged();
+}
+
+// How SAVE saves unless told otherwise: a preset that is already saved keeps its form (with or
+// without the KEY); a new one keeps the KEY.
+bool saveWithKeyDefault() {
+    std::string text;
+    const std::string name = sanitizePresetName(g.view.presetName);
+    if (!name.empty() && loadPresetFile(presetsFolder(), name, text)) return presetTextHasKey(text);
+    return true;
+}
+
+// The two ways to save, shown under SAVE.
+std::vector<std::string> saveChoices() {
+    const std::string key = kTonicNames[g.router.map.settings().tonic];
+    return {"With KEY " + key + ": always plays in " + key, "Without KEY: plays in the KEY that is set when loaded"};
 }
 
 // Loads a preset. Sounding notes (held and latched) are released first, here on the window thread
@@ -695,7 +712,9 @@ bool loadPresetNamed(const std::string& name) {
     const unsigned bad = applyPresetText(text, r);
     g.view.preset = g.view.presetName = name;
     presetNameChanged();
-    r.note("Preset loaded: " + name + (bad ? " (" + std::to_string(bad) + " lines not understood, skipped)" : ""));
+    r.note("Preset loaded: " + name +
+           (presetTextHasKey(text) ? std::string() : std::string(" (no KEY: plays in ") + kTonicNames[r.map.settings().tonic] + ")") +
+           (bad ? " (" + std::to_string(bad) + " lines not understood, skipped)" : ""));
     saveIfChanged();
     return true;
 }
@@ -933,7 +952,12 @@ void refreshAll() {
 // ---- window: menus for pickers and ports ------------------------------------------
 // Pop a menu under control c; returns the chosen index or -1.
 int popupUnder(const Control& c, const std::vector<std::string>& items, int current) {
-    if (g.selftest || !g.hwnd) return -1;
+    if (g.selftest) {
+        const int pick = g.testPick;
+        g.testPick = -1;
+        return pick < static_cast<int>(items.size()) ? pick : -1;
+    }
+    if (!g.hwnd) return -1;
     HMENU m = CreatePopupMenu();
     if (items.empty()) AppendMenuW(m, MF_STRING | MF_GRAYED, 1, L"(none found)");
     for (size_t i = 0; i < items.size(); ++i)
@@ -1050,7 +1074,12 @@ void act(int id) {
             break;
         }
         case C_PRESET_NAME: break;  // a click only puts the caret there; Enter saves (onKey)
-        case C_SAVE: savePressed(); break;
+        case C_SAVE: {  // with or without the KEY; the way it would save anyway is ticked
+            const int i = popupUnder(c, saveChoices(), saveWithKeyDefault() ? 0 : 1);
+            if (i < 0) return;
+            savePressed(i == 0);
+            break;
+        }
         case C_DELETE: deletePressed(); break;
         default: return;
     }
@@ -1157,8 +1186,13 @@ void onKey(WPARAM key, LPARAM lp) {
     };
     if (v.focus == C_PRESET_NAME) {  // typing: letters and Backspace arrive as WM_CHAR (onChar)
         if (key == VK_SPACE || key == VK_LEFT || key == VK_RIGHT) return;
-        if (key == VK_RETURN) {
-            if (!repeat) act(C_SAVE);
+        if (key == VK_RETURN) {  // saves straight away, the way SAVE would by default
+            if (!repeat && cs[C_SAVE].enabled) {
+                v.deleteArmed = false;
+                savePressed(saveWithKeyDefault());
+                g.router.dirty = true;
+                refreshAll();
+            }
             return;
         }
     }
@@ -1639,10 +1673,12 @@ int selftest() {
         g.view.presetName = "Other";
         presetNameChanged();
         if (!savePreset(g.presetDir, "Other", "# made by hand\n")) return failP("could not write the test file");
+        g.testPick = 0;
         act(C_SAVE);
         std::string text;
         if (!loadPresetFile(g.presetDir, "Other", text) || text != "# made by hand\n" || controls(v)[C_SAVE].label != "OVERWRITE")
             return failP("SAVE replaced a preset without showing OVERWRITE");
+        g.testPick = 0;
         act(C_SAVE);
         if (!loadPresetFile(g.presetDir, "Other", text) || text == "# made by hand\n") return failP("OVERWRITE did not replace it");
         if (listPresets(g.presetDir) != std::vector<std::string>{"Other", "Song1"}) return failP("preset list wrong");
@@ -1658,6 +1694,34 @@ int selftest() {
         if (presetExists(g.presetDir, "Other") || controls(v)[C_DELETE].enabled || controls(v)[C_SAVE].label != "SAVE")
             return failP("CONFIRM did not delete the preset");
         if (listPresets(g.presetDir) != std::vector<std::string>{"Song1"}) return failP("preset list after delete");
+        // Saved without the KEY: no tonic= line, loads in the KEY that is set, and Enter saves it again in
+        // that form; closing the SAVE menu without a choice saves nothing.
+        {
+            g.view.presetName = "Any key";
+            presetNameChanged();
+            act(C_SAVE);
+            if (presetExists(g.presetDir, "Any key")) return failP("closing the SAVE menu saved a preset");
+            if (!saveWithKeyDefault() || saveChoices().size() != 2) return failP("a new preset should save with its KEY");
+            g.testPick = 1;
+            act(C_SAVE);
+            std::string nk;
+            if (!loadPresetFile(g.presetDir, "Any key", nk) || presetTextHasKey(nk) || nk.find("\ntonic=") != std::string::npos)
+                return failP("SAVE without KEY wrote a KEY line");
+            if (saveWithKeyDefault()) return failP("a preset saved without KEY should save that way again");
+            const unsigned before = r.map.settings().tonic, other = (before + 7u) % 12u;
+            setTonic(other);
+            if (!loadPresetNamed("Any key")) return failP("preset without KEY did not load");
+            refreshAll();
+            if (r.map.settings().tonic != other) return failP("a preset without KEY changed the KEY");
+            if (v.lastLine.find("(no KEY: plays in ") == std::string::npos) return failP("no-KEY load not shown");
+            onKey(VK_RETURN, 0);
+            if (!loadPresetFile(g.presetDir, "Any key", nk) || presetTextHasKey(nk)) return failP("Enter put a KEY into a no-KEY preset");
+            setTonic(before);
+            if (!deletePreset(g.presetDir, "Any key")) return failP("could not remove the no-KEY test preset");
+            g.view.presetName = "Song1";
+            presetNameChanged();
+            refreshAll();
+        }
         // A built-in: the KEY stays, it plays, nothing is written to the folder, and it cannot be deleted.
         {
             const std::string setup = presetText(r);  // put back afterwards

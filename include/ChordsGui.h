@@ -506,7 +506,7 @@ inline const char* controlHelp(int id) {
         case C_STRUM: return "Play chord notes one after another, low to high";
         case C_PRESET: return "Load a saved preset: key, scale, chord choices and options (ports stay as they are)";
         case C_PRESET_NAME: return "Type a preset name; Enter saves it. Backspace deletes a letter";
-        case C_SAVE: return "Save the chord setup under the name typed; OVERWRITE replaces the preset of that name";
+        case C_SAVE: return "Save the chord setup under the name typed, with or without the KEY; OVERWRITE replaces the preset of that name";
         case C_DELETE: return "Delete the preset named in NAME: press once, then CONFIRM";
         default: return "";
     }

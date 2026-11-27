@@ -411,6 +411,22 @@ static void testPresets() {
     for (const char* k : {"knobname=", "knobwait=", "knobs=", "knobchannel=", "pads=", "padchannel=", "padcontrols="})
         CHECK(text.find(k) == std::string::npos);
     CHECK(text.find("middlec=") == std::string::npos);  // the middle-C name belongs to the window
+    // Saved without the KEY: the same text less the tonic= line, plus a note saying so.
+    {
+        const std::string keyFree = presetText(a, false);
+        const size_t at = text.find("\ntonic=");
+        CHECK(at != std::string::npos && presetTextHasKey(text) && !presetTextHasKey(keyFree));
+        if (at != std::string::npos) {
+            std::string expect = text;
+            expect.erase(at, text.find('\n', at + 1) - at);
+            expect.insert(expect.find('\n') + 1, "# No KEY: plays in the KEY the window is set to.\n");
+            CHECK(keyFree == expect);
+        }
+        ChordRouter k = appRouter();
+        const unsigned keyBefore = k.map.settings().tonic;
+        CHECK(applyPresetText(keyFree, k) == 0);
+        CHECK(k.map.settings().tonic == keyBefore);
+    }
 
     ChordRouter b = appRouter();
     b.middleC = 3;

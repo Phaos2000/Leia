@@ -11,16 +11,30 @@ engine (phase 1). Researched progressions are phase 2 and use the same format.
 ## How a built-in behaves
 
 - **No KEY.** A built-in has no `tonic=` line, so it plays in whatever KEY the window is set to.
-  It also has no FIXED chord line (`chord=`). Saved user presets and old presets still carry their
-  KEY line and load exactly as before.
+  It also has no FIXED chord line (`chord=`). Old presets still carry their KEY line and load
+  exactly as before.
 - **Every setting is written.** A built-in sets scale, colour, range, voicing, LEAD TO, mode, family,
   shape, snap, keys layout, bass, latch and strum, so nothing from the last preset stays behind.
   Like any preset, it leaves the ports, OFF, the window, the chord knob and the pads alone.
 - **Read-only.** Built-ins are never written to the presets folder. DELETE is greyed out for them,
   and a delete request is refused with "Built-in presets cannot be deleted".
-  SAVE AS with a new name makes an ordinary user preset that keeps the KEY.
+  SAVE AS with a new name makes an ordinary user preset (see below for the KEY).
 - **In the picker** they follow the saved presets, labelled `<group>: <name>`. A saved name cannot
   contain `:`, so a label can never clash with a saved preset.
+
+## Saving your own preset with or without the KEY
+
+SAVE (and OVERWRITE) opens a two-item menu under the button:
+
+- **With KEY `<key>`: always plays in `<key>`.** The file has its `tonic=` line, as before.
+- **Without KEY: plays in the KEY that is set when loaded.** The file has no `tonic=` line and a
+  comment saying so; everything else is the same. Loading it keeps the KEY the window is set to,
+  and the status line says `(no KEY: plays in <key>)`.
+
+The ticked item is the way it would save anyway: a preset already saved keeps its form, and a new
+one keeps the KEY. Enter in the NAME box saves that way straight away, without the menu. Closing
+the menu saves nothing. A no-KEY user preset still keeps its FIXED chord line (`chord=`), which
+names a chord type and so works in any KEY.
 
 ## The key-free format
 
