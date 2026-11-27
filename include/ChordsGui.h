@@ -1,6 +1,6 @@
 // Leia window, drawn pixel by pixel on a 720x542 canvas of 16 palette colours (no Windows code).
 // The Windows app (tools/leia_app_win.cpp) fills a View from the router, renders it here and
-// blits the canvas scaled 1x / 1.5x / 2x. tests/test_chords_gui.cpp renders the same View on the host and
+// blits the canvas scaled 1x to 2x (kZoomNames). tests/test_chords_gui.cpp renders the same View on the host and
 // writes the PNG mockups. Design notes: design/chords-gui/DESIGN.md.
 #pragma once
 
@@ -298,9 +298,9 @@ inline void drawIcon(Canvas& c, int x, int y, int mode, int size, int scale = 1,
 
 // ---- controls ------------------------------------------------------------------------------------
 // In reading order, row by row: Tab follows this order. Exception 13: the order follows the new rows,
-// so SHORTCUT is now in the title bar and LEAD TO in the mode row.
+// so MENU (the title bar) comes first and LEAD TO is in the mode row.
 enum Ctl : int {
-    C_LOGO, C_SHORTCUT, C_THEME, C_ZOOM, C_HIDE,                 // title bar
+    C_LOGO, C_MENU,                                              // title bar
     C_INPUT, C_OUTPUT, C_NEVER_SEND,                             // ports
     C_KEY, C_SCALE, C_OFF, C_SMART, C_FREE,                      // key row
     C_VOICING, C_LAYOUT, C_BASS, C_LATCH, C_STRUM,               // play row
@@ -429,10 +429,10 @@ inline Layout buildLayout(bool inside) {
         g.rows.push_back(y);
         ++k;
     };
-    // Title bar: the icon and the title over cells 0-1, four one-cell buttons in cells 2-5.
+    // Title bar: the icon and the title over cells 0-1, the one-cell MENU button in cell 5 (the right margin),
+    // over DELETE, CLEAR and the other right-hand buttons. Cells 2-4 stay empty.
     g.r[C_LOGO] = Rect{kMargin, 0, kTitleX + textW(kTitle, 2) - kMargin, kHeadH};
-    const int title[4] = {C_SHORTCUT, C_THEME, C_ZOOM, C_HIDE};
-    for (int i = 0; i < 4; ++i) g.r[title[i]] = cellRect(2 + i, 1, kTitleBtnY);
+    g.r[C_MENU] = cellRect(5, 1, kTitleBtnY);
     labelRow();
     label(0, "KEYBOARD IN");
     label(2, "SEND TO");
@@ -535,9 +535,7 @@ inline std::vector<Control> controls(const View& v) {
     };
     const bool free = v.mode == 2;
     put(C_LOGO, Kind::Logo, "").focusable = false;
-    put(C_THEME, Kind::Button, v.light ? "THEME LIGHT" : "THEME DARK");
-    put(C_ZOOM, Kind::Button, std::string("ZOOM ") + kZoomNames[zoomIndex(v.zoom)]);
-    put(C_HIDE, Kind::Button, "HIDE");
+    put(C_MENU, Kind::Button, "MENU");
     put(C_INPUT, Kind::Picker, "KEYBOARD IN").value = v.input;
     put(C_OUTPUT, Kind::Picker, "SEND TO").value = v.output;
     put(C_NEVER_SEND, Kind::Toggle, "NEVER SEND TO THE INPUT KEYBOARD").on = v.protectInput;
@@ -565,7 +563,6 @@ inline std::vector<Control> controls(const View& v) {
     put(C_RESET_NOTE, Kind::Button, "RESET NOTE");
     put(C_RESET_ALL, Kind::Button, "RESET ALL");
     put(C_PANIC, Kind::Button, "PANIC");
-    put(C_SHORTCUT, Kind::Button, "SHORTCUT");
     // Exception 11: LEAD TO is a one-cell picker; its box shows the numeral only (Exception 14).
     Control& target = put(C_TARGET, Kind::Picker, "LEAD TO");
     target.value = v.target;
@@ -597,15 +594,20 @@ inline std::vector<Control> controls(const View& v) {
     return cs;
 }
 
+// The MENU drop-down, in order. Each item reads like the button it replaced: the current theme and size, then
+// what a click does (THEME switches dark/light, ZOOM steps to the next size that fits, HIDE goes to the tray).
+enum TitleMenuItem : int { M_THEME, M_ZOOM, M_HIDE, M_COUNT };
+inline std::vector<std::string> titleMenu(const View& v) {
+    return {v.light ? "THEME LIGHT" : "THEME DARK", std::string("ZOOM ") + kZoomNames[zoomIndex(v.zoom)], "HIDE"};
+}
+
 // One-line help for each control (shown on the last line while it has keyboard focus; also in DESIGN.md).
 inline const char* controlHelp(int id) {
     if (id >= C_TILE0 && id < C_TILE0 + 12) return "Note tile: shows its chord; click or Enter to list its chords below";
     if (id >= C_TRAIL0 && id < C_TRAIL0 + kTrailCells)
         return "Click to pin this chord to its key; click a pinned one to unpin it";
     switch (id) {
-        case C_THEME: return "Switch between the dark and the light theme (the logo does the same)";
-        case C_ZOOM: return "Window size: 1x, 1.5x or 2x";
-        case C_HIDE: return "Hide to the tray; the chords keep running";
+        case C_MENU: return "THEME (the logo does the same), ZOOM (window size) and HIDE (to the tray)";
         case C_INPUT: return "The keyboard to read (MIDI input)";
         case C_OUTPUT: return "Where chords go: the loopMIDI port your music program reads";
         case C_NEVER_SEND: return "Refuse any output named like the keyboard in, so chords never go back into it";
@@ -624,7 +626,6 @@ inline const char* controlHelp(int id) {
         case C_RESET_NOTE: return "The chosen note plays its default chord again";
         case C_RESET_ALL: return "Every note plays its default chord again";
         case C_PANIC: return "Stop every sounding note";
-        case C_SHORTCUT: return "Make a desktop shortcut to this app";
         case C_TARGET: return "SMART: add chords that lead into this chord of the key to each note's list";
         case C_KEEP: return "Pin the newest chord to its key: that key then always plays exactly it";
         case C_UNDO: return "Undo the last pin change on the newest chord's key";

@@ -7,7 +7,7 @@ live window, the mockups in `mockups/` and the self-test snapshots, so the mocku
 
 ## Canvas and grid
 
-- 720 x 583 canvas pixels, 16 colours (indexed). Shown at 1x, 1.1x, 1.2x, 1.3x, 1.5x or 2x (ZOOM button,
+- 720 x 583 canvas pixels, 16 colours (indexed). Shown at 1x, 1.1x, 1.2x, 1.3x, 1.5x or 2x (MENU > ZOOM,
   saved as `zoom=1|1.1|1.2|1.3|1.5|2` in the settings file; 1.5x when unset). Zoom is a plain
   nearest-neighbour stretch done by the app (canvas pixel c starts at window pixel c x zoom, rounded down;
   GDI's own stretch is not used because a partial repaint did not match a full one at 1.1x and 1.3x); zooms that do not fit the screen's work area are
@@ -50,7 +50,7 @@ Rows, top to bottom (y of the row's top edge):
 
 | y | Row | Cells |
 |---|-----|-------|
-| 0-24 | Title bar | icon and title over cells 0-1; SHORTCUT, THEME, ZOOM, HIDE one cell each in cells 2-5 |
+| 0-24 | Title bar | icon and title over cells 0-1; MENU one cell in cell 5 (THEME, ZOOM, HIDE drop down from it); cells 2-4 empty |
 | 29 | Ports | KEYBOARD IN 2, SEND TO 2, NEVER SEND tick box 2 |
 | 48 | Status line | lamp and text |
 | 67-138 | Display | 72 px (four rows less a gap): chord name, function, SENT; mode, key, keys, ports, PLAYING from cell 4 |
@@ -70,7 +70,9 @@ Rows, top to bottom (y of the row's top edge):
 
 The window is 583 px tall.
 
-Columns line up down the window: SAVE sits under ZOOM and LEARN, DELETE under HIDE and CLEAR; the mode
+Columns line up down the window: SAVE sits under LEARN; MENU heads the right-hand column, over FREE, STRUM,
+SNAP TO KEY, CLEAR PINS, CLEAR and DELETE, so the title bar's one button ends on the right margin like
+every row below it, and the title on the left and MENU on the right frame the bar; the mode
 words in the display sit on columns 8, 9 and 10; the list's name, function, use and tag columns start
 10 px into cells 0, 1, 2 and 4, like the display above it.
 
@@ -86,7 +88,8 @@ words in the display sit on columns 8, 9 and 10; the list's name, function, use 
 
 ### Exceptions
 
-1. Title bar: 24 px tall; its 15 px buttons sit at y 4 (4 px above, 5 below), not on a grid row.
+1. Title bar: 24 px tall; its one 15 px button, MENU, sits at y 4 (4 px above, 5 below), not on a grid row.
+   The bar is the only row not filled edge to edge: it holds the title and one button, nothing in cells 2-4.
 2. The title starts at x 30, after the 16 px icon and a label gap, not on a column.
 3. Status line: the 7 x 7 lamp sits on column 0; its text follows at x 21, not on a column.
 4. Footer lines use a 12 px pitch and list rows 11 px, not the 19 px row pitch.
@@ -107,7 +110,7 @@ words in the display sit on columns 8, 9 and 10; the list's name, function, use 
 11. LEAD TO is a one-cell picker; its box shows only the numeral (exception 14).
 12. At 2x the window is 1440 x 1166, more than a 1080p screen less its taskbar; that zoom is skipped there.
     At 1.1x to 1.5x nearest-neighbour rounding moves odd edges by up to 1 px.
-13. Arrow and Tab order follow the rows: SHORTCUT is in the title bar, LEAD TO in the mode row. In FREE,
+13. Arrow and Tab order follow the rows: MENU (the title bar) comes first, LEAD TO is in the mode row. In FREE,
     Left from FAMILY goes to BASS in the play row just above (the SMART half of the mode row is off).
 14. Short forms in the boxes. With the name inside, a one-cell picker has room for 8 characters after
     "RANGE:" and 6 after "LEAD TO:", so three values have a short form in the box; the menu that opens
@@ -184,17 +187,16 @@ builds the PNGs in `icon/png/` (`icon-<mode>-<px>-<light|dark>.png`, and `icon-p
 light and on the dark background, dark icons on the dark and on the light background), one .ico per mode and
 theme in `tools/chords_gui/` (`leia-<mode>-<theme>.ico`, 16, 24, 32, 48, 256 px) and `include/ChordsGuiIcon.h` (the logo in the
 title bar). `tools/chords_gui/leia.rc` puts them in the exe as icons 1 to 3 (SMART, OFF, FREE in the light
-colours) and 4 to 6 (the same in the dark colours). The exe, the window, the taskbar and the desktop
-shortcut (`Leia.lnk`) use icon 1, the light SMART icon. The tray icon follows the app's light or dark setting
+colours) and 4 to 6 (the same in the dark colours). The exe, the window, the taskbar and any shortcut
+to the exe use icon 1, the light SMART icon. The tray icon follows the app's light or dark setting
 (icons 1 to 3 or 4 to 6), swaps with the mode and switches at once when the theme changes.
 
 ## Controls
 
 | Control | What it does |
 |---------|--------------|
-| Logo, THEME | Switch between the dark and the light theme |
-| ZOOM | Window size: 1x, 1.1x, 1.2x, 1.3x, 1.5x or 2x, only the sizes that fit the screen |
-| HIDE | Hide to the tray; the chords keep running |
+| Logo | Switch between the dark and the light theme (the same as MENU > THEME) |
+| MENU | A drop-down with THEME (dark or light), ZOOM (window size: 1x, 1.1x, 1.2x, 1.3x, 1.5x or 2x, only the sizes that fit the screen; each pick goes to the next size) and HIDE (to the tray; the chords keep running) |
 | KEYBOARD IN | The keyboard to read (MIDI input) |
 | SEND TO | Where chords go: the loopMIDI port your music program reads (never offers the input keyboard while NEVER SEND is ticked) |
 | OFF | Every key and control passes through unchanged |
@@ -213,7 +215,6 @@ shortcut (`Leia.lnk`) use icon 1, the light SMART icon. The tray icon follows th
 | RESET NOTE | The chosen note plays its default chord again |
 | RESET ALL | Every note plays its default chord again |
 | PANIC | Stop every sounding note |
-| SHORTCUT | Make a desktop shortcut to this app |
 | LEAD TO | SMART: add chords that lead into this chord of the key to each note's list |
 | KEEP LAST | Pin the last chord you played to its key: that key then always plays exactly those notes |
 | UNDO PIN | The last chord's key goes back to what it had before its last pin or unpin (one step) |
@@ -285,8 +286,7 @@ note on the window thread, so nothing hangs. The settings file remembers the las
 
 ## Names, ports and settings
 
-- The app is called Leia everywhere the user can see: window title, tray, `Leia.exe`, the desktop shortcut
-  `Leia.lnk`, the settings file `leia.ini`, the window class, the single-copy lock, the icons and the docs.
+- The app is called Leia everywhere the user can see: window title, tray, `Leia.exe`, the settings file `leia.ini`, the window class, the single-copy lock, the icons and the docs.
 - **Default input.** With no saved choice the app takes the first MIDI input that is not loopMIDI and not
   the chosen output, or shows "No input chosen: pick a keyboard in KEYBOARD IN" when there is none. No
   keyboard model is built in. SysEx from any input passes through unchanged.

@@ -192,9 +192,13 @@ static void checkGrid(bool inside, int t) {
     }
     // Exception 6: the planned never-send tick box is the only two-cell toggle.
     CHECK(lay.r[C_NEVER_SEND].w == cellsW(2) && lay.r[C_NEVER_SEND].x == cellX(4) && lay.r[C_NEVER_SEND].y == lay.rowPorts);
-    // Exception 1: the title-bar buttons are one cell each in cells 2-5, 4 px from the top of the 24 px bar.
-    for (int c : {C_SHORTCUT, C_THEME, C_ZOOM, C_HIDE}) CHECK(lay.r[c].y == 4 && lay.r[c].y + kCtlH + 5 == kHeadH);
-    CHECK(lay.r[C_SHORTCUT].x == cellX(2) && lay.r[C_HIDE].x == cellX(5));
+    // Exception 1: the one title-bar button, MENU, is one cell in cell 5, 4 px from the top of the 24 px bar,
+    // and ends on the right margin like every row below it. Nothing else is in the bar but the logo.
+    CHECK(lay.r[C_MENU].y == 4 && lay.r[C_MENU].y + kCtlH + 5 == kHeadH);
+    CHECK(lay.r[C_MENU].x == cellX(5) && lay.r[C_MENU].w == cellsW(1) && lay.r[C_MENU].x + lay.r[C_MENU].w == kMargin + kContentW);
+    for (int c = 0; c < C_COUNT; ++c)
+        if (c != C_LOGO && c != C_MENU) CHECK(lay.r[c].y >= kHeadH);
+    CHECK(lay.r[C_LOGO].x + lay.r[C_LOGO].w <= cellX(2));
     // Every row of boxes fills all six cells, from the left margin to the right margin, with kGap between.
     for (int y : {lay.rowPorts, lay.rowKey, lay.rowPlay, lay.rowMode, lay.rowActions, lay.rowTrail, lay.rowMidi,
                   lay.rowPresets}) {
@@ -387,19 +391,19 @@ static void testFocus() {
     const std::vector<Control> cs = controls(v);
     // Tab visits every enabled, focusable control once, in order, and wraps.
     std::set<int> seen;
-    int f = C_THEME, steps = 0;
+    int f = C_MENU, steps = 0;
     do {
         seen.insert(f);
         f = tabNext(cs, f, false);
-    } while (f != C_THEME && ++steps < C_COUNT);
-    CHECK(f == C_THEME);
-    CHECK(seen.count(C_LOGO) == 0);
+    } while (f != C_MENU && ++steps < C_COUNT);
+    CHECK(f == C_MENU);
+    CHECK(seen.count(C_LOGO) == 0 && seen.count(C_MENU) == 1);
     CHECK(seen.count(C_FAMILY) == 0);  // disabled in SMART
     CHECK(seen.count(C_LIST) == 1 && seen.count(C_LEARN) == 1 && seen.count(C_TILE0 + 11) == 1);
-    CHECK(tabNext(cs, C_SHORTCUT, true) == C_PRESET_NAME);  // SAVE and DELETE are off until a name is typed
+    CHECK(tabNext(cs, C_MENU, true) == C_PRESET_NAME);  // SAVE and DELETE are off until a name is typed
     CHECK(tabNext(cs, tabNext(cs, C_SCALE, false), true) == C_SCALE);
-    // Exception 13: Tab runs row by row, left to right, in the new rows.
-    CHECK(tabNext(cs, C_HIDE, false) == C_INPUT && tabNext(cs, C_OUTPUT, false) == C_NEVER_SEND &&
+    // Exception 13: Tab runs row by row, left to right, in the new rows: MENU first, then the ports.
+    CHECK(tabNext(cs, C_MENU, false) == C_INPUT && tabNext(cs, C_OUTPUT, false) == C_NEVER_SEND &&
           tabNext(cs, C_NEVER_SEND, false) == C_KEY);
     CHECK(tabNext(cs, C_FREE, false) == C_VOICING && tabNext(cs, C_STRUM, false) == C_COLOUR);
     // With nothing played, KEEP LAST, UNDO PIN, CLEAR PINS and the Trail are off and Tab skips them.
@@ -744,10 +748,23 @@ static void testPresets() {
     CHECK(tabNext(cs, C_CLEAR, false) == C_PRESET && tabNext(cs, C_PRESET, false) == C_PRESET_NAME &&
           tabNext(cs, C_PRESET_NAME, false) == C_SAVE && tabNext(cs, C_SAVE, false) == C_DELETE);
     CHECK(arrowNext(cs, C_LEARN, 0, 1) == C_SAVE && arrowNext(cs, C_SAVE, 0, -1) == C_LEARN);
-    // Grid: SAVE and DELETE line up with ZOOM and HIDE in the title bar and with LEARN and CLEAR above;
-    // the row is the next row below them.
+    // Grid: SAVE and DELETE line up with LEARN and CLEAR above (the row is the next row below them), and
+    // DELETE, CLEAR, CLEAR PINS and STRUM all sit under MENU in the title bar: one right-hand column.
     const Rect sv = cs[C_SAVE].r, dl = cs[C_DELETE].r;
-    CHECK(sv.x == cs[C_ZOOM].r.x && dl.x == cs[C_HIDE].r.x && sv.x == cs[C_LEARN].r.x && dl.x == cs[C_CLEAR].r.x);
+    CHECK(sv.x == cs[C_LEARN].r.x && dl.x == cs[C_CLEAR].r.x);
+    for (int id : {C_DELETE, C_CLEAR, C_CLEAR_PINS, C_STRUM, C_SNAP, C_FREE})
+        CHECK(cs[id].r.x == cs[C_MENU].r.x && cs[id].r.w == cs[C_MENU].r.w);
+    // MENU holds THEME, ZOOM and HIDE, each naming the current theme and size like the buttons they replaced.
+    {
+        View mv;
+        mv.light = true;
+        mv.zoom = 1;
+        CHECK(titleMenu(mv) == (std::vector<std::string>{"THEME LIGHT", "ZOOM 1.1X", "HIDE"}));
+        mv.light = false;
+        mv.zoom = -1;  // unset: the default size
+        CHECK(titleMenu(mv)[M_THEME] == "THEME DARK" && titleMenu(mv)[M_ZOOM] == "ZOOM 1.5X");
+        CHECK(controls(mv)[C_MENU].label == "MENU" && std::string(controlHelp(C_MENU)).find("HIDE") != std::string::npos);
+    }
     CHECK(sv.y - cs[C_LEARN].r.y == kPitch);
     CHECK(textW("OVERWRITE") <= sv.w - 6 && textW("CONFIRM") <= dl.w - 6);
     // Help text for each new control, in plain words.

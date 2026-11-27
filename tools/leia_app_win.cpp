@@ -9,7 +9,7 @@
 // like the chosen input, so it never sends anything back to the keyboard it reads.
 //
 // The window is one hand-drawn pixel canvas (include/ChordsGui.h): 720 x 583 pixels in 16 colours,
-// a dark and a light theme, shown at 1x, 1.5x or 2x. Every control works from the keyboard too.
+// a dark and a light theme, shown at 1x to 2x. Every control works from the keyboard too.
 //
 // Build (MSVC, from the repository root):
 //   rc /nologo /fo leia.res tools\chords_gui\leia.rc
@@ -33,9 +33,7 @@
 #include <windowsx.h>
 #include <mmsystem.h>
 #include <shellapi.h>
-#include <shlobj.h>
 #include <dbt.h>
-#include <objidl.h>
 #include <dwmapi.h>
 
 #include <algorithm>
@@ -54,8 +52,6 @@
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "gdi32.lib")
 #pragma comment(lib, "shell32.lib")
-#pragma comment(lib, "ole32.lib")
-#pragma comment(lib, "uuid.lib")
 #pragma comment(lib, "dwmapi.lib")
 #pragma comment(lib, "advapi32.lib")
 
@@ -197,6 +193,7 @@ struct App {
     int pressed = -1;       // control held down by the mouse
     int wheelRest = 0;      // wheel movement short of one notch (touchpads send less than 120 at a time)
     int testPick = -1;  // self-test: the row the next popup menu "chooses" (-1: closed without a choice)
+    unsigned hides = 0;  // times MENU > HIDE was chosen (the self-test checks it; it does not hide its window)
 };
 
 App g;
@@ -539,6 +536,11 @@ void updateTray() {
 // yet at sign-in, or adding the icon failed) minimise to the taskbar so the window stays reachable.
 int hideCommand() { return g.trayAdded ? SW_HIDE : SW_MINIMIZE; }
 
+void hideWindow() {
+    ++g.hides;
+    if (!g.selftest && g.hwnd) ShowWindow(g.hwnd, hideCommand());
+}
+
 // Ask find() up to tries times, waitMs apart. The second copy uses it to find the first copy's
 // window, which may not exist yet when both start at the same moment.
 template <class Find> HWND waitForWindow(Find find, int tries, DWORD waitMs) {
@@ -586,31 +588,6 @@ void trayMenu() {
     TrackPopupMenu(menu, TPM_RIGHTBUTTON, pt.x, pt.y, 0, g.hwnd, nullptr);
     PostMessageW(g.hwnd, WM_NULL, 0, 0);
     DestroyMenu(menu);  // also destroys the submenus
-}
-
-bool makeDesktopShortcut(std::wstring& where) {
-    wchar_t desk[MAX_PATH];
-    if (FAILED(SHGetFolderPathW(nullptr, CSIDL_DESKTOPDIRECTORY, nullptr, 0, desk))) return false;
-    const std::wstring exePathW = exePath();
-    if (exePathW.empty()) return false;
-    const wchar_t* exe = exePathW.c_str();
-    IShellLinkW* link = nullptr;
-    if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_IShellLinkW,
-                                reinterpret_cast<void**>(&link))))
-        return false;
-    link->SetPath(exe);
-    link->SetWorkingDirectory(widen(exeDir()).c_str());
-    link->SetDescription(L"Leia chords (via loopMIDI)");
-    link->SetIconLocation(exe, 0);  // icon 1 (SMART), the first icon in the exe
-    IPersistFile* file = nullptr;
-    bool ok = false;
-    if (SUCCEEDED(link->QueryInterface(IID_IPersistFile, reinterpret_cast<void**>(&file)))) {
-        where = std::wstring(desk) + L"\\Leia.lnk";
-        ok = SUCCEEDED(file->Save(where.c_str(), TRUE));
-        file->Release();
-    }
-    link->Release();
-    return ok;
 }
 
 // ---- router actions ----------------------------------------------------------
@@ -1129,9 +1106,15 @@ void act(int id) {
     } else if (id >= C_TRAIL0 && id < C_TRAIL0 + kTrailCells) {
         r.pinTrail(id - C_TRAIL0);
     } else switch (id) {
-        case C_LOGO: case C_THEME: setTheme(!g.light); break;
-        case C_ZOOM: cycleZoom(); break;
-        case C_HIDE: if (!g.selftest) ShowWindow(g.hwnd, hideCommand()); break;
+        case C_LOGO: setTheme(!g.light); break;
+        case C_MENU:
+            switch (popupUnder(c, titleMenu(g.view), -1)) {
+                case M_THEME: setTheme(!g.light); break;
+                case M_ZOOM: cycleZoom(); break;
+                case M_HIDE: hideWindow(); break;
+                default: break;
+            }
+            break;
         case C_INPUT: pickInput(c); break;
         case C_OUTPUT: pickOutput(c); break;
         case C_NEVER_SEND:
@@ -1158,13 +1141,6 @@ void act(int id) {
             break;
         case C_RESET_ALL: r.resetAll(); break;
         case C_PANIC: r.panic(send); break;
-        case C_SHORTCUT: {
-            std::wstring where;
-            if (g.selftest) break;
-            if (makeDesktopShortcut(where)) r.note("Desktop shortcut made: " + narrow(where));
-            else r.note("Could not make the desktop shortcut");
-            break;
-        }
         case C_KEEP: r.pinNewest(); break;
         case C_UNDO: r.undoNewest(); break;
         case C_CLEAR_PINS:
@@ -2024,16 +2000,45 @@ int selftest() {
     const int before = v.listCursor;
     onKey(VK_DOWN, 0);
     if (v.listCursor == before || v.rows[static_cast<size_t>(v.listCursor)].header) return fail(12, "Down should move in the list");
-    // 12. Theme: THEME and the logo both switch it.
+    // 12. Theme: MENU > THEME and the logo both switch it; MENU > ZOOM and MENU > HIDE act too, and
+    //     closing the menu without a choice does nothing.
     const bool wasLight = g.light;
-    act(C_THEME);
-    if (g.light == wasLight || v.light == wasLight) return fail(14, "THEME should switch the theme");
+    auto menuPick = [&](int item) {
+        g.testPick = item;
+        act(C_MENU);
+        refreshAll();
+    };
+    {
+        const std::vector<std::string> items = titleMenu(v);
+        if (items.size() != M_COUNT || items[M_THEME].rfind("THEME ", 0) != 0 || items[M_ZOOM].rfind("ZOOM ", 0) != 0 ||
+            items[M_HIDE] != "HIDE")
+            return fail(14, "MENU should hold THEME, ZOOM and HIDE");
+    }
+    menuPick(M_THEME);
+    if (g.light == wasLight || v.light == wasLight) return fail(14, "MENU > THEME should switch the theme");
+    if (titleMenu(v)[M_THEME] != (g.light ? "THEME LIGHT" : "THEME DARK")) return fail(14, "MENU should name the theme");
     act(C_LOGO);
     if (g.light != wasLight) return fail(14, "the logo should switch the theme back");
+    {
+        const int zoomWas = g.zoom;
+        menuPick(M_ZOOM);
+        if (g.zoom != nextZoom(zoomWas, zoomFits) || r.log.empty() || r.log.back().rfind("ZOOM ", 0) != 0)
+            return fail(14, "MENU > ZOOM should step the size and say so");
+        if (titleMenu(v)[M_ZOOM] != std::string("ZOOM ") + kZoomNames[g.zoom]) return fail(14, "MENU should name the size");
+        g.zoom = zoomWas;
+        sizeWindow();
+        const unsigned hidesWas = g.hides;
+        menuPick(M_HIDE);
+        if (g.hides != hidesWas + 1) return fail(14, "MENU > HIDE should hide the window");
+        const bool lightNow = g.light;
+        menuPick(-1);
+        if (g.light != lightNow || g.zoom != zoomWas || g.hides != hidesWas + 1)
+            return fail(14, "MENU closed without a choice should change nothing");
+    }
     // The tray icon follows the theme: the light icons in the light theme, the dark ones in the dark.
     for (int pass = 0; pass < 2; ++pass) {
         const auto calls = g.trayCalls;
-        act(C_THEME);
+        menuPick(M_THEME);
         const int* set = g.light ? kModeIconLight : kModeIconDark;
         if (trayIconId() != set[modeIndex(r)] || g.trayCalls == calls) return fail(14, "tray icon should follow the theme");
     }
@@ -2510,7 +2515,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         return 0;
     }
     SetProcessDPIAware();
-    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
     applyAppDefaults(g.router);
     g.light = systemPrefersLight();
@@ -2535,7 +2539,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
-    CoUninitialize();
     if (once) CloseHandle(once);
     return 0;
 }
