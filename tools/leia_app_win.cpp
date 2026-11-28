@@ -46,6 +46,7 @@
 #include <vector>
 
 #include "ChordPresets.h"
+#include "PlayPadGui.h"
 #include "PresetMenu.h"
 
 #pragma comment(lib, "winmm.lib")
@@ -95,6 +96,10 @@ constexpr UINT WM_APP_SHOW = WM_APP + 3;
 constexpr UINT_PTR TIMER_REFRESH = 1, TIMER_RESCAN = 2, TIMER_RESCAN_SOON = 3, TIMER_SAVE = 4;
 constexpr unsigned kInBufs = 4, kInBufSize = 4096, kOutBufs = 8;
 constexpr DWORD kStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+// The play pad: a small tool window over every other window (no taskbar button), owned by the main one.
+constexpr wchar_t kPadClassName[] = L"LeiaPad";
+constexpr DWORD kPadStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
+constexpr DWORD kPadExStyle = WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
 
 enum Id : int {
     ID_TRAY_OFF = 300, ID_TRAY_SMART, ID_TRAY_FREE, ID_TRAY_SHOW, ID_TRAY_PANIC, ID_TRAY_QUIT,
@@ -197,6 +202,17 @@ struct App {
     bool trayOnClose = false;  // MENU > Stay in tray when closed (trayclose= in the settings file)
     std::string keptIni;       // with Remember settings off: the settings file as it was, rewritten only for the options
     unsigned hides = 0;  // times the close button hid the window (the self-test checks it; it does not hide its window)
+
+    // Play pad (MENU > PLAY PAD): the PC keyboard plays notes while the pad is the window in front.
+    HWND padHwnd = nullptr;
+    Canvas padCanvas{kPadW, kPadH};
+    bool padPainted = false;
+    bool padDrawnLight = false;
+    QwertyKeys keys;
+    bool padOn = true;        // PLAY KEYS
+    bool padActive = false;   // the pad is the active window
+    int padPressed = -1;      // pad control held down by the mouse
+    bool padWanted = false;   // keys=pad: open the pad at start
 };
 
 App g;
@@ -360,6 +376,9 @@ PortState openOutput(UINT id, const std::string& name) {
 
 void refreshAll();
 void updateTray();
+void refreshPad();
+void sizePad();
+POINT toCanvas(int x, int y);
 
 // Find the wanted ports by name and (re)open whatever is missing. Called at start,
 // after device changes (unplug / replug) and every 2 s while something is missing.
@@ -455,8 +474,20 @@ std::string exeDir() {
     return narrow(slash == std::wstring::npos ? std::wstring() : w.substr(0, slash + 1));
 }
 
+KeysPrefs currentKeysPrefs() {
+    KeysPrefs k;
+    k.pad = g.padWanted;  // open or closed by the user (closing the app with the pad open keeps keys=pad)
+    k.octave = g.keys.octave;
+    k.velocity = g.keys.velocity;
+    k.accent = g.keys.accent;
+    k.panic = g.keys.panicKey;
+    k.panic2 = g.keys.panicKey2;
+    return k;
+}
+
 std::string settingsText() {
-    return saveIni(g.router) + guiIni(g.light, g.zoom, g.knob, g.view.preset) + optionsIni(g.remember, g.trayOnClose);
+    return saveIni(g.router) + guiIni(g.light, g.zoom, g.knob, g.view.preset) + keysIni(currentKeysPrefs()) +
+           optionsIni(g.remember, g.trayOnClose);
 }
 
 // With Remember settings off nothing but the two option lines is written, so Stay in tray when closed is kept.
@@ -486,6 +517,12 @@ bool loadSettings(const std::string& ini, const std::string& oldIni) {
         return true;
     }
     g.knob = knob;
+    g.keys.octave = p.keys.octave;
+    g.keys.velocity = p.keys.velocity;
+    g.keys.accent = p.keys.accent;
+    g.keys.panicKey = p.keys.panic;
+    g.keys.panicKey2 = p.keys.panic2;
+    g.padWanted = p.keys.pad;
     const unsigned bad = loadIni(rest, g.router);
     finishKnobLoad(g.router, g.knob, p);
     if (p.themeSet) g.light = p.light;
@@ -863,6 +900,7 @@ void sizeWindow() {
     const int y = std::max(static_cast<int>(w.top), std::min(static_cast<int>(now.top), static_cast<int>(w.bottom) - fh));
     SetWindowPos(g.hwnd, nullptr, x, y, fw, fh, SWP_NOZORDER | SWP_NOACTIVATE);
     InvalidateRect(g.hwnd, nullptr, FALSE);
+    sizePad();  // the pad follows ZOOM
 }
 
 // ZOOM steps to the next bigger size that fits this screen, then back to 1X. It always says what it did,
@@ -878,10 +916,12 @@ void cycleZoom() {
 }
 
 void applyTitleBar() {
-    if (!g.hwnd) return;
     const BOOL dark = g.light ? FALSE : TRUE;
-    if (FAILED(DwmSetWindowAttribute(g.hwnd, 20, &dark, sizeof(dark))))  // DWMWA_USE_IMMERSIVE_DARK_MODE
-        DwmSetWindowAttribute(g.hwnd, 19, &dark, sizeof(dark));            // the same on Windows 10 before 20H1
+    for (HWND h : {g.hwnd, g.padHwnd}) {
+        if (!h) continue;
+        if (FAILED(DwmSetWindowAttribute(h, 20, &dark, sizeof(dark))))  // DWMWA_USE_IMMERSIVE_DARK_MODE
+            DwmSetWindowAttribute(h, 19, &dark, sizeof(dark));            // the same on Windows 10 before 20H1
+    }
 }
 
 void setTheme(bool light) {
@@ -895,9 +935,10 @@ void setTheme(bool light) {
 // canvas pixel c starts at window pixel c * t / 10 (the same mapping the grid test checks), and
 // every window pixel takes the canvas pixel that covers it. A part therefore paints exactly what a
 // full copy paints at every ZOOM size, 1.1x and 1.3x included, where GDI's own stretch does not.
-void paint(HDC dc, const RECT& clip) {
+// The play pad uses the same copy with its own canvas.
+void paint(HDC dc, const RECT& clip, const Canvas& cv, bool light) {
     const int t = zoomTenths();
-    const int cw = g.canvas.w, ch = g.canvas.h, W = cw * t / 10, H = ch * t / 10;
+    const int cw = cv.w, ch = cv.h, W = cw * t / 10, H = ch * t / 10;
     const int dx0 = std::max(0, static_cast<int>(clip.left)), dy0 = std::max(0, static_cast<int>(clip.top));
     const int dx1 = std::min(W, static_cast<int>(clip.right)), dy1 = std::min(H, static_cast<int>(clip.bottom));
     if (dx0 >= dx1 || dy0 >= dy1) return;
@@ -910,7 +951,7 @@ void paint(HDC dc, const RECT& clip) {
     col.resize(static_cast<size_t>(w));
     for (int x = 0; x < w; ++x) col[static_cast<size_t>(x)] = src(dx0 + x, cw);
     for (int y = 0; y < h; ++y) {
-        const uint8_t* s = g.canvas.px.data() + static_cast<size_t>(src(dy0 + y, ch)) * static_cast<size_t>(cw);
+        const uint8_t* s = cv.px.data() + static_cast<size_t>(src(dy0 + y, ch)) * static_cast<size_t>(cw);
         uint8_t* d = px.data() + static_cast<size_t>(y) * static_cast<size_t>(stride);
         for (int x = 0; x < w; ++x) d[x] = s[col[static_cast<size_t>(x)]];
     }
@@ -925,7 +966,7 @@ void paint(HDC dc, const RECT& clip) {
     bi.h.biBitCount = 8;
     bi.h.biCompression = BI_RGB;
     bi.h.biClrUsed = 16;
-    const uint32_t* pal = palette(g.drawnLight);
+    const uint32_t* pal = palette(light);
     for (int i = 0; i < 16; ++i)
         bi.c[i] = RGBQUAD{static_cast<BYTE>(pal[i] & 0xFFu), static_cast<BYTE>((pal[i] >> 8) & 0xFFu),
                           static_cast<BYTE>((pal[i] >> 16) & 0xFFu), 0};
@@ -975,6 +1016,7 @@ void refreshAll() {
     v.zoom = g.zoom;
     v.remember = g.remember;
     v.trayOnClose = g.trayOnClose;
+    v.playPad = g.padHwnd != nullptr;
     v.pressed = g.pressed;
     const std::vector<Control> cs = controls(v);
     if (v.focus < 0 || v.focus >= C_COUNT || !canFocus(cs[static_cast<size_t>(v.focus)]))
@@ -1010,7 +1052,264 @@ void refreshAll() {
             InvalidateRect(g.hwnd, &rc, FALSE);
         }
     }
+    refreshPad();
     updateTray();
+}
+
+// ---- play pad ----------------------------------------------------------------------
+// The PC keyboard as a MIDI keyboard while the pad is the active window (docs\QWERTY_MODE_DESIGN.md,
+// Step 1). No hook: keys reach the pad only while it is in front, and it lets every sounding note go
+// when it loses focus, so a note can never hang on a key-up another window got. Notes go into the
+// router as its own source (KeySource::Pc), so chords, latch, pins, strum and OFF work as for the
+// keyboard, and a hardware key and a PC key for the same note never end each other.
+PadView padView() {
+    const ChordRouter& r = g.router;
+    PadView v;
+    v.light = g.light;
+    v.on = g.padOn;
+    v.active = g.padActive;
+    v.pressed = g.padPressed;
+    v.mode = modeIndex(r);
+    v.latch = r.latch;
+    if (!r.trail.empty()) {
+        const TrailEntry& e = r.trail.newest(0);
+        v.chord = r.keyName(e.key) + " " + upper(e.name);
+    }
+    v.sent = noteNamesText(r.sentNotes, r.sentCount, r.middleC);
+    const int b = g.keys.base();
+    v.lowerC = noteNameOctave(static_cast<uint8_t>(b), r.middleC);
+    v.upperC = b + 12 <= 127 ? noteNameOctave(static_cast<uint8_t>(b + 12), r.middleC) : std::string("--");
+    v.velocity = g.keys.velocity;
+    v.accent = g.keys.accent;
+    v.panicName = panicKeyName(g.keys.panicKey);
+    v.octaveDownOk = g.keys.octave > QwertyKeys::kOctaveMin;
+    v.octaveUpOk = g.keys.octave < QwertyKeys::kOctaveMax;
+    for (const PadCap& k : padCaps()) v.down[k.scan & 0x7Fu] = g.keys.sounding(k.scan, false);
+    return v;
+}
+
+void refreshPad() {
+    if (!g.padHwnd) return;
+    const PadView v = padView();
+    Canvas next(kPadW, kPadH);
+    renderPad(v, next);
+    const bool changed = !g.padPainted || g.padDrawnLight != v.light || next.px != g.padCanvas.px;
+    g.padCanvas = std::move(next);
+    g.padDrawnLight = v.light;
+    g.padPainted = true;
+    if (changed) InvalidateRect(g.padHwnd, nullptr, FALSE);
+}
+
+// One note from the PC keyboard, into the router as the PC source.
+void padNote(uint8_t note, uint8_t velocity, bool on) {
+    ChordRouter& r = g.router;
+    const uint32_t m = ((on ? 0x90u : 0x80u) | r.inputChannel) | (static_cast<uint32_t>(note) << 8) |
+                       (static_cast<uint32_t>(velocity) << 16);
+    r.consume(m, nowMs(), ShortSender{}, KeySource::Pc);
+    ensureTick();
+    r.dirty = true;
+}
+
+// Every PC key lets go: real note-offs for what the keys hold, then the router's own release of the
+// PC source (latched or strummed notes the keys started).
+void padReleaseAll(bool router) {
+    g.keys.releaseAll([](uint8_t n, uint8_t v, bool on) { padNote(n, v, on); });
+    if (router) g.router.releaseSource(KeySource::Pc, nowMs(), ShortSender{});
+    g.router.dirty = true;
+}
+
+// A key message for the pad. Returns true when the pad used it (then DefWindowProc must not see it).
+// Key-downs play only with PLAY KEYS on and the pad in front; key-ups always end what they started.
+bool padKey(UINT msg, WPARAM wp, LPARAM lp) {
+    QwertyKeyEvent e;
+    e.scan = static_cast<uint8_t>((lp >> 16) & 0xFF);
+    e.extended = ((lp >> 24) & 1) != 0;
+    e.vkey = static_cast<uint8_t>(wp & 0xFF);
+    e.down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
+    e.repeat = e.down && ((lp >> 30) & 1) != 0;
+    e.shift = GetKeyState(VK_SHIFT) < 0;
+    e.alt = msg == WM_SYSKEYDOWN || msg == WM_SYSKEYUP;
+    if (e.down && !(g.padOn && g.padActive)) return QwertyKeys::offsetOf(e.scan, e.extended) >= 0;
+    ChordRouter& r = g.router;
+    const QwertyAction a = g.keys.onKey(e, [](uint8_t n, uint8_t v, bool on) { padNote(n, v, on); });
+    switch (a) {
+        case QwertyAction::None: return false;
+        case QwertyAction::Handled: case QwertyAction::Note: return true;
+        case QwertyAction::Octave: r.dirty = true; saveIfChanged(); return true;
+        case QwertyAction::SelectUp: case QwertyAction::SelectDown: {
+            ShortSender s;
+            r.selectStep(a == QwertyAction::SelectUp ? -1 : 1, nowMs(), s);
+            ensureTick();
+            r.dirty = true;
+            return true;
+        }
+        case QwertyAction::GroupLeft: case QwertyAction::GroupRight:
+            r.groupStep(a == QwertyAction::GroupLeft ? -1 : 1);
+            r.dirty = true;
+            return true;
+        case QwertyAction::KeepLast: r.pinNewest(); r.dirty = true; return true;
+        case QwertyAction::UndoPin: r.undoNewest(); r.dirty = true; return true;
+        case QwertyAction::Panic: {
+            g.keys.releaseAll([](uint8_t, uint8_t, bool) {});  // the router's panic below ends every note
+            ShortSender s;
+            r.panic(s);
+            r.note("All notes off (" + upper(panicKeyName(e.vkey)) + " on the play pad)");
+            r.dirty = true;
+            return true;
+        }
+    }
+    return true;
+}
+
+void padSetOn(bool on) {
+    if (g.padOn == on) return;
+    g.padOn = on;
+    if (!on) padReleaseAll(true);
+    g.router.dirty = true;
+}
+
+RECT padFrame() {
+    const int t = zoomTenths();
+    RECT rc{0, 0, kPadW * t / 10, kPadH * t / 10};
+    AdjustWindowRectEx(&rc, kPadStyle, FALSE, kPadExStyle);
+    return rc;
+}
+
+void sizePad() {
+    if (!g.padHwnd) return;
+    const RECT f = padFrame();
+    SetWindowPos(g.padHwnd, nullptr, 0, 0, f.right - f.left, f.bottom - f.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    InvalidateRect(g.padHwnd, nullptr, FALSE);
+}
+
+bool openPad() {
+    if (g.padHwnd) return true;
+    const RECT f = padFrame();
+    int x = CW_USEDEFAULT, y = CW_USEDEFAULT;
+    RECT m;
+    if (g.hwnd && GetWindowRect(g.hwnd, &m)) {  // under the main window's left edge, kept on the screen
+        const RECT w = workArea();
+        const int fw = static_cast<int>(f.right - f.left), fh = static_cast<int>(f.bottom - f.top);
+        x = std::max(static_cast<int>(w.left), std::min(static_cast<int>(m.left), static_cast<int>(w.right) - fw));
+        y = std::max(static_cast<int>(w.top), std::min(static_cast<int>(m.bottom), static_cast<int>(w.bottom) - fh));
+    }
+    g.padActive = false;
+    g.padPressed = -1;
+    g.padPainted = false;
+    g.padHwnd = CreateWindowExW(kPadExStyle, kPadClassName, L"Leia play pad", kPadStyle, x, y, f.right - f.left,
+                                f.bottom - f.top, g.hwnd, nullptr, g.inst, nullptr);
+    if (!g.padHwnd) return false;
+    applyTitleBar();
+    refreshPad();
+    if (!g.selftest) ShowWindow(g.padHwnd, SW_SHOW);  // shown and in front: it has the keys at once
+    g.router.dirty = true;
+    return true;
+}
+
+void closePad() {
+    if (!g.padHwnd) return;
+    padReleaseAll(true);
+    g.padActive = false;
+    HWND h = g.padHwnd;
+    g.padHwnd = nullptr;  // first, so messages during DestroyWindow see it closed
+    DestroyWindow(h);
+    g.padPainted = false;
+    g.router.dirty = true;
+}
+
+void togglePad() {
+    if (g.padHwnd) closePad();
+    else if (!openPad()) g.router.note("The play pad could not be opened");
+    g.padWanted = g.padHwnd != nullptr;
+    saveIfChanged();
+}
+
+void armRefresh();
+LRESULT CALLBACK padWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+    LRESULT res = 0;
+    bool done = true;
+    switch (msg) {
+        case WM_ACTIVATE:
+            if (LOWORD(wp) == WA_INACTIVE) {
+                if (g.padActive || g.keys.soundingCount()) padReleaseAll(false);
+                g.padActive = false;
+            } else {
+                g.padActive = true;
+            }
+            g.router.dirty = true;
+            done = false;
+            break;
+        case WM_KILLFOCUS:  // another window gets the keys: nothing may keep sounding
+            if (g.keys.soundingCount()) padReleaseAll(false);
+            g.padActive = false;
+            g.router.dirty = true;
+            break;
+        case WM_SETFOCUS:
+            g.padActive = true;
+            g.router.dirty = true;
+            break;
+        case WM_KEYDOWN: case WM_KEYUP: case WM_SYSKEYDOWN: case WM_SYSKEYUP:
+            done = padKey(msg, wp, lp);
+            break;
+        case WM_CHAR:  // a mapped key types nothing
+            done = true;
+            break;
+        case WM_SYSCHAR:  // Alt+letter would beep or open the menu; Alt+Space still opens the window menu
+            done = wp != L' ';
+            break;
+        case WM_ERASEBKGND: res = 1; break;
+        case WM_PAINT: {
+            PAINTSTRUCT ps;
+            HDC dc = BeginPaint(h, &ps);
+            if (g.padPainted) paint(dc, ps.rcPaint, g.padCanvas, g.padDrawnLight);
+            EndPaint(h, &ps);
+            break;
+        }
+        case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: {
+            const POINT p = toCanvas(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+            const PadView v = padView();
+            const int id = padHit(v, p.x, p.y);
+            const std::vector<Control> cs = padControls(v);
+            if (id >= 0 && cs[static_cast<size_t>(id)].enabled) {
+                g.padPressed = id;
+                SetCapture(h);
+            }
+            g.router.dirty = true;
+            break;
+        }
+        case WM_LBUTTONUP: {
+            const POINT p = toCanvas(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+            const int was = g.padPressed;
+            g.padPressed = -1;
+            if (GetCapture() == h) ReleaseCapture();
+            if (was >= 0 && padHit(padView(), p.x, p.y) == was) {
+                if (was == P_PLAY) padSetOn(!g.padOn);
+                else if (g.keys.setOctave(g.keys.octave + (was == P_OCT_UP ? 1 : -1))) saveIfChanged();
+            }
+            g.router.dirty = true;
+            break;
+        }
+        case WM_CAPTURECHANGED:
+            if (g.padPressed >= 0) { g.padPressed = -1; g.router.dirty = true; }
+            break;
+        case WM_CLOSE:
+            closePad();
+            g.padWanted = false;
+            saveIfChanged();
+            break;
+        case WM_DESTROY:  // also when the main window goes and takes the pad with it
+            if (h == g.padHwnd) {  // owned windows go before their owner: the output is still open
+                padReleaseAll(true);
+                g.padHwnd = nullptr;
+                g.padActive = false;
+                g.padPainted = false;
+            }
+            break;
+        default: done = false; break;
+    }
+    if (!done) res = DefWindowProcW(h, msg, wp, lp);
+    if (msg != WM_NCDESTROY) armRefresh();
+    return res;
 }
 
 // ---- window: menus for pickers and ports ------------------------------------------
@@ -1137,6 +1436,7 @@ void act(int id) {
             switch (popupUnder(c, titleMenu(g.view), -1, titleMenuTicks(g.view))) {
                 case M_THEME: setTheme(!g.light); break;
                 case M_ZOOM: cycleZoom(); break;
+                case M_PLAY_PAD: togglePad(); break;
                 case M_REMEMBER:
                     if (g.remember) {  // save the settings as they are now; from here on only the options are written
                         saveIfChanged();
@@ -1464,7 +1764,7 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_PAINT: {
             PAINTSTRUCT ps;
             HDC dc = BeginPaint(h, &ps);
-            paint(dc, ps.rcPaint);
+            paint(dc, ps.rcPaint, g.canvas, g.drawnLight);
             EndPaint(h, &ps);
             return 0;
         }
@@ -1503,6 +1803,7 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             g.refreshTimerOn = false;
             KillTimer(h, TIMER_RESCAN);
             KillTimer(h, TIMER_SAVE);
+            closePad();  // normally gone already (owned windows are destroyed first); keys=pad stays as it was
             closeInput();
             closeOutput();
             saveIfChanged();
@@ -1527,6 +1828,10 @@ bool createMainWindow(bool visible) {
     wc.hIcon = appIcon(1, false);
     wc.hIconSm = appIcon(1, true);
     RegisterClassExW(&wc);
+    WNDCLASSEXW pc = wc;  // the play pad: same icon and cursor, its own procedure
+    pc.lpfnWndProc = padWndProc;
+    pc.lpszClassName = kPadClassName;
+    RegisterClassExW(&pc);
     while (g.zoom > 0 && !zoomFits(g.zoom)) --g.zoom;
     const RECT f = frameFor(g.zoom);
     g.hwnd = CreateWindowExW(0, kClassName, L"Leia", kStyle, CW_USEDEFAULT, CW_USEDEFAULT, f.right - f.left,
@@ -2057,8 +2362,8 @@ int selftest() {
         const std::vector<std::string> items = titleMenu(v);
         if (items.size() != M_COUNT || items[M_THEME].rfind("THEME ", 0) != 0 || items[M_ZOOM].rfind("ZOOM ", 0) != 0 ||
             !items[M_SEPARATOR].empty() || items[M_REMEMBER] != "Remember settings" ||
-            items[M_TRAY_ON_CLOSE] != "Stay in tray when closed")
-            return fail(14, "MENU should hold THEME, ZOOM, a separator and the two options");
+            items[M_PLAY_PAD] != "PLAY PAD" || items[M_TRAY_ON_CLOSE] != "Stay in tray when closed")
+            return fail(14, "MENU should hold THEME, ZOOM, PLAY PAD, a separator and the two options");
         if (!g.remember || g.trayOnClose || !titleMenuTicks(v)[M_REMEMBER] || titleMenuTicks(v)[M_TRAY_ON_CLOSE])
             return fail(14, "Remember settings should start on and Stay in tray when closed off");
     }
@@ -2252,7 +2557,7 @@ int selftest() {
             const LONG ww = g.canvas.w * t / 10, wh = g.canvas.h * t / 10;
             std::fill(static_cast<uint32_t*>(bitsA), static_cast<uint32_t*>(bitsA) + count, 0u);
             const RECT whole{0, 0, ww, wh};
-            paint(dcA, whole);
+            paint(dcA, whole, g.canvas, g.drawnLight);
             GdiFlush();
             // Cover the whole window with small parts of odd sizes and offsets, painted one by one,
             // then the result must equal the full paint pixel for pixel.
@@ -2260,7 +2565,7 @@ int selftest() {
             for (const auto& sz : sizes) {
                 std::fill(pb, pb + count, 0x00FF00FFu);
                 for (LONG y = -sz[3]; y < wh; y += sz[1])
-                    for (LONG x = -sz[2]; x < ww; x += sz[0]) paint(dcB, RECT{x, y, x + sz[0], y + sz[1]});
+                    for (LONG x = -sz[2]; x < ww; x += sz[0]) paint(dcB, RECT{x, y, x + sz[0], y + sz[1]}, g.canvas, g.drawnLight);
                 GdiFlush();
                 for (LONG y = 0; y < wh && !bad; ++y)
                     for (LONG x = 0; x < ww; ++x) {
@@ -2553,13 +2858,165 @@ int selftest() {
         KillTimer(g.hwnd, TIMER_RESCAN);
         KillTimer(g.hwnd, TIMER_RESCAN_SOON);
     }
+    // 33. The play pad (docs\QWERTY_MODE_DESIGN.md, Step 1), driven by fake key messages. MENU > PLAY PAD
+    //     opens it; keys play only while it is in front with PLAY KEYS on; a repeat never retriggers;
+    //     losing focus, an Alt key-up, PLAY KEYS off and closing the pad end every note; Pause and the
+    //     second panic key end all notes; numpad -/+, the arrows, Enter and Backspace do what the pad's
+    //     help lines say; Alt+F4 stays Windows' own; SMART, FREE, OFF and LATCH work from PC keys; the
+    //     keys* lines round-trip.
+    {
+        auto keyLp = [](uint8_t scan, bool ext, bool down, bool rep) {
+            uint32_t lp = 1u | (static_cast<uint32_t>(scan) << 16);
+            if (ext) lp |= 1u << 24;
+            if (rep || !down) lp |= 1u << 30;
+            if (!down) lp |= 1u << 31;
+            return static_cast<LPARAM>(lp);
+        };
+        auto press = [&](uint8_t vkc, uint8_t scan, bool ext = false, bool rep = false) {
+            return padKey(WM_KEYDOWN, vkc, keyLp(scan, ext, true, rep));
+        };
+        auto lift = [&](uint8_t vkc, uint8_t scan, bool ext = false) {
+            return padKey(WM_KEYUP, vkc, keyLp(scan, ext, false, false));
+        };
+        auto noteOns = [&]() {
+            unsigned n = 0;
+            for (uint32_t m : sent)
+                if ((m & 0xF0u) == 0x90u && ((m >> 16) & 0x7Fu)) ++n;
+            return n;
+        };
+        auto noteOffs = [&]() {
+            unsigned n = 0;
+            for (uint32_t m : sent)
+                if ((m & 0xF0u) == 0x80u || ((m & 0xF0u) == 0x90u && !((m >> 16) & 0x7Fu))) ++n;
+            return n;
+        };
+        auto sentCc = [&](uint8_t cc) {
+            for (uint32_t m : sent)
+                if ((m & 0xF0u) == 0xB0u && ((m >> 8) & 0x7Fu) == cc) return true;
+            return false;
+        };
+        const uint8_t kZ = 0x2C, kX = 0x2D, kC = 0x2E;
+        setMode(1);
+        r.latch = false;
+        r.pins.clearAll();
+        r.trail.clear();
+        refreshAll();
+        if (g.padHwnd || v.playPad || titleMenuTicks(v)[M_PLAY_PAD]) return fail(33, "the play pad should start closed");
+        menuPick(M_PLAY_PAD);
+        if (!g.padHwnd || !v.playPad || !titleMenuTicks(v)[M_PLAY_PAD] || !g.padWanted || !g.padPainted)
+            return fail(33, "MENU > PLAY PAD did not open the pad");
+        sent.clear();
+        if (!press('Z', kZ) || !sent.empty() || g.keys.soundingCount())
+            return fail(33, "a key should play nothing (and type nothing) before the pad is in front");
+        SendMessageW(g.padHwnd, WM_SETFOCUS, 0, 0);
+        if (!g.padActive) return fail(33, "focus did not make the pad active");
+        if (g.keys.base() != 48) return fail(33, "Z should start on MIDI note 48");
+        if (!press('Z', kZ) || noteOns() < 3 || !g.keys.sounding(kZ, false) || !padView().down[kZ])
+            return fail(33, "Z should play a SMART chord and light its key");
+        const size_t sentBefore = sent.size();
+        if (!press('Z', kZ, false, true) || sent.size() != sentBefore) return fail(33, "an autorepeat retriggered Z");
+        sent.clear();
+        if (!lift('Z', kZ) || !noteOffs() || g.keys.soundingCount()) return fail(33, "the key-up should end Z's chord");
+        if (r.trail.empty() || r.trail.newest(0).key != 48) return fail(33, "Z's chord should be in the Trail on C3");
+        press('X', kX);
+        sent.clear();
+        SendMessageW(g.padHwnd, WM_KILLFOCUS, 0, 0);
+        if (g.padActive || g.keys.soundingCount() || !noteOffs()) return fail(33, "losing focus should end every note");
+        sent.clear();
+        lift('X', kX);
+        if (!sent.empty()) return fail(33, "a key-up after focus loss sent something");
+        SendMessageW(g.padHwnd, WM_SETFOCUS, 0, 0);
+        if (padKey(WM_SYSKEYDOWN, VK_F4, keyLp(0x3E, false, true, false)))
+            return fail(33, "Alt+F4 should stay Windows' own");
+        if (!padKey(WM_SYSKEYDOWN, 'Z', keyLp(kZ, false, true, false)) || !sent.empty())
+            return fail(33, "Alt+Z should play nothing and stay off the menu");
+        press('C', kC);
+        sent.clear();
+        if (!padKey(WM_SYSKEYUP, 'C', keyLp(kC, false, false, false)) || !noteOffs() || g.keys.soundingCount())
+            return fail(33, "an Alt key-up should end the chord");
+        if (!press(VK_ADD, 0x4E) || g.keys.octave != 4 || g.keys.base() != 60 || padView().lowerC.empty())
+            return fail(33, "numpad + should raise the octave");
+        if (!press(VK_SUBTRACT, 0x4A) || g.keys.octave != 3) return fail(33, "numpad - should lower the octave");
+        press('Z', kZ);
+        lift('Z', kZ);
+        const unsigned steps = r.chordSteps;
+        if (!press(VK_DOWN, 0x50, true) || !press(VK_UP, 0x48, true) || r.chordSteps != steps + 2)
+            return fail(33, "Up/Down should step CHORD SELECT");
+        if (!press(VK_RIGHT, 0x4D, true) || !press(VK_LEFT, 0x4B, true)) return fail(33, "Left/Right should step the group");
+        if (!press(VK_RETURN, 0x1C) || !r.pins.pinned(48)) return fail(33, "Enter should keep the last chord");
+        if (!press(VK_BACK, 0x0E) || r.pins.pinned(48)) return fail(33, "Backspace should undo the pin");
+        r.latch = true;
+        press('Z', kZ);
+        sent.clear();
+        lift('Z', kZ);
+        if (noteOffs()) return fail(33, "LATCH should hold Z's chord after the key-up");
+        padSetOn(false);
+        refreshAll();
+        if (!noteOffs() || padView().on) return fail(33, "PLAY KEYS off should end the latched chord");
+        r.latch = false;
+        sent.clear();
+        if (!press('Z', kZ) || !sent.empty() || g.keys.soundingCount()) return fail(33, "PLAY KEYS off should play nothing");
+        padSetOn(true);
+        press('Z', kZ);
+        sent.clear();
+        if (!press(VK_PAUSE, 0x45) || g.keys.soundingCount() || !sentCc(123)) return fail(33, "Pause should end all notes");
+        sent.clear();
+        if (!lift('Z', kZ) || !sent.empty()) return fail(33, "the key-up after Pause sent something");
+        g.keys.panicKey2 = 0x91;  // Scroll Lock
+        press('Z', kZ);
+        sent.clear();
+        if (!press(0x91, 0x46) || g.keys.soundingCount() || !sentCc(123)) return fail(33, "the second panic key");
+        lift('Z', kZ);
+        setMode(0);
+        sent.clear();
+        press('Z', kZ);
+        if (noteOns() != 1 || sent.back() != pack(static_cast<uint8_t>(0x90 | r.inputChannel), 48, g.keys.velocity))
+            return fail(33, "with OFF Z should send one note, C3");
+        lift('Z', kZ);
+        setMode(2);
+        sent.clear();
+        press('Z', kZ);
+        if (noteOns() < 2) return fail(33, "FREE should play a chord from Z");
+        lift('Z', kZ);
+        setMode(1);
+        {
+            g.keys.octave = 5;
+            g.keys.velocity = 90;
+            g.keys.accent = 0;
+            const std::string text = settingsText();
+            GuiPrefs gp;
+            KnobLearn k;
+            ChordRouter copy;
+            applyAppDefaults(copy);
+            if (loadIni(splitGuiIni(text, gp, k), copy) != 0) return fail(33, "settings with keys lines have bad lines");
+            if (text.find("\nkeys=pad\n") == std::string::npos || text.find("\nkeyspanic2=scrolllock\n") == std::string::npos ||
+                !gp.keys.pad || gp.keys.octave != 5 || gp.keys.velocity != 90 || gp.keys.accent != 0 ||
+                gp.keys.panic != vk::kPause || gp.keys.panic2 != 0x91)
+                return fail(33, "keys lines did not round-trip");
+            if (presetText(r).find("keys") != std::string::npos) return fail(33, "a preset should not keep the keys lines");
+            g.keys.octave = QwertyKeys::kOctaveDefault;
+            g.keys.velocity = QwertyKeys::kVelocityDefault;
+            g.keys.accent = QwertyKeys::kAccentDefault;
+            g.keys.panicKey2 = 0;
+        }
+        press('Z', kZ);
+        sent.clear();
+        SendMessageW(g.padHwnd, WM_CLOSE, 0, 0);
+        refreshAll();
+        if (g.padHwnd || g.padWanted || v.playPad || g.keys.soundingCount() || !noteOffs())
+            return fail(33, "closing the pad should end its notes");
+        menuPick(M_PLAY_PAD);
+        menuPick(M_PLAY_PAD);
+        if (g.padHwnd || g.padWanted) return fail(33, "PLAY PAD twice should close the pad again");
+        sent.clear();
+    }
     DestroyWindow(g.hwnd);
     g.hwnd = nullptr;
     g.capture = nullptr;
     std::printf("PASS: Leia app self-test (pass-through, SMART, SysEx, window, list choice, OFF, "
                 "CHORD SELECT learn/clear, settings, keyboard, theme, tray text, icons, many chords, presets, "
                 "never send to the input, first input, old settings file, "
-                "chord memory: Trail, pins, KEEP LAST, UNDO PIN, CLEAR PINS)\n");
+                "chord memory: Trail, pins, KEEP LAST, UNDO PIN, CLEAR PINS, play pad keys)\n");
     return 0;
 }
 
@@ -2617,6 +3074,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     rescan();
     refreshAll();  // adds the tray icon
     if (tray && !g.trayAdded) ShowWindow(g.hwnd, SW_SHOWMINNOACTIVE);  // no tray icon: keep a taskbar button
+    if (g.padWanted && !tray) openPad();  // keys=pad; a start in the tray leaves it closed until PLAY PAD
     g.router.dirty = true;  // one more refresh once the window is up; the timer then stops when idle
     armRefresh();
     SetTimer(g.hwnd, TIMER_SAVE, 2000, nullptr);
