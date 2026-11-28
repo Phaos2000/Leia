@@ -2,8 +2,8 @@
 //
 // It reads one MIDI input, plays SMART or FREE chords from the keys, passes
 // everything else through unchanged (pads, knobs, wheels, sustain, transport, SysEx),
-// and sends the result to a virtual MIDI port (loopMIDI). Your music program (Renoise, or any DAW) opens that port
-// instead of the keyboard. No plugin is involved.
+// and sends the result to a virtual MIDI port: the Leia port when its driver is installed, else loopMIDI.
+// Your music program opens that port instead of the keyboard. No plugin is involved.
 //
 // Safety: with NEVER SEND TO THE INPUT KEYBOARD ticked (the default) the app refuses any output named
 // like the chosen input, so it never sends anything back to the keyboard it reads.
@@ -113,7 +113,7 @@ constexpr int kModeIconDark[3] = {5, 4, 6};
 // The settings file of the app before it was called Leia, read once when leia.ini is missing.
 constexpr const char* kOldIniName = "mpk225-chords-app.ini";
 
-// Lost: the port was open, but sending to it failed (loopMIDI restarted or its port re-created under
+// Lost: the port was open, but sending to it failed (loopMIDI or the Leia driver restarted, or the port re-created under
 // the same name, often without a device-change message). It is closed and reopened by name.
 enum class PortState { Open, Missing, Busy, Failed, Refused, Lost };
 
@@ -392,6 +392,18 @@ void rescan() {
     if (g.selftest && g.midi == &kRealMidi) return;  // the self-test runs this only against fake ports
     g.inNames = inputNames();
     g.outNames = outputNames();
+    // Not picked by the user: the Leia port when its driver is installed, else "loopMIDI Port".
+    const std::string wantOutName = chooseOutputPort(g.outNames, g.router.outputPort, g.router.outputChosen);
+    if (wantOutName != g.router.outputPort) {
+        g.router.outputPort = wantOutName;
+        g.router.note("Output: " + wantOutName + (isLeiaPort(wantOutName) ? " (the Leia port is installed)" : ""));
+    }
+    if (g.out && !samePortName(g.outName, g.router.outputPort)) closeOutput();  // the output changed: reopen below
+    if (isLeiaPort(g.router.inputPort)) {  // Leia's own chords come back on that port: never read them as keys
+        closeInput();
+        g.router.note("The Leia port carries Leia's own chords: it is never the keyboard input");
+        g.router.inputPort.clear();
+    }
     if (g.router.inputPort.empty()) {  // none chosen yet: take the first keyboard that is not our own output
         const int pick = pickDefaultInput(g.inNames, g.router.outputPort);
         if (pick >= 0) {
@@ -448,9 +460,12 @@ std::string statusText(bool& ok) {
     }
     switch (g.outState) {
         case PortState::Open: break;
-        case PortState::Missing: add(outN + " not found: start loopMIDI"); break;
+        case PortState::Missing:
+            add(outN + (isLeiaPort(outN) ? " not found: the Leia port is not installed"
+                                         : " not found: start loopMIDI, or install the Leia port"));
+            break;
         case PortState::Busy: add(outN + " is busy"); break;
-        case PortState::Refused: add(outN + " is the input keyboard: pick the loopMIDI port, or untick NEVER SEND"); break;
+        case PortState::Refused: add(outN + " is the input keyboard: pick the Leia or loopMIDI port, or untick NEVER SEND"); break;
         case PortState::Lost: add(outN + " stopped working: reconnecting"); break;
         default: add(outN + " could not be opened"); break;
     }
@@ -1768,8 +1783,8 @@ void wheelPreset(int notches) {
 void pickInput(const Control& c) {
     g.inNames = inputNames();
     std::vector<std::string> items;
-    for (const auto& n : g.inNames)
-        if (!n.empty()) items.push_back(n);
+    for (const auto& n : g.inNames)  // never offers the Leia port: it carries Leia's own chords
+        if (!n.empty() && !isLeiaPort(n)) items.push_back(n);
     const int i = popupUnder(c, items, findPortByName(items, g.router.inputPort));
     if (i < 0) return;
     g.router.inputPort = items[static_cast<size_t>(i)];
@@ -1785,6 +1800,7 @@ void pickOutput(const Control& c) {
     const int i = popupUnder(c, items, findPortByName(items, g.router.outputPort));
     if (i < 0) return;
     g.router.outputPort = items[static_cast<size_t>(i)];
+    g.router.outputChosen = true;  // the user's pick wins over the Leia / loopMIDI default from now on
     closeOutput();
     rescan();
 }
@@ -3260,6 +3276,7 @@ int selftest() {
         if (!outRunning() || g.outName != "loopMIDI Port") return fail(30, "the loopMIDI output should open");
         closeOutput();
         r.outputPort = "Test Keyboard";
+        r.outputChosen = true;
         rescan();
         bool ok = true;
         if (g.out || g.outState != PortState::Refused) return fail(30, "the input keyboard was opened as the output");
@@ -3274,12 +3291,40 @@ int selftest() {
         closeOutput();
         r.inputPort.clear();
         r.outputPort = keepOut;
+        r.outputChosen = false;
         fk.inNames = {"loopMIDI Port"};
         rescan();
         if (!r.inputPort.empty() || g.in || statusText(ok).find("No input chosen") == std::string::npos)
             return fail(30, "with only loopMIDI ports, no input should be chosen");
+        // The Leia port (driver installed): the default output, never the keyboard input, even when saved
+        // as the input; a saved output pick still wins; without the driver, back to loopMIDI.
         closeInput();
         closeOutput();
+        fk.inNames = {"Leia", "Test Keyboard"};
+        fk.outNames = {"loopMIDI Port", "Leia"};
+        r.inputPort = "Leia";
+        rescan();
+        if (r.outputPort != "Leia" || !outRunning() || g.outName != "Leia") return fail(30, "the Leia output should be the default");
+        if (r.inputPort != "Test Keyboard" || g.inName != "Test Keyboard") return fail(30, "the Leia input was taken as the keyboard");
+        if (settingsText().find("outputchosen=off") == std::string::npos) return fail(30, "outputchosen=off not saved");
+        r.outputPort = "loopMIDI Port";
+        r.outputChosen = true;
+        rescan();
+        if (g.outName != "loopMIDI Port") return fail(30, "the saved output pick should win over Leia");
+        r.outputChosen = false;
+        fk.outNames = {"loopMIDI Port"};
+        fk.inNames = {"Test Keyboard"};
+        r.outputPort = "Leia";
+        rescan();
+        if (r.outputPort != "loopMIDI Port" || g.outName != "loopMIDI Port") return fail(30, "without Leia, loopMIDI should be used");
+        r.outputPort = "Leia";
+        fk.outNames = {};
+        rescan();
+        if (statusText(ok).find("install the Leia port") == std::string::npos) return fail(30, "a missing output should name both ports");
+        closeInput();
+        closeOutput();
+        r.outputPort = keepOut;
+        r.outputChosen = false;
         r.inputPort = keepIn;
         g.closedIn.clear();
         g.capture = &sent;
@@ -3673,7 +3718,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     g.light = systemPrefersLight();
     if (useIni) loadSettings(ini, oldIni);
     if (g.router.mode == ChordPlayMode::Fixed) g.router.mode = ChordPlayMode::Smart;
-    if (outputRefused(g.router.outputPort)) g.router.outputPort = "loopMIDI Port";
+    if (outputRefused(g.router.outputPort)) {  // back to the default: Leia when installed, else loopMIDI
+        g.router.outputPort = kLoopMidiPort;
+        g.router.outputChosen = false;
+    }
     presetNameChanged();
     if (!g.view.presetExists && !findBuiltin(g.view.preset))
         g.view.preset = g.view.presetName = std::string();  // deleted since

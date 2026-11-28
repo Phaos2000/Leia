@@ -7,17 +7,19 @@ This is the recommended way to play SMART and FREE chords from your MIDI keyboar
 ## How it fits together
 
 ```
-Keyboard (USB)  ->  Leia  ->  loopMIDI Port  ->  Renoise
-               reads only    virtual cable       In Device A
+Keyboard (USB)  ->  Leia  ->  Leia port (or loopMIDI Port)  ->  your music program
+               reads only    virtual cable                    MIDI input
 ```
 
 - The program only **reads** the keyboard. With the tick box **NEVER SEND TO THE INPUT KEYBOARD** ticked (the default, saved as `protectinput=on` in the settings file) it refuses any output that has the same name as the chosen input (an "N- " prefix and upper or lower case do not matter), so chords can never go back into the keyboard they came from. Untick it only if you really want that. A missing or unreadable `protectinput` line means ticked.
-- **First start:** with no saved choice Leia takes the first MIDI input that is not loopMIDI and not the chosen output. If there is none the window says "No input chosen: pick a keyboard in KEYBOARD IN".
+- **First start:** with no saved choice Leia takes the first MIDI input that is not loopMIDI, not the Leia port and not the chosen output. The Leia input is never offered in KEYBOARD IN and never opened as the keyboard (it carries Leia's own chords; reading it back would loop), even if a settings file names it. If there is none the window says "No input chosen: pick a keyboard in KEYBOARD IN".
 - A Windows (WinMM) MIDI input can be opened by **one program at a time**. If Renoise also has the keyboard selected, whichever program opens it second gets "already allocated" (`MMSYSERR_ALLOCATED` in the `midiInOpen` documentation, [Microsoft](https://learn.microsoft.com/en-us/windows/win32/api/mmeapi/nf-mmeapi-midiinopen)). That is why Renoise must use the virtual port and not the keyboard. The status line in the app says so in red when this happens.
 
-## The virtual port: loopMIDI
+## The virtual port: the Leia port when installed, otherwise loopMIDI
 
-Chosen: **loopMIDI** by Tobias Erichsen ([product page](https://www.tobias-erichsen.de/software/loopmidi.html), [Windows 10 notes](https://www.tobias-erichsen.de/category/loopmidi)). It is free, creates any number of named loopback ports, and is already installed and running on this PC with the default port name `loopMIDI Port`.
+Leia sends to the output named **Leia** when the Leia MIDI driver is installed (see `D:\000 software projects\MPK225 OpenKlave\docs\LEIA_MIDI_DRIVER.md`; it is built but not installed on this PC yet), and to `loopMIDI Port` otherwise. It checks at start and whenever ports appear or go, so installing the driver later switches over by itself. A port you pick yourself in **SEND TO** always wins and is remembered (`output=` plus `outputchosen=on` in the settings file); `outputchosen=off` means "follow the default". Settings files from earlier versions that say `output=loopMIDI Port` follow the default; any other saved name counts as your pick.
+
+loopMIDI, the fallback: **loopMIDI** by Tobias Erichsen ([product page](https://www.tobias-erichsen.de/software/loopmidi.html), [Windows 10 notes](https://www.tobias-erichsen.de/category/loopmidi)). It is free, creates any number of named loopback ports, and is already installed and running on this PC with the default port name `loopMIDI Port`.
 
 Considered and not chosen: **LoopBe1** from nerds.de ([product page](https://www.nerds.de/en/loopbe1.html)). It gives a single fixed port and is free for private use only; its feedback detection can mute the port. loopMIDI's named ports are easier to recognise.
 
@@ -25,10 +27,10 @@ Both are virtual MIDI drivers; nothing new needs installing here because loopMID
 
 ## Setup, once
 
-1. Start loopMIDI and keep the port `loopMIDI Port` (loopMIDI can start with Windows from its tray menu).
+1. With the Leia port installed, nothing to do here. Otherwise start loopMIDI and keep the port `loopMIDI Port` (loopMIDI can start with Windows from its tray menu). Below, read `Leia` for `loopMIDI Port` when the Leia port is installed.
 2. Copy `Leia.exe` anywhere (it is built into `D:\000 software projects\MPK225 OpenKlave\local-test\`). Run it. To start it with Windows, put a shortcut in the Startup folder (Win+R, `shell:startup`) and add `--tray` to the shortcut's target so it starts hidden.
 3. In Renoise: **Edit > Preferences > MIDI**, group **MIDI Master Keyboard/Mapping**: set **In Device A** to `loopMIDI Port` and set any slot that names the keyboard to none ([Renoise manual, Preferences](https://tutorials.renoise.com/wiki/Preferences)). If you use the keyboard as MIDI clock source under **MIDI Clock Slave > In-Device**, choose `loopMIDI Port` there too: clock and transport pass through.
-4. The app's status line turns green: `Running: <your keyboard> -> chords -> loopMIDI Port`.
+4. The app's status line turns green: `Running: <your keyboard> -> chords -> Leia` (or `-> loopMIDI Port`).
 
 ## Everyday use
 
@@ -42,7 +44,7 @@ Both are virtual MIDI drivers; nothing new needs installing here because loopMID
 - MENU > **REMEMBER SETTINGS** (ticked by default) loads your settings at start and saves them as you go. Untick it to start from the defaults every time; nothing but the two MENU options is written to the settings file then, so the file keeps what it had when you unticked it. Both options are saved (`remember=on|off`, `trayclose=on|off`).
 - Settings are saved automatically to `leia.ini` next to the exe. `--ini PATH` uses another file. If `leia.ini` does not exist but `mpk225-chords-app.ini` (the file of the earlier version, same folder) does, Leia reads it once and saves it as `leia.ini`; the old file stays. The `presets` folder sits next to the settings file under both names, so presets need no move.
 - **Presets**, one per song: type a name in **NAME** and press **SAVE** (or Enter). Pick one from **PRESET** to load it. A preset keeps the whole chord setup: key, scale, colour, range, voicing, LEAD TO, SMART or FREE, family and shape, keys layout, bass, latch, strum, every note's chosen chord. It does not keep CHORD SELECT, KEEP LAST, UNDO PIN, the pins or the pads, which belong to the keyboard, so loading a preset leaves them as they are (older presets that still list them load fine; those lines are ignored). It does not keep the MIDI ports or OFF either, so loading never changes where notes come from or go to; theme and zoom stay as they are too. When the name is already saved, the button reads **OVERWRITE** and only then replaces it. **DELETE** turns into **CONFIRM**; press it again to delete, or any other button to keep the preset. Loading stops every sounding and latched note first. Presets are plain text files in the `presets` folder next to the settings file (`presets\Ballad in A.ini`); names lose the characters Windows does not allow in file names and are at most 32 characters. The last preset you loaded or saved is shown again next time. With `--no-ini` there are no presets.
-- Unplug and replug: the app notices, closes the lost port, and reconnects by name when the keyboard comes back. Same for the loopMIDI port. Notes that were sounding are released.
+- Unplug and replug: the app notices, closes the lost port, and reconnects by name when the keyboard comes back. Same for the Leia or loopMIDI port. Notes that were sounding are released.
 - Only one copy runs; starting it again shows the open window.
 
 ### SMART
@@ -110,7 +112,8 @@ Playing with the music program in front (a system-wide keyboard mode) is designe
 |---|---|
 | `<keyboard> not found: plug the keyboard in` | Plug the keyboard in; the app reconnects by itself. |
 | `<keyboard> is in use by another program` | In Renoise Preferences > MIDI, remove the keyboard from In Device A-D (and Clock In-Device). Close other MIDI programs. |
-| `loopMIDI Port not found: start loopMIDI` | Start loopMIDI and make sure the port is named `loopMIDI Port`, or pick your port in **Send to**. |
+| `loopMIDI Port not found: start loopMIDI, or install the Leia port` | Start loopMIDI and make sure the port is named `loopMIDI Port`, install the Leia port, or pick your port in **SEND TO**. |
+| `Leia not found: the Leia port is not installed` | You picked `Leia` in **SEND TO** but the driver is missing: install it, or pick another port. |
 | `No input chosen: pick a keyboard in KEYBOARD IN` | Pick your keyboard in **KEYBOARD IN**. |
 | Notes stuck | Click **Panic** (or the tray menu's **PANIC**). |
 

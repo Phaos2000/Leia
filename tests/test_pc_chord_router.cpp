@@ -63,6 +63,46 @@ static std::unique_ptr<ChordRouter> newRouter() {
     return r;
 }
 
+// The Leia port (fake port lists): the default output when listed, never the default keyboard input.
+static void testLeiaPorts() {
+    CHECK(pickDefaultInput({"Leia", "USB Keys"}, "loopMIDI Port") == 1);
+    CHECK(pickDefaultInput({"2- leia", "loopMIDI Port"}, "Leia") == -1);
+    CHECK(isLeiaPort("Leia") && isLeiaPort("2- LEIA") && !isLeiaPort("Leia Keys") && !isLeiaPort(""));
+    CHECK(defaultOutputPort({"USB Keys", "Leia", "loopMIDI Port"}) == "Leia");
+    CHECK(defaultOutputPort({"USB Keys", "loopMIDI Port"}) == "loopMIDI Port");
+    CHECK(defaultOutputPort({}) == "loopMIDI Port");
+    CHECK(chooseOutputPort({"Leia", "loopMIDI Port"}, "loopMIDI Port", false) == "Leia");          // Leia present
+    CHECK(chooseOutputPort({"Leia", "loopMIDI Port"}, "loopMIDI Port", true) == "loopMIDI Port");  // saved pick wins
+    CHECK(chooseOutputPort({"loopMIDI Port"}, "Leia", false) == "loopMIDI Port");                  // Leia absent
+    CHECK(chooseOutputPort({"Leia"}, "My Port", true) == "My Port");
+    CHECK(chooseOutputPort({"Leia"}, "", true) == "Leia");
+}
+
+// A fresh app router in r; the temporary lives only in this call's frame (main's frame is large at /Od).
+static void resetRouter(ChordRouter& r) { r = appRouter(); }
+
+// outputchosen=: the user's output pick is kept; the old default follows Leia / loopMIDI.
+// Its own function, so its routers do not add to main's stack frame.
+static void testOutputChosen() {
+    std::unique_ptr<ChordRouter> a = std::make_unique<ChordRouter>();
+    resetRouter(*a);
+    CHECK(!a->outputChosen);
+    CHECK(loadIni("output=loopMIDI Port\n", *a) == 0 && !a->outputChosen);  // older file, old default
+    resetRouter(*a);
+    CHECK(loadIni("output=My Port\n", *a) == 0 && a->outputChosen);  // older file, the user's pick
+    resetRouter(*a);
+    CHECK(loadIni("output=Leia\noutputchosen=off\n", *a) == 0 && !a->outputChosen && a->outputPort == "Leia");
+    const std::string off = saveIni(*a);
+    resetRouter(*a);
+    CHECK(loadIni("output=loopMIDI Port\noutputchosen=on\n", *a) == 0 && a->outputChosen);
+    const std::string on = saveIni(*a);
+    resetRouter(*a);
+    CHECK(loadIni(off, *a) == 0 && !a->outputChosen);
+    CHECK(loadIni(on, *a) == 0 && a->outputChosen);
+    resetRouter(*a);
+    CHECK(loadIni("outputchosen=maybe\n", *a) == 1 && !a->outputChosen);
+}
+
 int main() {
     // ---- pass-through with the app defaults (no control taken) ----
     {
@@ -432,7 +472,9 @@ int main() {
         CHECK(loadIni("input=\npadcontrols=maybe\nbypass=off\n", c) == 1);  // only input= is bad
         CHECK(c.inputPort.empty() && !c.bypass);  // no input chosen until the app finds one
         CHECK(saveIni(c).find("\ninput=") == std::string::npos);  // an empty input is not written
+        CHECK(text.find("outputchosen=off\n") != std::string::npos && !b.outputChosen);  // set here, not picked
     }
+    testOutputChosen();
 
     // ---- NEVER SEND TO THE INPUT KEYBOARD: protectinput=on|off, on when bad or missing ----
     {
@@ -514,6 +556,7 @@ int main() {
         CHECK(pickDefaultInput({"Thru", "USB Keys"}, "2- thru") == 1);
         CHECK(pickDefaultInput({"loopMIDI Port", "LoopMIDI Port 2"}, "Out") == -1);
         CHECK(pickDefaultInput({}, "loopMIDI Port") == -1);
+        testLeiaPorts();
         CHECK(basePortName("12- Name") == "Name" && basePortName("Name") == "Name" && basePortName("3-x") == "3-x");
     }
 

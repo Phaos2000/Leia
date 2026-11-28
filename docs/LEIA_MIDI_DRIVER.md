@@ -160,14 +160,15 @@ Programs started afterwards list "Leia" in their MIDI output and input lists. Pr
   - whether a real installed copy is picked up the same way the tests load it.
   - The first real test is the install.
 
-## How Leia will use it
+## How Leia uses it
 
-1. **Pick the output.** Leia already sends through WinMM, with every MIDI call going through `struct MidiApi` / `kRealMidi` in `D:\000 software projects\MPK225 OpenKlave\tools\leia_app_win.cpp`. That code is stage 0 and another session's work. With the driver installed, Leia opens the output named **Leia** instead of "loopMIDI Port". Nothing else changes: short messages and SysEx go in as they do now.
-2. **Host side.** The music program opens the input named **Leia**, in Renoise as one of In Device A-D. Several programs can listen at once.
+Stage 0 is done (2026-11-28): Leia's side below is built and tested with fake port lists; it works the same whether the driver is installed or not.
+
+1. **Pick the output.** Leia sends through WinMM, with every MIDI call going through `struct MidiApi` / `kRealMidi` in `D:\000 software projects\MPK225 OpenKlave\tools\leia_app_win.cpp`. When an output named **Leia** is listed, Leia opens it instead of "loopMIDI Port" (`defaultOutputPort` / `chooseOutputPort` in `D:\000 software projects\MPK225 OpenKlave\include\PcChordRouter.h`). A port the user picked in SEND TO still wins (`outputchosen=on`). Nothing else changes: short messages and SysEx go in as they do now.
+2. **Host side.** Your music program opens the input named **Leia** as a MIDI input. Several programs can listen at once.
 3. **Avoid a loop.**
-   - Leia's own input list will also show a "Leia" input, and Leia must never open it as its keyboard input.
+   - Leia's own input list also shows a "Leia" input. Leia never opens it as its keyboard input: KEYBOARD IN does not offer it, the first-start pick skips it like loopMIDI ports, and a settings file that names it is ignored (`isLeiaPort`).
    - Any program that sends to the "Leia" output also feeds the "Leia" input, so the host's MIDI output must not be pointed at Leia.
-   - The input picker should treat "Leia" the way it treats loopMIDI ports today.
 4. **Fallback.** If the driver is not installed, Leia keeps using loopMIDI.
 
 ## Possible next steps

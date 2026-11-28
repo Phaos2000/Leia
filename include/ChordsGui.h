@@ -927,7 +927,7 @@ inline const char* controlHelp(int id) {
     switch (id) {
         case C_MENU: return "VIEW: dark or light, size; TOOLS: play pad; APP: remember settings, stay in tray when closed";
         case C_INPUT: return "The keyboard to read (MIDI input)";
-        case C_OUTPUT: return "Where chords go: the loopMIDI port your music program reads";
+        case C_OUTPUT: return "Where chords go: the Leia port when installed, else loopMIDI";
         case C_NEVER_SEND: return "Refuse any output named like the keyboard in, so chords never go back into it";
         case C_OFF: return "OFF: every key and control passes through unchanged";
         case C_SMART: return "SMART: each note plays a chord that fits the key and scale";

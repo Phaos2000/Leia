@@ -258,6 +258,9 @@ struct ChordRouter {
     std::string inputPort;                      // matched by exact name, then by prefix; empty = none chosen
     bool protectInput = true;                   // never open an output named like the input (protectinput=)
     std::string outputPort = "loopMIDI Port";  // the virtual port the music program opens
+    // The user picked outputPort (outputchosen=on). Off: the app follows defaultOutputPort(), so the
+    // Leia port is used when its driver is installed and "loopMIDI Port" otherwise.
+    bool outputChosen = false;
     VoicedChord previous{};
     unsigned fallbacks = 0;
     int lastKey = -1;
@@ -901,6 +904,7 @@ inline std::string saveIni(const ChordRouter& r) {
     o << "chordnames=2\n";
     if (!r.inputPort.empty()) o << "input=" << r.inputPort << "\n";
     o << "output=" << r.outputPort << "\n";
+    o << "outputchosen=" << sw(r.outputChosen) << "\n";
     o << "protectinput=" << sw(r.protectInput) << "\n";
     o << "mode=" << kModeWords[static_cast<unsigned>(r.mode)] << "\n";
     o << "bypass=" << sw(r.bypass) << "\n";
@@ -964,8 +968,12 @@ inline bool applySetting(ChordRouter& r, const std::string& key, const std::stri
     if (key == "input" || key == "output") {
         if (value.empty() || value.size() > 64) return false;
         (key == "input" ? r.inputPort : r.outputPort) = value;
+        // Files without outputchosen= (older versions) always wrote the old default "loopMIDI Port":
+        // that one follows the default again; any other name was picked by the user and is kept.
+        if (key == "output") r.outputChosen = lower(value) != "loopmidi port";
         return true;
     }
+    if (key == "outputchosen") return tryParseSwitch(value, r.outputChosen);  // written after output=, so it wins
     if (key == "chord") {
         ChordType t;
         if (!tryParseChord(value, t)) return false;
@@ -1154,12 +1162,31 @@ inline bool outputBlocked(bool protect, const std::string& inputPort, const std:
     return protect && samePortName(inputPort, outName);
 }
 
-// The input used when none was chosen yet: the first one that is not the output port and not
-// a loopMIDI port (those carry the app's own chords). -1 = none suitable.
+// The ports made by the Leia MIDI driver (tools\leia_midi_driver): one output and one input, both "Leia".
+inline constexpr const char* kLeiaPort = "Leia";
+inline constexpr const char* kLoopMidiPort = "loopMIDI Port";
+
+// The Leia port carries Leia's own chords: never a keyboard input (reading it back would loop).
+inline bool isLeiaPort(const std::string& name) { return samePortName(name, kLeiaPort); }
+
+// The output used while the user has not picked one: the Leia port when its driver is installed
+// (an output named "Leia" is listed), otherwise "loopMIDI Port".
+inline std::string defaultOutputPort(const std::vector<std::string>& outs) {
+    return findPortByName(outs, kLeiaPort) >= 0 ? std::string(kLeiaPort) : std::string(kLoopMidiPort);
+}
+
+// The output to use: the user's pick when there is one, else the default above.
+inline std::string chooseOutputPort(const std::vector<std::string>& outs, const std::string& saved, bool chosen) {
+    return chosen && !saved.empty() ? saved : defaultOutputPort(outs);
+}
+
+// The input used when none was chosen yet: the first one that is not the output port, not a
+// loopMIDI port and not the Leia port (those carry the app's own chords). -1 = none suitable.
 inline int pickDefaultInput(const std::vector<std::string>& ins, const std::string& outputPort) {
     for (size_t i = 0; i < ins.size(); ++i) {
         if (samePortName(ins[i], outputPort)) continue;
         if (lower(ins[i]).find("loopmidi") != std::string::npos) continue;
+        if (isLeiaPort(ins[i])) continue;
         return static_cast<int>(i);
     }
     return -1;
