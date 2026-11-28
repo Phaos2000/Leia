@@ -61,9 +61,9 @@ static void testFont() {
             CHECK(squeezedW(n) <= 55 - 4);
             CHECK(glyphsW(n) <= 74);
         }
-    // Every glyph stays inside its 5 columns.
-    for (int g = 0; g <= kFontLast - kFontFirst; ++g)
-        for (int r = 0; r < kFontH; ++r) CHECK((kFont[g][r] & ~0x1Fu) == 0);
+    // Every glyph of every font stays inside its columns.
+    for (const FontData* f : {&kFont5x9, &kFont5x11, &kFont7x14})
+        for (int i = 0; i < (kFontLast - kFontFirst + 1) * f->h; ++i) CHECK((f->rows[i] & ~((1u << f->w) - 1u)) == 0);
     // A drawn letter lands where expected and in the right colour.
     Canvas c(20, 12, R_BG);
     drawText(c, 1, 1, "I", R_TEXT);

@@ -21,6 +21,12 @@
 
 namespace chordsgui {
 
+struct Rect {
+    int x = 0, y = 0, w = 0, h = 0;
+    bool contains(int px, int py) const { return px >= x && py >= y && px < x + w && py < y + h; }
+};
+inline Rect inset(Rect a, int d) { return Rect{a.x + d, a.y + d, a.w - 2 * d, a.h - 2 * d}; }
+
 // ---- layout grid ---------------------------------------------------------------------------------
 // Every position in the window comes from these numbers; buildLayout() below places every box on them.
 // Rules (TECH-WIKI design/USER_DESIGN_PRIORITIES_ERA_GRID_UX_20261101.md, section 2; design/chords-gui/
@@ -32,55 +38,216 @@ namespace chordsgui {
 // character grid.
 // Every row top is 29 + 19k. Deliberate exceptions are numbered in DESIGN.md and marked "Exception n:"
 // where they are drawn.
-inline constexpr int kW = 720;                       // a multiple of 4: canvas rows are DWORD-aligned DIB rows
-inline constexpr int kMargin = 8;                    // left, right and bottom margin
-inline constexpr int kContentW = kW - 2 * kMargin;   // 704: content runs from x 8 to x 711
-inline constexpr int kGap = 4;                       // between controls side by side, between rows, between tiles
-inline constexpr int kLabelGap = 6;                  // from a lamp to its text, from the icon to the title
-inline constexpr int kCtlH = 15;                     // every control: capitals at y+4 have 4 px above and 4 below
-inline constexpr int kTextDy = 4;                    // text top inside a control or a 15 px text slot
-inline constexpr int kPitch = kCtlH + kGap;          // 19: one row to the next
-inline constexpr int kTileW = 55, kTileH = 3 * kPitch - kGap;  // 55 x 53: 12 tiles x 55 + 11 gaps x 4 = 704
-inline constexpr int kColW = kTileW, kColPitch = kTileW + kGap;  // a column is one tile: 55 wide, every 59 px
-inline constexpr int kCellW = 2 * kColW + kGap;      // 114: one cell = two columns
-inline constexpr int kPanelTextDx = 10;              // panel text starts 10 px in from a column edge
-inline constexpr int colX(int k) { return kMargin + k * kColPitch; }   // 8 67 126 185 ... 657
-inline constexpr int cellX(int k) { return colX(2 * k); }             // 8 126 244 362 480 598
-inline constexpr int cellsW(int n) { return n * kCellW + (n - 1) * kGap; }  // 114, 232, 350, 704
-inline constexpr int kHeadH = 24;                    // title bar rows 0..23, then a line at y 24
-inline constexpr int rowY(int k) { return kHeadH + 1 + kGap + k * kPitch; }  // 29 + 19k
-inline constexpr int kFootPitch = 12;
-// Rows of the app's layout D (names inside the pickers, "KEY: C"), top to bottom: the y of each row's
-// top edge, one row after another with no label rows. Variant F (names above, mockups only) adds a
-// label row before each named row; buildLayout(false) places it and kHAbove is its height.
-inline constexpr int kRowPorts = rowY(0);            // 29
-inline constexpr int kRowStatus = rowY(1);           // 48, slot
-inline constexpr int kVfdY = rowY(2), kVfdH = 4 * kPitch - kGap;  // 67, 72 tall
-inline constexpr int kRowKey = rowY(6);              // 143
-inline constexpr int kRowPlay = rowY(7);             // 162
-inline constexpr int kRowMode = rowY(8);             // 181
-inline constexpr int kRowCaption = rowY(9);          // 200, slot
-inline constexpr int kTileY = rowY(10);              // 219
-inline constexpr int kRowListTitle = rowY(13);       // 276, slot
-inline constexpr int kListY = rowY(14), kListH = 8 * kPitch - kGap;  // 295, 148 tall: 13 rows of 11 px, 3 px top, 2 bottom
-inline constexpr int kRowActions = rowY(22);         // 447: RESET NOTE ... KEEP LAST, UNDO PIN, CLEAR PINS
-inline constexpr int kRowTrailCaption = rowY(23);    // 466, slot: the Trail caption and the pinned keys
-inline constexpr int kRowTrail = rowY(24);           // 485: the last six chords, newest left
-inline constexpr int kRowMidi = rowY(25);            // 504: what LEARN / CLEAR act on, the readout, LEARN, CLEAR
-inline constexpr int kRowPresets = rowY(26);         // 523
-inline constexpr int kFootY = rowY(27);              // 542: three text lines on a 12 px pitch
-inline constexpr int kFootValueX = colX(1);          // 67: footer values after their labels
-inline constexpr int kH = kFootY + 2 * kFootPitch + kFontH + kMargin;  // 583: the bottom margin is 8 too
-inline constexpr int kHAbove = kH + 5 * kPitch;      // 678: variant F, five label rows more
-static_assert(kW % 4 == 0, "canvas rows must stay DWORD aligned");
-static_assert(12 * kTileW + 11 * kGap == kContentW && cellsW(6) == kContentW, "tiles and cells fill the content width");
-static_assert(kVfdY + kVfdH + kGap == kRowKey && kTileY + kTileH + kGap == kRowListTitle && kListY + kListH + kGap == kRowActions,
-              "panels end on the row grid");
-static_assert(kH == 583 && kHAbove == 678, "window heights of layout D and variant F");
+//
+// Sizes. Each native size (1X, and the redraws 1.2X and 1.5X) is one Metrics: every pixel number the
+// drawing uses, with its own font, title icon and display dots. finishMetrics() derives the rest (the
+// pitch, the columns, the rows, the window height). gM is the size being drawn; the k... names below
+// read it, so the drawing code reads the same at every size. useMetrics() switches; the app and the
+// tests switch, then render. 2X-4X are not Metrics: the app copies the 1X canvas pixel for pixel.
+inline constexpr int kListRows = 13;   // Exception 9: rows the list shows at every size
+inline constexpr int kFootLines = 3;   // LAST, FOCUS, HELP
+struct Metrics {
+    int id = 0;                  // index in kMetrics
+    const char* name = "";
+    const FontData* font = nullptr;
+    // The grid.
+    int W = 0;                   // a multiple of 4: canvas rows are DWORD-aligned DIB rows
+    int margin = 0;              // left, right and bottom margin
+    int gap = 0;                 // between controls side by side, between rows, between tiles
+    int labelGap = 0;            // from a lamp to its text, from the icon to the title
+    int ctlH = 0;                // every control
+    int textDy = 0;              // text top inside a control or a text slot
+    int tileW = 0;               // a column is one tile wide
+    int headH = 0;               // title bar rows 0..headH-1, then a line
+    int footPitch = 0;           // the three foot lines
+    int panelTextDx = 0;         // panel text starts this far in from a column edge
+    int listRowH = 0, listPadTop = 0, listPadBottom = 0;
+    // Title bar: icon size and top, title text top and scale.
+    int titleIcon = 0, iconY = 0, titleY = 0, titleScale = 0;
+    // Text helpers: drawCentred keeps centrePad px free; a squeezed name loses `squeeze` px per letter;
+    // the focus ring sits focusOut px outside the box.
+    int centrePad = 0, squeeze = 0, focusOut = 0;
+    // Boxes: text inset in a picker, edit or readout; gap after "NAME:" in a picker.
+    int boxTextDx = 0, nameGap = 0;
+    // Radio: lamp size, lamp top, text start after the lamp, room kept right of the text.
+    int lampS = 0, lampDy = 0, lampTextDx = 0, radioPad = 0;
+    // Tick box: box size and top, text start, room; check mark offset in the box.
+    int tickS = 0, tickDy = 0, tickTextDx = 0, togglePad = 0, checkDx = 0, checkDy = 0;
+    // Picker arrow button width, arrow glyph offset, room kept for it.
+    int arrowW = 0, arrowDx = 0, pickerPad = 0;
+    // Edit field: room for the hint, room kept for the caret, caret top and height.
+    int editPad = 0, editRoomPad = 0, caretDy = 0, caretH = 0;
+    // Tile: first text line, line pitch, accent corner inset and length, lamp width, height and distance
+    // from the bottom, pin square gap and size, dither inset.
+    int tileY0 = 0, tileLinePitch = 0, cornerIn = 0, cornerLen = 0, tLampW = 0, tLampH = 0, tLampUp = 0, pinGap = 0,
+        pinS = 0, tileDither = 0;
+    // List: row inset, room right of the rows, text top in a row, ">" mark x, scroll bar width and inset,
+    // shortest thumb.
+    int listIn = 0, listRowPad = 0, listTextDy = 0, listMarkDx = 0, scrollW = 0, scrollIn = 0, thumbMin = 0;
+    // Display: dark inset, the three left lines, readout pitch, mode lamps, the IN / OUT check marks, the
+    // gap after SENT; dot-matrix dot size and pitch, cells.
+    int vfdIn = 0, vfdTop = 0, vfdDots = 0, vfdBottom = 0, readPitch = 0, modeLamp = 0, modeLampDy = 0, modeTextDx = 0,
+        inCheckDx = 0, outCheckDx = 0, sentGap = 0;
+    int dotW = 0, dotH = 0, dotPX = 0, dotPY = 0, dotCells = 0;
+    int statusLamp = 0;
+    // Play pad: key cap width; display inset, line tops and the gap after CHORD.
+    int padKeyW = 0, padDispIn = 0, padY1 = 0, padY2 = 0, padGap = 0;
+
+    // Derived by finishMetrics.
+    int fontW = 0, fontH = 0, advance = 0, contentW = 0, pitch = 0, tileH = 0, colW = 0, colPitch = 0, cellW = 0,
+        row0 = 0, dotCell = 0;
+    int rowPorts = 0, rowStatus = 0, vfdY = 0, vfdH = 0, rowKey = 0, rowPlay = 0, rowMode = 0, rowCaption = 0,
+        tileY = 0, rowListTitle = 0, listY = 0, listH = 0, rowActions = 0, rowTrailCaption = 0, rowTrail = 0,
+        rowMidi = 0, rowPresets = 0, footY = 0, footValueX = 0, H = 0, HAbove = 0, listRow0 = 0, titleBtnY = 0,
+        titleX = 0;
+    int padKeyPitch = 0, padW = 0, padContentW = 0, padColW = 0, padDispY = 0, padDispH = 0, padFootY = 0, padH = 0,
+        padHelpWhatW = 0;
+    Rect vfdRect, listRect;
+};
+inline constexpr int kPadKeys = 12, kPadColKeys = 3, kPadHelpTabKeys = 3, kPadHelpRows = 4;
+inline constexpr Metrics finishMetrics(Metrics m) {
+    m.fontW = m.font->w;
+    m.fontH = m.font->h;
+    m.advance = m.font->advance;
+    m.contentW = m.W - 2 * m.margin;
+    m.pitch = m.ctlH + m.gap;
+    m.tileH = 3 * m.pitch - m.gap;
+    m.colW = m.tileW;
+    m.colPitch = m.tileW + m.gap;
+    m.cellW = 2 * m.colW + m.gap;
+    m.row0 = m.headH + 1 + m.gap;
+    m.dotCell = m.advance * m.dotPX;
+    auto row = [&](int k) { return m.row0 + k * m.pitch; };
+    m.rowPorts = row(0);
+    m.rowStatus = row(1);
+    m.vfdY = row(2);
+    m.vfdH = 4 * m.pitch - m.gap;
+    m.rowKey = row(6);
+    m.rowPlay = row(7);
+    m.rowMode = row(8);
+    m.rowCaption = row(9);
+    m.tileY = row(10);
+    m.rowListTitle = row(13);
+    m.listY = row(14);
+    m.listH = 8 * m.pitch - m.gap;
+    m.rowActions = row(22);
+    m.rowTrailCaption = row(23);
+    m.rowTrail = row(24);
+    m.rowMidi = row(25);
+    m.rowPresets = row(26);
+    m.footY = row(27);
+    m.footValueX = m.margin + m.colPitch;
+    m.H = m.footY + (kFootLines - 1) * m.footPitch + m.fontH + m.margin;
+    m.HAbove = m.H + 5 * m.pitch;
+    m.listRow0 = m.listY + m.listPadTop;
+    m.titleBtnY = (m.headH - m.ctlH) / 2;
+    m.titleX = m.margin + m.titleIcon + m.labelGap;
+    m.vfdRect = Rect{m.margin, m.vfdY, m.contentW, m.vfdH};
+    m.listRect = Rect{m.margin, m.listY, m.contentW, m.listH};
+    m.padKeyPitch = m.padKeyW + m.gap;
+    m.padW = 2 * m.margin + kPadKeys * m.padKeyPitch - m.gap;
+    m.padContentW = m.padW - 2 * m.margin;
+    m.padColW = kPadColKeys * m.padKeyPitch - m.gap;
+    m.padDispY = m.margin + m.pitch;
+    m.padDispH = 2 * m.pitch - m.gap;
+    m.padFootY = m.margin + 9 * m.pitch + m.textDy;
+    m.padH = m.padFootY + (kPadHelpRows - 1) * m.footPitch + m.fontH + m.margin;
+    m.padHelpWhatW = kPadHelpTabKeys * m.padKeyPitch - m.gap;
+    return m;
+}
+
+// 1X: the original grid. Column k starts at x 8 + 59k, rows at 29 + 19k; canvas 720 x 583.
+inline constexpr Metrics metrics1x() {
+    Metrics m;
+    m.id = 0, m.name = "1X", m.font = &kFont5x9;
+    m.W = 720, m.margin = 8, m.gap = 4, m.labelGap = 6, m.ctlH = 15, m.textDy = 4, m.tileW = 55, m.headH = 24;
+    m.footPitch = 12, m.panelTextDx = 10, m.listRowH = 11, m.listPadTop = 3, m.listPadBottom = 2;
+    m.titleIcon = 16, m.iconY = 4, m.titleY = 5, m.titleScale = 2;
+    m.centrePad = 4, m.squeeze = 1, m.focusOut = 2, m.boxTextDx = 4, m.nameGap = 7;
+    m.lampS = 5, m.lampDy = 5, m.lampTextDx = 8, m.radioPad = 12;
+    m.tickS = 9, m.tickDy = 3, m.tickTextDx = 12, m.togglePad = 16, m.checkDx = 2, m.checkDy = 1;
+    m.arrowW = 13, m.arrowDx = 4, m.pickerPad = 21;
+    m.editPad = 8, m.editRoomPad = 10, m.caretDy = 2, m.caretH = 11;
+    m.tileY0 = 5, m.tileLinePitch = 13, m.cornerIn = 2, m.cornerLen = 4, m.tLampW = 13, m.tLampH = 3, m.tLampUp = 8;
+    m.pinGap = 3, m.pinS = 3, m.tileDither = 2;
+    m.listIn = 2, m.listRowPad = 12, m.listTextDy = 1, m.listMarkDx = 3, m.scrollW = 10, m.scrollIn = 2, m.thumbMin = 8;
+    m.vfdIn = 3, m.vfdTop = 6, m.vfdDots = 18, m.vfdBottom = 58, m.readPitch = 13, m.modeLamp = 5, m.modeLampDy = 1;
+    m.modeTextDx = 9, m.inCheckDx = 18, m.outCheckDx = 24, m.sentGap = 7;
+    m.dotW = 2, m.dotH = 3, m.dotPX = 3, m.dotPY = 4, m.dotCells = 22;
+    m.statusLamp = 7;
+    m.padKeyW = 26, m.padDispIn = 3, m.padY1 = 7, m.padY2 = 20, m.padGap = 7;
+    return finishMetrics(m);
+}
+inline constexpr int kMetricsCount = 1;
+inline constexpr Metrics kMetrics[kMetricsCount] = {metrics1x()};
+
+// The grid rules every size keeps (checked at compile time for every Metrics).
+inline constexpr bool gridOk(const Metrics& m) {
+    return m.W % 4 == 0 && m.padW % 4 == 0                                            // DWORD-aligned DIB rows
+           && 12 * m.tileW + 11 * m.gap == m.contentW && 6 * m.cellW + 5 * m.gap == m.contentW  // tiles, cells fill
+           && m.listPadTop + kListRows * m.listRowH + m.listPadBottom == m.listH      // Exception 9
+           && m.padKeyPitch % 2 == 0                                                  // black keys on a whole pixel
+           && m.dotCell == m.advance * m.dotPX && m.dotW < m.dotPX && m.dotH < m.dotPY;
+}
+static_assert(gridOk(kMetrics[0]), "1X grid");
+static_assert(kMetrics[0].H == 583 && kMetrics[0].HAbove == 678 && kMetrics[0].padW == 372 && kMetrics[0].padH == 236,
+              "1X window heights of layout D and variant F, and the play pad");
 // Exception 5: one- and two-cell boxes are 114 and 232 px, even widths, while text is always odd, so
 // centred text cannot be exactly centred. The rule: the spare pixel goes to the right of the text
 // (drawCentred rounds the left gap down); tests/test_chords_gui.cpp checks right gap = left gap + 1.
-static_assert(kCellW % 2 == 0 && cellsW(2) % 2 == 0 && kTileW % 2 && kCtlH % 2 && kTileH % 2, "cell parity as declared");
+static_assert(kMetrics[0].cellW % 2 == 0 && kMetrics[0].tileW % 2 && kMetrics[0].ctlH % 2 && kMetrics[0].tileH % 2,
+              "1X cell parity as declared");
+
+inline Metrics gM = kMetrics[0];  // the size being drawn
+inline void useMetrics(int i) { gM = kMetrics[i < 0 || i >= kMetricsCount ? 0 : i]; }
+
+inline const int& kW = gM.W;
+inline const int& kMargin = gM.margin;
+inline const int& kContentW = gM.contentW;
+inline const int& kGap = gM.gap;
+inline const int& kLabelGap = gM.labelGap;
+inline const int& kCtlH = gM.ctlH;
+inline const int& kTextDy = gM.textDy;
+inline const int& kPitch = gM.pitch;
+inline const int& kTileW = gM.tileW;
+inline const int& kTileH = gM.tileH;
+inline const int& kColW = gM.colW;
+inline const int& kColPitch = gM.colPitch;
+inline const int& kCellW = gM.cellW;
+inline const int& kPanelTextDx = gM.panelTextDx;
+inline const int& kHeadH = gM.headH;
+inline const int& kFootPitch = gM.footPitch;
+inline const int& kFontW = gM.fontW;
+inline const int& kFontH = gM.fontH;
+inline const int& kFontAdvance = gM.advance;
+inline int colX(int k) { return kMargin + k * kColPitch; }     // 1X: 8 67 126 185 ... 657
+inline int cellX(int k) { return colX(2 * k); }               // 1X: 8 126 244 362 480 598
+inline int cellsW(int n) { return n * kCellW + (n - 1) * kGap; }  // 1X: 114, 232, 350, 704
+inline int rowY(int k) { return gM.row0 + k * kPitch; }       // 1X: 29 + 19k
+// Rows of the app's layout D (names inside the pickers, "KEY: C"), top to bottom: the y of each row's
+// top edge, one row after another with no label rows. Variant F (names above, mockups only) adds a
+// label row before each named row; buildLayout(false) places it and kHAbove is its height.
+inline const int& kRowPorts = gM.rowPorts;                // 1X 29
+inline const int& kRowStatus = gM.rowStatus;              // 48, slot
+inline const int& kVfdY = gM.vfdY;                        // 67
+inline const int& kVfdH = gM.vfdH;                        // 72 tall
+inline const int& kRowKey = gM.rowKey;                    // 143
+inline const int& kRowPlay = gM.rowPlay;                  // 162
+inline const int& kRowMode = gM.rowMode;                  // 181
+inline const int& kRowCaption = gM.rowCaption;            // 200, slot
+inline const int& kTileY = gM.tileY;                      // 219
+inline const int& kRowListTitle = gM.rowListTitle;        // 276, slot
+inline const int& kListY = gM.listY;                      // 295
+inline const int& kListH = gM.listH;                      // 148 tall: 13 rows of 11 px, 3 px top, 2 bottom
+inline const int& kRowActions = gM.rowActions;            // 447: RESET NOTE ... KEEP LAST, UNDO PIN, CLEAR PINS
+inline const int& kRowTrailCaption = gM.rowTrailCaption;  // 466, slot: the Trail caption and the pinned keys
+inline const int& kRowTrail = gM.rowTrail;                // 485: the last six chords, newest left
+inline const int& kRowMidi = gM.rowMidi;                  // 504: what LEARN / CLEAR act on, the readout, LEARN, CLEAR
+inline const int& kRowPresets = gM.rowPresets;            // 523
+inline const int& kFootY = gM.footY;                      // 542: three text lines on the foot pitch
+inline const int& kFootValueX = gM.footValueX;            // 67: footer values after their labels
+inline const int& kH = gM.H;                              // 583: the bottom margin is kMargin too
+inline const int& kHAbove = gM.HAbove;                    // 678: variant F, five label rows more
 
 // ---- palettes ------------------------------------------------------------------------------------
 // Sixteen roles; each theme gives every role one colour, and nothing else is ever drawn.
@@ -105,11 +272,6 @@ inline constexpr uint32_t kPaletteLight[16] = {
 inline const uint32_t* palette(bool light) { return light ? kPaletteLight : kPaletteDark; }
 
 // ---- canvas --------------------------------------------------------------------------------------
-struct Rect {
-    int x = 0, y = 0, w = 0, h = 0;
-    bool contains(int px, int py) const { return px >= x && py >= y && px < x + w && py < y + h; }
-};
-inline Rect inset(Rect a, int d) { return Rect{a.x + d, a.y + d, a.w - 2 * d, a.h - 2 * d}; }
 
 // Where each piece of text starts, for the grid test (tests/test_chords_gui.cpp checkText).
 struct TextMark {
@@ -219,10 +381,11 @@ inline std::string fitText(const std::string& s, int maxW) {
 
 inline void drawGlyph(Canvas& c, int x, int y, int code, uint8_t col, int scale = 1) {
     if (code < kFontFirst || code > kFontLast) code = '?';
-    const uint8_t* rows = kFont[code - kFontFirst];
-    for (int r = 0; r < kFontH; ++r)
-        for (int b = 0; b < kFontW; ++b)
-            if (rows[r] & (0x10 >> b)) c.fill(Rect{x + b * scale, y + r * scale, scale, scale}, col);
+    const FontData& f = *gM.font;
+    const uint8_t* rows = f.rows + (code - kFontFirst) * f.h;
+    for (int r = 0; r < f.h; ++r)
+        for (int b = 0; b < f.w; ++b)
+            if (rows[r] & ((1 << (f.w - 1)) >> b)) c.fill(Rect{x + b * scale, y + r * scale, scale, scale}, col);
 }
 
 // Returns the width drawn.
@@ -234,7 +397,7 @@ inline int drawText(Canvas& c, int x, int y, const std::string& s, uint8_t col, 
 }
 // Exception 5: in an even-width box the spare pixel goes to the right of the text (the left gap rounds down).
 inline void drawCentred(Canvas& c, Rect r, int y, const std::string& s, uint8_t col) {
-    const std::vector<int> g = fitGlyphs(glyphs(s), r.w - 4);
+    const std::vector<int> g = fitGlyphs(glyphs(s), r.w - gM.centrePad);
     const int x = r.x + (r.w - glyphsW(g.size())) / 2;
     c.mark(x, y, s, true);
     for (size_t i = 0; i < g.size(); ++i) drawGlyph(c, x + static_cast<int>(i) * kFontAdvance, y, g[i], col);
@@ -242,13 +405,14 @@ inline void drawCentred(Canvas& c, Rect r, int y, const std::string& s, uint8_t 
 
 // Like drawCentred, but text one glyph too long for the box is drawn with the letters 1 px closer
 // (tile chord names such as "C#maj9#11" fit a 55 px tile that way). Still too long: cut with "...".
-inline int squeezedW(size_t n) { return n ? static_cast<int>(n) * (kFontAdvance - 1) - 1 : 0; }
+inline int squeezedW(size_t n) { return n ? static_cast<int>(n) * (kFontAdvance - gM.squeeze) - 1 : 0; }
 inline void drawCentredSqueezed(Canvas& c, Rect r, int y, const std::string& s, uint8_t col) {
     const std::vector<int> all = glyphs(s);
-    if (glyphsW(all.size()) <= r.w - 4 || squeezedW(all.size()) > r.w - 4) return drawCentred(c, r, y, s, col);
+    if (glyphsW(all.size()) <= r.w - gM.centrePad || squeezedW(all.size()) > r.w - gM.centrePad)
+        return drawCentred(c, r, y, s, col);
     const int x = r.x + (r.w - squeezedW(all.size())) / 2;
     c.mark(x, y, s, true);
-    for (size_t i = 0; i < all.size(); ++i) drawGlyph(c, x + static_cast<int>(i) * (kFontAdvance - 1), y, all[i], col);
+    for (size_t i = 0; i < all.size(); ++i) drawGlyph(c, x + static_cast<int>(i) * (kFontAdvance - gM.squeeze), y, all[i], col);
 }
 
 inline std::string upper(std::string s) {
@@ -257,18 +421,20 @@ inline std::string upper(std::string s) {
     return s;
 }
 
-// Vacuum-fluorescent display text: each font pixel is a 2x3 dot on a 3x4 pitch (18 px per character,
+// Vacuum-fluorescent display text: each font pixel is a dot (1X: 2x3 on a 3x4 pitch, 18 px per character,
 // 36 px tall). Every dot of every cell is drawn, unlit ones in DISP_OFF, like a real dot-matrix tube.
-inline constexpr int kDotCell = 18;
+inline const int& kDotCell = gM.dotCell;
 inline void drawDots(Canvas& c, int x, int y, const std::string& s, int cells) {
     const std::vector<int> g = fitGlyphs(glyphs(s), glyphsW(static_cast<size_t>(cells)));
     c.mark(x, y, s, false);
     for (int i = 0; i < cells; ++i) {
         const int code = i < static_cast<int>(g.size()) ? g[static_cast<size_t>(i)] : ' ';
-        const uint8_t* rows = kFont[code - kFontFirst];
-        for (int r = 0; r < kFontH; ++r)
-            for (int b = 0; b < kFontW; ++b)
-                c.fill(Rect{x + i * kDotCell + b * 3, y + r * 4, 2, 3}, (rows[r] & (0x10 >> b)) ? R_DISP_ON : R_DISP_OFF);
+        const FontData& f = *gM.font;
+        const uint8_t* rows = f.rows + (code - kFontFirst) * f.h;
+        for (int r = 0; r < f.h; ++r)
+            for (int b = 0; b < f.w; ++b)
+                c.fill(Rect{x + i * kDotCell + b * gM.dotPX, y + r * gM.dotPY, gM.dotW, gM.dotH},
+                       (rows[r] & ((1 << (f.w - 1)) >> b)) ? R_DISP_ON : R_DISP_OFF);
     }
 }
 
@@ -412,14 +578,14 @@ struct View {
     int focus = C_SMART, pressed = -1;
 };
 
-inline constexpr Rect kVfdRect{kMargin, kVfdY, kContentW, kVfdH};    // the app's layout D (variant F moves both down)
-inline constexpr Rect kListRect{kMargin, kListY, kContentW, kListH};
-// Exception 9: the list box is eight rows of the grid, but its text rows are 11 px, so it shows 13 rows.
-inline constexpr int kListRowH = 11, kListRows = 13, kListPadTop = 3;
-inline constexpr int kListRow0 = kListY + kListPadTop;  // 298
-static_assert(kListPadTop + kListRows * kListRowH + 2 == kListH, "13 list rows of 11 px, 3 px above, 2 below");
-inline constexpr int kTitleBtnY = (kHeadH - kCtlH) / 2;  // 4. Exception 1: a 15 px button in a 24 px bar has 4 px above, 5 below
-inline constexpr int kTitleX = kMargin + 16 + kLabelGap;  // 30. Exception 2: the title starts after the 16 px icon, not on a column
+inline const Rect& kVfdRect = gM.vfdRect;    // the app's layout D (variant F moves both down)
+inline const Rect& kListRect = gM.listRect;
+// Exception 9: the list box is eight rows of the grid, but its text rows are shorter (1X: 11 px), so it shows 13 rows.
+inline const int& kListRowH = gM.listRowH;
+inline const int& kListPadTop = gM.listPadTop;
+inline const int& kListRow0 = gM.listRow0;  // 1X 298
+inline const int& kTitleBtnY = gM.titleBtnY;  // 1X 4. Exception 1: a 15 px button in a 24 px bar has 4 px above, 5 below
+inline const int& kTitleX = gM.titleX;  // 1X 30. Exception 2: the title starts after the 16 px icon, not on a column
 inline constexpr const char* kTitle = "Leia";
 
 // ---- layout: six cells on the twelve columns ----------------------------------------------------------
@@ -464,7 +630,7 @@ inline Layout buildLayout(bool inside) {
     };
     // Title bar: the icon and the title over cells 0-1, the one-cell MENU button in cell 5 (the right margin),
     // over DELETE, CLEAR and the other right-hand buttons. Cells 2-4 stay empty.
-    g.r[C_LOGO] = Rect{kMargin, 0, kTitleX + textW(kTitle, 2) - kMargin, kHeadH};
+    g.r[C_LOGO] = Rect{kMargin, 0, kTitleX + textW(kTitle, gM.titleScale) - kMargin, kHeadH};
     g.r[C_MENU] = cellRect(5, 1, kTitleBtnY);
     labelRow();
     label(0, "KEYBOARD IN");
@@ -550,9 +716,13 @@ inline Layout buildLayout(bool inside) {
     return g;
 }
 // The app's layout D (names inside, the default) or variant F (names above, mockups only).
+// Built once per size (gM.id) and kept.
 inline const Layout& layout(bool inside = true) {
-    static const Layout above = buildLayout(false), in = buildLayout(true);
-    return inside ? in : above;
+    static Layout cache[kMetricsCount][2];
+    static bool built[kMetricsCount][2] = {};
+    Layout& l = cache[gM.id][inside ? 1 : 0];
+    if (!built[gM.id][inside ? 1 : 0]) l = buildLayout(inside), built[gM.id][inside ? 1 : 0] = true;
+    return l;
 }
 
 inline std::vector<Control> controls(const View& v) {
@@ -729,23 +899,23 @@ inline void drawControl(Canvas& c, const Control& k, const View& v) {
         case Kind::Radio: {
             drawBevel(c, k.r, pressed || k.on, k.enabled);
             // The lamp, a 3 px gap and the label are centred together (odd + even width in an odd box).
-            const int gx = k.r.x + (k.r.w - (8 + textW(k.label))) / 2;
-            const Rect led{gx, k.r.y + 5, 5, 5};
+            const int gx = k.r.x + (k.r.w - (gM.lampTextDx + textW(k.label))) / 2;
+            const Rect led{gx, k.r.y + gM.lampDy, gM.lampS, gM.lampS};
             if (k.on) c.fill(led, R_ACCENT);
             else c.frame(led, R_FACE_LO);
-            drawText(c, gx + 8 + dy, k.r.y + kTextDy + dy, k.label, k.on ? R_TEXT : text, k.r.w - 12);
+            drawText(c, gx + gM.lampTextDx + dy, k.r.y + kTextDy + dy, k.label, k.on ? R_TEXT : text, k.r.w - gM.radioPad);
             break;
         }
         case Kind::Toggle: {
             drawBevel(c, k.r, pressed, k.enabled);
             // The 9 x 9 box, a 3 px gap and the label are centred together; the box has 3 px above and below.
-            const int gx = k.r.x + (k.r.w - (12 + textW(k.label))) / 2;
-            const Rect box{gx, k.r.y + 3, 9, 9};
+            const int gx = k.r.x + (k.r.w - (gM.tickTextDx + textW(k.label))) / 2;
+            const Rect box{gx, k.r.y + gM.tickDy, gM.tickS, gM.tickS};
             c.fill(box, R_DISP_BG);
             c.frame(box, R_LINE);
             // Exception: the check mark is 4 rows tall in a 7-row box, so it has 1 row above and 2 below.
-            if (k.on) drawGlyph(c, box.x + 2, box.y + 1, kGlyphCheck, k.enabled ? R_DISP_ON : R_DISP_MID);
-            drawText(c, gx + 12 + dy, k.r.y + kTextDy + dy, k.label, text, k.r.w - 16);
+            if (k.on) drawGlyph(c, box.x + gM.checkDx, box.y + gM.checkDy, kGlyphCheck, k.enabled ? R_DISP_ON : R_DISP_MID);
+            drawText(c, gx + gM.tickTextDx + dy, k.r.y + kTextDy + dy, k.label, text, k.r.w - gM.togglePad);
             break;
         }
         case Kind::Picker: {
@@ -755,12 +925,14 @@ inline void drawControl(Canvas& c, const Control& k, const View& v) {
             else c.dither(in, R_FACE, R_BG);
             c.hline(in.x, in.y, in.w, R_FACE_LO);
             // A 13 x 15 arrow button: the 5 x 3 arrow has 2 px of face each side and 6 px above and below.
-            const Rect arrow{k.r.x + k.r.w - 13, k.r.y, 13, k.r.h};
+            const Rect arrow{k.r.x + k.r.w - gM.arrowW, k.r.y, gM.arrowW, k.r.h};
             drawBevel(c, arrow, pressed, k.enabled);
-            drawGlyph(c, arrow.x + 4 + dy, k.r.y + kTextDy + dy, kGlyphDown, text);
+            drawGlyph(c, arrow.x + gM.arrowDx + dy, k.r.y + kTextDy + dy, kGlyphDown, text);
             // The app's layout: the name, dimmed, then the value on the character grid after "NAME: ".
-            const int pre = v.labelsInside ? drawText(c, k.r.x + 4, k.r.y + kTextDy, std::string(boxName(k)) + ":", R_TEXT_DIM) + 7 : 0;
-            drawText(c, k.r.x + 4 + pre, k.r.y + kTextDy, boxText(k, v.labelsInside), text, k.r.w - 21 - pre);
+            const int pre = v.labelsInside
+                                ? drawText(c, k.r.x + gM.boxTextDx, k.r.y + kTextDy, std::string(boxName(k)) + ":", R_TEXT_DIM) + gM.nameGap
+                                : 0;
+            drawText(c, k.r.x + gM.boxTextDx + pre, k.r.y + kTextDy, boxText(k, v.labelsInside), text, k.r.w - gM.pickerPad - pre);
             break;
         }
         case Kind::Edit: {
@@ -769,21 +941,21 @@ inline void drawControl(Canvas& c, const Control& k, const View& v) {
             c.fill(in, R_BG);
             c.hline(in.x, in.y, in.w, R_FACE_LO);
             const bool typing = v.focus == k.id;
-            const int pre = v.labelsInside ? drawText(c, k.r.x + 4, k.r.y + kTextDy, k.label + ":", R_TEXT_DIM) + 7 : 0;
-            const int tx = k.r.x + 4 + pre;
+            const int pre = v.labelsInside ? drawText(c, k.r.x + gM.boxTextDx, k.r.y + kTextDy, k.label + ":", R_TEXT_DIM) + gM.nameGap : 0;
+            const int tx = k.r.x + gM.boxTextDx + pre;
             if (k.value.empty() && !typing) {
-                drawText(c, tx, k.r.y + kTextDy, "type a name", R_TEXT_DIM, k.r.w - 8 - pre);
+                drawText(c, tx, k.r.y + kTextDy, "type a name", R_TEXT_DIM, k.r.w - gM.editPad - pre);
                 break;
             }
             // The end of the name stays in view, with room for the caret.
-            const size_t room = static_cast<size_t>((k.r.w - 10 - pre) / kFontAdvance);
+            const size_t room = static_cast<size_t>((k.r.w - gM.editRoomPad - pre) / kFontAdvance);
             std::vector<int> g = glyphs(k.value);
             if (g.size() > room) g.erase(g.begin(), g.end() - static_cast<std::ptrdiff_t>(room));
             c.mark(tx, k.r.y + kTextDy, k.value, false);
             for (size_t i = 0; i < g.size(); ++i)
                 drawGlyph(c, tx + static_cast<int>(i) * kFontAdvance, k.r.y + kTextDy, g[i], R_TEXT);
             // The caret fills the inside of the field less 1 px top and bottom (rows 2..12).
-            if (typing) c.vline(tx + glyphsW(g.size()) + 1, k.r.y + 2, 11, R_ACCENT);
+            if (typing) c.vline(tx + glyphsW(g.size()) + 1, k.r.y + gM.caretDy, gM.caretH, R_ACCENT);
             break;
         }
         default: break;
@@ -800,14 +972,15 @@ inline void drawTile(Canvas& c, const Control& k, const View& v) {
         c.fill(inset(k.r, 1), R_DISP_BG);
         note = chord = R_DISP_ON;
         numeral = R_DISP_MID;
-        const int x0 = k.r.x + 2, y0 = k.r.y + 2, x1 = k.r.x + k.r.w - 3, y1 = k.r.y + k.r.h - 3;
-        c.hline(x0, y0, 4, R_ACCENT); c.vline(x0, y0, 4, R_ACCENT);
-        c.hline(x1 - 3, y0, 4, R_ACCENT); c.vline(x1, y0, 4, R_ACCENT);
-        c.hline(x0, y1, 4, R_ACCENT); c.vline(x0, y1 - 3, 4, R_ACCENT);
-        c.hline(x1 - 3, y1, 4, R_ACCENT); c.vline(x1, y1 - 3, 4, R_ACCENT);
+        const int ci = gM.cornerIn, cl = gM.cornerLen;
+        const int x0 = k.r.x + ci, y0 = k.r.y + ci, x1 = k.r.x + k.r.w - 1 - ci, y1 = k.r.y + k.r.h - 1 - ci;
+        c.hline(x0, y0, cl, R_ACCENT); c.vline(x0, y0, cl, R_ACCENT);
+        c.hline(x1 - cl + 1, y0, cl, R_ACCENT); c.vline(x1, y0, cl, R_ACCENT);
+        c.hline(x0, y1, cl, R_ACCENT); c.vline(x0, y1 - cl + 1, cl, R_ACCENT);
+        c.hline(x1 - cl + 1, y1, cl, R_ACCENT); c.vline(x1, y1 - cl + 1, cl, R_ACCENT);
     } else {
         drawBevel(c, k.r, v.pressed == k.id, true);
-        if (!t.inScale) c.dither(Rect{k.r.x + 2, k.r.y + 2, k.r.w - 4, k.r.h - 4}, R_FACE, R_BG);
+        if (!t.inScale) c.dither(inset(k.r, gM.tileDither), R_FACE, R_BG);
     }
     std::string head = t.note;
     if (pc == v.tonicPc) head += " \xE2\x96\xB2";  // up triangle = home note
@@ -815,21 +988,22 @@ inline void drawTile(Canvas& c, const Control& k, const View& v) {
     // The tile is 53 px tall (three rows less one gap); the lamp has 11 px of face above it.
     // Exception 8 (second half): a 9-letter chord name is squeezed 1 px per letter as before, so its
     // width is even and it sits half a pixel left of centre.
-    drawCentred(c, k.r, k.r.y + 5, head, note);
-    drawCentredSqueezed(c, k.r, k.r.y + 18, t.chord, chord);
-    drawCentred(c, k.r, k.r.y + 31, t.numeral, numeral);
-    const Rect led{k.r.x + (k.r.w - 13) / 2, k.r.y + k.r.h - 8, 13, 3};
+    const int ty = k.r.y + gM.tileY0, tp = gM.tileLinePitch;
+    drawCentred(c, k.r, ty, head, note);
+    drawCentredSqueezed(c, k.r, ty + tp, t.chord, chord);
+    drawCentred(c, k.r, ty + 2 * tp, t.numeral, numeral);
+    const Rect led{k.r.x + (k.r.w - gM.tLampW) / 2, k.r.y + k.r.h - gM.tLampUp, gM.tLampW, gM.tLampH};
     if (v.held[pc]) c.fill(led, R_ACCENT);
     else c.frame(Rect{led.x, led.y, led.w, led.h}, sel ? R_DISP_OFF : R_FACE_LO);
     // Exception 15: a key whose chord is pinned gets a 3 x 3 ACCENT square 3 px right of the lamp.
-    if (v.tilePinned[pc]) c.fill(Rect{led.x + led.w + 3, led.y, 3, 3}, R_ACCENT);
+    if (v.tilePinned[pc]) c.fill(Rect{led.x + led.w + gM.pinGap, led.y, gM.pinS, gM.pinS}, R_ACCENT);
 }
 
 inline void drawList(Canvas& c, const View& v, const Layout& lay) {
     const Rect r = lay.list;
     c.frame(r, R_LINE);
     c.fill(inset(r, 1), R_DISP_BG);
-    const int rowW = r.w - 12;
+    const int rowW = r.w - gM.listRowPad, ri = gM.listIn, td = gM.listTextDy;
     // Columns: the text starts kPanelTextDx into cells 0, 1, 2 and 4, like the display above it.
     // Exception 8 (first half): the current-row mark ">" sits in the 10 px before the first column.
     const int xName = cellX(0) + kPanelTextDx, xNum = cellX(1) + kPanelTextDx, xUse = cellX(2) + kPanelTextDx,
@@ -843,26 +1017,26 @@ inline void drawList(Canvas& c, const View& v, const Layout& lay) {
         const bool cursor = v.focus == C_LIST && idx == v.listCursor;
         uint8_t col = row.current ? R_DISP_ON : R_DISP_MID;
         if (row.header) {
-            c.fill(Rect{r.x + 2, y, rowW, kListRowH - 1}, cursor ? R_DISP_MID : R_DISP_OFF);
-            drawText(c, xName, y + 1, upper(row.name), cursor ? R_DISP_BG : R_DISP_ON, r.x + rowW - xName);
+            c.fill(Rect{r.x + ri, y, rowW, kListRowH - 1}, cursor ? R_DISP_MID : R_DISP_OFF);
+            drawText(c, xName, y + td, upper(row.name), cursor ? R_DISP_BG : R_DISP_ON, r.x + rowW - xName);
             continue;
         }
         if (cursor) {
-            c.fill(Rect{r.x + 2, y, rowW, kListRowH - 1}, R_DISP_MID);
+            c.fill(Rect{r.x + ri, y, rowW, kListRowH - 1}, R_DISP_MID);
             col = R_DISP_BG;
         }
-        if (row.current) drawText(c, r.x + 3, y + 1, ">", col);
-        drawText(c, xName, y + 1, row.name, col, cellsW(1));
-        drawText(c, xNum, y + 1, row.numeral, col, cellsW(1));
-        drawText(c, xUse, y + 1, row.purpose, col, cellsW(2));
-        drawText(c, xTag, y + 1, row.tag, col, r.x + rowW - xTag);
+        if (row.current) drawText(c, r.x + gM.listMarkDx, y + td, ">", col);
+        drawText(c, xName, y + td, row.name, col, cellsW(1));
+        drawText(c, xNum, y + td, row.numeral, col, cellsW(1));
+        drawText(c, xUse, y + td, row.purpose, col, cellsW(2));
+        drawText(c, xTag, y + td, row.tag, col, r.x + rowW - xTag);
     }
-    if (n == 0) drawText(c, xName, lay.listRow0 + 1, "(nothing to choose here)", R_DISP_MID);
+    if (n == 0) drawText(c, xName, lay.listRow0 + td, "(nothing to choose here)", R_DISP_MID);
     // Scroll bar.
-    const Rect track{r.x + r.w - 10, r.y + 2, 8, r.h - 4};
+    const Rect track{r.x + r.w - gM.scrollW, r.y + gM.scrollIn, gM.scrollW - gM.scrollIn, r.h - 2 * gM.scrollIn};
     c.fill(track, R_DISP_OFF);
     if (n > kListRows) {
-        const int th = std::max(8, track.h * kListRows / n);
+        const int th = std::max(gM.thumbMin, track.h * kListRows / n);
         const int ty = track.y + (track.h - th) * v.listTop / std::max(1, n - kListRows);
         c.fill(Rect{track.x + 1, ty, track.w - 2, th}, R_DISP_MID);
     } else {
@@ -874,18 +1048,18 @@ inline void drawVfd(Canvas& c, const View& v, const Layout& lay) {
     const Rect r = lay.vfd;
     c.frame(r, R_LINE);
     c.fill(inset(r, 1), R_FACE_LO);
-    c.fill(Rect{r.x + 3, r.y + 3, r.w - 6, r.h - 6}, R_DISP_BG);
+    c.fill(inset(r, gM.vfdIn), R_DISP_BG);
     // Text starts kPanelTextDx into a cell. The display is 72 px (four rows less one gap), so its text has
     // 3 px of dark above the capitals and 4 below. Left: two text lines with the dot-matrix chord name
     // between them; SENT starts in cell 2. Right, from cell 4: five lines on a 13 px pitch, values on
     // column 9 and the three mode words on columns 8, 9 and 10.
     const int x0 = cellX(0) + kPanelTextDx, x1 = r.x + r.w - kPanelTextDx;
-    const int yTop = r.y + 6, yDots = r.y + 18, yBottom = r.y + 58;
-    const int xr = cellX(4) + kPanelTextDx, xv = xr + kColPitch, pitch = 13, sx = cellX(2) + kPanelTextDx;
+    const int yTop = r.y + gM.vfdTop, yDots = r.y + gM.vfdDots, yBottom = r.y + gM.vfdBottom;
+    const int xr = cellX(4) + kPanelTextDx, xv = xr + kColPitch, pitch = gM.readPitch, sx = cellX(2) + kPanelTextDx;
     const Tile& t = v.tiles[v.selKey];
     if (v.mode == 0) {
         drawText(c, x0, yTop, "CHORDS OFF", R_DISP_MID);
-        drawDots(c, x0, yDots, "--", 22);
+        drawDots(c, x0, yDots, "--", gM.dotCells);
         drawText(c, x0, yBottom, "OFF: KEYS PASS THROUGH UNCHANGED", R_DISP_MID);
     } else {
         std::string line = "NOTE " + t.note;
@@ -893,9 +1067,9 @@ inline void drawVfd(Canvas& c, const View& v, const Layout& lay) {
         drawText(c, x0, yTop, line, R_DISP_MID, sx - x0 - kGap);
         if (!v.sent.empty()) {
             const int lw = drawText(c, sx, yTop, "SENT", R_DISP_MID);
-            drawText(c, sx + lw + 7, yTop, v.sent, R_DISP_ON, xr - kPanelTextDx - (sx + lw + 7));
+            drawText(c, sx + lw + gM.sentGap, yTop, v.sent, R_DISP_ON, xr - kPanelTextDx - (sx + lw + gM.sentGap));
         }
-        drawDots(c, x0, yDots, t.chord, 22);
+        drawDots(c, x0, yDots, t.chord, gM.dotCells);
         std::string fn = t.numeral.empty() ? std::string() : "FUNCTION " + t.numeral;
         if (t.custom) fn += fn.empty() ? "YOUR CHOICE" : "   YOUR CHOICE";
         if (!t.inScale) fn += fn.empty() ? "OUTSIDE THE SCALE" : "   OUTSIDE THE SCALE";
@@ -906,23 +1080,23 @@ inline void drawVfd(Canvas& c, const View& v, const Layout& lay) {
     for (int i = 0; i < 3; ++i) {
         const bool on = v.mode == i;
         const int mx = xr + i * kColPitch;
-        c.fill(Rect{mx, yTop + 1, 5, 5}, on ? R_DISP_ON : R_DISP_OFF);
-        drawText(c, mx + 9, yTop, kModes[i], on ? R_DISP_ON : R_DISP_MID);
+        c.fill(Rect{mx, yTop + gM.modeLampDy, gM.modeLamp, gM.modeLamp}, on ? R_DISP_ON : R_DISP_OFF);
+        drawText(c, mx + gM.modeTextDx, yTop, kModes[i], on ? R_DISP_ON : R_DISP_MID);
     }
     drawText(c, xr, yTop + pitch, "KEY", R_DISP_MID);
     drawText(c, xv, yTop + pitch, v.tonic + " " + upper(v.scale), R_DISP_ON, x1 - xv);
     drawText(c, xr, yTop + 2 * pitch, "KEYS", R_DISP_MID);
     drawText(c, xv, yTop + 2 * pitch, v.layoutShort, R_DISP_ON, x1 - xv);
     drawText(c, xr, yTop + 3 * pitch, "IN", R_DISP_MID);
-    drawGlyph(c, xr + 18, yTop + 3 * pitch, v.inOk ? kGlyphCheck : 'X', v.inOk ? R_DISP_ON : R_DISP_MID);
+    drawGlyph(c, xr + gM.inCheckDx, yTop + 3 * pitch, v.inOk ? kGlyphCheck : 'X', v.inOk ? R_DISP_ON : R_DISP_MID);
     drawText(c, xv, yTop + 3 * pitch, "OUT", R_DISP_MID);
-    drawGlyph(c, xv + 24, yTop + 3 * pitch, v.outOk ? kGlyphCheck : 'X', v.outOk ? R_DISP_ON : R_DISP_MID);
-    c.fill(Rect{xr, yBottom + 1, 5, 5}, v.playing ? R_DISP_ON : R_DISP_OFF);
-    drawText(c, xr + 9, yBottom, "PLAYING", v.playing ? R_DISP_ON : R_DISP_MID);
+    drawGlyph(c, xv + gM.outCheckDx, yTop + 3 * pitch, v.outOk ? kGlyphCheck : 'X', v.outOk ? R_DISP_ON : R_DISP_MID);
+    c.fill(Rect{xr, yBottom + gM.modeLampDy, gM.modeLamp, gM.modeLamp}, v.playing ? R_DISP_ON : R_DISP_OFF);
+    drawText(c, xr + gM.modeTextDx, yBottom, "PLAYING", v.playing ? R_DISP_ON : R_DISP_MID);
 }
 
 inline void drawFocus(Canvas& c, Rect r) {
-    const Rect f{r.x - 2, r.y - 2, r.w + 4, r.h + 4};
+    const Rect f = inset(r, -gM.focusOut);
     int pos = 0;
     auto dot = [&](int x, int y) { c.set(x, y, ((pos++ / 2) & 1) ? R_LINE : R_ACCENT); };
     for (int x = f.x; x < f.x + f.w; ++x) dot(x, f.y);
@@ -937,14 +1111,14 @@ inline void render(const View& v, Canvas& c) {
     // Title bar: the 16 px icon has 4 px above and below; the 14 px tall title capitals have 5.
     c.fill(Rect{0, 0, kW, kHeadH}, R_HEAD);
     c.hline(0, kHeadH, kW, R_LINE);
-    drawIcon(c, kMargin, 4, v.mode, 16);
-    drawText(c, kTitleX, 5, kTitle, R_HEAD_TEXT, -1, 2);
+    drawIcon(c, kMargin, gM.iconY, v.mode, gM.titleIcon);
+    drawText(c, kTitleX, gM.titleY, kTitle, R_HEAD_TEXT, -1, gM.titleScale);
     const std::vector<Control> cs = controls(v);
     // Names, flush with the left edge of the box below them (none in variant D).
     for (const LayoutLabel& l : lay.labels) drawText(c, l.x, l.y, l.text, R_TEXT_DIM);
     // Status line. Exception 3: the 7 x 7 lamp sits on column 0 and the text follows it after a label
     // gap (x 21), not on a column.
-    const Rect led{kMargin, lay.rowStatus + kTextDy, 7, 7};
+    const Rect led{kMargin, lay.rowStatus + kTextDy, gM.statusLamp, gM.statusLamp};
     c.fill(led, v.statusOk ? R_OK : R_ERR);
     c.frame(led, R_LINE);
     drawText(c, led.x + led.w + kLabelGap, lay.rowStatus + kTextDy, v.status, R_TEXT,
@@ -968,7 +1142,7 @@ inline void render(const View& v, Canvas& c) {
     // or one of the radios has the focus.
     const Rect kb = lay.knob;
     drawBevel(c, kb, true, true);
-    drawText(c, kb.x + 4, kb.y + kTextDy, v.knobShort, v.learning ? R_ACCENT : R_TEXT, kb.w - 8);
+    drawText(c, kb.x + gM.boxTextDx, kb.y + kTextDy, v.knobShort, v.learning ? R_ACCENT : R_TEXT, kb.w - 2 * gM.boxTextDx);
     // Exception 4: last event, focus and help on a 12 px pitch, the last line kMargin from the bottom edge.
     // Names on column 0, values on column 1.
     drawText(c, kMargin, lay.foot, "LAST", R_TEXT_DIM);
@@ -997,7 +1171,7 @@ inline int hitTest(const std::vector<Control>& cs, int x, int y) {
 // Row index under (x, y) in the list, or -1 (also -1 on the scroll bar).
 inline int listRowAt(const View& v, int x, int y) {
     const Layout& lay = layout(v.labelsInside);
-    if (!lay.list.contains(x, y) || x >= lay.list.x + lay.list.w - 10 || y < lay.listRow0) return -1;
+    if (!lay.list.contains(x, y) || x >= lay.list.x + lay.list.w - gM.scrollW || y < lay.listRow0) return -1;
     const int i = (y - lay.listRow0) / kListRowH;
     if (i >= kListRows) return -1;
     const int idx = v.listTop + i;

@@ -27,18 +27,20 @@
 
 namespace chordsgui {
 
-inline constexpr int kPadKeyW = 26, kPadKeyPitch = kPadKeyW + kGap;  // 30: half a pitch is a whole 15 px
-inline constexpr int kPadKeys = 12;                                  // white keys across (the upper row)
-inline constexpr int kPadW = 2 * kMargin + kPadKeys * kPadKeyPitch - kGap;  // 372 (a multiple of 4: DIB rows)
-inline constexpr int kPadContentW = kPadW - 2 * kMargin;             // 356
-inline constexpr int kPadColKeys = 3;                                // a control spans three keys
-inline constexpr int kPadColW = kPadColKeys * kPadKeyPitch - kGap;   // 86
-inline constexpr int padRowY(int k) { return kMargin + k * kPitch; }  // 8 + 19k (no title bar: Windows draws it)
-inline constexpr int padKeyX(int i) { return kMargin + i * kPadKeyPitch; }
-inline constexpr int padColX(int k) { return padKeyX(k * kPadColKeys); }  // 8 98 188 278
-inline constexpr int kPadDispY = padRowY(1), kPadDispH = 2 * kPitch - kGap;  // 27, 34 tall
-inline constexpr int kPadFootY = padRowY(9) + kTextDy;  // 183: row 9's text slot, as the captions sit in theirs
-inline constexpr int kPadH = kPadFootY + 3 * kFootPitch + kFontH + kMargin;    // 236: four help lines
+// The pad's numbers come from the size being drawn (gM, ChordsGui.h; finishMetrics derives them). 1X values
+// in the comments. kPadKeys (12 white keys across) and kPadColKeys (a control spans three keys) are fixed.
+inline const int& kPadKeyW = gM.padKeyW;          // 26
+inline const int& kPadKeyPitch = gM.padKeyPitch;  // 30: half a pitch is a whole 15 px
+inline const int& kPadW = gM.padW;                // 372 (a multiple of 4: DIB rows)
+inline const int& kPadContentW = gM.padContentW;  // 356
+inline const int& kPadColW = gM.padColW;          // 86
+inline int padRowY(int k) { return kMargin + k * kPitch; }  // 8 + 19k (no title bar: Windows draws it)
+inline int padKeyX(int i) { return kMargin + i * kPadKeyPitch; }
+inline int padColX(int k) { return padKeyX(k * kPadColKeys); }  // 8 98 188 278
+inline const int& kPadDispY = gM.padDispY;        // 27
+inline const int& kPadDispH = gM.padDispH;        // 34 tall
+inline const int& kPadFootY = gM.padFootY;        // 183: row 9's text slot, as the captions sit in theirs
+inline const int& kPadH = gM.padH;                // 236: four help lines
 
 enum PadControl : int { P_PLAY, P_OCT_DOWN, P_OCT_UP, P_COUNT };
 
@@ -114,9 +116,9 @@ inline std::vector<PadCap> padCaps() {
 // every line of a column starts its two parts on the same two grid lines. Same weight for both (a
 // doubled-pixel bold was tried and was too heavy). Lines are grouped by job: choosing a chord, pins,
 // playing, stopping.
-inline constexpr int kPadHelpColKeys = 6, kPadHelpTabKeys = 3, kPadHelpRows = 4;
-inline constexpr int kPadHelpWhatW = kPadHelpTabKeys * kPadKeyPitch - kGap;  // 86: 14 characters
-inline constexpr int padHelpY(int row) { return kPadFootY + row * kFootPitch; }
+inline constexpr int kPadHelpColKeys = 6;  // kPadHelpTabKeys 3 and kPadHelpRows 4 are in ChordsGui.h
+inline const int& kPadHelpWhatW = gM.padHelpWhatW;  // 1X 86: 14 characters
+inline int padHelpY(int row) { return kPadFootY + row * kFootPitch; }
 struct PadHelp {
     int col, row;
     std::string key, what;
@@ -139,8 +141,8 @@ inline void renderPad(const PadView& v, Canvas& c) {
     const Rect d{kMargin, kPadDispY, kPadContentW, kPadDispH};
     c.frame(d, R_LINE);
     c.fill(inset(d, 1), R_FACE_LO);
-    c.fill(Rect{d.x + 3, d.y + 3, d.w - 6, d.h - 6}, R_DISP_BG);
-    const int tx = d.x + kPanelTextDx, tw = d.w - 2 * kPanelTextDx, y1 = d.y + 7, y2 = d.y + 20;
+    c.fill(inset(d, gM.padDispIn), R_DISP_BG);
+    const int tx = d.x + kPanelTextDx, tw = d.w - 2 * kPanelTextDx, y1 = d.y + gM.padY1, y2 = d.y + gM.padY2;
     if (!v.on) {
         drawText(c, tx, y1, "PLAY KEYS OFF: THE PC KEYBOARD PLAYS NOTHING", R_DISP_MID, tw);
     } else if (!v.active) {
@@ -149,8 +151,8 @@ inline void renderPad(const PadView& v, Canvas& c) {
         drawText(c, tx, y1, "CHORDS OFF: EACH KEY PLAYS ONE NOTE", R_DISP_MID, tw);
     } else {
         const int lw = drawText(c, tx, y1, "CHORD", R_DISP_MID);
-        drawText(c, tx + lw + 7, y1, v.chord.empty() ? std::string("--") : v.chord + (v.sent.empty() ? "" : "  " + v.sent),
-                 R_DISP_ON, tw - lw - 7);
+        drawText(c, tx + lw + gM.padGap, y1, v.chord.empty() ? std::string("--") : v.chord + (v.sent.empty() ? "" : "  " + v.sent),
+                 R_DISP_ON, tw - lw - gM.padGap);
     }
     const std::string acc = v.accent ? std::to_string(v.accent) : std::string("OFF");
     drawText(c, tx, y2,
