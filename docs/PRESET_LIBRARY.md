@@ -22,7 +22,7 @@ engine (phase 1). Researched progressions are phase 2 and use the same format.
   the old behaviour) or not ("Without KEY": no `tonic=` line, so it plays in the window's KEY like a built-in).
   The ticked choice is the default: a saved preset keeps its form, a new one keeps the KEY. Enter in
   NAME saves that way without the menu. Loading a preset without KEY says "(no KEY: plays in <KEY>)".
-- **In the picker** each group is its own pop-out (see "The PRESET picker" below). The status line
+- **In the picker** each group is its own list (see "The PRESET picker" below). The status line
   names a loaded built-in `<group>: <name>`; a saved name cannot contain `:`, so the two never mix.
 
 ## The key-free format
@@ -188,20 +188,24 @@ Each claim is in our own words. Pages were read, nothing downloaded; no tab site
 
 ## The PRESET picker
 
-Built in `include\PresetMenu.h` (pure code, tested) and shown as native pop-out menus by the Leia app.
-Pictures: `design\chords-gui\mockups\chords-preset-menu-light.png` and `-dark.png`.
+Built in `include\PresetMenu.h` (pure code, tested) and shown by the Leia app as cascading lists it draws
+itself, in its own colours and font (`include\PopupMenuGui.h`; design\chords-gui\DESIGN.md "Pop-up menus").
+Pictures: `design\chords-gui\mockups\chords-preset-menu-light.png` and `-dark.png` (and the `-1.2x-`,
+`-1.5x-` sizes).
 
-- **Top menu**: `USER (n)`, the saved presets, which appear only inside this pop-out ("(none yet)",
-  greyed, when there are none); a line; then one pop-out per built-in group in the table's order,
+- **Top menu**: `USER (n)`, the saved presets, which appear only inside this list ("(NONE YET)",
+  greyed, when there are none); a dim BUILT-IN label; then one list per built-in group in the table's order,
   each labelled with its count: Jazz (85), Gospel (33), Sad (45), Dream (30), Hymn (7) ... Celtic (4).
-- **At most 24 entries per pop-out**, so no list runs off the screen or needs scroll arrows. A
+- **At most 24 entries per list**, so no list runs off the screen or needs scroll arrows. A
   bigger group splits by musical sub-type: its scale (in the SCALE picker's order), then "Lead-ins"
   (presets with LEAD TO set), then "Parallel chords" (FREE mode). Jazz: Major 10, Dorian 10,
   Lydian 10, Mixolydian 10, Minor 10, Melodic minor 10, Lead-ins 4, Parallel chords 21. Anything still
   longer than 24, and USER, splits into name ranges ("A-G", "G-M" ...; a letter can end one range and
   start the next).
-- **Alphabetical** inside every pop-out.
-- **Check marks** on the current preset and on each pop-out on the way to it.
+- **Alphabetical** inside every list.
+- **Lit lamps** on the current preset and on each group on the way to it.
+- **Keys**: arrows move, Right opens a group, Left goes back, Enter loads, Esc closes. Hovering a group
+  opens it; a click outside closes the picker.
 - **Mouse wheel over PRESET** loads the next or previous preset without opening the menu, in menu
   order (USER first, then the built-in groups), and wraps at both ends; wheel up goes back. The
   status line names each one as it loads.

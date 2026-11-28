@@ -7,14 +7,14 @@ live window, the mockups in `mockups/` and the self-test snapshots, so the mocku
 
 ## Canvas and grid
 
-- 720 x 583 canvas pixels at 1X, 16 colours (indexed). Six window sizes, MENU > ZOOM: 1X, 1.2X, 1.5X, 2X,
+- 720 x 583 canvas pixels at 1X, 16 colours (indexed). Six window sizes, in MENU: 1X, 1.2X, 1.5X, 2X,
   3X and 4X (saved as `zoom=1|1.2|1.5|2|3|4` in the settings file; an old in-between value such as 1.3
   opens at the nearest size). Nothing is ever stretched or smoothed: 1X, 1.2X and 1.5X are three drawings
   of the same design, each on its own whole-pixel grid with its own font ("Sizes" below), shown pixel for
   pixel; 2X, 3X and 4X show the 1X drawing with every pixel as a 2 x 2, 3 x 3 or 4 x 4 block. The app opens
   at the biggest size whose window fits the screen's work area (when the setting is unset, and when a saved
-  size no longer fits). The ZOOM pop-out lists every size, ticks the current one and greys those that do
-  not fit. Dragging the window's left, right or bottom edge or a bottom corner snaps it to the nearest size
+  size no longer fits). MENU lists every size, lights the current one and greys those that do not
+  fit. Dragging the window's left, right or bottom edge or a bottom corner snaps it to the nearest size
   that fits (the play pad's edges too); the LAST line names the new size. On a 1024 x 768 screen (728 px
   usable) 1X (622 px tall with its frame) and 1.2X (714 px) fit; a 1080p screen takes up to 1.5X, 1440p up
   to 2X, 4K up to 3X.
@@ -103,7 +103,7 @@ Rows, top to bottom (y of the row's top edge):
 
 | y | Row | Cells |
 |---|-----|-------|
-| 0-24 | Title bar | icon and title over cells 0-1; MENU one cell in cell 5 (THEME, ZOOM, PLAY PAD and the two options drop down from it); cells 2-4 empty |
+| 0-24 | Title bar | icon and title over cells 0-1; MENU one cell in cell 5 (its pop-up drops from the bar's bottom line; see "Pop-up menus"); cells 2-4 empty |
 | 29 | Ports | KEYBOARD IN 2, SEND TO 2, NEVER SEND tick box 2 |
 | 48 | Status line | lamp and text |
 | 67-138 | Display | 72 px (four rows less a gap): chord name, function, SENT; mode, key, keys, ports, PLAYING from cell 4 |
@@ -166,7 +166,7 @@ words in the display sit on columns 8, 9 and 10; the list's name, function, use 
     LEARN, CLEAR or one of the radios has the focus.
 11. LEAD TO is a one-cell picker; its box shows only the numeral (exception 14).
 12. From 2X up the window (1456 x 1205 with its frame at 2X) is taller than a 1080p screen less its
-    taskbar; those sizes are greyed in MENU > ZOOM there and the app opens at 1.5X. At 1.5X a control is
+    taskbar; those sizes are greyed in MENU there and the app opens at 1.5X. At 1.5X a control is
     23 px and its capitals 10, so they have 6 px above and 7 below (the spare pixel goes below, as in the
     1X title bar); at 1X and 1.2X the capitals are exactly centred.
 13. Arrow and Tab order follow the rows: MENU (the title bar) comes first, LEAD TO is in the mode row. In FREE,
@@ -181,6 +181,7 @@ words in the display sit on columns 8, 9 and 10; the list's name, function, use 
     a mark on the tile, not a control.
 16. The Trail caption is one text row split in two halves on column 6: the Trail's description on cells
     0-2 in TEXT_DIM, the pinned keys ("PINNED: E4 Em7, A4 Am7") on cells 3-5, cut to fit.
+17. The pop-up menus have their own exceptions, listed under "Pop-up menus" below.
 
 ### Variant F (mockup only)
 
@@ -257,8 +258,8 @@ to the exe use icon 1, the light SMART icon. The tray icon follows the app's lig
 
 | Control | What it does |
 |---------|--------------|
-| Logo | Switch between the dark and the light theme (the same as MENU > THEME) |
-| MENU | A drop-down with THEME (dark or light), ZOOM (a pop-out of the window sizes 1X, 1.2X, 1.5X, 2X, 3X and 4X: the current one ticked, sizes too big for the screen greyed), PLAY PAD (ticked while the play pad is open; see "Play pad" below), a separator, then two options ticked while on: Remember settings (on by default: the settings file is loaded at start and saved; off: the next start uses the defaults and only the two option lines are written) and Stay in tray when closed (off by default: the close button quits; on: it hides to the tray and the chords keep running; the tray icon or its Show window brings it back, its Quit quits) |
+| Logo | Switch between the dark and the light theme (the same as MENU > DARK / LIGHT) |
+| MENU | A pop-up Leia draws itself ("Pop-up menus" below) in three groups. VIEW: DARK or LIGHT, then the window sizes 1X, 1.2X, 1.5X, 2X, 3X and 4X (the current one lit, sizes too big for the screen greyed). TOOLS: PLAY PAD (ticked while the play pad is open; see "Play pad" below). APP: two options ticked while on, REMEMBER SETTINGS (on by default: the settings file is loaded at start and saved; off: the next start uses the defaults and only the two option lines are written) and STAY IN TRAY (off by default: the close button quits; on: it hides to the tray and the chords keep running; the tray icon or its SHOW WINDOW brings it back, its QUIT quits) |
 | KEYBOARD IN | The keyboard to read (MIDI input) |
 | SEND TO | Where chords go: the loopMIDI port your music program reads (never offers the input keyboard while NEVER SEND is ticked) |
 | OFF | Every key and control passes through unchanged |
@@ -289,7 +290,7 @@ to the exe use icon 1, the light SMART icon. The tray icon follows the app's lig
 | BASS | Add the root an octave below |
 | LATCH | Chords keep sounding after you let go, until the next one |
 | STRUM | Play chord notes one after another, low to high |
-| PRESET | Load a preset: USER (the saved ones) or a built-in group, each a pop-out of at most 24 (docs\PRESET_LIBRARY.md, "The PRESET picker"); the wheel steps through them |
+| PRESET | Load a preset: USER (the saved ones) or a built-in group, each a list of at most 24 that Leia draws itself ("Pop-up menus" below; docs\PRESET_LIBRARY.md, "The PRESET picker"); the wheel steps through them |
 | NAME | Type a preset name; Enter saves |
 | SAVE / OVERWRITE | Save under the typed name, With KEY or Without KEY (a small menu asks; Enter in NAME saves the ticked way); reads OVERWRITE when that name is already saved, and only then replaces it |
 | DELETE / CONFIRM | Delete the preset of the typed name: the first press turns it into CONFIRM, the second deletes; any other button cancels |
@@ -380,6 +381,51 @@ is reopened at start when it was open at quit (`keys=pad`), except when Leia sta
   pause, scrolllock, escape, insert, delete, home, end, pageup, pagedown, f1-f12; `none` for the second).
   Written with the window lines, kept only with Remember settings on, never in presets.
 
+## Pop-up menus
+
+MENU, the PRESET picker and the tray icon's right-click menu are drawn by Leia itself
+(`include/PopupMenuGui.h`), not by Windows: the same 16 colours, pixel font, bevels, lamps and tick boxes
+as the window, at every size from 1X to 4X, so `check_palette.js` checks their pictures like any other.
+The app shows each in a borderless window of its own (`tools/leia_app_win.cpp`, `runMenu`) that holds the
+mouse while it is open.
+
+- **One panel rule.** A raised bevel (the window's frame line, a light top-left edge, a dark bottom-right
+  edge) around the face colour. Rows sit on the window's row pitch and columns on its column pitch,
+  counted from the panel's content corner. The free sides have the window's margin inside; the side
+  that meets what opened it (the title bar for MENU, the PRESET button) shares that line, and the first
+  row sits one gap inside it, so the menu's rows land on the window's own rows.
+- **Text.** Everything in capitals. A group label is TEXT_DIM with a thin dark rule to the panel's right
+  edge (VIEW, TOOLS, APP; MODE, MUSIC, TOOLS, APP; BUILT-IN); a caption is TEXT_DIM alone (KEY, SCALE,
+  MIDDLE C NAME, and the line saying what OFF does).
+- **MENU.** Under the title bar, flush with the window's right edge, six columns wide (the window's last
+  six), so its columns are the window's columns 6 to 11. VIEW: DARK | LIGHT, then the six sizes. TOOLS:
+  PLAY PAD. APP: REMEMBER SETTINGS | STAY IN TRAY. Picking closes it.
+- **PRESET.** Cascading lists, each as wide as the PRESET button (two cells). A row is a lamp (lit along
+  the path to the current preset), the name, and an arrow on a group. The first list opens under the
+  button (above it when there is no room), sharing the button's edge line, flush with the window's left
+  edge. A group's list opens beside it, to the right, or to the left where the screen ends, sharing the
+  frame line, its first row level with the group's row and moved up by whole rows to stay on the screen.
+  Hovering a group opens it; clicking a preset loads it.
+- **Tray menu.** Six columns wide. MODE: OFF | SMART | FREE, then "OFF PASSES NOTES STRAIGHT THROUGH".
+  MUSIC: KEY (the twelve notes), SCALE (the twelve scales), MIDDLE C NAME (C3 | C4 | C5). TOOLS: PLAY PAD
+  | PANIC. APP: SHOW WINDOW | QUIT. It opens with its bottom-left corner at the pointer, moved to stay
+  inside the screen's work area (at a smaller size when it would not fit), and closes on a click anywhere
+  else.
+- **Keys and mouse.** Arrows move to the nearest enabled cell (the same rule as the window: `arrowNext`),
+  Enter or Space picks, Esc closes; in PRESET, Right opens a group and Left goes back a list. The mouse
+  lights the cell under it. A click picks exactly the drawn cell: its corner pixels hit, the pixel past
+  any edge does not. A greyed cell and the panel's frame pick nothing; a click outside every panel
+  closes the menu.
+
+### Pop-up exceptions
+
+1. MENU's cells are three columns wide (half the menu), not one or two cells, so two options share a row.
+2. The six sizes in MENU and the twelve notes in the tray's KEY are one column wide each, the width of a
+   note tile.
+3. The PRESET lists keep their own column grid: each list is two cells wide and starts where its parent
+   ends (sharing the frame line), so from the second list on its columns are not the window's.
+4. Flat note names keep a lowercase `b` (`Eb`, `Ab`, `Bb`) in otherwise capital text, as in the window.
+
 ## Names, ports and settings
 
 - The app is called Leia everywhere the user can see: window title, tray, `Leia.exe`, the settings file `leia.ini`, the window class, the single-copy lock, the icons and the docs.
@@ -392,7 +438,7 @@ is reopened at start when it was open at quit (`keys=pad`), except when Leia sta
 - **Old settings.** If `leia.ini` is missing and `mpk225-chords-app.ini` (the file of the earlier version) is next to the
   exe, it is loaded once and saved as `leia.ini`; the old file is kept. The `presets` folder sits next to the
   settings file under both names, so presets need no move.
-- **MENU options.** `remember=on|off` (on when missing) and `trayclose=on|off` (off when missing), written last
+- **MENU options** (REMEMBER SETTINGS, STAY IN TRAY). `remember=on|off` (on when missing) and `trayclose=on|off` (off when missing), written last
   under `# Options:`. The defaults keep the behaviour from before the options existed: settings are loaded and
   saved, and the close button quits. With `remember=off` a start reads only these two lines and keeps the
   defaults; saving then rewrites only these two lines and leaves every other line as it was, so Stay in tray
@@ -412,6 +458,12 @@ is reopened at start when it was open at quit (`keys=pad`), except when Leia sta
   without Windows. `test_chords_gui.exe MOCKUPDIR REVIEWDIR` also writes the mockups and, into REVIEWDIR,
   every state in variant F plus `chords-overlay-D-*.png` and `chords-overlay-F-*.png`, the window with its
   12 column lines and its row lines drawn over it.
+- The pop-up menus: `test_chords_gui` checks, at 1X, 1.2X and 1.5X, every cell's label (capitals, fits its
+  room), its place on the grid, the hit at its corner pixels and the miss just past each edge, the keys
+  (arrows, Enter, Esc, Right and Left in PRESET), a greyed size, the tray's contents and a PRESET list
+  opening to the left at the screen's edge. The mockups are `chords-menu-*`, `chords-preset-menu-*` and
+  `chords-tray-menu-*`. The self-test drives the real menu window off the screen with posted keys and
+  clicks (MENU and PRESET).
 - The play pad: `test_chords_gui` checks its key grid, its controls on that grid, that every text and
   every key-help entry fits its column, and the `keys*` settings lines; the mockups are `pad-playing-*`,
   `pad-behind-*` and `pad-off-*`. Self-test step 33 drives the real pad window with the capture sender

@@ -917,19 +917,7 @@ inline std::vector<Control> controls(const View& v) {
     return cs;
 }
 
-// The MENU drop-down, in order. THEME and ZOOM read like the buttons they replaced: the current theme and
-// size (a click switches dark/light; ZOOM opens a pop-out of every size, those too big for the screen greyed;
-// the self-test, which has no real menu, steps to the next size that fits). After a separator (an empty
-// item) come two options, each ticked while on: Remember settings, and Stay in tray when closed.
-// PLAY PAD opens the play pad (PlayPadGui.h) and is ticked while it is open; a second pick closes it.
-enum TitleMenuItem : int { M_THEME, M_ZOOM, M_PLAY_PAD, M_SEPARATOR, M_REMEMBER, M_TRAY_ON_CLOSE, M_COUNT };
-inline std::vector<std::string> titleMenu(const View& v) {
-    return {v.light ? "THEME LIGHT" : "THEME DARK", std::string("ZOOM ") + kZoomNames[zoomIndex(v.zoom)], "PLAY PAD", "",
-            "Remember settings", "Stay in tray when closed"};
-}
-inline std::vector<bool> titleMenuTicks(const View& v) {
-    return {false, false, v.playPad, false, v.remember, v.trayOnClose};
-}
+// MENU opens a pop-up Leia draws itself: PopupMenuGui.h titleMenuPopup.
 
 // One-line help for each control (shown on the last line while it has keyboard focus; also in DESIGN.md).
 inline const char* controlHelp(int id) {
@@ -937,7 +925,7 @@ inline const char* controlHelp(int id) {
     if (id >= C_TRAIL0 && id < C_TRAIL0 + kTrailCells)
         return "Click to pin this chord to its key; click a pinned one to unpin it";
     switch (id) {
-        case C_MENU: return "THEME (the logo does the same), ZOOM, PLAY PAD, Remember settings, Stay in tray when closed";
+        case C_MENU: return "VIEW: dark or light, size; TOOLS: play pad; APP: remember settings, stay in tray when closed";
         case C_INPUT: return "The keyboard to read (MIDI input)";
         case C_OUTPUT: return "Where chords go: the loopMIDI port your music program reads";
         case C_NEVER_SEND: return "Refuse any output named like the keyboard in, so chords never go back into it";

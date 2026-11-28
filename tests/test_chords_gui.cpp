@@ -7,10 +7,18 @@
 #include "ChordPresets.h"
 #include "PlayPadGui.h"
 #include "PresetMenu.h"
+#include "PopupMenuGui.h"
 #include "../tools/presets/BuiltinPresetGenerator.h"
 #include <stdio.h>
 #include <string.h>
 #include <set>
+#ifdef _WIN32
+#include <process.h>
+#define test_getpid _getpid
+#else
+#include <unistd.h>
+#define test_getpid getpid
+#endif
 using namespace chordsgui;
 
 static int failures = 0;
@@ -374,6 +382,167 @@ static void testCentred() {
 // layout D ("NAME: value" in the box, with the short forms of exception 14) and in variant F (the value
 // alone). The port and preset pickers hold names the user's system or the user chose, so no width is
 // promised for them.
+// ---- the pop-ups Leia draws itself (PopupMenuGui.h) -----------------------------------------------
+// Each cell's label fits the room drawControl gives it, every word is in capitals (the flat sign in a
+// key name, Db, is the one lowercase letter), the mouse hits exactly the drawn cell (its corner pixels
+// hit, the pixel past each edge does not), and the cells sit on the window's column and row grid.
+static void checkPopupCells(const Popup& p, const char* what) {
+    const int before = failures;
+    for (size_t i = 0; i < p.cells.size(); ++i) {
+        const Control& k = p.cells[i];
+        CHECK(k.id == static_cast<int>(i));
+        for (char ch : k.label) CHECK(!(ch >= 'a' && ch <= 'z') || (ch == 'b' && k.label.size() == 2));
+        if (k.kind == Kind::Radio && !p.info[i].row)
+            CHECK(labelW(k.label) <= k.r.w - gM.radioPad && gM.lampTextDx + labelW(k.label) <= k.r.w - 2);
+        if (k.kind == Kind::Toggle) CHECK(labelW(k.label) <= k.r.w - gM.togglePad);
+        if (k.kind == Kind::Button) CHECK(textW(k.label) <= k.r.w - 2 * gM.boxTextDx);
+        const Rect r = k.r;
+        CHECK(hitTest(p.cells, r.x, r.y) == k.id && hitTest(p.cells, r.x + r.w - 1, r.y + r.h - 1) == k.id);
+        CHECK(hitTest(p.cells, r.x - 1, r.y) != k.id && hitTest(p.cells, r.x + r.w, r.y) != k.id);
+        CHECK(hitTest(p.cells, r.x, r.y - 1) != k.id && hitTest(p.cells, r.x, r.y + r.h) != k.id);
+        CHECK(r.h == kCtlH && p.inside(r.x, r.y) && p.inside(r.x + r.w - 1, r.y + r.h - 1));
+    }
+    for (const PopText& t : p.texts)
+        for (char ch : t.s) CHECK(!(ch >= 'a' && ch <= 'z'));
+    if (failures != before) printf("... in %s\n", what);
+}
+static void testPopups() {
+    View v;
+    v.light = true;
+    v.zoom = 1;
+    // MENU: VIEW (DARK, LIGHT, the six sizes), TOOLS (PLAY PAD), APP (REMEMBER SETTINGS, STAY IN TRAY).
+    {
+        const Popup p = titleMenuPopup(v);
+        checkPopupCells(p, "MENU");
+        CHECK(p.cells.size() == MC_COUNT && p.info.size() == MC_COUNT && p.panels.size() == 1);
+        const char* const labels[MC_COUNT] = {"DARK", "LIGHT", "1X", "1.2X", "1.5X", "2X", "3X", "4X",
+                                              "PLAY PAD", "REMEMBER SETTINGS", "STAY IN TRAY"};
+        for (int i = 0; i < MC_COUNT; ++i)
+            CHECK(p.cells[static_cast<size_t>(i)].label == labels[i] && p.info[static_cast<size_t>(i)].cmd == i);
+        CHECK(p.texts.size() == 3 && p.texts[0].s == "VIEW" && p.texts[1].s == "TOOLS" && p.texts[2].s == "APP");
+        for (const PopText& t : p.texts) CHECK(t.rule && t.w == colsW(6));
+        // The ticks: the theme and size in use, PLAY PAD while open, the two options while on.
+        CHECK(!p.cells[MC_DARK].on && p.cells[MC_LIGHT].on && p.cells[MC_ZOOM0 + 1].on && !p.cells[MC_ZOOM0].on);
+        CHECK(!p.cells[MC_PLAY_PAD].on && p.cells[MC_REMEMBER].on && !p.cells[MC_TRAY_ON_CLOSE].on);
+        View w = v;
+        w.light = false;
+        w.zoom = -1;  // unset: the default size
+        w.playPad = true;
+        w.remember = false;
+        w.trayOnClose = true;
+        const Popup q = titleMenuPopup(w);
+        CHECK(q.cells[MC_DARK].on && !q.cells[MC_LIGHT].on && q.cells[MC_ZOOM0 + kZoomDefault].on);
+        CHECK(q.cells[MC_PLAY_PAD].on && !q.cells[MC_REMEMBER].on && q.cells[MC_TRAY_ON_CLOSE].on);
+        // On the grid: the window's last six columns and its rows, the frame sharing the title bar's
+        // bottom line and the window's right edge.
+        for (const Control& k : p.cells) CHECK(onColumnLeft(k.r.x) && onColumnRight(k.r.x + k.r.w) && onRow(k.r.y));
+        for (const PopText& t : p.texts) CHECK(onColumnLeft(t.x) && onRow(t.y));
+        CHECK(p.cells[MC_DARK].r.x == colX(6) && p.cells[MC_LIGHT].r.x == colX(9) && p.cells[MC_ZOOM0 + 5].r.x == colX(11));
+        CHECK(p.panels[0].y == kHeadH && p.panels[0].x + p.panels[0].w == kW && p.panels[0].x == colX(6) - kMargin);
+        CHECK(p.panels[0].y + p.panels[0].h == p.cells[MC_TRAY_ON_CLOSE].r.y + kCtlH + kMargin);
+        // A size too big for the screen is greyed (the one in use never is) and the keys skip it.
+        const bool fits[kZoomCount] = {true, false, false, false, false, false};
+        PopupMenu m = PopupMenu::flat(titleMenuPopup(v, fits));
+        CHECK(m.p.cells[MC_ZOOM0].enabled && m.p.cells[MC_ZOOM0 + 1].enabled && !m.p.cells[MC_ZOOM0 + 2].enabled);
+        // Keys: the first arrow lights DARK, Right LIGHT, Enter picks it; Esc closes.
+        CHECK(m.key(PK_RIGHT) == kPopNone && m.p.cursor == MC_DARK);
+        CHECK(m.key(PK_RIGHT) == kPopNone && m.p.cursor == MC_LIGHT && m.key(PK_ENTER) == MC_LIGHT);
+        // Down from LIGHT: the sizes under it are greyed, so it goes on to the next cell in its columns.
+        CHECK(m.key(PK_DOWN) == kPopNone && m.p.cursor == MC_TRAY_ON_CLOSE && m.key(PK_UP) == kPopNone && m.p.cursor == MC_LIGHT);
+        CHECK(m.key(PK_LEFT) == kPopNone && m.key(PK_DOWN) == kPopNone && m.p.cursor == MC_ZOOM0 + 1);  // under DARK's centre
+        for (int step = 0; step < 6; ++step) {
+            m.key(PK_RIGHT);
+            CHECK(m.p.cells[static_cast<size_t>(m.p.cursor)].enabled);
+        }
+        CHECK(m.key(PK_ESC) == kPopClose);
+        // Mouse: hover lights the cell (and unlights off a cell), a click picks it, a greyed cell or the
+        // frame between cells does nothing, a click outside closes.
+        const Rect pp = m.p.cells[MC_PLAY_PAD].r, z3 = m.p.cells[MC_ZOOM0 + 3].r, f = m.p.panels[0];
+        m.hover(pp.x, pp.y);
+        CHECK(m.p.cursor == MC_PLAY_PAD);
+        m.hover(pp.x + pp.w, pp.y);
+        CHECK(m.p.cursor == -1);
+        CHECK(m.click(pp.x + pp.w - 1, pp.y + pp.h - 1) == MC_PLAY_PAD);
+        CHECK(m.click(z3.x, z3.y) == kPopNone && m.click(f.x + 1, f.y + 1) == kPopNone);
+        CHECK(m.click(f.x - 1, f.y + 1) == kPopClose && m.click(f.x + f.w, f.y + 1) == kPopClose);
+    }
+    // Tray: MODE (with what OFF does), MUSIC (KEY, SCALE, MIDDLE C NAME), TOOLS, APP; built at (0, 0).
+    {
+        TrayState ts;
+        ts.mode = 2;
+        ts.tonic = 3;
+        ts.scale = 1;
+        ts.middleC = 3;
+        ts.playPad = true;
+        const Popup p = trayPopup(ts);
+        checkPopupCells(p, "the tray menu");
+        CHECK(p.cells.size() == T_COUNT && p.panels.size() == 1 && p.panels[0].x == 0 && p.panels[0].y == 0);
+        CHECK(p.panels[0].w == colsW(6) + 2 * kMargin);
+        for (size_t i = 0; i < p.cells.size(); ++i) CHECK(p.info[i].cmd == static_cast<int>(i));
+        std::vector<std::string> rules, captions;
+        for (const PopText& t : p.texts) (t.rule ? rules : captions).push_back(t.s);
+        CHECK(rules == (std::vector<std::string>{"MODE", "MUSIC", "TOOLS", "APP"}));
+        CHECK(captions == (std::vector<std::string>{"OFF PASSES NOTES STRAIGHT THROUGH", "KEY", "SCALE", "MIDDLE C NAME"}));
+        CHECK(p.cells[T_MODE0].label == "OFF" && p.cells[T_MODE0 + 2].on && !p.cells[T_MODE0 + 1].on);
+        CHECK(p.cells[T_KEY0 + 3].on && p.cells[T_KEY0 + 3].label == kTonicNames[3] && p.cells[T_SCALE0 + 1].on);
+        CHECK(p.cells[T_MIDDLEC0].label == "C3" && p.cells[T_MIDDLEC0].on && p.cells[T_PLAY_PAD].on);
+        CHECK(p.cells[T_PANIC].label == "PANIC" && p.cells[T_SHOW].label == "SHOW WINDOW" && p.cells[T_QUIT].label == "QUIT");
+        for (const Control& k : p.cells)
+            CHECK((k.r.x - kMargin) % kColPitch == 0 && (k.r.x + k.r.w + kGap - kMargin) % kColPitch == 0 &&
+                  (k.r.y - kMargin) % kPitch == 0);
+        CHECK(p.panels[0].h == p.cells[T_QUIT].r.y + kCtlH + kMargin);
+        PopupMenu m = PopupMenu::flat(p);
+        CHECK(m.key(PK_DOWN) == kPopNone && m.p.cursor == T_MODE0);
+        const Rect q = p.cells[T_QUIT].r;
+        CHECK(m.click(q.x, q.y) == T_QUIT && m.click(-1, 0) == kPopClose);
+    }
+    // PRESET: cascading lists two cells wide, the first under the button flush with the window's left
+    // edge; a group opens its list beside it, its first row level with the group's row.
+    {
+        const PresetMenu pm = presetMenu({"My song", "Verse ideas"}, "Verse ideas");
+        const Rect anchor = controls(v)[C_PRESET].r;
+        const Rect area{-4000, -4000, 8000, 8000};
+        PopupMenu m = PopupMenu::presets(pm, anchor, area);
+        checkPopupCells(m.p, "PRESET");
+        CHECK(m.p.panels.size() == 1 && m.p.panels[0].x == 0 && m.p.panels[0].y == anchor.y + kCtlH - 1);
+        CHECK(m.p.cells[0].label == "USER (2)" && m.p.info[0].group && m.p.cells[0].on);
+        bool builtIn = false;
+        for (const PopText& t : m.p.texts) builtIn = builtIn || (t.rule && t.s == "BUILT-IN");
+        CHECK(builtIn);
+        for (const Control& k : m.p.cells) CHECK(k.r.x == anchor.x && k.r.w == anchor.w);
+        // Keys: Down lights USER, Right opens it on its first preset, Down the second, Enter picks it.
+        CHECK(m.key(PK_DOWN) == kPopNone && m.p.cursor == 0);
+        CHECK(m.key(PK_RIGHT) == kPopNone && m.path == std::vector<int>{0} && m.p.panels.size() == 2);
+        const Rect g = m.p.cells[0].r, l = m.p.panels[1];
+        CHECK(l.x == m.p.panels[0].x + m.p.panels[0].w - 1 && l.y == g.y - kMargin);
+        CHECK(m.p.cells[static_cast<size_t>(m.p.cursor)].label == "MY SONG" && m.p.cells[static_cast<size_t>(m.p.cursor)].r.y == g.y);
+        CHECK(m.key(PK_DOWN) == kPopNone && m.p.cells[static_cast<size_t>(m.p.cursor)].label == "VERSE IDEAS");
+        const int cmd = m.key(PK_ENTER);
+        CHECK(cmd >= 0 && !pm.order[static_cast<size_t>(cmd)].builtin && pm.order[static_cast<size_t>(cmd)].index == 1);
+        // Left goes back to USER and closes its list; Esc closes the menu.
+        CHECK(m.key(PK_LEFT) == kPopNone && m.path.empty() && m.p.panels.size() == 1 && m.p.cursor == 0);
+        CHECK(m.key(PK_ESC) == kPopClose);
+        // Mouse: hovering a group opens its list, a click on a group picks nothing, a click on a preset
+        // (its last pixel) picks it, a click outside closes.
+        PopupMenu h = PopupMenu::presets(pm, anchor, area);
+        const Rect u = h.p.cells[0].r;
+        h.hover(u.x + 1, u.y + 1);
+        CHECK(h.p.panels.size() == 2 && h.click(u.x + 1, u.y + 1) == kPopNone);
+        const int song = h.find(1, 0);
+        CHECK(song >= 0);
+        const Rect sr = h.p.cells[static_cast<size_t>(song)].r;
+        const int songCmd = h.p.info[static_cast<size_t>(song)].cmd;
+        CHECK(songCmd >= 0 && !pm.order[static_cast<size_t>(songCmd)].builtin && pm.order[static_cast<size_t>(songCmd)].index == 0);
+        CHECK(h.click(sr.x + sr.w - 1, sr.y + sr.h - 1) == songCmd);
+        CHECK(h.click(h.p.bounds().x - 1, u.y) == kPopClose);
+        // A list whose right side would leave the screen opens to the left of its group instead.
+        const Rect narrow{-m.p.panels[0].w, 0, 2 * m.p.panels[0].w + m.p.panels[0].w / 2, 8000};
+        PopupMenu n = PopupMenu::presets(pm, anchor, narrow);
+        n.hover(u.x + 1, u.y + 1);
+        CHECK(n.p.panels.size() == 2 && n.p.panels[1].x + n.p.panels[1].w - 1 == n.p.panels[0].x);
+    }
+}
+
 static void testPickerFit() {
     const int pickers[] = {C_KEY, C_SCALE, C_LAYOUT, C_COLOUR, C_RANGE, C_VOICING, C_FAMILY, C_TARGET};
     size_t longest = 0;
@@ -745,7 +914,7 @@ static void testPresets() {
 
     // Files, in a folder of the test's own.
     std::error_code ec;
-    const std::filesystem::path top = std::filesystem::temp_directory_path(ec) / "leia-gui-test-presets";
+    const std::filesystem::path top = std::filesystem::temp_directory_path(ec) / ("leia-gui-test-presets-" + std::to_string(test_getpid()));
     std::filesystem::remove_all(top, ec);
     const std::string dir = (top / "presets").string();
     CHECK(listPresets(dir).empty() && !presetExists(dir, "beta"));
@@ -784,23 +953,9 @@ static void testPresets() {
     CHECK(sv.x == cs[C_LEARN].r.x && dl.x == cs[C_CLEAR].r.x);
     for (int id : {C_DELETE, C_CLEAR, C_CLEAR_PINS, C_STRUM, C_SNAP, C_FREE})
         CHECK(cs[id].r.x == cs[C_MENU].r.x && cs[id].r.w == cs[C_MENU].r.w);
-    // MENU holds THEME and ZOOM (naming the current theme and size like the buttons they replaced), a
-    // separator, then Remember settings and Stay in tray when closed, ticked while on.
+    // MENU (the pop-up itself is tested in testPopups): the button and its help line.
     {
         View mv;
-        mv.light = true;
-        mv.zoom = 1;
-        CHECK(titleMenu(mv) == (std::vector<std::string>{"THEME LIGHT", "ZOOM 1.2X", "PLAY PAD", "", "Remember settings",
-                                                          "Stay in tray when closed"}));
-        CHECK(titleMenu(mv).size() == M_COUNT && titleMenuTicks(mv).size() == M_COUNT);
-        CHECK(titleMenuTicks(mv) == (std::vector<bool>{false, false, false, false, true, false}));  // the defaults
-        mv.remember = false;
-        mv.trayOnClose = true;
-        mv.playPad = true;
-        CHECK(titleMenuTicks(mv) == (std::vector<bool>{false, false, true, false, false, true}));
-        mv.light = false;
-        mv.zoom = -1;  // unset: the default size
-        CHECK(titleMenu(mv)[M_THEME] == "THEME DARK" && titleMenu(mv)[M_ZOOM] == std::string("ZOOM ") + kZoomNames[kZoomDefault]);
         CHECK(controls(mv)[C_MENU].label == "MENU" && std::string(controlHelp(C_MENU)).find("tray") != std::string::npos);
         CHECK(std::string(controlHelp(C_MENU)).find("HIDE") == std::string::npos);
     }
@@ -1511,6 +1666,7 @@ int main(int argc, char** argv) {
         testPickerFit();
         testPlayPad();
         testDither();
+        testPopups();
         if (failures != before) printf("... at the %s size\n", gM.name);
     }
     testFocus();
@@ -1524,7 +1680,7 @@ int main(int argc, char** argv) {
     if (argc > 1) {
         std::string err;
         bool ok = true;
-        for (int size = 0; size < kMetricsCount && ok; ++size) ok = writeMockups(argv[1], err, size) && writePadMockups(argv[1], err, size);
+        for (int size = 0; size < kMetricsCount && ok; ++size) ok = writeMockups(argv[1], err, size) && writePadMockups(argv[1], err, size) && writeMenuMockups(argv[1], err, size);
         if (!ok) {
             printf("FAIL %s\n", err.c_str());
             ++failures;

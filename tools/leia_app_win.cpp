@@ -49,6 +49,7 @@
 
 #include "ChordPresets.h"
 #include "PlayPadGui.h"
+#include "PopupMenuGui.h"
 #include "PresetMenu.h"
 
 #pragma comment(lib, "winmm.lib")
@@ -102,13 +103,8 @@ constexpr DWORD kStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBO
 constexpr wchar_t kPadClassName[] = L"LeiaPad";
 constexpr DWORD kPadStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
 constexpr DWORD kPadExStyle = WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
-
-enum Id : int {
-    ID_TRAY_OFF = 300, ID_TRAY_SMART, ID_TRAY_FREE, ID_TRAY_SHOW, ID_TRAY_PANIC, ID_TRAY_QUIT,
-    ID_TRAY_KEY0 = 320,                 // 320..331
-    ID_TRAY_SCALE0 = 340,               // 340..351
-    ID_TRAY_MIDDLEC3 = 360,             // 360..362: middle C called C3, C4, C5
-};
+// MENU, PRESET and the tray menu: a borderless window Leia draws the pop-up in (include\PopupMenuGui.h).
+constexpr wchar_t kMenuClassName[] = L"LeiaMenu";
 
 // Icon resource per mode (0 OFF, 1 SMART, 2 FREE) in each theme's colours; see tools/chords_gui/leia.rc.
 constexpr int kModeIconLight[3] = {2, 1, 3};
@@ -623,39 +619,6 @@ void showWindow() {
     SetForegroundWindow(g.hwnd);
 }
 
-void trayMenu() {
-    HMENU menu = CreatePopupMenu(), keys = CreatePopupMenu(), scales = CreatePopupMenu(), middle = CreatePopupMenu();
-    const int m = modeIndex(g.router);
-    AppendMenuW(menu, MF_STRING | (m == 0 ? MF_CHECKED : 0u), ID_TRAY_OFF, L"OFF (pass everything through)");
-    AppendMenuW(menu, MF_STRING | (m == 1 ? MF_CHECKED : 0u), ID_TRAY_SMART, L"SMART chords");
-    AppendMenuW(menu, MF_STRING | (m == 2 ? MF_CHECKED : 0u), ID_TRAY_FREE, L"FREE chords");
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    for (unsigned i = 0; i < 12; ++i)
-        AppendMenuW(keys, MF_STRING | (g.router.map.settings().tonic == i ? MF_CHECKED : 0u), ID_TRAY_KEY0 + i,
-                    widen(kTonicNames[i]).c_str());
-    for (unsigned i = 0; i < static_cast<unsigned>(ScaleMode::Count); ++i)
-        AppendMenuW(scales, MF_STRING | (static_cast<unsigned>(g.router.map.settings().scale) == i ? MF_CHECKED : 0u),
-                    ID_TRAY_SCALE0 + i, widen(kScaleLongNames[i]).c_str());
-    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(keys), L"Key");
-    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(scales), L"Scale");
-    AppendMenuW(menu, MF_STRING, ID_TRAY_PANIC, L"Panic (all notes off)");
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    static const wchar_t* const kMiddleNames[3] = {L"C3", L"C4", L"C5"};
-    for (unsigned i = 0; i < 3; ++i)
-        AppendMenuW(middle, MF_STRING | (g.router.middleC == 3u + i ? MF_CHECKED : 0u), ID_TRAY_MIDDLEC3 + i,
-                    kMiddleNames[i]);
-    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(middle), L"Middle C name");
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, ID_TRAY_SHOW, L"Show window");
-    AppendMenuW(menu, MF_STRING, ID_TRAY_QUIT, L"Quit");
-    POINT pt;
-    GetCursorPos(&pt);
-    SetForegroundWindow(g.hwnd);
-    TrackPopupMenu(menu, TPM_RIGHTBUTTON, pt.x, pt.y, 0, g.hwnd, nullptr);
-    PostMessageW(g.hwnd, WM_NULL, 0, 0);
-    DestroyMenu(menu);  // also destroys the submenus
-}
-
 // ---- router actions ----------------------------------------------------------
 void setMode(int m) {
     ChordRouter& r = g.router;
@@ -933,16 +896,12 @@ void setZoom(int z) {
     g.router.note(std::string("ZOOM ") + kZoomNames[z]);
 }
 
-// The self-test's MENU > ZOOM (no real menu there) steps to the next bigger size that fits this screen, then
-// back to 1X. It always says what it did, so a press never looks dead when no bigger size fits.
-void cycleZoom() {
-    const int was = zoomIndex(g.zoom);
-    const int z = nextZoom(was, zoomFits);
-    g.zoom = z;
-    sizeWindow();
-    if (z > was) g.router.note(std::string("ZOOM ") + kZoomNames[z]);
-    else if (was == 0) g.router.note("ZOOM stays at 1X: no bigger size fits this screen");
-    else g.router.note("ZOOM back to 1X: no bigger size fits this screen");
+// MENU > a size: that size if it fits this screen. It always says what it did, so a pick never looks dead.
+void pickZoom(int z) {
+    z = zoomIndex(z);
+    if (z == zoomIndex(g.zoom)) g.router.note(std::string("ZOOM stays at ") + kZoomNames[z]);
+    else if (!zoomFits(z)) g.router.note(std::string("ZOOM ") + kZoomNames[z] + " does not fit this screen");
+    else setZoom(z);
 }
 
 void applyTitleBar() {
@@ -963,9 +922,10 @@ void setTheme(bool light) {
 // Copies the canvas to the window, but only the window pixels under `clip`, so a played chord
 // repaints its tiles, not the whole window (audit P5). The enlarging is done here, not by GDI:
 // canvas pixel c covers window pixels c * k to c * k + k - 1 (k = zoomMult()), an exact square block,
-// so a part paints exactly what a full copy paints. The play pad uses the same copy with its own canvas.
-void paint(HDC dc, const RECT& clip, const Canvas& cv, bool light) {
-    const int k = zoomMult();
+// so a part paints exactly what a full copy paints. The play pad and the pop-up menus use the same copy with
+// their own canvas (a menu passes its own k).
+void paint(HDC dc, const RECT& clip, const Canvas& cv, bool light, int k = 0) {
+    if (k <= 0) k = zoomMult();
     const int cw = cv.w, ch = cv.h, W = cw * k, H = ch * k;
     const int dx0 = std::max(0, static_cast<int>(clip.left)), dy0 = std::max(0, static_cast<int>(clip.top));
     const int dx1 = std::min(W, static_cast<int>(clip.right)), dy1 = std::min(H, static_cast<int>(clip.bottom));
@@ -1475,55 +1435,204 @@ int popupUnder(const Control& c, const std::vector<std::string>& items, int curr
     return items.empty() ? -1 : pick - 1;
 }
 
-// MENU: the items of titleMenu, with ZOOM as a pop-out of every size (the current one ticked, sizes too big for
-// this screen greyed). Returns an M_ item, kZoomPick + a size, or -1. The self-test picks with g.testPick, where
-// M_ZOOM steps the size (cycleZoom).
-constexpr int kZoomPick = 100;
-int popupTitleMenu(const Control& c) {
-    const std::vector<std::string> items = titleMenu(g.view);
-    const std::vector<bool> ticks = titleMenuTicks(g.view);
-    if (g.selftest || !g.hwnd) return popupUnder(c, items, -1, ticks);
-    HMENU m = CreatePopupMenu();
-    for (size_t i = 0; i < items.size(); ++i) {
-        if (items[i].empty()) {
-            AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
-        } else if (static_cast<int>(i) == M_ZOOM) {
-            HMENU z = CreatePopupMenu();
-            for (int s = 0; s < kZoomCount; ++s)
-                AppendMenuW(z, MF_STRING | (s == zoomIndex(g.zoom) ? MF_CHECKED : 0u) | (zoomFits(s) ? 0u : MF_GRAYED),
-                            static_cast<UINT_PTR>(kZoomPick + s + 1), widen(kZoomNames[s]).c_str());
-            AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(z), widen(items[i]).c_str());
-        } else {
-            AppendMenuW(m, MF_STRING | (i < ticks.size() && ticks[i] ? MF_CHECKED : 0u), static_cast<UINT_PTR>(i + 1),
-                        widen(items[i]).c_str());
-        }
+// ---- window: the drawn pop-up menus --------------------------------------------------
+// MENU, PRESET and the tray menu are drawn by Leia (include\PopupMenuGui.h) into a borderless top-most window
+// cut to the pop-up's frames, enlarged by the same whole-pixel blocks as the main window. The menu window takes
+// the mouse (capture) and runMenu's own message loop takes the keys, so MENU and PRESET leave the main window
+// active. A click outside the frames, or another window coming to the front, closes it.
+struct MenuRun {
+    PopupMenu menu;
+    int size = 0;            // the drawing numbers (kZoomMetrics) the pop-up is laid out with
+    int k = 1;               // screen pixels per canvas pixel
+    POINT origin{};          // the screen point of canvas (0, 0)
+    bool activate = false;   // the tray menu: the menu window itself comes to the front
+    HWND hwnd = nullptr;
+    HWND front = nullptr;    // the window in front when the menu opened; another one closes it
+    Rect shown;              // the canvas rectangle the window covers (the pop-up's bounds)
+    int result = kPopClose;
+    bool done = false;
+    std::vector<MSG> script;  // the self-test's keys and mouse, posted once the window is open
+};
+MenuRun* g_menu = nullptr;
+
+int floorDiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
+int ceilDiv(int a, int b) { return -floorDiv(-a, b); }
+
+// The window over the pop-up's bounds, its shape the union of the frames.
+void placeMenu(MenuRun& m) {
+    m.shown = m.menu.p.bounds();
+    const int k = m.k;
+    SetWindowPos(m.hwnd, HWND_TOPMOST, m.origin.x + m.shown.x * k, m.origin.y + m.shown.y * k, m.shown.w * k,
+                 m.shown.h * k, SWP_NOACTIVATE);
+    HRGN rgn = CreateRectRgn(0, 0, 0, 0);
+    for (const Rect& r : m.menu.p.panels) {
+        HRGN one = CreateRectRgn((r.x - m.shown.x) * k, (r.y - m.shown.y) * k, (r.x + r.w - m.shown.x) * k,
+                                 (r.y + r.h - m.shown.y) * k);
+        CombineRgn(rgn, rgn, one, RGN_OR);
+        DeleteObject(one);
     }
-    POINT pt{c.r.x * zoomMult(), (c.r.y + c.r.h) * zoomMult()};
-    ClientToScreen(g.hwnd, &pt);
-    const int pick = static_cast<int>(
-        TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, 0, g.hwnd, nullptr));
-    DestroyMenu(m);  // takes the pop-out with it
-    return pick - 1;
+    SetWindowRgn(m.hwnd, rgn, TRUE);  // the window owns the region from here
+    InvalidateRect(m.hwnd, nullptr, FALSE);
 }
 
-// The PRESET picker: USER (saved presets) and one pop-out per built-in group (include\PresetMenu.h builds the tree).
-HMENU buildPresetMenu(const PresetMenuNode& n) {
-    HMENU m = CreatePopupMenu();
-    for (const PresetMenuNode& k : n.kids) {
-        if (k.separator) {
-            AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+// After a mouse move, click or key: a pick or a close ends the menu; a new open list reshapes the window;
+// a new lit cell repaints it.
+void menuDid(MenuRun& m, int r, const std::vector<int>& pathWas, int cursorWas) {
+    if (m.done) return;
+    if (r != kPopNone) {
+        m.result = r;
+        m.done = true;
+    } else if (m.menu.path != pathWas) {
+        placeMenu(m);
+    } else if (m.menu.p.cursor != cursorWas) {
+        InvalidateRect(m.hwnd, nullptr, FALSE);
+    }
+}
+void menuClose(MenuRun& m) {
+    if (!m.done) m.result = kPopClose, m.done = true;
+}
+
+LRESULT CALLBACK menuWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+    MenuRun* m = g_menu;
+    if (!m || m->hwnd != h) return DefWindowProcW(h, msg, wp, lp);
+    const POINT p{floorDiv(GET_X_LPARAM(lp), m->k) + m->shown.x, floorDiv(GET_Y_LPARAM(lp), m->k) + m->shown.y};
+    switch (msg) {
+        case WM_MOUSEACTIVATE: return m->activate ? MA_ACTIVATE : MA_NOACTIVATE;
+        case WM_MOUSEMOVE: {
+            const UseSize use(m->size);
+            const std::vector<int> pathWas = m->menu.path;
+            const int cursorWas = m->menu.p.cursor;
+            if (m->menu.p.inside(p.x, p.y)) m->menu.hover(p.x, p.y);
+            menuDid(*m, kPopNone, pathWas, cursorWas);
+            return 0;
+        }
+        case WM_LBUTTONDOWN:
+        case WM_RBUTTONDOWN:
+            if (!m->menu.p.inside(p.x, p.y)) menuClose(*m);
+            return 0;
+        case WM_LBUTTONUP:
+        case WM_RBUTTONUP: {
+            if (!m->menu.p.inside(p.x, p.y)) return 0;
+            const UseSize use(m->size);
+            const std::vector<int> pathWas = m->menu.path;
+            const int cursorWas = m->menu.p.cursor;
+            menuDid(*m, m->menu.click(p.x, p.y), pathWas, cursorWas);
+            return 0;
+        }
+        case WM_CAPTURECHANGED:
+            if (reinterpret_cast<HWND>(lp) != h) menuClose(*m);
+            return 0;
+        case WM_CANCELMODE: menuClose(*m); return 0;
+        case WM_TIMER:  // another window came to the front (a click on another program, Alt+Tab)
+            if (GetForegroundWindow() != m->front) menuClose(*m);
+            return 0;
+        case WM_PAINT: {
+            PAINTSTRUCT ps;
+            HDC dc = BeginPaint(h, &ps);
+            {
+                const UseSize use(m->size);
+                Canvas c(m->shown.w, m->shown.h, R_BG);
+                drawPopup(c, m->menu.p, -m->shown.x, -m->shown.y);
+                paint(dc, ps.rcPaint, c, g.light, m->k);
+            }
+            EndPaint(h, &ps);
+            return 0;
+        }
+        case WM_ERASEBKGND: return 1;
+        default: break;
+    }
+    return DefWindowProcW(h, msg, wp, lp);
+}
+
+// Shows the menu and waits for a pick (its command) or a close (kPopClose).
+int runMenu(MenuRun& m) {
+    if (g_menu) return kPopClose;
+    m.hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | (m.activate ? 0u : static_cast<DWORD>(WS_EX_NOACTIVATE)),
+                             kMenuClassName, L"", WS_POPUP, 0, 0, 1, 1, m.activate ? nullptr : g.hwnd, nullptr, g.inst,
+                             nullptr);
+    if (!m.hwnd) return kPopClose;
+    g_menu = &m;
+    placeMenu(m);
+    if (m.activate) {
+        ShowWindow(m.hwnd, SW_SHOW);
+        SetForegroundWindow(m.hwnd);
+    } else {
+        ShowWindow(m.hwnd, SW_SHOWNOACTIVATE);
+    }
+    m.front = GetForegroundWindow();
+    SetCapture(m.hwnd);
+    SetTimer(m.hwnd, 1, 100, nullptr);
+    for (const MSG& x : m.script) PostMessageW(m.hwnd, x.message, x.wParam, x.lParam);
+    MSG msg;
+    while (!m.done) {
+        const BOOL got = GetMessageW(&msg, nullptr, 0, 0);
+        if (got <= 0) {
+            if (got == 0) PostQuitMessage(static_cast<int>(msg.wParam));  // for the main loop
+            break;
+        }
+        if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) {
+            int k = -1;
+            switch (msg.wParam) {
+                case VK_UP: k = PK_UP; break;
+                case VK_DOWN: k = PK_DOWN; break;
+                case VK_LEFT: k = PK_LEFT; break;
+                case VK_RIGHT: k = PK_RIGHT; break;
+                case VK_RETURN:
+                case VK_SPACE: k = PK_ENTER; break;
+                case VK_ESCAPE: k = PK_ESC; break;
+                default: break;
+            }
+            if (k < 0) {
+                if (msg.message == WM_SYSKEYDOWN) menuClose(m);  // Alt closes it, as a menu does
+                continue;
+            }
+            const UseSize use(m.size);
+            const std::vector<int> pathWas = m.menu.path;
+            const int cursorWas = m.menu.p.cursor;
+            menuDid(m, m.menu.key(static_cast<PopKey>(k)), pathWas, cursorWas);
             continue;
         }
-        const UINT check = k.checked ? MF_CHECKED : 0u;
-        const std::wstring text = widen(menuText(k.label));
-        if (!k.kids.empty())
-            AppendMenuW(m, MF_POPUP | check, reinterpret_cast<UINT_PTR>(buildPresetMenu(k)), text.c_str());
-        else if (k.leaf >= 0)
-            AppendMenuW(m, MF_STRING | check, static_cast<UINT_PTR>(k.leaf + 1), text.c_str());
-        else
-            AppendMenuW(m, MF_STRING | MF_GRAYED, 0, text.c_str());
+        if (msg.message == WM_CHAR || msg.message == WM_SYSCHAR || msg.message == WM_MOUSEWHEEL) continue;
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+        if (GetForegroundWindow() != m.front) menuClose(m);
     }
-    return m;
+    g_menu = nullptr;
+    KillTimer(m.hwnd, 1);
+    if (GetCapture() == m.hwnd) ReleaseCapture();
+    DestroyWindow(m.hwnd);
+    m.hwnd = nullptr;
+    return m.result;
+}
+
+// A menu drawn at the main window's size, canvas (0, 0) at its client corner, the control c shown held in.
+int windowMenu(MenuRun& m, int held) {
+    m.size = kZoomMetrics[zoomIndex(g.zoom)];
+    m.k = zoomMult();
+    ClientToScreen(g.hwnd, &m.origin);
+    g.pressed = held;
+    refreshAll();
+    const int pick = runMenu(m);
+    g.pressed = -1;
+    refreshAll();
+    return pick;
+}
+
+// MENU: the drawn pop-up (titleMenuPopup) under the title bar at the window's right edge, the sizes too big
+// for this screen greyed. Returns an MC_ command or -1. The self-test picks with g.testPick.
+int popupTitleMenu() {
+    if (g.selftest || !g.hwnd) {
+        const int pick = g.testPick;
+        g.testPick = -1;
+        return pick >= 0 && pick < MC_COUNT ? pick : -1;
+    }
+    if (g_menu) return -1;
+    bool fits[kZoomCount];
+    for (int z = 0; z < kZoomCount; ++z) fits[z] = zoomFits(z);
+    MenuRun m;
+    m.menu = PopupMenu::flat(titleMenuPopup(g.view, fits));  // the window's own size is in use (syncSize)
+    const int pick = windowMenu(m, C_MENU);
+    return pick >= 0 ? pick : -1;
 }
 
 void loadPresetRef(const std::vector<std::string>& names, const PresetRef& p) {
@@ -1531,17 +1640,24 @@ void loadPresetRef(const std::vector<std::string>& names, const PresetRef& p) {
     else loadPresetNamed(names[p.index]);
 }
 
+// The PRESET picker: USER (saved presets) and a list per built-in group (include\PresetMenu.h builds the tree),
+// drawn as cascading lists (presetPopup) kept on this screen.
 void pickPreset(const Control& c) {
-    if (g.selftest || !g.hwnd) return;
+    if (g.selftest || !g.hwnd || g_menu) return;
     const std::vector<std::string> names = listPresets(presetsFolder());
-    const PresetMenu pm = presetMenu(names, g.view.preset);
-    HMENU m = buildPresetMenu(pm.root);
-    POINT pt{c.r.x * zoomMult(), (c.r.y + c.r.h) * zoomMult()};
-    ClientToScreen(g.hwnd, &pt);
-    const int pick = static_cast<int>(
-        TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, 0, g.hwnd, nullptr));
-    DestroyMenu(m);  // also destroys the pop-outs
-    if (pick >= 1 && pick <= static_cast<int>(pm.order.size())) loadPresetRef(names, pm.order[static_cast<size_t>(pick - 1)]);
+    PresetMenu pm = presetMenu(names, g.view.preset);
+    const std::vector<PresetRef> order = pm.order;
+    POINT o{0, 0};
+    ClientToScreen(g.hwnd, &o);
+    const int k = zoomMult();
+    const RECT wa = workArea();
+    Rect area{ceilDiv(wa.left - o.x, k), ceilDiv(wa.top - o.y, k), 0, 0};  // whole canvas pixels on the screen
+    area.w = floorDiv(wa.right - o.x, k) - area.x;
+    area.h = floorDiv(wa.bottom - o.y, k) - area.y;
+    MenuRun m;
+    m.menu = PopupMenu::presets(std::move(pm), c.r, area);
+    const int pick = windowMenu(m, C_PRESET);
+    if (pick >= 0 && pick < static_cast<int>(order.size())) loadPresetRef(names, order[static_cast<size_t>(pick)]);
 }
 
 // Mouse wheel over PRESET: the previous (wheel up) or next preset in menu order, loaded at once.
@@ -1598,12 +1714,16 @@ void act(int id) {
         r.pinTrail(id - C_TRAIL0);
     } else switch (id) {
         case C_LOGO: setTheme(!g.light); break;
-        case C_MENU:
-            switch (const int pick = popupTitleMenu(c); pick) {
-                case M_THEME: setTheme(!g.light); break;
-                case M_ZOOM: cycleZoom(); break;
-                case M_PLAY_PAD: togglePad(); break;
-                case M_REMEMBER:
+        case C_MENU: {
+            const int pick = popupTitleMenu();
+            if (pick >= MC_ZOOM0 && pick < MC_ZOOM0 + kZoomCount) {
+                pickZoom(pick - MC_ZOOM0);
+                saveIfChanged();
+            } else switch (pick) {
+                case MC_DARK: setTheme(false); break;
+                case MC_LIGHT: setTheme(true); break;
+                case MC_PLAY_PAD: togglePad(); break;
+                case MC_REMEMBER:
                     if (g.remember) {  // save the settings as they are now; from here on only the options are written
                         saveIfChanged();
                         g.keptIni = g.savedIni;
@@ -1613,20 +1733,16 @@ void act(int id) {
                                              : "Remember settings off: the next start uses the defaults");
                     saveIfChanged();
                     break;
-                case M_TRAY_ON_CLOSE:
+                case MC_TRAY_ON_CLOSE:
                     g.trayOnClose = !g.trayOnClose;
                     g.router.note(g.trayOnClose ? "Stay in tray when closed on: the close button hides to the tray"
                                                 : "Stay in tray when closed off: the close button quits");
                     saveIfChanged();
                     break;
-                default:
-                    if (pick >= kZoomPick) {
-                        setZoom(pick - kZoomPick);
-                        saveIfChanged();
-                    }
-                    break;
+                default: break;
             }
             break;
+        }
         case C_INPUT: pickInput(c); break;
         case C_OUTPUT: pickOutput(c); break;
         case C_NEVER_SEND:
@@ -1703,21 +1819,56 @@ void act(int id) {
     refreshAll();
 }
 
+// A tray menu command (TrayCmd, include\PopupMenuGui.h).
 void onTrayCommand(int id) {
-    if (id >= ID_TRAY_KEY0 && id < ID_TRAY_KEY0 + 12) setTonic(static_cast<unsigned>(id - ID_TRAY_KEY0));
-    else if (id >= ID_TRAY_SCALE0 && id < ID_TRAY_SCALE0 + static_cast<int>(ScaleMode::Count))
-        setScale(static_cast<unsigned>(id - ID_TRAY_SCALE0));
-    else if (id >= ID_TRAY_MIDDLEC3 && id < ID_TRAY_MIDDLEC3 + 3) setMiddleC(3u + static_cast<unsigned>(id - ID_TRAY_MIDDLEC3));
+    if (id >= T_MODE0 && id < T_MODE0 + 3) setMode(id - T_MODE0);
+    else if (id >= T_KEY0 && id < T_KEY0 + 12) setTonic(static_cast<unsigned>(id - T_KEY0));
+    else if (id >= T_SCALE0 && id < T_SCALE0 + kScaleCount) setScale(static_cast<unsigned>(id - T_SCALE0));
+    else if (id >= T_MIDDLEC0 && id < T_MIDDLEC0 + 3) setMiddleC(3u + static_cast<unsigned>(id - T_MIDDLEC0));
     else switch (id) {
-        case ID_TRAY_OFF: setMode(0); break;
-        case ID_TRAY_SMART: setMode(1); break;
-        case ID_TRAY_FREE: setMode(2); break;
-        case ID_TRAY_SHOW: showWindow(); break;
-        case ID_TRAY_PANIC: { ShortSender s; g.router.panic(s); break; }
-        case ID_TRAY_QUIT: DestroyWindow(g.hwnd); return;
+        case T_PLAY_PAD: togglePad(); break;
+        case T_SHOW: showWindow(); break;
+        case T_PANIC: { ShortSender s; g.router.panic(s); break; }
+        case T_QUIT: DestroyWindow(g.hwnd); return;
         default: return;
     }
     refreshAll();
+}
+
+// The tray icon's right-click menu (trayPopup), its bottom left corner at the mouse and kept on that screen,
+// at the window's ZOOM size or the biggest smaller one that fits the screen.
+void trayMenu() {
+    if (g_menu) return;
+    POINT pt;
+    GetCursorPos(&pt);
+    MONITORINFO mi{};
+    mi.cbSize = sizeof(mi);
+    RECT wa{0, 0, 1 << 15, 1 << 15};
+    if (GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mi)) wa = mi.rcWork;
+    TrayState s;
+    s.mode = modeIndex(g.router);
+    s.tonic = g.router.map.settings().tonic;
+    s.scale = static_cast<int>(g.router.map.settings().scale);
+    s.middleC = g.router.middleC;
+    s.playPad = g.padHwnd != nullptr;
+    MenuRun m;
+    m.activate = true;  // nothing of Leia's may be in front, so the menu window takes the keys itself
+    Rect b;
+    for (int z = zoomIndex(g.zoom); z >= 0; --z) {
+        m.size = kZoomMetrics[z];
+        m.k = kZoomMult[z];
+        const UseSize use(m.size);
+        m.menu = PopupMenu::flat(trayPopup(s));
+        b = m.menu.p.bounds();
+        if (b.w * m.k <= wa.right - wa.left && b.h * m.k <= wa.bottom - wa.top) break;
+    }
+    const int w = b.w * m.k, h = b.h * m.k;
+    const int x = std::max(static_cast<int>(wa.left), std::min(static_cast<int>(pt.x), static_cast<int>(wa.right) - w));
+    const int y = std::max(static_cast<int>(wa.top), std::min(static_cast<int>(pt.y) - h, static_cast<int>(wa.bottom) - h));
+    m.origin = POINT{x - b.x * m.k, y - b.y * m.k};
+    const int pick = runMenu(m);
+    PostMessageW(g.hwnd, WM_NULL, 0, 0);
+    if (pick >= 0) onTrayCommand(pick);
 }
 
 // ---- window: mouse and keyboard ------------------------------------------------------
@@ -1973,7 +2124,6 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_KEYDOWN: onKey(wp, lp); return 0;
         case WM_CHAR: onChar(static_cast<unsigned>(wp)); return 0;
-        case WM_COMMAND: onTrayCommand(LOWORD(wp)); return 0;
         case WM_CLOSE:  // the close button (the tray menu's Quit destroys the window directly)
             if (closeToTray()) return 0;
             break;
@@ -2015,6 +2165,11 @@ bool createMainWindow(bool visible) {
     pc.lpfnWndProc = padWndProc;
     pc.lpszClassName = kPadClassName;
     RegisterClassExW(&pc);
+    WNDCLASSEXW mc = wc;  // the drawn pop-up menus
+    mc.style = 0;
+    mc.lpfnWndProc = menuWndProc;
+    mc.lpszClassName = kMenuClassName;
+    RegisterClassExW(&mc);
     while (g.zoom > 0 && !zoomFits(g.zoom)) --g.zoom;
     const RECT f = frameFor(g.zoom);
     g.hwnd = CreateWindowExW(0, kClassName, L"Leia", kStyle, CW_USEDEFAULT, CW_USEDEFAULT, f.right - f.left,
@@ -2094,6 +2249,7 @@ bool snapshot(const std::wstring& dir) {
     std::string err;
     bool ok = writeMockups(d, err);
     for (int size = 1; size < kMetricsCount && ok; ++size) ok = writeMockups(d, err, size) && writePadMockups(d, err, size);
+    for (int size = 0; size < kMetricsCount && ok; ++size) ok = writeMenuMockups(d, err, size);
     if (!ok) {
         std::printf("%s\n", err.c_str());
         return false;
@@ -2165,11 +2321,11 @@ int selftest() {
     if (v.sent != chordNames || v.sent.find("C4") == std::string::npos) return fail(19, "sent notes not shown with the chord");
     if (v.lastLine.find("notes=" + chordNames) == std::string::npos) return fail(19, "sent notes missing from the LAST line");
     // 19b. The tray's "Middle C name" renames the notes shown, nothing else; back to C4 after.
-    onTrayCommand(ID_TRAY_MIDDLEC3 + 2);
+    onTrayCommand(T_MIDDLEC0 + 2);
     if (g.router.middleC != 5u || v.sent != noteNamesText(chordOns.data(), static_cast<unsigned>(chordOns.size()), 5) ||
         v.sent.find("C5") == std::string::npos || settingsText().find("\nmiddlec=5\n") == std::string::npos)
         return fail(19, "Middle C name C5 not shown or not saved");
-    onTrayCommand(ID_TRAY_MIDDLEC3 + 1);
+    onTrayCommand(T_MIDDLEC0 + 1);
     if (g.router.middleC != 4u || v.sent != chordNames) return fail(19, "Middle C name C4 not restored");
     // 5. A tile click lists its chords, grouped.
     act(C_TILE0 + 9);
@@ -2536,57 +2692,146 @@ int selftest() {
     const int before = v.listCursor;
     onKey(VK_DOWN, 0);
     if (v.listCursor == before || v.rows[static_cast<size_t>(v.listCursor)].header) return fail(12, "Down should move in the list");
-    // 12. Theme: MENU > THEME and the logo both switch it; MENU > ZOOM steps the size; MENU > Stay in tray
-    //     when closed makes the close button hide instead of quit; the separator and closing the menu without
-    //     a choice do nothing.
+    // 12. Theme: MENU > DARK / LIGHT and the logo switch it; MENU > a size picks that size; MENU > STAY IN TRAY
+    //     makes the close button hide instead of quit; closing the menu without a choice does nothing.
     const bool wasLight = g.light;
     auto menuPick = [&](int item) {
         g.testPick = item;
         act(C_MENU);
         refreshAll();
     };
+    auto menuOn = [&](int cmd) { return titleMenuPopup(v).cells[static_cast<size_t>(cmd)].on; };
     {
-        const std::vector<std::string> items = titleMenu(v);
-        if (items.size() != M_COUNT || items[M_THEME].rfind("THEME ", 0) != 0 || items[M_ZOOM].rfind("ZOOM ", 0) != 0 ||
-            !items[M_SEPARATOR].empty() || items[M_REMEMBER] != "Remember settings" ||
-            items[M_PLAY_PAD] != "PLAY PAD" || items[M_TRAY_ON_CLOSE] != "Stay in tray when closed")
-            return fail(14, "MENU should hold THEME, ZOOM, PLAY PAD, a separator and the two options");
-        if (!g.remember || g.trayOnClose || !titleMenuTicks(v)[M_REMEMBER] || titleMenuTicks(v)[M_TRAY_ON_CLOSE])
+        const Popup pm = titleMenuPopup(v);
+        if (pm.cells.size() != MC_COUNT || pm.cells[MC_DARK].label != "DARK" || pm.cells[MC_LIGHT].label != "LIGHT" ||
+            pm.cells[MC_ZOOM0].label != "1X" || pm.cells[MC_PLAY_PAD].label != "PLAY PAD" ||
+            pm.cells[MC_REMEMBER].label != "REMEMBER SETTINGS" || pm.cells[MC_TRAY_ON_CLOSE].label != "STAY IN TRAY")
+            return fail(14, "MENU should hold DARK, LIGHT, the sizes, PLAY PAD and the two options");
+        if (!g.remember || g.trayOnClose || !menuOn(MC_REMEMBER) || menuOn(MC_TRAY_ON_CLOSE))
             return fail(14, "Remember settings should start on and Stay in tray when closed off");
     }
-    menuPick(M_THEME);
-    if (g.light == wasLight || v.light == wasLight) return fail(14, "MENU > THEME should switch the theme");
-    if (titleMenu(v)[M_THEME] != (g.light ? "THEME LIGHT" : "THEME DARK")) return fail(14, "MENU should name the theme");
+    menuPick(g.light ? MC_DARK : MC_LIGHT);
+    if (g.light == wasLight || v.light == wasLight) return fail(14, "MENU > DARK / LIGHT should switch the theme");
+    if (!menuOn(g.light ? MC_LIGHT : MC_DARK) || menuOn(g.light ? MC_DARK : MC_LIGHT))
+        return fail(14, "MENU should light the theme in use");
     act(C_LOGO);
     if (g.light != wasLight) return fail(14, "the logo should switch the theme back");
     {
         const int zoomWas = g.zoom;
-        menuPick(M_ZOOM);
-        if (g.zoom != nextZoom(zoomWas, zoomFits) || r.log.empty() || r.log.back().rfind("ZOOM ", 0) != 0)
-            return fail(14, "MENU > ZOOM should step the size and say so");
-        if (titleMenu(v)[M_ZOOM] != std::string("ZOOM ") + kZoomNames[g.zoom]) return fail(14, "MENU should name the size");
+        const int zoomTo = nextZoom(zoomWas, zoomFits);
+        menuPick(MC_ZOOM0 + zoomTo);
+        if (g.zoom != zoomTo || r.log.empty() || r.log.back().rfind("ZOOM ", 0) != 0)
+            return fail(14, "MENU > a size should pick it and say so");
+        if (!menuOn(MC_ZOOM0 + g.zoom)) return fail(14, "MENU should light the size in use");
         g.zoom = zoomWas;
         sizeWindow();
         const unsigned hidesWas = g.hides;
         if (closeToTray() || g.hides != hidesWas) return fail(14, "the close button should quit while Stay in tray is off");
-        menuPick(M_TRAY_ON_CLOSE);
-        if (!g.trayOnClose || !v.trayOnClose || !titleMenuTicks(v)[M_TRAY_ON_CLOSE])
-            return fail(14, "MENU > Stay in tray when closed should tick it");
+        menuPick(MC_TRAY_ON_CLOSE);
+        if (!g.trayOnClose || !v.trayOnClose || !menuOn(MC_TRAY_ON_CLOSE))
+            return fail(14, "MENU > STAY IN TRAY should tick it");
         if (!closeToTray() || g.hides != hidesWas + 1) return fail(14, "the close button should hide while Stay in tray is on");
-        menuPick(M_TRAY_ON_CLOSE);
-        if (g.trayOnClose || titleMenuTicks(v)[M_TRAY_ON_CLOSE]) return fail(14, "a second pick should untick it");
+        menuPick(MC_TRAY_ON_CLOSE);
+        if (g.trayOnClose || menuOn(MC_TRAY_ON_CLOSE)) return fail(14, "a second pick should untick it");
         const bool lightNow = g.light;
-        menuPick(M_SEPARATOR);
         menuPick(-1);
         if (g.light != lightNow || g.zoom != zoomWas || g.trayOnClose || !g.remember)
-            return fail(14, "the separator or MENU closed without a choice should change nothing");
+            return fail(14, "MENU closed without a choice should change nothing");
     }
     // The tray icon follows the theme: the light icons in the light theme, the dark ones in the dark.
     for (int pass = 0; pass < 2; ++pass) {
         const auto calls = g.trayCalls;
-        menuPick(M_THEME);
+        menuPick(g.light ? MC_DARK : MC_LIGHT);
         const int* set = g.light ? kModeIconLight : kModeIconDark;
         if (trayIconId() != set[modeIndex(r)] || g.trayCalls == calls) return fail(14, "tray icon should follow the theme");
+    }
+    // The drawn menu window itself (off the screen): the keys and the mouse reach it, a click hits exactly the
+    // drawn cell, a greyed size and a click outside pick nothing, and a PRESET group opens its list on hover.
+    {
+        const int size = kZoomMetrics[zoomIndex(g.zoom)], k = zoomMult();
+        auto runWith = [&](PopupMenu pm, std::vector<MSG> script) {
+            MenuRun m;
+            m.menu = std::move(pm);
+            m.size = size;
+            m.k = k;
+            m.origin = POINT{-30000, -30000};
+            m.script = std::move(script);
+            return runMenu(m);
+        };
+        auto key = [](WPARAM vk) {
+            MSG x{};
+            x.message = WM_KEYDOWN;
+            x.wParam = vk;
+            return x;
+        };
+        // Canvas pixel (cx, cy) of a menu whose bounds are b, as the menu window's client point.
+        auto mouse = [&](UINT what, const Rect& b, int cx, int cy) {
+            MSG x{};
+            x.message = what;
+            x.lParam = MAKELPARAM((cx - b.x) * k + k / 2, (cy - b.y) * k + k / 2);
+            return x;
+        };
+        const UseSize use(size);
+        const Popup tm = titleMenuPopup(v);
+        const Rect tb = tm.bounds();
+        PopupMenu keys = PopupMenu::flat(tm);
+        keys.key(PK_RIGHT);
+        keys.key(PK_DOWN);
+        const int byKeys = keys.key(PK_ENTER);
+        if (byKeys < 0 || runWith(PopupMenu::flat(tm), {key(VK_RIGHT), key(VK_DOWN), key(VK_RETURN)}) != byKeys)
+            return fail(14, "MENU: Right, Down, Enter should pick the lit cell");
+        if (runWith(PopupMenu::flat(tm), {key(VK_DOWN), key(VK_ESCAPE)}) != kPopClose) return fail(14, "MENU: Esc should close it");
+        const Rect pp = tm.cells[MC_PLAY_PAD].r;
+        if (runWith(PopupMenu::flat(tm), {mouse(WM_MOUSEMOVE, tb, pp.x, pp.y),
+                                          mouse(WM_LBUTTONUP, tb, pp.x + pp.w - 1, pp.y + pp.h - 1)}) != MC_PLAY_PAD)
+            return fail(14, "MENU: a click on PLAY PAD's last pixel should pick it");
+        if (runWith(PopupMenu::flat(tm), {mouse(WM_LBUTTONUP, tb, pp.x + pp.w, pp.y + pp.h), key(VK_ESCAPE)}) != kPopClose)
+            return fail(14, "MENU: a click just past a cell should pick nothing");
+        if (runWith(PopupMenu::flat(tm), {mouse(WM_LBUTTONDOWN, tb, tb.x - 1, tb.y + 4)}) != kPopClose)
+            return fail(14, "MENU: a click outside should close it");
+        bool onlyOne[kZoomCount] = {true};
+        const Popup tz = titleMenuPopup(v, onlyOne);
+        const Rect zr = tz.cells[MC_ZOOM0 + kZoomCount - 1].r;
+        if (zoomIndex(g.zoom) != kZoomCount - 1 &&
+            runWith(PopupMenu::flat(tz), {mouse(WM_LBUTTONUP, tb, zr.x + 1, zr.y + 1), key(VK_ESCAPE)}) != kPopClose)
+            return fail(14, "MENU: a size too big for the screen should not be picked");
+        const std::vector<Control> cs = controls(v);
+        Rect anchor;
+        for (const Control& c : cs)
+            if (c.id == C_PRESET) anchor = c.r;
+        const PresetMenu pmn = presetMenu(listPresets(presetsFolder()), v.preset);
+        const Rect area{-(1 << 14), -(1 << 14), 1 << 15, 1 << 15};
+        // Walk the lists as the mouse would: hover a group, then a group in the list it opened, until a list
+        // holds a preset; the real window gets the same moves and the click.
+        PopupMenu sim = PopupMenu::presets(pmn, anchor, area);
+        std::vector<MSG> moves;
+        int leaf = -1;
+        for (int list = 0; leaf < 0 && list < 8; ++list) {
+            int grp = -1;
+            for (size_t i = 0; i < sim.p.info.size(); ++i) {
+                if (sim.p.info[i].list != list || !sim.p.cells[i].enabled) continue;
+                if (!sim.p.info[i].group) {
+                    leaf = static_cast<int>(i);
+                    break;
+                }
+                grp = static_cast<int>(i);  // the last group: a built-in one (USER may hold none yet)
+            }
+            if (leaf >= 0) break;
+            if (grp < 0) return fail(14, "PRESET: no preset reachable through the lists");
+            const Rect was = sim.p.bounds(), gr = sim.p.cells[static_cast<size_t>(grp)].r;
+            moves.push_back(mouse(WM_MOUSEMOVE, was, gr.x + 2, gr.y + 2));
+            sim.hover(gr.x + 2, gr.y + 2);
+            if (sim.p.panels.size() != static_cast<size_t>(list) + 2 || sim.p.bounds().w <= was.w)
+                return fail(14, "PRESET: hovering a group should open its list beside it");
+        }
+        if (leaf < 0) return fail(14, "PRESET: the lists should end in a preset");
+        const Rect bl = sim.p.bounds(), lr = sim.p.cells[static_cast<size_t>(leaf)].r;
+        moves.push_back(mouse(WM_MOUSEMOVE, bl, lr.x + 1, lr.y + 1));
+        moves.push_back(mouse(WM_LBUTTONUP, bl, lr.x + 1, lr.y + 1));
+        if (moves.size() < 3 || runWith(PopupMenu::presets(pmn, anchor, area), moves) != sim.p.info[static_cast<size_t>(leaf)].cmd)
+            return fail(14, "PRESET: a click in the opened list should pick that preset");
+        if (runWith(PopupMenu::presets(pmn, anchor, area), {key(VK_DOWN), key(VK_ESCAPE)}) != kPopClose)
+            return fail(14, "PRESET: Esc should close it");
     }
     if (g.light != wasLight) return fail(14, "theme not restored");
     // 13. Tray text.
@@ -2921,13 +3166,13 @@ int selftest() {
         // Stay in tray when closed is still saved, and the next start does not load the rest.
         {
             const bool lightKept = g.light;
-            g.testPick = M_REMEMBER;
+            g.testPick = MC_REMEMBER;
             act(C_MENU);
             if (g.remember || !readFile(newP, got) || got.find("\nremember=off\n") == std::string::npos)
                 return failI("Remember settings off should be saved");
             g.light = !lightKept;
             saveIfChanged();
-            g.testPick = M_TRAY_ON_CLOSE;
+            g.testPick = MC_TRAY_ON_CLOSE;
             act(C_MENU);
             GuiPrefs gp;
             KnobLearn gk;
@@ -2943,7 +3188,7 @@ int selftest() {
             if (!loadSettings(newP, oldP) || g.remember || !g.trayOnClose || r.log.empty() ||
                 r.log.back().find("Remember settings is off") == std::string::npos)
                 return failI("a start with Remember settings off should read only the options");
-            g.testPick = M_REMEMBER;
+            g.testPick = MC_REMEMBER;
             act(C_MENU);
             if (!g.remember || !readFile(newP, got) || got.find("\nremember=on\n") == std::string::npos ||
                 got.find("\ntrayclose=on\n") == std::string::npos)
@@ -3109,9 +3354,9 @@ int selftest() {
         r.pins.clearAll();
         r.trail.clear();
         refreshAll();
-        if (g.padHwnd || v.playPad || titleMenuTicks(v)[M_PLAY_PAD]) return fail(33, "the play pad should start closed");
-        menuPick(M_PLAY_PAD);
-        if (!g.padHwnd || !v.playPad || !titleMenuTicks(v)[M_PLAY_PAD] || !g.padWanted || !g.padPainted)
+        if (g.padHwnd || v.playPad || menuOn(MC_PLAY_PAD)) return fail(33, "the play pad should start closed");
+        menuPick(MC_PLAY_PAD);
+        if (!g.padHwnd || !v.playPad || !menuOn(MC_PLAY_PAD) || !g.padWanted || !g.padPainted)
             return fail(33, "MENU > PLAY PAD did not open the pad");
         sent.clear();
         if (!press('Z', kZ) || !sent.empty() || g.keys.soundingCount())
@@ -3213,8 +3458,8 @@ int selftest() {
         refreshAll();
         if (g.padHwnd || g.padWanted || v.playPad || g.keys.soundingCount() || !noteOffs())
             return fail(33, "closing the pad should end its notes");
-        menuPick(M_PLAY_PAD);
-        menuPick(M_PLAY_PAD);
+        menuPick(MC_PLAY_PAD);
+        menuPick(MC_PLAY_PAD);
         if (g.padHwnd || g.padWanted) return fail(33, "PLAY PAD twice should close the pad again");
         sent.clear();
     }

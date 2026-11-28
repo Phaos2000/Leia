@@ -1,0 +1,518 @@
+// Leia's own pop-up menus: MENU in the title bar, the PRESET picker's lists, and the tray icon's
+// right-click menu. Drawn like the window (ChordsGui.h): the same sixteen colours, font, bevels, lamps
+// and tick boxes, on the same grid. Pure code (no Windows), so the tests check the layout, the hits and
+// the keys; tools/leia_app_win.cpp shows a Popup in a borderless window and feeds it the mouse and keys.
+// Design notes: design/chords-gui/DESIGN.md "Pop-up menus".
+//
+// One rule for every panel: a raised bevel (the window's own frame line, a light top-left edge, a dark
+// bottom-right edge), the face colour inside. Rows are on the window's row pitch and columns on its
+// column pitch, counted from the panel's content corner. The free sides of a panel have the window's
+// margin inside (the frame line counts in it). The side that meets what opened it (the title bar for
+// MENU, the PRESET button) shares that line, and the first row then sits one gap inside it, so the rows
+// land on the window's own rows. A group label is dim text with a thin dark rule to the right edge; a
+// caption is dim text alone. Everything reads in capitals (note names keep their flat: "Eb").
+#pragma once
+
+#include "ChordsGui.h"
+#include "PresetMenu.h"
+
+#include <string>
+#include <vector>
+
+namespace chordsgui {
+
+struct PopText {
+    int x = 0, y = 0, w = 0;  // the slot: x, row top, content width (where a rule ends)
+    std::string s;
+    bool rule = false;        // a group label (dim text and a rule); false: a caption
+};
+struct PopInfo {
+    int cmd = -1;          // what picking the cell does (a menu's command, or a preset's place in PresetMenu::order)
+    int list = 0;          // PRESET: which list (0 the first, then each one it opened)
+    int kid = -1;          // PRESET: the node's place in its list
+    bool group = false;    // PRESET: opens a list
+    bool open = false;     // PRESET: the group whose list is open (drawn pressed in)
+    bool row = false;      // PRESET: a list row (lamp, name, arrow) rather than a window control
+};
+struct Popup {
+    std::vector<Rect> panels;     // one, or one per open PRESET list
+    std::vector<Control> cells;   // id == index, so arrowNext works on them
+    std::vector<PopInfo> info;    // one per cell
+    std::vector<PopText> texts;
+    int cursor = -1;              // the lit cell (mouse or keys), or -1
+    Rect bounds() const {
+        if (panels.empty()) return Rect{};
+        int x0 = panels[0].x, y0 = panels[0].y, x1 = x0 + panels[0].w, y1 = y0 + panels[0].h;
+        for (const Rect& r : panels) {
+            x0 = std::min(x0, r.x), y0 = std::min(y0, r.y);
+            x1 = std::max(x1, r.x + r.w), y1 = std::max(y1, r.y + r.h);
+        }
+        return Rect{x0, y0, x1 - x0, y1 - y0};
+    }
+    bool inside(int x, int y) const {
+        for (const Rect& r : panels)
+            if (r.contains(x, y)) return true;
+        return false;
+    }
+};
+
+// The width of n columns (one column is a note tile, two a cell).
+inline int colsW(int n) { return n > 0 ? n * kColPitch - kGap : 0; }
+
+inline void movePopup(Popup& p, int dx, int dy) {
+    for (Rect& r : p.panels) r.x += dx, r.y += dy;
+    for (Control& k : p.cells) k.r.x += dx, k.r.y += dy;
+    for (PopText& t : p.texts) t.x += dx, t.y += dy;
+}
+
+// Fills one panel row by row from its content corner.
+struct PopRows {
+    Popup& p;
+    int x, y, w;
+    void label(const std::string& s) { p.texts.push_back(PopText{x, y, w, upper(s), true}); y += kPitch; }
+    void caption(const std::string& s) { p.texts.push_back(PopText{x, y, w, upper(s), false}); y += kPitch; }
+    // A cell from column col, cols columns wide, on the current row.
+    void cell(int col, int cols, Kind kind, const std::string& label, int cmd, bool on, bool enabled = true) {
+        Control k;
+        k.id = static_cast<int>(p.cells.size());
+        k.kind = kind;
+        k.r = Rect{x + col * kColPitch, y, colsW(cols), kCtlH};
+        k.label = label;
+        k.on = on;
+        k.enabled = enabled;
+        p.cells.push_back(k);
+        PopInfo i;
+        i.cmd = cmd;
+        p.info.push_back(i);
+    }
+    void next() { y += kPitch; }
+    // The panel from frame top `top` to here: the last row, then the margin.
+    void close(int top) { p.panels.push_back(Rect{x - kMargin, top, w + 2 * kMargin, y - kGap + kMargin - top}); }
+};
+
+// ---- MENU ------------------------------------------------------------------------------------------
+// Under the title bar, flush with the window's right edge, six columns wide (the last six of the window),
+// so its rows and columns are the window's own. Picking closes it.
+//   VIEW   DARK | LIGHT, then the six sizes (those too big for the screen greyed)
+//   TOOLS  PLAY PAD (ticked while the pad is open)
+//   APP    REMEMBER SETTINGS | STAY IN TRAY (ticked while on)
+enum TitleMenuCmd : int {
+    MC_DARK, MC_LIGHT, MC_ZOOM0, MC_PLAY_PAD = MC_ZOOM0 + kZoomCount, MC_REMEMBER, MC_TRAY_ON_CLOSE, MC_COUNT
+};
+inline Popup titleMenuPopup(const View& v, const bool* fits = nullptr) {
+    Popup p;
+    const int top = kHeadH;  // shares the title bar's bottom line
+    PopRows r{p, colX(6), top + 1 + kGap, colsW(6)};
+    r.label("VIEW");
+    r.cell(0, 3, Kind::Radio, "DARK", MC_DARK, !v.light);
+    r.cell(3, 3, Kind::Radio, "LIGHT", MC_LIGHT, v.light);
+    r.next();
+    const int zoom = zoomIndex(v.zoom);
+    for (int z = 0; z < kZoomCount; ++z)
+        r.cell(z, 1, Kind::Radio, kZoomNames[z], MC_ZOOM0 + z, z == zoom, z == zoom || !fits || fits[z]);
+    r.next();
+    r.label("TOOLS");
+    r.cell(0, 3, Kind::Toggle, "PLAY PAD", MC_PLAY_PAD, v.playPad);
+    r.next();
+    r.label("APP");
+    r.cell(0, 3, Kind::Toggle, "REMEMBER SETTINGS", MC_REMEMBER, v.remember);
+    r.cell(3, 3, Kind::Toggle, "STAY IN TRAY", MC_TRAY_ON_CLOSE, v.trayOnClose);
+    r.next();
+    r.close(top);
+    return p;
+}
+
+// ---- tray menu -------------------------------------------------------------------------------------
+// The tray icon's right-click menu, six columns wide, built at (0, 0); the app places it at the icon.
+//   MODE   OFF | SMART | FREE, and what OFF does
+//   MUSIC  KEY: the twelve notes; SCALE: the twelve scales; MIDDLE C NAME: C3 | C4 | C5
+//   TOOLS  PLAY PAD (ticked while open) | PANIC
+//   APP    SHOW WINDOW | QUIT
+inline constexpr int kScaleCount = static_cast<int>(ScaleMode::Count);
+enum TrayCmd : int {
+    T_MODE0 = 0, T_KEY0 = T_MODE0 + 3, T_SCALE0 = T_KEY0 + 12, T_MIDDLEC0 = T_SCALE0 + kScaleCount,
+    T_PLAY_PAD = T_MIDDLEC0 + 3, T_PANIC, T_SHOW, T_QUIT, T_COUNT
+};
+struct TrayState {
+    int mode = 1;            // 0 OFF, 1 SMART, 2 FREE
+    unsigned tonic = 0;      // 0 = C
+    int scale = 0;           // ScaleMode
+    unsigned middleC = 4;    // the octave number middle C is named with: 3, 4 or 5
+    bool playPad = false;
+};
+inline Popup trayPopup(const TrayState& s) {
+    Popup p;
+    PopRows r{p, kMargin, kMargin, colsW(6)};
+    r.label("MODE");
+    static const char* const kModes[3] = {"OFF", "SMART", "FREE"};
+    for (int m = 0; m < 3; ++m) r.cell(2 * m, 2, Kind::Radio, kModes[m], T_MODE0 + m, s.mode == m);
+    r.next();
+    r.caption("OFF passes notes straight through");
+    r.label("MUSIC");
+    r.caption("KEY");
+    for (int row = 0; row < 2; ++row) {
+        for (int c = 0; c < 6; ++c) {
+            const int n = row * 6 + c;
+            r.cell(c, 1, Kind::Radio, kTonicNames[n], T_KEY0 + n, s.tonic == static_cast<unsigned>(n));
+        }
+        r.next();
+    }
+    r.caption("SCALE");
+    for (int i = 0; i < kScaleCount; ++i) {
+        r.cell(2 * (i % 3), 2, Kind::Radio, upper(kScaleLongNames[i]), T_SCALE0 + i, s.scale == i);
+        if (i % 3 == 2 || i == kScaleCount - 1) r.next();
+    }
+    r.caption("MIDDLE C NAME");
+    for (int o = 0; o < 3; ++o)
+        r.cell(2 * o, 2, Kind::Radio, "C" + std::to_string(3 + o), T_MIDDLEC0 + o, s.middleC == static_cast<unsigned>(3 + o));
+    r.next();
+    r.label("TOOLS");
+    r.cell(0, 3, Kind::Toggle, "PLAY PAD", T_PLAY_PAD, s.playPad);
+    r.cell(3, 3, Kind::Button, "PANIC", T_PANIC, false);
+    r.next();
+    r.label("APP");
+    r.cell(0, 3, Kind::Button, "SHOW WINDOW", T_SHOW, false);
+    r.cell(3, 3, Kind::Button, "QUIT", T_QUIT, false);
+    r.next();
+    r.close(0);
+    return p;
+}
+
+// ---- PRESET ----------------------------------------------------------------------------------------
+// The PresetMenu tree (PresetMenu.h) as cascading lists, each as wide as the PRESET button (two cells).
+// A row: a lamp lit along the path to the current preset, the name, and an arrow on a group. The first
+// list opens under the button when it fits the screen, else above it, sharing the button's edge line
+// and flush with the window's left edge; the line between USER and the built-in groups is a dim
+// BUILT-IN label. A group's list opens beside it (right, or left when the screen ends), sharing the
+// frame line, its first row level with the group's row; moved up by whole rows to stay on the screen.
+// path: the open group in each list, in order.
+inline const PresetMenuNode* presetList(const PresetMenu& m, const std::vector<int>& path, size_t level) {
+    const PresetMenuNode* n = &m.root;
+    for (size_t i = 0; i < level; ++i) {
+        if (i >= path.size() || path[i] < 0 || path[i] >= static_cast<int>(n->kids.size())) return nullptr;
+        n = &n->kids[static_cast<size_t>(path[i])];
+        if (n->kids.empty()) return nullptr;
+    }
+    return n;
+}
+// anchor: the PRESET button; area: the screen's work area, both in window canvas pixels.
+inline Popup presetPopup(const PresetMenu& m, const std::vector<int>& path, Rect anchor, Rect area) {
+    Popup p;
+    const int w = anchor.w, fw = w + 2 * kMargin;
+    const int areaBottom = area.y + area.h, areaRight = area.x + area.w;
+    Rect parent;
+    int openerY = 0, dir = 1;
+    for (size_t level = 0; level <= path.size(); ++level) {
+        const PresetMenuNode* list = presetList(m, path, level);
+        if (!list || list->kids.empty()) break;
+        const int n = static_cast<int>(list->kids.size());
+        Rect f{0, 0, fw, 0};
+        int top = 0;  // the first row
+        if (level == 0) {
+            f.x = anchor.x - kMargin;
+            const int hBelow = 1 + kGap + n * kPitch - kGap + kMargin, hAbove = kMargin + n * kPitch + 1;
+            const int yBelow = anchor.y + kCtlH - 1, yAbove = anchor.y - hAbove + 1;
+            const bool below = yBelow + hBelow <= areaBottom || areaBottom - yBelow >= anchor.y - area.y;
+            f.y = below ? yBelow : yAbove;
+            f.h = below ? hBelow : hAbove;
+            top = below ? f.y + 1 + kGap : f.y + kMargin;
+        } else {
+            f.h = 2 * kMargin + n * kPitch - kGap;
+            f.y = openerY - kMargin;
+            while (f.y + f.h > areaBottom && f.y - kPitch >= area.y) f.y -= kPitch;
+            if (f.y + f.h > areaBottom) f.y = areaBottom - f.h;
+            if (f.y < area.y) f.y = area.y;
+            top = f.y + kMargin;
+            const int right = parent.x + parent.w - 1, left = parent.x - fw + 1;
+            if (dir > 0 && right + fw > areaRight && left >= area.x) dir = -1;
+            else if (dir < 0 && left < area.x && right + fw <= areaRight) dir = 1;
+            f.x = dir > 0 ? right : left;
+            if (f.x + fw > areaRight) f.x = areaRight - fw;
+            if (f.x < area.x) f.x = area.x;
+        }
+        p.panels.push_back(f);
+        for (int i = 0; i < n; ++i) {
+            const PresetMenuNode& k = list->kids[static_cast<size_t>(i)];
+            const int y = top + i * kPitch;
+            if (k.separator) {
+                p.texts.push_back(PopText{f.x + kMargin, y, w, "BUILT-IN", true});
+                continue;
+            }
+            Control c;
+            c.id = static_cast<int>(p.cells.size());
+            c.kind = Kind::Radio;
+            c.r = Rect{f.x + kMargin, y, w, kCtlH};
+            c.label = upper(k.label);
+            c.on = k.checked;
+            c.enabled = !k.grayed;
+            PopInfo in;
+            in.list = static_cast<int>(level);
+            in.kid = i;
+            in.group = !k.kids.empty();
+            in.cmd = in.group ? -1 : k.leaf;
+            in.row = true;
+            in.open = in.group && level < path.size() && path[level] == i;
+            if (in.open) openerY = y;
+            p.cells.push_back(c);
+            p.info.push_back(in);
+        }
+        parent = f;
+    }
+    return p;
+}
+
+// ---- drawing ---------------------------------------------------------------------------------------
+// The group arrow: the font's down arrow turned to point right, so it is drawn afresh at every size.
+inline Rect rightArrowBox() {
+    const FontData& f = *gM.font;
+    const uint8_t* rows = f.rows + (kGlyphDown - kFontFirst) * f.h;
+    int r0 = f.h, r1 = -1, b0 = f.w, b1 = -1;
+    for (int r = 0; r < f.h; ++r)
+        for (int b = 0; b < f.w; ++b)
+            if (rows[r] & ((1 << (f.w - 1)) >> b)) r0 = std::min(r0, r), r1 = std::max(r1, r), b0 = std::min(b0, b), b1 = std::max(b1, b);
+    return r1 < 0 ? Rect{} : Rect{b0, r0, r1 - r0 + 1, b1 - b0 + 1};  // x, y: first set column, row; w, h: turned size
+}
+inline void drawRightArrow(Canvas& c, int x, int y, uint8_t col) {
+    const FontData& f = *gM.font;
+    const uint8_t* rows = f.rows + (kGlyphDown - kFontFirst) * f.h;
+    const Rect a = rightArrowBox();
+    for (int r = 0; r < f.h; ++r)
+        for (int b = 0; b < f.w; ++b)
+            if (rows[r] & ((1 << (f.w - 1)) >> b)) c.set(x + (r - a.y), y + (b - a.x), col);
+}
+inline void drawPresetRow(Canvas& c, const Control& k, const PopInfo& in) {
+    drawBevel(c, k.r, in.open, k.enabled);
+    const int dy = in.open ? 1 : 0;
+    const uint8_t text = k.enabled ? R_TEXT : R_TEXT_DIM;
+    const Rect led{k.r.x + gM.boxTextDx, k.r.y + gM.lampDy, gM.lampS, gM.lampS};
+    if (k.on) c.fill(led, R_ACCENT);
+    else c.frame(led, R_FACE_LO);
+    const Rect a = rightArrowBox();
+    const int tx = led.x + gM.lampTextDx, right = k.r.x + k.r.w - gM.boxTextDx;
+    drawText(c, tx + dy, k.r.y + kTextDy + dy, k.label, text, (in.group ? right - a.w - kLabelGap : right) - tx);
+    if (in.group) drawRightArrow(c, right - a.w + dy, k.r.y + (k.r.h - a.h) / 2 + dy, text);
+}
+// dx, dy: where the popup's (0, 0) is on the canvas.
+inline void drawPopup(Canvas& c, const Popup& p, int dx = 0, int dy = 0) {
+    View v;
+    v.focus = v.pressed = -1;
+    for (Rect f : p.panels) drawBevel(c, Rect{f.x + dx, f.y + dy, f.w, f.h}, false, true);
+    for (const PopText& t : p.texts) {
+        const int x = t.x + dx, y = t.y + dy;
+        const int end = x + drawText(c, x, y + kTextDy, t.s, R_TEXT_DIM, t.w);
+        if (t.rule && end + kLabelGap < x + t.w) c.hline(end + kLabelGap, y + kCtlH / 2, x + t.w - end - kLabelGap, R_FACE_LO);
+    }
+    for (size_t i = 0; i < p.cells.size(); ++i) {
+        Control k = p.cells[i];
+        k.r.x += dx, k.r.y += dy;
+        if (p.info[i].row) drawPresetRow(c, k, p.info[i]);
+        else drawControl(c, k, v);
+        if (static_cast<int>(i) == p.cursor && k.enabled) {
+            const Rect lit = inset(k.r, 2);
+            for (int y = lit.y; y < lit.y + lit.h; ++y)
+                for (int x = lit.x; x < lit.x + lit.w; ++x)
+                    if (c.at(x, y) == R_FACE) c.set(x, y, R_FACE_HI);
+            drawFocus(c, k.r);
+        }
+    }
+}
+
+// ---- mouse and keys --------------------------------------------------------------------------------
+inline constexpr int kPopNone = -2, kPopClose = -1;  // what an input did, else the command picked
+enum PopKey { PK_UP, PK_DOWN, PK_LEFT, PK_RIGHT, PK_ENTER, PK_ESC };
+
+// The open menu and what the mouse and keys do to it. For PRESET it keeps the tree and the open path and
+// rebuilds the lists when the path changes.
+struct PopupMenu {
+    bool cascade = false;
+    Popup p;
+    PresetMenu menu;
+    std::vector<int> path;
+    Rect anchor, area;
+
+    static PopupMenu flat(Popup pp) {
+        PopupMenu m;
+        m.p = std::move(pp);
+        return m;
+    }
+    static PopupMenu presets(PresetMenu pm, Rect anchor, Rect area) {
+        PopupMenu m;
+        m.cascade = true;
+        m.menu = std::move(pm);
+        m.anchor = anchor;
+        m.area = area;
+        m.rebuild();
+        return m;
+    }
+    int find(int list, int kid) const {
+        for (size_t i = 0; i < p.info.size(); ++i)
+            if (p.info[i].list == list && p.info[i].kid == kid) return static_cast<int>(i);
+        return -1;
+    }
+    void rebuild() {
+        const int list = p.cursor >= 0 ? p.info[static_cast<size_t>(p.cursor)].list : -1;
+        const int kid = p.cursor >= 0 ? p.info[static_cast<size_t>(p.cursor)].kid : -1;
+        p = presetPopup(menu, path, anchor, area);
+        p.cursor = list >= 0 ? find(list, kid) : -1;
+    }
+    void setPath(std::vector<int> np) {
+        if (np == path) return;
+        path = std::move(np);
+        rebuild();
+    }
+    int hit(int x, int y) const { return hitTest(p.cells, x, y); }
+    // The mouse moved to (x, y): light the cell under it; on PRESET a group opens its list and any row
+    // closes the lists opened further along.
+    void hover(int x, int y) {
+        const int h = hit(x, y);
+        const bool usable = h >= 0 && p.cells[static_cast<size_t>(h)].enabled;
+        if (cascade && h >= 0) {
+            const PopInfo in = p.info[static_cast<size_t>(h)];
+            std::vector<int> np(path.begin(), path.begin() + std::min<std::ptrdiff_t>(in.list, static_cast<std::ptrdiff_t>(path.size())));
+            if (in.group && usable) np.push_back(in.kid);
+            p.cursor = h;
+            setPath(np);
+            p.cursor = usable ? find(in.list, in.kid) : -1;
+            return;
+        }
+        p.cursor = usable ? h : -1;
+    }
+    int click(int x, int y) {
+        const int h = hit(x, y);
+        if (h < 0) return p.inside(x, y) ? kPopNone : kPopClose;
+        if (!p.cells[static_cast<size_t>(h)].enabled) return kPopNone;
+        hover(x, y);
+        const int c = find(p.info[static_cast<size_t>(h)].list, p.info[static_cast<size_t>(h)].kid);
+        const PopInfo& in = p.info[static_cast<size_t>(cascade ? c : h)];
+        return in.group ? kPopNone : in.cmd;
+    }
+    // The first usable row of a list, or -1.
+    int firstIn(int list) const {
+        for (size_t i = 0; i < p.info.size(); ++i)
+            if (p.info[i].list == list && p.cells[i].enabled) return static_cast<int>(i);
+        return -1;
+    }
+    int key(PopKey k) {
+        if (!cascade) {
+            switch (k) {
+                case PK_UP: p.cursor = arrowNext(p.cells, p.cursor, 0, -1); return kPopNone;
+                case PK_DOWN: p.cursor = arrowNext(p.cells, p.cursor, 0, 1); return kPopNone;
+                case PK_LEFT: p.cursor = arrowNext(p.cells, p.cursor, -1, 0); return kPopNone;
+                case PK_RIGHT: p.cursor = arrowNext(p.cells, p.cursor, 1, 0); return kPopNone;
+                case PK_ENTER:
+                    return p.cursor >= 0 && p.cells[static_cast<size_t>(p.cursor)].enabled ? p.info[static_cast<size_t>(p.cursor)].cmd : kPopNone;
+                case PK_ESC: return kPopClose;
+            }
+            return kPopNone;
+        }
+        if (p.cursor < 0) {
+            if (k == PK_ESC && path.empty()) return kPopClose;
+            if ((k == PK_ESC || k == PK_LEFT) && !path.empty()) {
+                std::vector<int> np = path;
+                np.pop_back();
+                const int list = static_cast<int>(np.size()), kid = path.back();
+                setPath(np);
+                p.cursor = find(list, kid);
+                return kPopNone;
+            }
+            p.cursor = firstIn(static_cast<int>(path.size()));
+            return kPopNone;
+        }
+        const PopInfo in = p.info[static_cast<size_t>(p.cursor)];
+        switch (k) {
+            case PK_UP:
+            case PK_DOWN: {
+                std::vector<int> rows;
+                for (size_t i = 0; i < p.info.size(); ++i)
+                    if (p.info[i].list == in.list && p.cells[i].enabled) rows.push_back(p.info[i].kid);
+                size_t at = 0;
+                while (at < rows.size() && rows[at] != in.kid) ++at;
+                const size_t n = rows.size();
+                const int kid = rows[(at + (k == PK_DOWN ? 1 : n - 1)) % n];
+                setPath(std::vector<int>(path.begin(), path.begin() + std::min<std::ptrdiff_t>(in.list, static_cast<std::ptrdiff_t>(path.size()))));
+                p.cursor = find(in.list, kid);
+                return kPopNone;
+            }
+            case PK_RIGHT:
+            case PK_ENTER: {
+                if (!in.group) return k == PK_ENTER ? in.cmd : kPopNone;
+                std::vector<int> np(path.begin(), path.begin() + std::min<std::ptrdiff_t>(in.list, static_cast<std::ptrdiff_t>(path.size())));
+                np.push_back(in.kid);
+                setPath(np);
+                p.cursor = firstIn(in.list + 1);
+                return kPopNone;
+            }
+            case PK_LEFT:
+            case PK_ESC: {
+                if (in.list == 0) return k == PK_ESC ? kPopClose : kPopNone;
+                const int opener = path[static_cast<size_t>(in.list - 1)];
+                setPath(std::vector<int>(path.begin(), path.begin() + (in.list - 1)));
+                p.cursor = find(in.list - 1, opener);
+                return kPopNone;
+            }
+        }
+        return kPopNone;
+    }
+};
+
+// ---- mockups ---------------------------------------------------------------------------------------
+// chords-menu, chords-preset-menu (the window with that menu open, as on a 1080p screen) and
+// chords-tray-menu (the tray menu alone), dark and light, at one native size (sizeTag as writeMockups).
+inline bool writeMenuMockups(const std::string& dir, std::string& error, int size = 0) {
+    const UseSize use(size);
+    for (int t = 0; t < 2; ++t) {
+        const std::string theme = t ? "-light.png" : "-dark.png";
+        View v;
+        buildDemo(0, t == 1, v);
+        const int h = layout(v.labelsInside).h;
+        {
+            View w = v;
+            w.pressed = C_MENU;
+            w.zoom = size;  // the size being drawn is the one lit
+            Canvas c(kW, h);
+            render(w, c);
+            const bool fits[kZoomCount] = {true, true, true, false, false, false};
+            Popup p = titleMenuPopup(w, fits);
+            p.cursor = MC_PLAY_PAD;
+            drawPopup(c, p);
+            const std::string path = dir + "/chords-menu" + sizeTag(size) + theme;
+            if (!writeFile(path, encodePng(c, palette(w.light), 16))) { error = "could not write " + path; return false; }
+        }
+        {
+            View w = v;
+            w.pressed = C_PRESET;
+            Canvas c(kW, h);
+            render(w, c);
+            PopupMenu m = PopupMenu::presets(presetMenu({"My song", "Verse ideas"}, w.preset), controls(w)[C_PRESET].r,
+                                             Rect{0, 0, kW, h});
+            // Open the first built-in group that is split into smaller lists and light its second list.
+            std::vector<int> open;
+            const auto& top = m.menu.root.kids;
+            for (size_t i = 0; i < top.size() && open.empty(); ++i)
+                for (size_t j = 0; j < top[i].kids.size() && open.empty(); ++j)
+                    if (top[i].label.rfind("USER", 0) != 0 && !top[i].kids[j].kids.empty()) open = {static_cast<int>(i)};
+            m.setPath(open);
+            m.p.cursor = m.find(static_cast<int>(open.size()), 1);
+            drawPopup(c, m.p);
+            const std::string path = dir + "/chords-preset-menu" + sizeTag(size) + theme;
+            if (!writeFile(path, encodePng(c, palette(w.light), 16))) { error = "could not write " + path; return false; }
+        }
+        {
+            TrayState s;
+            s.tonic = static_cast<unsigned>(v.tonicPc);
+            for (int i = 0; i < kScaleCount; ++i)
+                if (v.scale == kScaleLongNames[i]) s.scale = i;
+            s.mode = v.mode;
+            Popup p = trayPopup(s);
+            p.cursor = static_cast<int>(p.cells.size()) - 2;  // SHOW WINDOW
+            const Rect b = p.bounds();
+            Canvas c(b.w, b.h, R_BG);
+            drawPopup(c, p);
+            const std::string path = dir + "/chords-tray-menu" + sizeTag(size) + theme;
+            if (!writeFile(path, encodePng(c, palette(v.light), 16))) { error = "could not write " + path; return false; }
+        }
+    }
+    return true;
+}
+
+}  // namespace chordsgui
