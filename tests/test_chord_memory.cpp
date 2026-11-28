@@ -7,6 +7,25 @@
 
 #include "MidiFileExport.h"
 
+#ifdef _WIN32
+#include <crtdbg.h>
+#include <cstdlib>
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+// No dialogs on screen: asserts and errors go to stderr, crashes end the run quietly.
+static void quietFailures() {
+    _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
+    _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
+    _CrtSetReportMode(_CRT_ERROR, _CRTDBG_MODE_FILE);
+    _CrtSetReportFile(_CRT_ERROR, _CRTDBG_FILE_STDERR);
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+    _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
+}
+#else
+static void quietFailures() {}
+#endif
+
 static int failures = 0;
 #define CHECK(x)                                                         \
     do {                                                                 \
@@ -518,6 +537,7 @@ static void testSaveLoad() {
 }
 
 int main() {
+    quietFailures();
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     void (*const tests[])() = {testItems, testPaging,  testStepping,   testEdits,   testMelody,
                                testLabels, testFit,    testMidiFile,   testChordSheet, testSaveLoad};
