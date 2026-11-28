@@ -113,7 +113,11 @@ words in the display sit on columns 8, 9 and 10; the list's name, function, use 
   sideways gap), skip anything more than 45 degrees off the arrow, and prefer a control level with the
   current one. Tab order is the `Ctl` enum order, row by row.
 - Buttons are 1 px LINE outline with a 1 px bevel (FACE_HI top-left, FACE_LO bottom-right; swapped when
-  pressed). Disabled controls are a FACE/BG checker dither. Radios show a 5 x 5 lamp, toggles a 9 x 9 check
+  pressed). Disabled controls are a FACE/BG checker dither: single pixels that change colour at every
+  pixel across and down, drawn afresh at each drawn size (at 2X to 4X each one is a whole block, like every
+  other pixel). At 1.2X and 1.5X the checker starts from each box's own corner, so every tile and control
+  wears the same pattern and a tile's left and right edges match (`testDither`); 1X keeps its checker
+  on the canvas's own pixels. Radios show a 5 x 5 lamp, toggles a 9 x 9 check
   box (the check mark has an even height: 1 px above, 2 below).
 - Keyboard focus is a marching 2-on/2-off ACCENT/LINE rectangle 2 px outside the control, always drawn,
   and the FOCUS line at the bottom says what the focused control does.

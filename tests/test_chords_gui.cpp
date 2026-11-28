@@ -982,6 +982,59 @@ static void testPlayPad() {
     CHECK(!presetSkipsKey("mode"));
 }
 
+// The grey of a tile outside the scale (and of any greyed control) is a true checkerboard at the size being
+// drawn: the colour changes at every single pixel, across and down. At the redrawn sizes it starts from
+// the box's own corner, so every tile wears the same pattern and its left and right edges match.
+static void testDither() {
+    const auto grey = [](uint8_t p) { return p == R_FACE || p == R_BG; };
+    for (const Rect box : {Rect{7, 4, 21, 12}, Rect{8, 5, 20, 13}, Rect{8, 4, 1, 1}}) {
+        Canvas c(64, 32, R_TEXT);
+        c.dither(box, R_FACE, R_BG);
+        int face = 0;
+        for (int y = 0; y < c.h; ++y)
+            for (int x = 0; x < c.w; ++x) {
+                const uint8_t p = c.at(x, y);
+                const bool in = x >= box.x && x < box.x + box.w && y >= box.y && y < box.y + box.h;
+                CHECK(in ? grey(p) : p == R_TEXT);
+                if (in && x > box.x) CHECK(p != c.at(x - 1, y));
+                if (in && y > box.y) CHECK(p != c.at(x, y - 1));
+                face += in && p == R_FACE;
+            }
+        CHECK(std::abs(2 * face - box.w * box.h) <= 1);  // half of each colour
+        if (gM.ditherOwn) CHECK(c.at(box.x, box.y) == R_FACE);
+    }
+    // In the picture: every tile outside the scale, in every demo state.
+    int tiles = 0;
+    for (int s = 0; s < kDemoCount; ++s) {
+        View v;
+        buildDemo(s, false, v);
+        Canvas c;
+        render(v, c);
+        const std::vector<Control> cs = controls(v);
+        for (int t = 0; t < 12; ++t) {
+            if (v.tiles[t].inScale || t == v.selKey) continue;
+            ++tiles;
+            const Rect a = inset(cs[static_cast<size_t>(C_TILE0 + t)].r, gM.tileDither);
+            CHECK(a.w % 2 == 1);
+            int greys = 0;
+            for (int y = a.y; y < a.y + a.h; ++y)
+                for (int x = a.x; x < a.x + a.w; ++x) {
+                    const uint8_t p = c.at(x, y);
+                    const bool edge = x == a.x || y == a.y || x == a.x + a.w - 1 || y == a.y + a.h - 1;
+                    if (edge) CHECK(grey(p));  // text, lamp and pin stay inside
+                    if (!grey(p)) continue;
+                    ++greys;
+                    if (x > a.x && grey(c.at(x - 1, y))) CHECK(p != c.at(x - 1, y));
+                    if (y > a.y && grey(c.at(x, y - 1))) CHECK(p != c.at(x, y - 1));
+                }
+            CHECK(2 * greys > a.w * a.h);
+            CHECK(c.at(a.x, a.y) == c.at(a.x + a.w - 1, a.y));                  // left and right edges match
+            if (gM.ditherOwn) CHECK(c.at(a.x, a.y) == R_FACE);                  // the same pattern on every tile
+        }
+    }
+    CHECK(tiles > 0);
+}
+
 static void testZoomSteps() {
     // A 1440p screen: up to 2X fits, so ZOOM goes 1X -> 1.2X -> 1.5X -> 2X -> 1X.
     auto qhd = [](int z) { return kZoomScale10[z] <= 20; };
@@ -1436,6 +1489,7 @@ int main(int argc, char** argv) {
         testCentred();
         testPickerFit();
         testPlayPad();
+        testDither();
         if (failures != before) printf("... at the %s size\n", gM.name);
     }
     testFocus();

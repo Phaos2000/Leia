@@ -81,6 +81,9 @@ struct Metrics {
     // from the bottom, pin square gap and size, dither inset.
     int tileY0 = 0, tileLinePitch = 0, cornerIn = 0, cornerLen = 0, tLampW = 0, tLampH = 0, tLampUp = 0, pinGap = 0,
         pinS = 0, tileDither = 0;
+    // The grey checkerboard (Canvas::dither) starts from each box's own corner, so every tile and every
+    // greyed control wears the same pattern. 1X keeps its checkerboard on the canvas's pixels, as drawn so far.
+    bool ditherOwn = false;
     // List: row inset, room right of the rows, text top in a row, ">" mark x, scroll bar width and inset,
     // shortest thumb.
     int listIn = 0, listRowPad = 0, listTextDy = 0, listMarkDx = 0, scrollW = 0, scrollIn = 0, thumbMin = 0;
@@ -196,7 +199,7 @@ inline constexpr Metrics metrics12x() {
     m.arrowW = 15, m.arrowDx = 5, m.pickerPad = 25;
     m.editPad = 10, m.editRoomPad = 12, m.caretDy = 2, m.caretH = 14;
     m.tileY0 = 6, m.tileLinePitch = 15, m.cornerIn = 2, m.cornerLen = 5, m.tLampW = 15, m.tLampH = 4, m.tLampUp = 10;
-    m.pinGap = 4, m.pinS = 4, m.tileDither = 2;
+    m.pinGap = 4, m.pinS = 4, m.tileDither = 2, m.ditherOwn = true;
     m.listIn = 2, m.listRowPad = 14, m.listTextDy = 1, m.listMarkDx = 4, m.scrollW = 12, m.scrollIn = 2, m.thumbMin = 10;
     m.vfdIn = 3, m.vfdTop = 7, m.vfdDots = 20, m.vfdBottom = 67, m.readPitch = 15, m.modeLamp = 7, m.modeLampDy = 1;
     m.modeTextDx = 12, m.inCheckDx = 21, m.outCheckDx = 28, m.sentGap = 9;
@@ -220,7 +223,7 @@ inline constexpr Metrics metrics15x() {
     m.arrowW = 19, m.arrowDx = 6, m.pickerPad = 31;
     m.editPad = 12, m.editRoomPad = 15, m.caretDy = 3, m.caretH = 17;
     m.tileY0 = 7, m.tileLinePitch = 20, m.cornerIn = 3, m.cornerLen = 6, m.tLampW = 19, m.tLampH = 5, m.tLampUp = 12;
-    m.pinGap = 5, m.pinS = 5, m.tileDither = 3;
+    m.pinGap = 5, m.pinS = 5, m.tileDither = 3, m.ditherOwn = true;
     m.listIn = 3, m.listRowPad = 18, m.listTextDy = 2, m.listMarkDx = 5, m.scrollW = 15, m.scrollIn = 3, m.thumbMin = 12;
     m.vfdIn = 4, m.vfdTop = 9, m.vfdDots = 28, m.vfdBottom = 89, m.readPitch = 20, m.modeLamp = 9, m.modeLampDy = 1;
     m.modeTextDx = 15, m.inCheckDx = 27, m.outCheckDx = 36, m.sentGap = 11;
@@ -244,7 +247,9 @@ inline constexpr bool gridOk(const Metrics& m) {
            && m.tickS == m.font->cap + 2 && m.tickDy == m.textDy - 1 && m.statusLamp == m.font->cap
            && m.nameGap == 2 * m.advance - m.font->w && m.sentGap == m.nameGap && m.padGap == m.nameGap  // one letter step
            && m.inCheckDx == 3 * m.advance && m.outCheckDx == 4 * m.advance           // on the character grid
-           && m.vfdBottom == m.vfdTop + 4 * m.readPitch && m.tLampH == m.pinS;
+           && m.vfdBottom == m.vfdTop + 4 * m.readPitch && m.tLampH == m.pinS
+           && (m.tileW - 2 * m.tileDither) % 2 == 1                                   // a tile's grey: same left and right edge
+           && m.ditherOwn == (m.id != 0);
 }
 static_assert(gridOk(kMetrics[0]), "1X grid");
 static_assert(gridOk(kMetrics[1]), "1.2X grid");
@@ -372,9 +377,13 @@ struct Canvas {
         vline(a.x, a.y, a.h, c);
         vline(a.x + a.w - 1, a.y, a.h, c);
     }
+    // The grey of something unavailable: a checkerboard of single canvas pixels, c0 and c1 changing at every
+    // pixel across and down. It is drawn afresh at each drawn size, never copied from another size. With
+    // gM.ditherOwn the corner pixel of the box is always c0.
     void dither(Rect a, uint8_t c0, uint8_t c1) {
+        const int phase = gM.ditherOwn ? a.x + a.y : 0;
         for (int y = a.y; y < a.y + a.h; ++y)
-            for (int x = a.x; x < a.x + a.w; ++x) set(x, y, ((x + y) & 1) ? c1 : c0);
+            for (int x = a.x; x < a.x + a.w; ++x) set(x, y, ((x + y - phase) & 1) ? c1 : c0);
     }
 };
 
