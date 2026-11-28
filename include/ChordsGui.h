@@ -1,6 +1,6 @@
 // Leia window, drawn pixel by pixel on a 720x542 canvas of 16 palette colours (no Windows code).
 // The Windows app (tools/leia_app_win.cpp) fills a View from the router, renders it here and
-// blits the canvas scaled 1x to 2x (kZoomNames). tests/test_chords_gui.cpp renders the same View on the host and
+// copies the canvas to the window pixel for pixel at the ZOOM size (kZoomNames: 1X to 4X). tests/test_chords_gui.cpp renders the same View on the host and
 // writes the PNG mockups. Design notes: design/chords-gui/DESIGN.md.
 #pragma once
 
@@ -553,22 +553,38 @@ struct Control {
     bool enabled = true, on = false, focusable = true;
 };
 
-// ZOOM sizes, smallest first. Every size shows the picture pixel for pixel, never smoothed or stretched:
-// 2X, 3X and 4X copy each canvas pixel to a 2x2, 3x3 or 4x4 block of the screen. Exception 12: from 2X up the
-// window is taller than a 1080p screen less its taskbar; the app greys out and skips sizes that do not fit the
-// work area. kZoomMult: screen pixels per canvas pixel. kZoomScale10: the size in tenths of 1X, used to read
-// the old in-between words (1.1, 1.2, 1.3, 1.5) as the nearest size.
-inline constexpr int kZoomCount = 4;
-inline constexpr const char* kZoomNames[kZoomCount] = {"1X", "2X", "3X", "4X"};
-inline constexpr const char* kZoomWords[kZoomCount] = {"1", "2", "3", "4"};
-inline constexpr int kZoomMult[kZoomCount] = {1, 2, 3, 4};
-inline constexpr int kZoomScale10[kZoomCount] = {10, 20, 30, 40};
-inline constexpr const char* kZoomWordList = "1|2|3|4";  // for the settings file's comment line
+// ZOOM sizes, smallest first. Every size shows the picture pixel for pixel, never smoothed or stretched.
+// 1X, 1.2X and 1.5X are each drawn in their own numbers (kZoomMetrics: which of kMetrics), one canvas pixel
+// to one screen pixel; 2X, 3X and 4X copy each pixel of the 1X drawing to a 2x2, 3x3 or 4x4 block of the
+// screen (kZoomMult: screen pixels per canvas pixel). Exception 12: from 2X up the window is taller than a
+// 1080p screen less its taskbar; the app greys out and skips sizes that do not fit the work area.
+// kZoomScale10: the size in tenths of 1X, used to read an old in-between word (1.1, 1.3) as the nearest size.
+inline constexpr int kZoomCount = 6;
+inline constexpr const char* kZoomNames[kZoomCount] = {"1X", "1.2X", "1.5X", "2X", "3X", "4X"};
+inline constexpr const char* kZoomWords[kZoomCount] = {"1", "1.2", "1.5", "2", "3", "4"};
+inline constexpr int kZoomMetrics[kZoomCount] = {0, 1, 2, 0, 0, 0};
+inline constexpr int kZoomMult[kZoomCount] = {1, 1, 1, 2, 3, 4};
+inline constexpr int kZoomScale10[kZoomCount] = {10, 12, 15, 20, 30, 40};
+inline constexpr const char* kZoomWordList = "1|1.2|1.5|2|3|4";  // for the settings file's comment line
 inline constexpr int kZoomDefault = kZoomCount - 1;  // the biggest; the app steps down to the biggest size that fits
 inline constexpr int zoomIndex(int z) { return z < 0 || z >= kZoomCount ? kZoomDefault : z; }
+// The window's picture at a ZOOM size, in screen pixels: the main window and the play pad.
+inline constexpr int zoomW(int z) { return kMetrics[kZoomMetrics[zoomIndex(z)]].W * kZoomMult[zoomIndex(z)]; }
+inline constexpr int zoomH(int z) { return kMetrics[kZoomMetrics[zoomIndex(z)]].H * kZoomMult[zoomIndex(z)]; }
+inline constexpr int zoomPadW(int z) { return kMetrics[kZoomMetrics[zoomIndex(z)]].padW * kZoomMult[zoomIndex(z)]; }
+inline constexpr int zoomPadH(int z) { return kMetrics[kZoomMetrics[zoomIndex(z)]].padH * kZoomMult[zoomIndex(z)]; }
+// Each size is bigger than the one before in every direction, so "the biggest that fits" is one walk down.
+constexpr bool zoomsGrow() {
+    for (int z = 1; z < kZoomCount; ++z)
+        if (zoomW(z) <= zoomW(z - 1) || zoomH(z) <= zoomH(z - 1) || zoomPadW(z) <= zoomPadW(z - 1) ||
+            zoomPadH(z) <= zoomPadH(z - 1) || kZoomScale10[z] <= kZoomScale10[z - 1])
+            return false;
+    return true;
+}
+static_assert(zoomsGrow(), "ZOOM sizes, smallest first");
 
-// A zoom= word from the settings file: one of kZoomWords, or an old size such as 1.5, read as the nearest size
-// (a tie goes to the smaller one, which fits more screens). Anything else gives `fallback`.
+// A zoom= word from the settings file: one of kZoomWords, or an old in-between size such as 1.3, read as the
+// nearest size (a tie goes to the smaller one, which fits more screens). Anything else gives `fallback`.
 inline int zoomFromWord(const std::string& w, int fallback) {
     for (int z = 0; z < kZoomCount; ++z)
         if (w == kZoomWords[z]) return z;

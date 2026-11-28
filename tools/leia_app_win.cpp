@@ -878,10 +878,12 @@ void onShortIn(uint32_t m) {
 // ---- window: zoom, theme, painting ---------------------------------------------
 // Screen pixels per canvas pixel at the current ZOOM size (whole sizes only: nothing is ever stretched).
 int zoomMult() { return kZoomMult[zoomIndex(g.zoom)]; }
+// The drawing numbers that go with the current ZOOM size: 1.2X and 1.5X have their own, the rest draw at 1X.
+// Called before anything is laid out or drawn, so a change of g.zoom can never leave the two apart.
+void syncSize() { useMetrics(kZoomMetrics[zoomIndex(g.zoom)]); }
 
 RECT frameFor(int zoom) {
-    const int k = kZoomMult[zoomIndex(zoom)];
-    RECT rc{0, 0, kW * k, kH * k};
+    RECT rc{0, 0, zoomW(zoom), zoomH(zoom)};
     AdjustWindowRect(&rc, kStyle, FALSE);
     return rc;
 }
@@ -903,6 +905,7 @@ bool zoomFits(int zoom) {
 
 // Sizes the main window for the current ZOOM with its top left at (x, y), kept on the screen, then the pad.
 void sizeWindowAt(int x, int y) {
+    syncSize();
     if (!g.hwnd) return;
     const RECT f = frameFor(g.zoom), w = workArea();
     const int fw = f.right - f.left, fh = f.bottom - f.top;
@@ -911,6 +914,7 @@ void sizeWindowAt(int x, int y) {
     SetWindowPos(g.hwnd, nullptr, x, y, fw, fh, SWP_NOZORDER | SWP_NOACTIVATE);
     InvalidateRect(g.hwnd, nullptr, FALSE);
     sizePad();  // the pad follows ZOOM
+    if (g.painted) refreshAll();  // drawn again at the new size before the next paint
 }
 
 void sizeWindow() {
@@ -999,6 +1003,7 @@ void paint(HDC dc, const RECT& clip, const Canvas& cv, bool light) {
 
 // Rebuild the view from the router and the ports, render it, and repaint only what changed.
 void refreshAll() {
+    syncSize();
     ChordRouter& r = g.router;
     r.dirty = false;
     // A key press (even the same key again) or a chord-knob step shows that key's list, so the
@@ -1113,6 +1118,7 @@ PadView padView() {
 
 void refreshPad() {
     if (!g.padHwnd) return;
+    syncSize();
     const PadView v = padView();
     Canvas next(kPadW, kPadH);
     renderPad(v, next);
@@ -1192,8 +1198,7 @@ void padSetOn(bool on) {
 }
 
 RECT padFrame() {
-    const int k = zoomMult();
-    RECT rc{0, 0, kPadW * k, kPadH * k};
+    RECT rc{0, 0, zoomPadW(g.zoom), zoomPadH(g.zoom)};
     AdjustWindowRectEx(&rc, kPadStyle, FALSE, kPadExStyle);
     return rc;
 }
@@ -1301,12 +1306,17 @@ bool edgeDragStart(HWND h, int hit) {
     SetCapture(h);
     return true;
 }
-// The ZOOM size for a drag that would make the 1X picture `scale` times as big: the nearest that fits
-// (1X always does); a tie goes to the smaller.
-int zoomNearest(double scale) {
+// The ZOOM size for a drag that would make the 1X picture (the pad's or the main window's) `scale` times as
+// big, measured along its width (wide) or its height: the nearest size that fits (1X always does); a tie goes
+// to the smaller.
+int zoomNearest(double scale, bool pad, bool wide) {
+    auto of = [&](int z) {
+        return pad ? (wide ? static_cast<double>(zoomPadW(z)) / zoomPadW(0) : static_cast<double>(zoomPadH(z)) / zoomPadH(0))
+                   : (wide ? static_cast<double>(zoomW(z)) / zoomW(0) : static_cast<double>(zoomH(z)) / zoomH(0));
+    };
     int best = 0;
     for (int z = 1; z < kZoomCount; ++z)
-        if (zoomFits(z) && std::abs(kZoomMult[z] - scale) < std::abs(kZoomMult[best] - scale)) best = z;
+        if (zoomFits(z) && std::abs(of(z) - scale) < std::abs(of(best) - scale)) best = z;
     return best;
 }
 // WM_MOUSEMOVE while dragging: snap to a size, keeping the opposite edge (and the top) where it was.
@@ -1318,10 +1328,10 @@ void edgeDragMove() {
     const bool fromLeft = e == HTLEFT || e == HTBOTTOMLEFT, sideways = e != HTBOTTOM, down = e == HTBOTTOM || e == HTBOTTOMLEFT || e == HTBOTTOMRIGHT;
     const LONG dx = fromLeft ? g.dragStart.x - p.x : p.x - g.dragStart.x, dy = p.y - g.dragStart.y;
     const bool pad = g.dragWnd == g.padHwnd;
-    const double baseW = pad ? kPadW : kW, baseH = pad ? kPadH : kH;
+    const double baseW = pad ? zoomPadW(0) : zoomW(0), baseH = pad ? zoomPadH(0) : zoomH(0);
     const double sw = (g.dragClient.cx + dx) / baseW, sh = (g.dragClient.cy + dy) / baseH;
     const double s = sideways && down ? std::max(sw, sh) : sideways ? sw : sh;
-    const int z = zoomNearest(s);
+    const int z = zoomNearest(s, pad, sideways);
     if (z == zoomIndex(g.zoom)) return;
     g.zoom = z;
     const RECT f = pad ? padFrame() : frameFor(z);
@@ -2088,6 +2098,7 @@ bool snapshot(const std::wstring& dir) {
         std::printf("%s\n", err.c_str());
         return false;
     }
+    const UseSize oneX(0);  // the live window is saved at 1X whatever size this screen let it open at
     View v = g.view;
     v.light = false;
     if (!writeViewPng(d + "/chords-live-dark.png", v)) return false;
@@ -2704,10 +2715,11 @@ int selftest() {
         g.refreshTimerOn = false;
         sent.clear();
     }
-    // 29. Painting only the changed part puts every pixel exactly where a full paint does, at every zoom.
+    // 29. Every ZOOM size draws its own picture at its own size, and painting only the changed part puts every
+    // pixel exactly where a full paint does.
     {
         refreshAll();
-        const int bw = g.canvas.w * kZoomMult[kZoomCount - 1], bh = g.canvas.h * kZoomMult[kZoomCount - 1];
+        const int bw = zoomW(kZoomCount - 1), bh = zoomH(kZoomCount - 1);
         BITMAPINFO bmi{};
         bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
         bmi.bmiHeader.biWidth = bw;
@@ -2729,8 +2741,24 @@ int selftest() {
         const char* bad = nullptr;
         for (int z = 0; z < kZoomCount && !bad; ++z) {
             g.zoom = z;
+            refreshAll();  // drawn in that size's own numbers
             const int k = zoomMult();
             const LONG ww = g.canvas.w * k, wh = g.canvas.h * k;
+            const RECT fr = frameFor(z);
+            RECT cl{0, 0, ww, wh};
+            AdjustWindowRect(&cl, kStyle, FALSE);
+            if (gM.id != kZoomMetrics[z] || g.canvas.w != kW || g.canvas.h != kH || ww != zoomW(z) || wh != zoomH(z) ||
+                fr.right - fr.left != cl.right - cl.left || fr.bottom - fr.top != cl.bottom - cl.top) {
+                bad = "a ZOOM size is not drawn at its own size";
+                break;
+            }
+            if (g.padHwnd && (g.padCanvas.w * k != zoomPadW(z) || g.padCanvas.h * k != zoomPadH(z))) {
+                bad = "the play pad does not follow a ZOOM size";
+                break;
+            }
+            for (const Control& c : controls(g.view))
+                if (c.r.x < 0 || c.r.y < 0 || c.r.x + c.r.w > g.canvas.w || c.r.y + c.r.h > g.canvas.h) bad = "a control is outside the picture";
+            if (bad) break;
             std::fill(static_cast<uint32_t*>(bitsA), static_cast<uint32_t*>(bitsA) + count, 0u);
             const RECT whole{0, 0, ww, wh};
             paint(dcA, whole, g.canvas, g.drawnLight);
@@ -2755,6 +2783,7 @@ int selftest() {
             }
         }
         g.zoom = savedZoom;
+        refreshAll();
         SelectObject(dcA, oldA);
         SelectObject(dcB, oldB);
         DeleteObject(bmA);
