@@ -44,6 +44,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -1452,6 +1453,12 @@ struct MenuRun {
     int result = kPopClose;
     bool done = false;
     std::vector<MSG> script;  // the self-test's keys and mouse, posted once the window is open
+    // A setting cell (DARK, a size, a MODE...): keeps(cmd) says it is one, apply(cmd) applies it at once and
+    // again(m) builds the pop-up afresh (menu, size, k, origin) with the new state lit; the menu stays open.
+    std::function<bool(int)> keeps;
+    std::function<void(int)> apply;
+    std::function<void(MenuRun&)> again;
+    int kept = kPopNone;      // a setting picked, applied by runMenu's loop outside any UseSize
 };
 MenuRun* g_menu = nullptr;
 
@@ -1479,7 +1486,9 @@ void placeMenu(MenuRun& m) {
 // a new lit cell repaints it.
 void menuDid(MenuRun& m, int r, const std::vector<int>& pathWas, int cursorWas) {
     if (m.done) return;
-    if (r != kPopNone) {
+    if (r >= 0 && m.keeps && m.apply && m.keeps(r)) {
+        m.kept = r;
+    } else if (r != kPopNone) {
         m.result = r;
         m.done = true;
     } else if (m.menu.path != pathWas) {
@@ -1490,6 +1499,31 @@ void menuDid(MenuRun& m, int r, const std::vector<int>& pathWas, int cursorWas) 
 }
 void menuClose(MenuRun& m) {
     if (!m.done) m.result = kPopClose, m.done = true;
+}
+
+RECT menuCellOnScreen(const MenuRun& m, const Rect& r) {
+    return RECT{m.origin.x + r.x * m.k, m.origin.y + r.y * m.k, m.origin.x + (r.x + r.w) * m.k, m.origin.y + (r.y + r.h) * m.k};
+}
+
+// A setting was picked: apply it, build the pop-up again (a size change re-places it at the new scale, still
+// flush under its button), light the same cell, and move the mouse pointer with that cell if it was on it.
+void keepOpen(MenuRun& m) {
+    const int pick = m.kept;
+    m.kept = kPopNone;
+    const int cursor = m.menu.p.cursor;
+    const auto has = [&](int i) { return i >= 0 && i < static_cast<int>(m.menu.p.cells.size()); };
+    const bool hadCell = has(cursor);
+    const RECT before = hadCell ? menuCellOnScreen(m, m.menu.p.cells[static_cast<size_t>(cursor)].r) : RECT{};
+    m.apply(pick);
+    if (m.again) m.again(m);
+    m.menu.p.cursor = has(cursor) ? cursor : -1;
+    placeMenu(m);
+    POINT pt;
+    if (!hadCell || !has(cursor) || g.selftest || !GetCursorPos(&pt) || !PtInRect(&before, pt)) return;
+    const RECT after = menuCellOnScreen(m, m.menu.p.cells[static_cast<size_t>(cursor)].r);
+    if (EqualRect(&before, &after)) return;
+    SetCursorPos(after.left + MulDiv(pt.x - before.left, after.right - after.left, before.right - before.left),
+                 after.top + MulDiv(pt.y - before.top, after.bottom - after.top, before.bottom - before.top));
 }
 
 LRESULT CALLBACK menuWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
@@ -1590,11 +1624,13 @@ int runMenu(MenuRun& m) {
             const std::vector<int> pathWas = m.menu.path;
             const int cursorWas = m.menu.p.cursor;
             menuDid(m, m.menu.key(static_cast<PopKey>(k)), pathWas, cursorWas);
+            if (m.kept != kPopNone) keepOpen(m);
             continue;
         }
         if (msg.message == WM_CHAR || msg.message == WM_SYSCHAR || msg.message == WM_MOUSEWHEEL) continue;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
+        if (m.kept != kPopNone && !m.done) keepOpen(m);
         if (GetForegroundWindow() != m.front) menuClose(m);
     }
     g_menu = nullptr;
@@ -1618,8 +1654,65 @@ int windowMenu(MenuRun& m, int held) {
     return pick;
 }
 
+// A MENU command (TitleMenuCmd, include\PopupMenuGui.h).
+void applyTitleMenu(int pick) {
+    if (pick >= MC_ZOOM0 && pick < MC_ZOOM0 + kZoomCount) {
+        pickZoom(pick - MC_ZOOM0);
+        saveIfChanged();
+    } else switch (pick) {
+        case MC_DARK: setTheme(false); break;
+        case MC_LIGHT: setTheme(true); break;
+        case MC_PLAY_PAD: togglePad(); break;
+        case MC_REMEMBER:
+            if (g.remember) {  // save the settings as they are now; from here on only the options are written
+                saveIfChanged();
+                g.keptIni = g.savedIni;
+            }
+            g.remember = !g.remember;
+            g.router.note(g.remember ? "Remember settings on: saved now and loaded at every start"
+                                     : "Remember settings off: the next start uses the defaults");
+            saveIfChanged();
+            break;
+        case MC_TRAY_ON_CLOSE:
+            g.trayOnClose = !g.trayOnClose;
+            g.router.note(g.trayOnClose ? "Stay in tray when closed on: the close button hides to the tray"
+                                        : "Stay in tray when closed off: the close button quits");
+            saveIfChanged();
+            break;
+        default: break;
+    }
+}
+
+// The MENU cells that stay open when picked: the theme, the sizes and the two options. PLAY PAD closes it.
+bool titleMenuKeeps(int pick) {
+    return pick == MC_DARK || pick == MC_LIGHT || (pick >= MC_ZOOM0 && pick < MC_ZOOM0 + kZoomCount) ||
+           pick == MC_REMEMBER || pick == MC_TRAY_ON_CLOSE;
+}
+
+// The MENU pop-up at the window's size now, canvas (0, 0) at its client corner, the sizes too big greyed.
+void titleMenuBuild(MenuRun& m) {
+    m.size = kZoomMetrics[zoomIndex(g.zoom)];
+    m.k = zoomMult();
+    m.origin = POINT{0, 0};
+    if (g.hwnd) ClientToScreen(g.hwnd, &m.origin);
+    bool fits[kZoomCount];
+    for (int z = 0; z < kZoomCount; ++z) fits[z] = zoomFits(z);
+    const UseSize use(m.size);
+    m.menu = PopupMenu::flat(titleMenuPopup(g.view, fits));
+}
+
+void titleMenuKeepOpen(MenuRun& m) {
+    m.keeps = titleMenuKeeps;
+    m.apply = [](int pick) {
+        applyTitleMenu(pick);
+        refreshAll();
+    };
+    m.again = titleMenuBuild;
+}
+
 // MENU: the drawn pop-up (titleMenuPopup) under the title bar at the window's right edge, the sizes too big
-// for this screen greyed. Returns an MC_ command or -1. The self-test picks with g.testPick.
+// for this screen greyed. A setting cell is applied at once and the pop-up stays open (titleMenuKeeps); returns
+// the command that closed it (PLAY PAD) or -1. The self-test picks with g.testPick.
 int popupTitleMenu() {
     if (g.selftest || !g.hwnd) {
         const int pick = g.testPick;
@@ -1627,11 +1720,14 @@ int popupTitleMenu() {
         return pick >= 0 && pick < MC_COUNT ? pick : -1;
     }
     if (g_menu) return -1;
-    bool fits[kZoomCount];
-    for (int z = 0; z < kZoomCount; ++z) fits[z] = zoomFits(z);
     MenuRun m;
-    m.menu = PopupMenu::flat(titleMenuPopup(g.view, fits));  // the window's own size is in use (syncSize)
-    const int pick = windowMenu(m, C_MENU);
+    titleMenuBuild(m);
+    titleMenuKeepOpen(m);
+    g.pressed = C_MENU;
+    refreshAll();
+    const int pick = runMenu(m);
+    g.pressed = -1;
+    refreshAll();
     return pick >= 0 ? pick : -1;
 }
 
@@ -1714,35 +1810,7 @@ void act(int id) {
         r.pinTrail(id - C_TRAIL0);
     } else switch (id) {
         case C_LOGO: setTheme(!g.light); break;
-        case C_MENU: {
-            const int pick = popupTitleMenu();
-            if (pick >= MC_ZOOM0 && pick < MC_ZOOM0 + kZoomCount) {
-                pickZoom(pick - MC_ZOOM0);
-                saveIfChanged();
-            } else switch (pick) {
-                case MC_DARK: setTheme(false); break;
-                case MC_LIGHT: setTheme(true); break;
-                case MC_PLAY_PAD: togglePad(); break;
-                case MC_REMEMBER:
-                    if (g.remember) {  // save the settings as they are now; from here on only the options are written
-                        saveIfChanged();
-                        g.keptIni = g.savedIni;
-                    }
-                    g.remember = !g.remember;
-                    g.router.note(g.remember ? "Remember settings on: saved now and loaded at every start"
-                                             : "Remember settings off: the next start uses the defaults");
-                    saveIfChanged();
-                    break;
-                case MC_TRAY_ON_CLOSE:
-                    g.trayOnClose = !g.trayOnClose;
-                    g.router.note(g.trayOnClose ? "Stay in tray when closed on: the close button hides to the tray"
-                                                : "Stay in tray when closed off: the close button quits");
-                    saveIfChanged();
-                    break;
-                default: break;
-            }
-            break;
-        }
+        case C_MENU: applyTitleMenu(popupTitleMenu()); break;
         case C_INPUT: pickInput(c); break;
         case C_OUTPUT: pickOutput(c); break;
         case C_NEVER_SEND:
@@ -1835,8 +1903,30 @@ void onTrayCommand(int id) {
     refreshAll();
 }
 
+// The tray pop-up for the settings now, laid out at m.size (its origin is left as it is).
+void trayMenuBuild(MenuRun& m) {
+    TrayState s;
+    s.mode = modeIndex(g.router);
+    s.tonic = g.router.map.settings().tonic;
+    s.scale = static_cast<int>(g.router.map.settings().scale);
+    s.middleC = g.router.middleC;
+    s.playPad = g.padHwnd != nullptr;
+    const UseSize use(m.size);
+    m.menu = PopupMenu::flat(trayPopup(s));
+}
+
+// The tray cells that stay open when picked: MODE, KEY, SCALE and MIDDLE C NAME. The tools and APP close it.
+bool trayMenuKeeps(int pick) { return pick >= T_MODE0 && pick < T_MIDDLEC0 + 3; }
+
+void trayMenuKeepOpen(MenuRun& m) {
+    m.keeps = trayMenuKeeps;
+    m.apply = onTrayCommand;
+    m.again = trayMenuBuild;
+}
+
 // The tray icon's right-click menu (trayPopup), its bottom left corner at the mouse and kept on that screen,
-// at the window's ZOOM size or the biggest smaller one that fits the screen.
+// at the window's ZOOM size or the biggest smaller one that fits the screen. A setting cell is applied at once
+// and the menu stays open (trayMenuKeeps).
 void trayMenu() {
     if (g_menu) return;
     POINT pt;
@@ -1845,20 +1935,14 @@ void trayMenu() {
     mi.cbSize = sizeof(mi);
     RECT wa{0, 0, 1 << 15, 1 << 15};
     if (GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mi)) wa = mi.rcWork;
-    TrayState s;
-    s.mode = modeIndex(g.router);
-    s.tonic = g.router.map.settings().tonic;
-    s.scale = static_cast<int>(g.router.map.settings().scale);
-    s.middleC = g.router.middleC;
-    s.playPad = g.padHwnd != nullptr;
     MenuRun m;
     m.activate = true;  // nothing of Leia's may be in front, so the menu window takes the keys itself
+    trayMenuKeepOpen(m);
     Rect b;
     for (int z = zoomIndex(g.zoom); z >= 0; --z) {
         m.size = kZoomMetrics[z];
         m.k = kZoomMult[z];
-        const UseSize use(m.size);
-        m.menu = PopupMenu::flat(trayPopup(s));
+        trayMenuBuild(m);
         b = m.menu.p.bounds();
         if (b.w * m.k <= wa.right - wa.left && b.h * m.k <= wa.bottom - wa.top) break;
     }
@@ -2832,6 +2916,78 @@ int selftest() {
             return fail(14, "PRESET: a click in the opened list should pick that preset");
         if (runWith(PopupMenu::presets(pmn, anchor, area), {key(VK_DOWN), key(VK_ESCAPE)}) != kPopClose)
             return fail(14, "PRESET: Esc should close it");
+    }
+    // The menus stay open on a setting: MENU > the other theme, then another size, then Esc. The pop-up is built
+    // again after each pick (at the new scale after the size, the picked cell lit) and only Esc closes it. The
+    // tray menu likewise after a MODE. PLAY PAD, PANIC, SHOW WINDOW and QUIT still close their menu.
+    if (titleMenuKeeps(MC_PLAY_PAD) || !titleMenuKeeps(MC_DARK) || !titleMenuKeeps(MC_ZOOM0) || !titleMenuKeeps(MC_REMEMBER) ||
+        trayMenuKeeps(T_PLAY_PAD) || trayMenuKeeps(T_PANIC) || trayMenuKeeps(T_SHOW) || trayMenuKeeps(T_QUIT) ||
+        !trayMenuKeeps(T_MODE0) || !trayMenuKeeps(T_MIDDLEC0 + 2))
+        return fail(14, "the setting cells should keep their menu open and the actions close it");
+    {
+        auto esc = [] {
+            MSG x{};
+            x.message = WM_KEYDOWN;
+            x.wParam = VK_ESCAPE;
+            return x;
+        };
+        // A move onto cell cmd and a click on it, as the menu window's client points.
+        auto clickOn = [](const MenuRun& m, int cmd, std::vector<MSG>& out) {
+            const Rect b = m.menu.p.bounds(), c = m.menu.p.cells[static_cast<size_t>(cmd)].r;
+            MSG x{};
+            x.lParam = MAKELPARAM((c.x + 1 - b.x) * m.k + m.k / 2, (c.y + 1 - b.y) * m.k + m.k / 2);
+            x.message = WM_MOUSEMOVE;
+            out.push_back(x);
+            x.message = WM_LBUTTONUP;
+            out.push_back(x);
+        };
+        const POINT away{-30000, -30000};
+        const int zoomWas = g.zoom, zoomTo = nextZoom(zoomWas, zoomFits);
+        const bool lightWas = g.light;
+        const int theme = lightWas ? MC_DARK : MC_LIGHT;
+        int agains = 0;
+        MenuRun m;
+        titleMenuBuild(m);
+        titleMenuKeepOpen(m);
+        m.origin = away;
+        m.again = [&](MenuRun& x) {
+            titleMenuBuild(x);
+            x.origin = away;
+            ++agains;
+        };
+        clickOn(m, theme, m.script);  // the theme moves nothing, so the size cell is still where it was
+        if (zoomTo != zoomWas) clickOn(m, MC_ZOOM0 + zoomTo, m.script);
+        m.script.push_back(esc());
+        const int last = zoomTo != zoomWas ? MC_ZOOM0 + zoomTo : theme;
+        if (runMenu(m) != kPopClose || agains != (zoomTo != zoomWas ? 2 : 1))
+            return fail(14, "MENU: a theme or size pick should keep the pop-up open until Esc");
+        if (g.light == lightWas || g.zoom != zoomTo) return fail(14, "MENU: a theme or size picked in the open pop-up should apply at once");
+        if (m.size != kZoomMetrics[zoomIndex(g.zoom)] || m.k != zoomMult() || !m.menu.p.cells[static_cast<size_t>(theme)].on ||
+            !m.menu.p.cells[static_cast<size_t>(MC_ZOOM0 + zoomTo)].on || m.menu.p.cursor != last)
+            return fail(14, "MENU: the open pop-up should be built again at the new scale, the new state and the picked cell lit");
+        setTheme(lightWas);
+        g.zoom = zoomWas;
+        sizeWindow();
+        refreshAll();
+        const int modeWas = modeIndex(r), modeTo = modeWas == 1 ? 2 : 1;
+        agains = 0;
+        MenuRun t;
+        t.size = kZoomMetrics[zoomIndex(g.zoom)];
+        t.k = zoomMult();
+        t.origin = away;
+        trayMenuKeepOpen(t);
+        trayMenuBuild(t);
+        t.again = [&](MenuRun& x) {
+            trayMenuBuild(x);
+            ++agains;
+        };
+        clickOn(t, T_MODE0 + modeTo, t.script);
+        t.script.push_back(esc());
+        if (runMenu(t) != kPopClose || agains != 1 || modeIndex(r) != modeTo ||
+            !t.menu.p.cells[static_cast<size_t>(T_MODE0 + modeTo)].on || t.menu.p.cursor != T_MODE0 + modeTo)
+            return fail(14, "tray: a MODE should apply at once and keep the menu open until Esc");
+        setMode(modeWas);
+        if (modeIndex(r) != modeWas) return fail(14, "tray: mode not restored");
     }
     if (g.light != wasLight) return fail(14, "theme not restored");
     // 13. Tray text.

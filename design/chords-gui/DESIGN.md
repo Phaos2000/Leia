@@ -399,7 +399,7 @@ mouse while it is open.
   MIDDLE C NAME, and the line saying what OFF does).
 - **MENU.** Under the title bar, flush with the window's right edge, six columns wide (the window's last
   six), so its columns are the window's columns 6 to 11. VIEW: DARK | LIGHT, then the six sizes. TOOLS:
-  PLAY PAD. APP: REMEMBER SETTINGS | STAY IN TRAY. Picking closes it.
+  PLAY PAD. APP: REMEMBER SETTINGS | STAY IN TRAY. A setting keeps it open (below); PLAY PAD closes it.
 - **PRESET.** Cascading lists, each as wide as the PRESET button (two cells). A row is a lamp (lit along
   the path to the current preset), the name, and an arrow on a group. The first list opens under the
   button (above it when there is no room), sharing the button's edge line, flush with the window's left
@@ -416,6 +416,14 @@ mouse while it is open.
   lights the cell under it. A click picks exactly the drawn cell: its corner pixels hit, the pixel past
   any edge does not. A greyed cell and the panel's frame pick nothing; a click outside every panel
   closes the menu.
+- **Settings stay open.** A setting cell (MENU: DARK, LIGHT, a size, REMEMBER SETTINGS, STAY IN TRAY;
+  tray: a MODE, KEY, SCALE or MIDDLE C NAME) applies at once and the menu stays open, drawn again with the
+  new state lit and the same cell lit for the pointer and the keys. After a size change MENU is drawn at the
+  new scale, still flush under the title bar at the window's right edge, and the pointer moves with the
+  picked cell. An action closes the menu after it runs: PLAY PAD, PANIC, SHOW WINDOW, QUIT and a preset.
+  Esc, a click outside and MENU again close it too. (`titleMenuKeeps`, `trayMenuKeeps` and `keepOpen` in
+  `tools/leia_app_win.cpp`; the self-test changes the theme and the size in one open MENU and a MODE in one
+  open tray menu, then closes each with Esc.)
 
 ### Pop-up exceptions
 
