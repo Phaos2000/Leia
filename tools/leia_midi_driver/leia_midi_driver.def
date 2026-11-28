@@ -1,0 +1,10 @@
+; Exports of the Leia WinMM user-mode MIDI driver (leiamidi64.drv, leiamidi32.drv).
+; WinMM calls DriverProc for driver loading, modMessage for the "Leia" output
+; and midMessage for the "Leia" input. LeiaTestSetNamespace is used only by
+; tests\test_leia_midi_driver.cpp to keep test runs apart from a real install.
+LIBRARY
+EXPORTS
+    DriverProc
+    modMessage
+    midMessage
+    LeiaTestSetNamespace
