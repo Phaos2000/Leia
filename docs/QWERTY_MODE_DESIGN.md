@@ -1,6 +1,6 @@
-# Leia: playing chords from the PC keyboard (design, no code yet)
+# Leia: playing chords from the PC keyboard (design; Step 1 built)
 
-Status: design draft, 2026-11-27. Nothing here is built. Section 7 lists what was changed after an independent review.
+Status: design, 2026-11-27. **Step 1, the play pad, is built (2026-11-28)**: MENU > PLAY PAD in Leia opens it; it works with any music program that records MIDI from the virtual port, not only Renoise (Renoise below is the worked example). Decisions taken: the music program records in the background (Q1 = A), piano rows only (`keyslayout=piano`), fixed velocity 100 with Shift for an accent of 127, no Space or F-key transport (Q7 = B). Step 2, hook mode, is not built; if it is, its target is a window the user picks, with no default program. Section 7 lists what was changed after an independent review. User-facing description: `docs\PC_CHORDS_RENOISE.md`, "Playing from the PC keyboard"; drawing and grid: `design\chords-gui\DESIGN.md`, "Play pad".
 
 ## 1. What the user wants
 
@@ -84,7 +84,7 @@ This is (a) with better ergonomics: always visible, small, sits over the Renoise
 
 ## 4. Recommendation
 
-**Build in two steps. Step 1 is the play pad (e), focus only. Step 2, only if Step 1 feels too clumsy in real use, is an opt-in hook mode (c) limited to Renoise in front, with every guard below.** Raw input (b) and per-key hotkeys (d) are not used for notes.
+**Build in two steps. Step 1 is the play pad (e), focus only. Step 2, only if Step 1 feels too clumsy in real use, is an opt-in hook mode (c) limited to one music program window the user picks (no default), with every guard below.** Raw input (b) and per-key hotkeys (d) are not used for notes.
 
 Why this order:
 
@@ -167,12 +167,12 @@ Two separate sets, with different lifetimes:
 | Line | Values | Default |
 |---|---|---|
 | `keys=` | `off`, `pad`, `hook` | `off` |
-| `keystarget=` | program file name for hook mode | `renoise.exe` |
-| `keyslayout=` | `piano`, `degrees` | `piano` |
+| `keystarget=` | Step 2 only, not built: the window the user picks for hook mode | (none) |
+| `keyslayout=` | `piano` (the only layout built) | `piano` |
 | `keysoctave=` | 0-8 (lower row's octave, Leia's own numbering shown with the Middle C name setting) | 3 |
 | `keysvelocity=` | 1-127 | 100 |
-| `keysaccent=` | 1-127 or `off` | `off` |
-| `keysarm=` | hotkey text, e.g. `scrolllock` | `scrolllock` (Q3) |
+| `keysaccent=` | 1-127 or `off` (Shift) | 127 |
+| `keysarm=` | Step 2 only, not built: hotkey text, e.g. `scrolllock` | `scrolllock` (Q3) |
 | `keyspanic=` | key name | `pause` |
 | `keyspanic2=` | key name, for keyboards without Pause | (none) |
 
@@ -197,7 +197,7 @@ Not stored in presets (they belong to the PC, like the MIDI ports). A missing or
 
 1. **Check Renoise** (user, two minutes, Q1): with Renoise recording from loopMIDI Port, click on another window and play the MIDI keyboard through Leia. Does Renoise keep playing and recording? If not, Steps 1 and 2 both need a rethink (only hook mode would work, with Renoise in front).
 2. **Pure core**: `QwertyKeys.h` and the router's source-aware changes (source argument, two bits per key, per-source raw notes, release one source), with tests. No UI.
-3. **Play pad (Step 1)**: PLAY KEYS switch, compact always-on-top pad view showing the key map and current chord, focus-loss note-offs, settings. Follows the existing grid and theme rules in `design\chords-gui\DESIGN.md`.
+3. **Play pad (Step 1)**: PLAY KEYS switch, compact always-on-top pad view showing the key map and current chord, focus-loss note-offs, settings. Follows the existing grid and theme rules in `design\chords-gui\DESIGN.md`. **Built 2026-11-28** as the MENU item **PLAY PAD** (`include\QwertyKeys.h`, `include\PlayPadGui.h`, the pad window in `tools\leia_app_win.cpp`; tests in `tests\test_qwerty_keys.cpp`, `tests\test_pc_chord_router.cpp`, `tests\test_chords_gui.cpp` and self-test step 33).
 4. **Use it for a while.** Decide whether Step 2 is wanted (Q6).
 5. **Hook mode (Step 2)**, off by default: hook thread, decision function, raw-input lost-hook check, session/power events, arm hotkey, badge, elevated-target check, docs. Test on the user's PC with Renoise (their version), including: a swallowed key truly never reaches Renoise; Renoise's note keys still cannot be turned off in that version; Alt-Tab while holding keys; lock screen while holding a key; a Renoise dialog in front; a busy PC.
 
