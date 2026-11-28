@@ -142,10 +142,9 @@ static void testLayout() {
 }
 
 // The grid (design/chords-gui/DESIGN.md, "Grid"): twelve 55 px columns on a 59 px pitch from x 8, paired
-// into six 114 px cells; rows on a 19 px pitch from y 29. Checked for both layouts at 1x and 2x zoom
-// (t = zoom in tenths, mapped like the app: x * t / 10). At 1.5x nearest-neighbour rounding moves odd
-// edges by up to 1 px, and 2x is skipped in the app because it does not fit a 1080p screen
-// (exception 12); the check still runs at 2x because the arithmetic must stay exact there.
+// into six 114 px cells; rows on a 19 px pitch from y 29. Checked for both layouts at every
+// whole-number size (t = zoom in tenths, mapped like the app: x * t / 10); each canvas pixel becomes a
+// k by k block there, so the scaled edges stay exact.
 static bool onColumnLeft(int x) { return x >= kMargin && (x - kMargin) % kColPitch == 0 && x <= colX(11); }
 static bool onColumnRight(int x) { return onColumnLeft(x - kColW); }
 static bool onRow(int y) { return y >= rowY(0) && (y - rowY(0)) % kPitch == 0; }
@@ -761,7 +760,7 @@ static void testPresets() {
         View mv;
         mv.light = true;
         mv.zoom = 1;
-        CHECK(titleMenu(mv) == (std::vector<std::string>{"THEME LIGHT", "ZOOM 1.1X", "PLAY PAD", "", "Remember settings",
+        CHECK(titleMenu(mv) == (std::vector<std::string>{"THEME LIGHT", "ZOOM 2X", "PLAY PAD", "", "Remember settings",
                                                           "Stay in tray when closed"}));
         CHECK(titleMenu(mv).size() == M_COUNT && titleMenuTicks(mv).size() == M_COUNT);
         CHECK(titleMenuTicks(mv) == (std::vector<bool>{false, false, false, false, true, false}));  // the defaults
@@ -771,7 +770,7 @@ static void testPresets() {
         CHECK(titleMenuTicks(mv) == (std::vector<bool>{false, false, true, false, false, true}));
         mv.light = false;
         mv.zoom = -1;  // unset: the default size
-        CHECK(titleMenu(mv)[M_THEME] == "THEME DARK" && titleMenu(mv)[M_ZOOM] == "ZOOM 1.5X");
+        CHECK(titleMenu(mv)[M_THEME] == "THEME DARK" && titleMenu(mv)[M_ZOOM] == std::string("ZOOM ") + kZoomNames[kZoomDefault]);
         CHECK(controls(mv)[C_MENU].label == "MENU" && std::string(controlHelp(C_MENU)).find("tray") != std::string::npos);
         CHECK(std::string(controlHelp(C_MENU)).find("HIDE") == std::string::npos);
     }
@@ -804,7 +803,8 @@ static void testIni() {
     knobLearnCc(r, k, 0, 16);
     k.name = "K5";
     const std::string text = saveIni(r) + guiIni(true, kZoomCount - 1, k);
-    CHECK(text.find("theme=light") != std::string::npos && text.find("\nzoom=2\n") != std::string::npos);
+    CHECK(text.find("theme=light") != std::string::npos &&
+          text.find(std::string("\nzoom=") + kZoomWords[kZoomCount - 1] + "\n") != std::string::npos);
     GuiPrefs p;
     KnobLearn k2;
     const std::string rest = splitGuiIni(text, p, k2);
@@ -816,7 +816,8 @@ static void testIni() {
     finishKnobLoad(r2, k2, p);
     CHECK(r2.controls.knobs[0] == 16 && r2.controls.knobChannel == 0);
     CHECK(knobText(r2, k2) == "K5 (CC 16, ch 1)");
-    // Old settings file without the window keys: dark, 1.5x, waits for K5 when no knob is set.
+    // Old settings file without the window keys: dark, the biggest size (the app steps down to one that
+    // fits), waits for K5 when no knob is set.
     GuiPrefs p3;
     KnobLearn k3;
     k3.awaitK5 = false;
@@ -826,7 +827,7 @@ static void testIni() {
     CHECK(rest3 == old || rest3 + "\n" == old || rest3 == old + "\n");
     CHECK(loadIni(rest3, r3) == 0);
     finishKnobLoad(r3, k3, p3);
-    CHECK(!p3.themeSet && p3.zoom == kZoomDefault && std::string(kZoomNames[kZoomDefault]) == "1.5X" && k3.awaitK5);
+    CHECK(!p3.themeSet && p3.zoom == kZoomDefault && kZoomDefault == kZoomCount - 1 && k3.awaitK5);
     // Cleared knob is remembered as cleared (no K5 wait after a restart).
     KnobLearn k4;
     ChordRouter r4 = appRouter();
@@ -840,22 +841,33 @@ static void testIni() {
     // Bad values are ignored.
     GuiPrefs p6;
     KnobLearn k6;
-    splitGuiIni("zoom=7\ntheme=purple\n", p6, k6);
+    splitGuiIni("zoom=97\ntheme=purple\n", p6, k6);
     CHECK(p6.zoom == kZoomDefault && !p6.themeSet);
-    // Every ZOOM size is written and read back as itself; old files with 1, 1.5 or 2 keep their size.
+    for (const char* bad : {"", "x", "1.", ".5", "1.55", "0.5", "-1", "1,5", "2X"}) {
+        GuiPrefs pb;
+        KnobLearn kb;
+        pb.zoom = 1;
+        splitGuiIni(std::string("zoom=") + bad + "\n", pb, kb);
+        CHECK(pb.zoom == 1);
+    }
+    // Every ZOOM size is written and read back as itself.
     for (int z = 0; z < kZoomCount; ++z) {
         GuiPrefs pz;
         KnobLearn kz;
         splitGuiIni(guiIni(false, z, kz), pz, kz);
         CHECK(pz.zoom == z);
         CHECK(std::string(kZoomNames[z]) == std::string(kZoomWords[z]) + "X");
-        CHECK(z == 0 || kZoomTenths[z] > kZoomTenths[z - 1]);
+        CHECK(z == 0 || kZoomScale10[z] > kZoomScale10[z - 1]);
+        CHECK(kZoomMult[z] >= 1 && kZoomScale10[z] == 10 * kZoomMult[z]);
     }
-    for (const char* w : {"1", "1.5", "2"}) {
+    // Old files: the in-between sizes that were stretched read as the nearest size, a tie as the smaller.
+    const struct { const char* word; const char* name; } oldWords[] = {
+        {"1", "1X"}, {"1.1", "1X"}, {"1.2", "1X"}, {"1.3", "1X"}, {"1.5", "1X"}, {"2", "2X"}, {"2.6", "3X"}};
+    for (const auto& o : oldWords) {
         GuiPrefs pw;
         KnobLearn kw;
-        splitGuiIni(std::string("zoom=") + w + "\n", pw, kw);
-        CHECK(kZoomWords[pw.zoom] == std::string(w));
+        splitGuiIni(std::string("zoom=") + o.word + "\n", pw, kw);
+        CHECK(kZoomNames[pw.zoom] == std::string(o.name));
     }
 }
 
@@ -951,21 +963,19 @@ static void testPlayPad() {
 }
 
 static void testZoomSteps() {
-    // The 1024x768 case: only 1X and 1.1X fit, so ZOOM goes 1X -> 1.1X -> 1X.
-    auto smallScreen = [](int z) { return kZoomTenths[z] <= 11; };
-    CHECK(nextZoom(0, smallScreen) == 1);
-    CHECK(nextZoom(1, smallScreen) == 0);
-    // A 1080p screen: up to 1.5X fits; every size is visited in order, then back to 1X.
-    auto fullHd = [](int z) { return kZoomTenths[z] <= 15; };
+    // A 1440p screen: up to 2X fits, so ZOOM goes 1X -> 2X -> 1X.
+    auto qhd = [](int z) { return kZoomScale10[z] <= 20; };
+    CHECK(kZoomNames[nextZoom(0, qhd)] == std::string("2X"));
+    CHECK(nextZoom(nextZoom(0, qhd), qhd) == 0);
+    // Everything fits: every size is visited in order, then back to 1X.
+    auto all = [](int) { return true; };
     int z = 0, steps = 0;
-    do { z = nextZoom(z, fullHd); ++steps; } while (z != 0 && steps < 20);
-    CHECK(steps == 5);
+    do { z = nextZoom(z, all); ++steps; } while (z != 0 && steps < 20);
+    CHECK(steps == kZoomCount);
     // Nothing bigger fits: ZOOM stays at 1X (the app then says so on the LAST line).
     CHECK(nextZoom(0, [](int t) { return t == 0; }) == 0);
-    // Everything fits: 1.5X -> 2X -> 1X. A bad saved index starts from the default.
-    auto all = [](int) { return true; };
-    CHECK(nextZoom(kZoomDefault, all) == kZoomCount - 1 && nextZoom(kZoomCount - 1, all) == 0);
-    CHECK(nextZoom(99, all) == kZoomDefault + 1);
+    // A bad saved index starts from the default, the biggest, so the next is 1X.
+    CHECK(nextZoom(99, all) == 0 && nextZoom(kZoomDefault, all) == 0);
 }
 
 static void testPng() {
@@ -1391,7 +1401,7 @@ int main(int argc, char** argv) {
     testPalettes();
     testLayout();
     for (bool inside : {false, true})
-        for (int t : {10, 20}) checkGrid(inside, t);
+        for (int t : kZoomScale10) checkGrid(inside, t);
     testTextGrid();
     testCentred();
     testPickerFit();

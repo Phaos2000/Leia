@@ -323,15 +323,44 @@ struct Control {
     bool enabled = true, on = false, focusable = true;
 };
 
-// ZOOM sizes, smallest first. Exception 12: at 2x the 583 px window is 1166 px tall, more than a 1080p screen
-// less its taskbar; the app skips sizes that do not fit the work area. The in-between sizes are there so a small
-// screen still gets one step up: on a 1024x768 screen (728 px usable) 1.1X fits and 1.2X does not.
-inline constexpr int kZoomCount = 6;
-inline constexpr const char* kZoomNames[kZoomCount] = {"1X", "1.1X", "1.2X", "1.3X", "1.5X", "2X"};
-inline constexpr const char* kZoomWords[kZoomCount] = {"1", "1.1", "1.2", "1.3", "1.5", "2"};
-inline constexpr int kZoomTenths[kZoomCount] = {10, 11, 12, 13, 15, 20};
-inline constexpr int kZoomDefault = 4;  // 1.5X; the app steps down to the biggest size that fits
+// ZOOM sizes, smallest first. Every size shows the picture pixel for pixel, never smoothed or stretched:
+// 2X, 3X and 4X copy each canvas pixel to a 2x2, 3x3 or 4x4 block of the screen. Exception 12: from 2X up the
+// window is taller than a 1080p screen less its taskbar; the app greys out and skips sizes that do not fit the
+// work area. kZoomMult: screen pixels per canvas pixel. kZoomScale10: the size in tenths of 1X, used to read
+// the old in-between words (1.1, 1.2, 1.3, 1.5) as the nearest size.
+inline constexpr int kZoomCount = 4;
+inline constexpr const char* kZoomNames[kZoomCount] = {"1X", "2X", "3X", "4X"};
+inline constexpr const char* kZoomWords[kZoomCount] = {"1", "2", "3", "4"};
+inline constexpr int kZoomMult[kZoomCount] = {1, 2, 3, 4};
+inline constexpr int kZoomScale10[kZoomCount] = {10, 20, 30, 40};
+inline constexpr const char* kZoomWordList = "1|2|3|4";  // for the settings file's comment line
+inline constexpr int kZoomDefault = kZoomCount - 1;  // the biggest; the app steps down to the biggest size that fits
 inline constexpr int zoomIndex(int z) { return z < 0 || z >= kZoomCount ? kZoomDefault : z; }
+
+// A zoom= word from the settings file: one of kZoomWords, or an old size such as 1.5, read as the nearest size
+// (a tie goes to the smaller one, which fits more screens). Anything else gives `fallback`.
+inline int zoomFromWord(const std::string& w, int fallback) {
+    for (int z = 0; z < kZoomCount; ++z)
+        if (w == kZoomWords[z]) return z;
+    int whole = 0, tenth = 0, digits = 0;
+    size_t i = 0;
+    for (; i < w.size() && w[i] >= '0' && w[i] <= '9' && digits < 2; ++i, ++digits) whole = whole * 10 + (w[i] - '0');
+    if (digits == 0) return fallback;
+    if (i < w.size() && w[i] == '.') {
+        if (i + 2 != w.size() || w[i + 1] < '0' || w[i + 1] > '9') return fallback;
+        tenth = w[i + 1] - '0';
+    } else if (i != w.size()) {
+        return fallback;
+    }
+    const int t = whole * 10 + tenth;
+    if (t < 10 || t > 2 * kZoomScale10[kZoomCount - 1]) return fallback;
+    int best = 0;
+    for (int z = 1; z < kZoomCount; ++z) {
+        const int d = kZoomScale10[z] - t, b = kZoomScale10[best] - t;
+        if ((d < 0 ? -d : d) < (b < 0 ? -b : b)) best = z;
+    }
+    return best;
+}
 
 // The ZOOM size after `z`: the next bigger one that fits, or 1X when none does. fits(i) says whether size i fits.
 template <class Fits>
@@ -344,7 +373,7 @@ inline int nextZoom(int z, Fits fits) {
 // Everything the window shows. The app fills it from the router (fillFromRouter) plus its own port state.
 struct View {
     bool light = false;
-    int zoom = kZoomDefault;  // index into kZoomTenths
+    int zoom = kZoomDefault;  // index into kZoomNames
     bool remember = true;      // MENU > Remember settings: load the settings file at start, save it on close
     bool trayOnClose = false;  // MENU > Stay in tray when closed: the close button hides to the tray
     bool playPad = false;      // MENU > PLAY PAD: the play pad window is open
@@ -599,7 +628,8 @@ inline std::vector<Control> controls(const View& v) {
 }
 
 // The MENU drop-down, in order. THEME and ZOOM read like the buttons they replaced: the current theme and
-// size (a click switches dark/light, or steps to the next size that fits). After a separator (an empty
+// size (a click switches dark/light; ZOOM opens a pop-out of every size, those too big for the screen greyed;
+// the self-test, which has no real menu, steps to the next size that fits). After a separator (an empty
 // item) come two options, each ticked while on: Remember settings, and Stay in tray when closed.
 // PLAY PAD opens the play pad (PlayPadGui.h) and is ticked while it is open; a second pick closes it.
 enum TitleMenuItem : int { M_THEME, M_ZOOM, M_PLAY_PAD, M_SEPARATOR, M_REMEMBER, M_TRAY_ON_CLOSE, M_COUNT };
@@ -1172,7 +1202,7 @@ inline void fillFromRouter(View& v, ChordRouter& r, int selKey, const KnobLearn&
 }
 
 // ---- window-only settings in the .ini ---------------------------------------------------------------
-// theme=dark|light, zoom=1|1.1|1.2|1.3|1.5|2, knobname=K5 (CHORD SELECT's name, empty for none), knobwait=0|1,
+// theme=dark|light, zoom=1|2|3|4 (older 1.1, 1.2, 1.3, 1.5 are read as the nearest size), knobname=K5 (CHORD SELECT's name, empty for none), knobwait=0|1,
 // preset=<name of the last preset loaded or saved> (empty for none).
 // The two MENU options: remember=on|off (default on), trayclose=on|off (default off).
 // The router's loadIni counts unknown keys as errors, so these lines are split off before it runs.
@@ -1264,8 +1294,7 @@ inline std::string splitGuiIni(const std::string& text, GuiPrefs& p, KnobLearn& 
             p.light = value == "light";
             p.themeSet = value == "light" || value == "dark";
         } else if (key == "zoom") {
-            for (int z = 0; z < kZoomCount; ++z)
-                if (value == kZoomWords[z]) p.zoom = z;
+            p.zoom = zoomFromWord(value, p.zoom);
         } else if (key == "knobname") {
             k.name = value.substr(0, 16);
         } else if (key == "knobwait") {
@@ -1289,7 +1318,7 @@ inline void finishKnobLoad(const ChordRouter& r, KnobLearn& k, const GuiPrefs& p
     k.learning = false;
 }
 inline std::string guiIni(bool light, int zoom, const KnobLearn& k, const std::string& preset = std::string()) {
-    std::string o = "# Window: theme=dark|light, zoom=1|1.1|1.2|1.3|1.5|2; CHORD SELECT name, whether it still waits for K5; last preset\n";
+    std::string o = std::string("# Window: theme=dark|light, zoom=") + kZoomWordList + "; CHORD SELECT name, whether it still waits for K5; last preset\n";
     o += std::string("theme=") + (light ? "light" : "dark") + "\n";
     o += std::string("zoom=") + kZoomWords[zoomIndex(zoom)] + "\n";
     o += "knobname=" + k.name + "\n";

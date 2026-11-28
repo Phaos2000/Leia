@@ -9,7 +9,8 @@
 // like the chosen input, so it never sends anything back to the keyboard it reads.
 //
 // The window is one hand-drawn pixel canvas (include/ChordsGui.h): 720 x 583 pixels in 16 colours,
-// a dark and a light theme, shown at 1x to 2x. Every control works from the keyboard too.
+// a dark and a light theme, shown at 1X or copied pixel for pixel at 2X, 3X or 4X. Every control works from
+// the keyboard too.
 //
 // Build (MSVC, from the repository root):
 //   rc /nologo /fo leia.res tools\chords_gui\leia.rc
@@ -38,6 +39,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -191,7 +193,14 @@ struct App {
     bool refreshTimerOn = false;  // the 50 ms refresh timer runs only while something changes
     bool drawnLight = false;
     bool light = false;
-    int zoom = kZoomDefault;  // index into kZoomTenths
+    int zoom = kZoomDefault;  // index into kZoomNames
+    // Dragging an edge or corner (edgeDrag*): the window held (main or pad), which edge (HTLEFT and so on),
+    // and the pointer, window and client size when the drag began.
+    HWND dragWnd = nullptr;
+    int dragEdge = 0;
+    POINT dragStart{};
+    RECT dragRect{};
+    SIZE dragClient{};
     KnobLearn knob;
     int selKey = 0, seenLastKey = -1;
     unsigned seenKeyPresses = 0, seenChordSteps = 0;
@@ -867,10 +876,12 @@ void onShortIn(uint32_t m) {
 }
 
 // ---- window: zoom, theme, painting ---------------------------------------------
-int zoomTenths() { return kZoomTenths[zoomIndex(g.zoom)]; }
+// Screen pixels per canvas pixel at the current ZOOM size (whole sizes only: nothing is ever stretched).
+int zoomMult() { return kZoomMult[zoomIndex(g.zoom)]; }
 
 RECT frameFor(int zoom) {
-    RECT rc{0, 0, kW * kZoomTenths[zoom] / 10, kH * kZoomTenths[zoom] / 10};
+    const int k = kZoomMult[zoomIndex(zoom)];
+    RECT rc{0, 0, kW * k, kH * k};
     AdjustWindowRect(&rc, kStyle, FALSE);
     return rc;
 }
@@ -890,21 +901,36 @@ bool zoomFits(int zoom) {
     return f.right - f.left <= w.right - w.left && f.bottom - f.top <= w.bottom - w.top;
 }
 
-void sizeWindow() {
+// Sizes the main window for the current ZOOM with its top left at (x, y), kept on the screen, then the pad.
+void sizeWindowAt(int x, int y) {
     if (!g.hwnd) return;
     const RECT f = frameFor(g.zoom), w = workArea();
-    RECT now;
-    GetWindowRect(g.hwnd, &now);
     const int fw = f.right - f.left, fh = f.bottom - f.top;
-    const int x = std::max(static_cast<int>(w.left), std::min(static_cast<int>(now.left), static_cast<int>(w.right) - fw));
-    const int y = std::max(static_cast<int>(w.top), std::min(static_cast<int>(now.top), static_cast<int>(w.bottom) - fh));
+    x = std::max(static_cast<int>(w.left), std::min(x, static_cast<int>(w.right) - fw));
+    y = std::max(static_cast<int>(w.top), std::min(y, static_cast<int>(w.bottom) - fh));
     SetWindowPos(g.hwnd, nullptr, x, y, fw, fh, SWP_NOZORDER | SWP_NOACTIVATE);
     InvalidateRect(g.hwnd, nullptr, FALSE);
     sizePad();  // the pad follows ZOOM
 }
 
-// ZOOM steps to the next bigger size that fits this screen, then back to 1X. It always says what it did,
-// so a press never looks dead when no bigger size fits.
+void sizeWindow() {
+    if (!g.hwnd) return;
+    RECT now;
+    GetWindowRect(g.hwnd, &now);
+    sizeWindowAt(now.left, now.top);
+}
+
+// MENU > ZOOM > a size (and the edge drag): that size, if it fits this screen.
+void setZoom(int z) {
+    z = zoomIndex(z);
+    if (z == zoomIndex(g.zoom) || !zoomFits(z)) return;
+    g.zoom = z;
+    sizeWindow();
+    g.router.note(std::string("ZOOM ") + kZoomNames[z]);
+}
+
+// The self-test's MENU > ZOOM (no real menu there) steps to the next bigger size that fits this screen, then
+// back to 1X. It always says what it did, so a press never looks dead when no bigger size fits.
 void cycleZoom() {
     const int was = zoomIndex(g.zoom);
     const int z = nextZoom(was, zoomFits);
@@ -931,19 +957,16 @@ void setTheme(bool light) {
 }
 
 // Copies the canvas to the window, but only the window pixels under `clip`, so a played chord
-// repaints its tiles, not the whole window (audit P5). The stretch is done here, not by GDI:
-// canvas pixel c starts at window pixel c * t / 10 (the same mapping the grid test checks), and
-// every window pixel takes the canvas pixel that covers it. A part therefore paints exactly what a
-// full copy paints at every ZOOM size, 1.1x and 1.3x included, where GDI's own stretch does not.
-// The play pad uses the same copy with its own canvas.
+// repaints its tiles, not the whole window (audit P5). The enlarging is done here, not by GDI:
+// canvas pixel c covers window pixels c * k to c * k + k - 1 (k = zoomMult()), an exact square block,
+// so a part paints exactly what a full copy paints. The play pad uses the same copy with its own canvas.
 void paint(HDC dc, const RECT& clip, const Canvas& cv, bool light) {
-    const int t = zoomTenths();
-    const int cw = cv.w, ch = cv.h, W = cw * t / 10, H = ch * t / 10;
+    const int k = zoomMult();
+    const int cw = cv.w, ch = cv.h, W = cw * k, H = ch * k;
     const int dx0 = std::max(0, static_cast<int>(clip.left)), dy0 = std::max(0, static_cast<int>(clip.top));
     const int dx1 = std::min(W, static_cast<int>(clip.right)), dy1 = std::min(H, static_cast<int>(clip.bottom));
     if (dx0 >= dx1 || dy0 >= dy1) return;
-    // The canvas pixel under window pixel d: the last c with c * t / 10 <= d.
-    auto src = [t](int d, int lim) { const int c = (10 * d + 9 + t) / t - 1; return c < lim ? c : lim - 1; };
+    auto src = [k](int d, int lim) { const int c = d / k; return c < lim ? c : lim - 1; };
     const int w = dx1 - dx0, h = dy1 - dy0, stride = (w + 3) & ~3;
     static std::vector<uint8_t> px;
     static std::vector<int> col;
@@ -1047,8 +1070,8 @@ void refreshAll() {
     if (g.hwnd) {
         if (all) InvalidateRect(g.hwnd, nullptr, FALSE);
         else if (x1 >= 0) {
-            const int t = zoomTenths();
-            RECT rc{x0 * t / 10 - 1, y0 * t / 10 - 1, ((x1 + 1) * t + 9) / 10 + 1, ((y1 + 1) * t + 9) / 10 + 1};
+            const int k = zoomMult();
+            RECT rc{x0 * k - 1, y0 * k - 1, (x1 + 1) * k + 1, (y1 + 1) * k + 1};
             InvalidateRect(g.hwnd, &rc, FALSE);
         }
     }
@@ -1169,8 +1192,8 @@ void padSetOn(bool on) {
 }
 
 RECT padFrame() {
-    const int t = zoomTenths();
-    RECT rc{0, 0, kPadW * t / 10, kPadH * t / 10};
+    const int k = zoomMult();
+    RECT rc{0, 0, kPadW * k, kPadH * k};
     AdjustWindowRectEx(&rc, kPadStyle, FALSE, kPadExStyle);
     return rc;
 }
@@ -1222,6 +1245,104 @@ void togglePad() {
     else if (!openPad()) g.router.note("The play pad could not be opened");
     g.padWanted = g.padHwnd != nullptr;
     saveIfChanged();
+}
+
+// ---- window: dragging an edge or corner ----------------------------------------------
+// The frame stays fixed (no thick sizing border, which would make every size taller), so the app resizes
+// itself: the left, right and bottom edges and the two bottom corners (the frame plus kEdgeGrab pixels of
+// the empty client margin) show the sizing cursor, and a drag snaps to the ZOOM size nearest the pointer
+// that fits the screen. The shape never changes. The pad does the same, and the main window follows it.
+constexpr int kEdgeGrab = 4;     // window pixels inside the client area; the margin is kMargin canvas pixels
+constexpr int kCornerGrab = 16;  // how far along an edge the corner reaches
+
+int edgeHit(HWND h, POINT s) {
+    RECT w, c;
+    if (!GetWindowRect(h, &w) || !GetClientRect(h, &c)) return HTNOWHERE;
+    POINT o{0, 0};
+    ClientToScreen(h, &o);
+    if (!PtInRect(&w, s) || s.y < o.y) return HTNOWHERE;  // the title bar keeps its own meaning
+    const LONG l = o.x, r = o.x + c.right, b = o.y + c.bottom;
+    const bool left = s.x < l + kEdgeGrab, right = s.x >= r - kEdgeGrab, bottom = s.y >= b - kEdgeGrab;
+    const bool nearBottom = s.y >= b - kCornerGrab, nearLeft = s.x < l + kCornerGrab, nearRight = s.x >= r - kCornerGrab;
+    if ((bottom && nearLeft) || (left && nearBottom)) return HTBOTTOMLEFT;
+    if ((bottom && nearRight) || (right && nearBottom)) return HTBOTTOMRIGHT;
+    if (left) return HTLEFT;
+    if (right) return HTRIGHT;
+    if (bottom) return HTBOTTOM;
+    return HTNOWHERE;
+}
+bool isEdge(int hit) {
+    return hit == HTLEFT || hit == HTRIGHT || hit == HTBOTTOM || hit == HTBOTTOMLEFT || hit == HTBOTTOMRIGHT;
+}
+// WM_NCHITTEST: the edges above, else what Windows says.
+LRESULT edgeHitTest(HWND h, WPARAM wp, LPARAM lp) {
+    const LRESULT r = DefWindowProcW(h, WM_NCHITTEST, wp, lp);
+    if (r != HTCLIENT && r != HTBORDER) return r;
+    const int e = edgeHit(h, POINT{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)});
+    return isEdge(e) ? e : r;
+}
+// WM_SETCURSOR over an edge: the sizing arrows.
+bool edgeCursor(int hit) {
+    if (!isEdge(hit)) return false;
+    LPCWSTR id = hit == HTBOTTOM ? IDC_SIZENS : hit == HTBOTTOMLEFT ? IDC_SIZENESW : hit == HTBOTTOMRIGHT ? IDC_SIZENWSE : IDC_SIZEWE;
+    SetCursor(LoadCursorW(nullptr, id));
+    return true;
+}
+// WM_NCLBUTTONDOWN on an edge starts the drag.
+bool edgeDragStart(HWND h, int hit) {
+    if (!isEdge(hit)) return false;
+    RECT c;
+    GetCursorPos(&g.dragStart);
+    GetWindowRect(h, &g.dragRect);
+    GetClientRect(h, &c);
+    g.dragClient = SIZE{c.right, c.bottom};
+    g.dragEdge = hit;
+    g.dragWnd = h;
+    SetCapture(h);
+    return true;
+}
+// The ZOOM size for a drag that would make the 1X picture `scale` times as big: the nearest that fits
+// (1X always does); a tie goes to the smaller.
+int zoomNearest(double scale) {
+    int best = 0;
+    for (int z = 1; z < kZoomCount; ++z)
+        if (zoomFits(z) && std::abs(kZoomMult[z] - scale) < std::abs(kZoomMult[best] - scale)) best = z;
+    return best;
+}
+// WM_MOUSEMOVE while dragging: snap to a size, keeping the opposite edge (and the top) where it was.
+void edgeDragMove() {
+    if (!g.dragWnd) return;
+    POINT p;
+    GetCursorPos(&p);
+    const int e = g.dragEdge;
+    const bool fromLeft = e == HTLEFT || e == HTBOTTOMLEFT, sideways = e != HTBOTTOM, down = e == HTBOTTOM || e == HTBOTTOMLEFT || e == HTBOTTOMRIGHT;
+    const LONG dx = fromLeft ? g.dragStart.x - p.x : p.x - g.dragStart.x, dy = p.y - g.dragStart.y;
+    const bool pad = g.dragWnd == g.padHwnd;
+    const double baseW = pad ? kPadW : kW, baseH = pad ? kPadH : kH;
+    const double sw = (g.dragClient.cx + dx) / baseW, sh = (g.dragClient.cy + dy) / baseH;
+    const double s = sideways && down ? std::max(sw, sh) : sideways ? sw : sh;
+    const int z = zoomNearest(s);
+    if (z == zoomIndex(g.zoom)) return;
+    g.zoom = z;
+    const RECT f = pad ? padFrame() : frameFor(z);
+    const int x = fromLeft ? static_cast<int>(g.dragRect.right - (f.right - f.left)) : static_cast<int>(g.dragRect.left);
+    if (pad) {
+        sizeWindow();  // the main window grows in place; then the pad goes where the drag put it
+        SetWindowPos(g.padHwnd, nullptr, x, g.dragRect.top, f.right - f.left, f.bottom - f.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    } else {
+        sizeWindowAt(x, g.dragRect.top);
+    }
+    g.router.note(std::string("ZOOM ") + kZoomNames[z]);
+    g.router.dirty = true;
+}
+// WM_LBUTTONUP (or lost capture) ends it.
+bool edgeDragEnd() {
+    if (!g.dragWnd) return false;
+    const HWND h = g.dragWnd;
+    g.dragWnd = nullptr;
+    if (GetCapture() == h) ReleaseCapture();
+    saveIfChanged();
+    return true;
 }
 
 void armRefresh();
@@ -1277,7 +1398,12 @@ LRESULT CALLBACK padWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             g.router.dirty = true;
             break;
         }
+        case WM_NCHITTEST: res = edgeHitTest(h, wp, lp); break;
+        case WM_SETCURSOR: done = edgeCursor(LOWORD(lp)); res = TRUE; break;
+        case WM_NCLBUTTONDOWN: done = edgeDragStart(h, static_cast<int>(wp)); break;
+        case WM_MOUSEMOVE: edgeDragMove(); break;
         case WM_LBUTTONUP: {
+            if (edgeDragEnd()) break;
             const POINT p = toCanvas(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
             const int was = g.padPressed;
             g.padPressed = -1;
@@ -1290,6 +1416,7 @@ LRESULT CALLBACK padWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             break;
         }
         case WM_CAPTURECHANGED:
+            edgeDragEnd();
             if (g.padPressed >= 0) { g.padPressed = -1; g.router.dirty = true; }
             break;
         case WM_CLOSE:
@@ -1330,13 +1457,43 @@ int popupUnder(const Control& c, const std::vector<std::string>& items, int curr
         if (items[i].empty()) AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         else AppendMenuW(m, MF_STRING | (tick ? MF_CHECKED : 0u), static_cast<UINT_PTR>(i + 1), widen(items[i]).c_str());
     }
-    const int t = zoomTenths();
-    POINT pt{c.r.x * t / 10, (c.r.y + c.r.h) * t / 10};
+    POINT pt{c.r.x * zoomMult(), (c.r.y + c.r.h) * zoomMult()};
     ClientToScreen(g.hwnd, &pt);
     const int pick = static_cast<int>(
         TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, 0, g.hwnd, nullptr));
     DestroyMenu(m);
     return items.empty() ? -1 : pick - 1;
+}
+
+// MENU: the items of titleMenu, with ZOOM as a pop-out of every size (the current one ticked, sizes too big for
+// this screen greyed). Returns an M_ item, kZoomPick + a size, or -1. The self-test picks with g.testPick, where
+// M_ZOOM steps the size (cycleZoom).
+constexpr int kZoomPick = 100;
+int popupTitleMenu(const Control& c) {
+    const std::vector<std::string> items = titleMenu(g.view);
+    const std::vector<bool> ticks = titleMenuTicks(g.view);
+    if (g.selftest || !g.hwnd) return popupUnder(c, items, -1, ticks);
+    HMENU m = CreatePopupMenu();
+    for (size_t i = 0; i < items.size(); ++i) {
+        if (items[i].empty()) {
+            AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
+        } else if (static_cast<int>(i) == M_ZOOM) {
+            HMENU z = CreatePopupMenu();
+            for (int s = 0; s < kZoomCount; ++s)
+                AppendMenuW(z, MF_STRING | (s == zoomIndex(g.zoom) ? MF_CHECKED : 0u) | (zoomFits(s) ? 0u : MF_GRAYED),
+                            static_cast<UINT_PTR>(kZoomPick + s + 1), widen(kZoomNames[s]).c_str());
+            AppendMenuW(m, MF_POPUP, reinterpret_cast<UINT_PTR>(z), widen(items[i]).c_str());
+        } else {
+            AppendMenuW(m, MF_STRING | (i < ticks.size() && ticks[i] ? MF_CHECKED : 0u), static_cast<UINT_PTR>(i + 1),
+                        widen(items[i]).c_str());
+        }
+    }
+    POINT pt{c.r.x * zoomMult(), (c.r.y + c.r.h) * zoomMult()};
+    ClientToScreen(g.hwnd, &pt);
+    const int pick = static_cast<int>(
+        TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, 0, g.hwnd, nullptr));
+    DestroyMenu(m);  // takes the pop-out with it
+    return pick - 1;
 }
 
 // The PRESET picker: USER (saved presets) and one pop-out per built-in group (include\PresetMenu.h builds the tree).
@@ -1369,8 +1526,7 @@ void pickPreset(const Control& c) {
     const std::vector<std::string> names = listPresets(presetsFolder());
     const PresetMenu pm = presetMenu(names, g.view.preset);
     HMENU m = buildPresetMenu(pm.root);
-    const int t = zoomTenths();
-    POINT pt{c.r.x * t / 10, (c.r.y + c.r.h) * t / 10};
+    POINT pt{c.r.x * zoomMult(), (c.r.y + c.r.h) * zoomMult()};
     ClientToScreen(g.hwnd, &pt);
     const int pick = static_cast<int>(
         TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, 0, g.hwnd, nullptr));
@@ -1433,7 +1589,7 @@ void act(int id) {
     } else switch (id) {
         case C_LOGO: setTheme(!g.light); break;
         case C_MENU:
-            switch (popupUnder(c, titleMenu(g.view), -1, titleMenuTicks(g.view))) {
+            switch (const int pick = popupTitleMenu(c); pick) {
                 case M_THEME: setTheme(!g.light); break;
                 case M_ZOOM: cycleZoom(); break;
                 case M_PLAY_PAD: togglePad(); break;
@@ -1453,7 +1609,12 @@ void act(int id) {
                                                 : "Stay in tray when closed off: the close button quits");
                     saveIfChanged();
                     break;
-                default: break;
+                default:
+                    if (pick >= kZoomPick) {
+                        setZoom(pick - kZoomPick);
+                        saveIfChanged();
+                    }
+                    break;
             }
             break;
         case C_INPUT: pickInput(c); break;
@@ -1551,8 +1712,8 @@ void onTrayCommand(int id) {
 
 // ---- window: mouse and keyboard ------------------------------------------------------
 POINT toCanvas(int x, int y) {
-    const int t = zoomTenths();
-    return POINT{x * 10 / t, y * 10 / t};
+    const int k = zoomMult();
+    return POINT{x / k, y / k};
 }
 
 void onMouseDown(int x, int y) {
@@ -1774,11 +1935,23 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_LBUTTONUP: {
+            if (edgeDragEnd()) return 0;
             const POINT p = toCanvas(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
             onMouseUp(p.x, p.y);
             return 0;
         }
+        case WM_NCHITTEST: return edgeHitTest(h, wp, lp);
+        case WM_SETCURSOR:
+            if (edgeCursor(LOWORD(lp))) return TRUE;
+            break;
+        case WM_NCLBUTTONDOWN:
+            if (edgeDragStart(h, static_cast<int>(wp))) return 0;
+            break;
+        case WM_MOUSEMOVE:
+            if (g.dragWnd == h) { edgeDragMove(); refreshAll(); }
+            return 0;
         case WM_CAPTURECHANGED:
+            edgeDragEnd();
             if (g.pressed >= 0) { g.pressed = -1; refreshAll(); }
             return 0;
         case WM_MOUSEWHEEL: {
@@ -2531,7 +2704,7 @@ int selftest() {
     // 29. Painting only the changed part puts every pixel exactly where a full paint does, at every zoom.
     {
         refreshAll();
-        const int bw = g.canvas.w * 2, bh = g.canvas.h * 2;
+        const int bw = g.canvas.w * kZoomMult[kZoomCount - 1], bh = g.canvas.h * kZoomMult[kZoomCount - 1];
         BITMAPINFO bmi{};
         bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
         bmi.bmiHeader.biWidth = bw;
@@ -2553,16 +2726,19 @@ int selftest() {
         const char* bad = nullptr;
         for (int z = 0; z < kZoomCount && !bad; ++z) {
             g.zoom = z;
-            const int t = zoomTenths();
-            const LONG ww = g.canvas.w * t / 10, wh = g.canvas.h * t / 10;
+            const int k = zoomMult();
+            const LONG ww = g.canvas.w * k, wh = g.canvas.h * k;
             std::fill(static_cast<uint32_t*>(bitsA), static_cast<uint32_t*>(bitsA) + count, 0u);
             const RECT whole{0, 0, ww, wh};
             paint(dcA, whole, g.canvas, g.drawnLight);
             GdiFlush();
             // Cover the whole window with small parts of odd sizes and offsets, painted one by one,
-            // then the result must equal the full paint pixel for pixel.
+            // then the result must equal the full paint pixel for pixel. The parts grow with the size (so 4X
+            // stays quick) but never line up with the k x k blocks.
             const LONG sizes[][4] = {{7, 5, 0, 0}, {11, 13, 3, 2}, {1, 3, 0, 1}};
-            for (const auto& sz : sizes) {
+            for (const auto& s : sizes) {
+                const LONG e = k > 1 ? 1 : 0;
+                const LONG sz[4] = {s[0] * k + e, s[1] * k + e, s[2] * k + e, s[3] * k + e};
                 std::fill(pb, pb + count, 0x00FF00FFu);
                 for (LONG y = -sz[3]; y < wh; y += sz[1])
                     for (LONG x = -sz[2]; x < ww; x += sz[0]) paint(dcB, RECT{x, y, x + sz[0], y + sz[1]}, g.canvas, g.drawnLight);
