@@ -182,54 +182,55 @@ inline constexpr Metrics metrics1x() {
     m.padKeyW = 26, m.padDispIn = 3, m.padY1 = 7, m.padY2 = 20, m.padGap = 7;
     return finishMetrics(m);
 }
-// 1.2X: redrawn, not stretched. The 5 x 11 font (capitals 9 tall, 7 px a letter); column k starts at
-// x 10 + 69k, rows at 33 + 22k; canvas 844 x 676. Rules that carry over from 1X: a lamp is the capital
-// height less 2 and centred on the capitals; a tick box is the capital height plus 2; the status lamp is
-// the capital height; a value starts one whole letter step after its "NAME:". A control is 18 px, an even number, so
-// its 9 px capitals have 4 px above and 5 below (the spare pixel goes below, as in the title bar).
+// 1.2X: redrawn, not stretched. The 6 x 10 font keeps the 1X letter shape (capitals 6 wide and 8 tall
+// against 5 and 7, 7 px a letter); column k starts at x 10 + 69k, rows at 33 + 22k; canvas 844 x 675.
+// Rules that carry over from 1X: a lamp is the capital height less 2 and centred on the capitals; a tick
+// box is the capital height plus 2; the status lamp is the capital height; a value starts one whole letter
+// step after its "NAME:". A control is 18 px and its 8 px capitals have 5 px above and 5 below.
 inline constexpr Metrics metrics12x() {
     Metrics m;
-    m.id = 1, m.name = "1.2X", m.font = &kFont5x11;
-    m.W = 844, m.margin = 10, m.gap = 4, m.labelGap = 7, m.ctlH = 18, m.textDy = 4, m.tileW = 65, m.headH = 28;
+    m.id = 1, m.name = "1.2X", m.font = &kFont6x10;
+    m.W = 844, m.margin = 10, m.gap = 4, m.labelGap = 7, m.ctlH = 18, m.textDy = 5, m.tileW = 65, m.headH = 28;
     m.footPitch = 14, m.panelTextDx = 12, m.listRowH = 13, m.listPadTop = 2, m.listPadBottom = 1;
-    m.titleIcon = 20, m.iconY = 4, m.titleY = 5, m.titleScale = 2;
-    m.centrePad = 4, m.squeeze = 1, m.focusOut = 2, m.boxTextDx = 5, m.nameGap = 9;
-    m.lampS = 7, m.lampDy = 5, m.lampTextDx = 11, m.radioPad = 15;
-    m.tickS = 11, m.tickDy = 3, m.tickTextDx = 15, m.togglePad = 19, m.checkDx = 3, m.checkDy = 2;
-    m.arrowW = 15, m.arrowDx = 5, m.pickerPad = 25;
+    m.titleIcon = 20, m.iconY = 4, m.titleY = 6, m.titleScale = 2;
+    m.centrePad = 4, m.squeeze = 1, m.focusOut = 2, m.boxTextDx = 5, m.nameGap = 8;
+    m.lampS = 6, m.lampDy = 6, m.lampTextDx = 10, m.radioPad = 14;
+    m.tickS = 10, m.tickDy = 4, m.tickTextDx = 14, m.togglePad = 18, m.checkDx = 2, m.checkDy = 1;
+    m.arrowW = 15, m.arrowDx = 4, m.pickerPad = 25;
     m.editPad = 10, m.editRoomPad = 12, m.caretDy = 2, m.caretH = 14;
     m.tileY0 = 6, m.tileLinePitch = 15, m.cornerIn = 2, m.cornerLen = 5, m.tLampW = 15, m.tLampH = 4, m.tLampUp = 10;
     m.pinGap = 4, m.pinS = 4, m.tileDither = 2, m.ditherOwn = true;
     m.listIn = 2, m.listRowPad = 14, m.listTextDy = 1, m.listMarkDx = 4, m.scrollW = 12, m.scrollIn = 2, m.thumbMin = 10;
-    m.vfdIn = 3, m.vfdTop = 7, m.vfdDots = 20, m.vfdBottom = 67, m.readPitch = 15, m.modeLamp = 7, m.modeLampDy = 1;
-    m.modeTextDx = 12, m.inCheckDx = 21, m.outCheckDx = 28, m.sentGap = 9;
+    m.vfdIn = 3, m.vfdTop = 8, m.vfdDots = 20, m.vfdBottom = 68, m.readPitch = 15, m.modeLamp = 6, m.modeLampDy = 1;
+    m.modeTextDx = 11, m.inCheckDx = 21, m.outCheckDx = 28, m.sentGap = 8;
     m.dotFont = &kFont5x9, m.dotW = 3, m.dotH = 4, m.dotPX = 4, m.dotPY = 5, m.dotCell = 22, m.dotCells = 22;
-    m.statusLamp = 9;
-    m.padKeyW = 32, m.padDispIn = 3, m.padY1 = 8, m.padY2 = 23, m.padGap = 9;
+    m.statusLamp = 8;
+    m.padKeyW = 32, m.padDispIn = 3, m.padY1 = 8, m.padY2 = 23, m.padGap = 8;
     return finishMetrics(m);
 }
-// 1.5X: redrawn, not stretched. The 7 x 14 font (capitals 11 tall, 9 px a letter); column k starts at
-// x 13 + 89k, rows at 43 + 29k; canvas 1088 x 889. Every 1X number times one and a half, to the nearest
-// pixel that keeps the grid; a control is 23 px with its capitals centred (6 above, 6 below), as at 1X.
+// 1.5X: redrawn, not stretched. The 7 x 13 font keeps the 1X letter shape (capitals 7 wide and 10 tall,
+// 9 px a letter); column k starts at x 13 + 89k, rows at 43 + 29k; canvas 1088 x 888. Every 1X number
+// times one and a half, to the nearest pixel that keeps the grid. A control is 23 px, an odd number, so
+// its 10 px capitals have 6 px above and 7 below (a spare pixel always goes below the text).
 inline constexpr Metrics metrics15x() {
     Metrics m;
-    m.id = 2, m.name = "1.5X", m.font = &kFont7x14;
+    m.id = 2, m.name = "1.5X", m.font = &kFont7x13;
     m.W = 1088, m.margin = 13, m.gap = 6, m.labelGap = 9, m.ctlH = 23, m.textDy = 6, m.tileW = 83, m.headH = 36;
     m.footPitch = 18, m.panelTextDx = 15, m.listRowH = 17, m.listPadTop = 3, m.listPadBottom = 2;
-    m.titleIcon = 24, m.iconY = 6, m.titleY = 7, m.titleScale = 2;
+    m.titleIcon = 24, m.iconY = 6, m.titleY = 8, m.titleScale = 2;
     m.centrePad = 6, m.squeeze = 1, m.focusOut = 3, m.boxTextDx = 6, m.nameGap = 11;
-    m.lampS = 9, m.lampDy = 7, m.lampTextDx = 14, m.radioPad = 20;
-    m.tickS = 13, m.tickDy = 5, m.tickTextDx = 18, m.togglePad = 24, m.checkDx = 3, m.checkDy = 2;
+    m.lampS = 8, m.lampDy = 7, m.lampTextDx = 13, m.radioPad = 19;
+    m.tickS = 12, m.tickDy = 5, m.tickTextDx = 17, m.togglePad = 23, m.checkDx = 2, m.checkDy = 1;
     m.arrowW = 19, m.arrowDx = 6, m.pickerPad = 31;
     m.editPad = 12, m.editRoomPad = 15, m.caretDy = 3, m.caretH = 17;
     m.tileY0 = 7, m.tileLinePitch = 20, m.cornerIn = 3, m.cornerLen = 6, m.tLampW = 19, m.tLampH = 5, m.tLampUp = 12;
     m.pinGap = 5, m.pinS = 5, m.tileDither = 3, m.ditherOwn = true;
     m.listIn = 3, m.listRowPad = 18, m.listTextDy = 2, m.listMarkDx = 5, m.scrollW = 15, m.scrollIn = 3, m.thumbMin = 12;
-    m.vfdIn = 4, m.vfdTop = 9, m.vfdDots = 28, m.vfdBottom = 89, m.readPitch = 20, m.modeLamp = 9, m.modeLampDy = 1;
-    m.modeTextDx = 15, m.inCheckDx = 27, m.outCheckDx = 36, m.sentGap = 11;
+    m.vfdIn = 4, m.vfdTop = 10, m.vfdDots = 28, m.vfdBottom = 90, m.readPitch = 20, m.modeLamp = 8, m.modeLampDy = 1;
+    m.modeTextDx = 14, m.inCheckDx = 27, m.outCheckDx = 36, m.sentGap = 11;
     m.dotFont = &kFont5x9, m.dotW = 4, m.dotH = 5, m.dotPX = 5, m.dotPY = 6, m.dotCell = 27, m.dotCells = 22;
-    m.statusLamp = 11;
-    m.padKeyW = 38, m.padDispIn = 4, m.padY1 = 10, m.padY2 = 30, m.padGap = 11;
+    m.statusLamp = 10;
+    m.padKeyW = 38, m.padDispIn = 4, m.padY1 = 11, m.padY2 = 31, m.padGap = 11;
     return finishMetrics(m);
 }
 inline constexpr int kMetricsCount = 3;
@@ -249,13 +250,25 @@ inline constexpr bool gridOk(const Metrics& m) {
            && m.inCheckDx == 3 * m.advance && m.outCheckDx == 4 * m.advance           // on the character grid
            && m.vfdBottom == m.vfdTop + 4 * m.readPitch && m.tLampH == m.pinS
            && (m.tileW - 2 * m.tileDither) % 2 == 1                                   // a tile's grey: same left and right edge
-           && m.ditherOwn == (m.id != 0);
+           && m.ditherOwn == (m.id != 0)
+           // Text sits centred by its capitals; where the room is odd the spare pixel goes below the text.
+           && m.textDy == (m.ctlH - m.font->cap) / 2                                  // in a control
+           && 2 * m.titleY + m.titleScale * m.font->cap == m.headH                    // the title in its bar
+           && m.listTextDy == (m.listRowH - m.fontH) / 2                              // a list row holds the whole letter box
+           && m.vfdTop == m.vfdIn + (m.vfdH - 2 * m.vfdIn - 4 * m.readPitch - m.font->cap) / 2  // five lines in the display
+           && m.vfdDots == m.vfdTop + m.font->cap                                     // the big name between lines 1 and 5
+                               + (m.vfdBottom - m.vfdTop - m.font->cap - ((m.dotFont->h - 1) * m.dotPY + m.dotH)) / 2
+           && m.padY1 == m.padDispIn + (m.padDispH - 2 * m.padDispIn - m.readPitch - m.font->cap) / 2
+           && m.padY2 == m.padY1 + m.readPitch && m.tileLinePitch == m.readPitch      // one line pitch for stacked text
+           && m.lampTextDx - m.lampS == m.tickTextDx - m.tickS                        // lamp and tick box: one gap to the text
+           && m.lampTextDx + m.centrePad == m.radioPad && m.tickTextDx + m.centrePad == m.togglePad
+           && m.arrowDx == 2 + (m.arrowW - 4 - m.font->w) / 2;                        // the arrow, centred on its button
 }
 static_assert(gridOk(kMetrics[0]), "1X grid");
 static_assert(gridOk(kMetrics[1]), "1.2X grid");
 static_assert(gridOk(kMetrics[2]), "1.5X grid");
-static_assert(kMetrics[1].H == 676 && kMetrics[1].padW == 448 && kMetrics[1].padH == 275, "1.2X: fits a 1024 x 768 screen");
-static_assert(kMetrics[2].H == 889 && kMetrics[2].padW == 548 && kMetrics[2].padH == 361, "1.5X: fits a 1920 x 1080 screen");
+static_assert(kMetrics[1].H == 675 && kMetrics[1].padW == 448 && kMetrics[1].padH == 275, "1.2X: fits a 1024 x 768 screen");
+static_assert(kMetrics[2].H == 888 && kMetrics[2].padW == 548 && kMetrics[2].padH == 360, "1.5X: fits a 1920 x 1080 screen");
 static_assert(kMetrics[0].H == 583 && kMetrics[0].HAbove == 678 && kMetrics[0].padW == 372 && kMetrics[0].padH == 236,
               "1X window heights of layout D and variant F, and the play pad");
 // Exception 5: one- and two-cell boxes are 114 and 232 px, even widths, while text is always odd, so
@@ -467,10 +480,28 @@ inline int drawText(Canvas& c, int x, int y, const std::string& s, uint8_t col, 
     for (size_t i = 0; i < g.size(); ++i) drawGlyph(c, x + static_cast<int>(i) * kFontAdvance * scale, y, g[i], col, scale);
     return glyphsW(g.size(), scale);
 }
+// A font of even width has no middle column, so its letters with a centre stem (I, T, Y, 1 and the like)
+// are the odd-width letter drawn in the first w - 1 columns, and the last column stays empty. That empty
+// column is not part of the letter: where such a letter ends a centred label it is left out of the
+// width of the label, so the label sits as it does at 1X. 0 at 1X and 1.5X (odd widths), and for a space.
+inline int spareColumn(int code) {
+    const FontData& f = *gM.font;
+    if (f.w % 2 || code < kFontFirst || code > kFontLast) return 0;
+    unsigned all = 0;
+    for (int r = 0; r < f.h; ++r) all |= f.rows[(code - kFontFirst) * f.h + r];
+    return all && !(all & 1u) ? 1 : 0;
+}
+inline int spareColumn(const std::vector<int>& g) { return g.empty() ? 0 : spareColumn(g.back()); }
+// The width a label is centred by.
+inline int labelW(const std::string& s) {
+    const std::vector<int> g = glyphs(s);
+    return glyphsW(g.size()) - spareColumn(g);
+}
+
 // Exception 5: in an even-width box the spare pixel goes to the right of the text (the left gap rounds down).
 inline void drawCentred(Canvas& c, Rect r, int y, const std::string& s, uint8_t col) {
     const std::vector<int> g = fitGlyphs(glyphs(s), r.w - gM.centrePad);
-    const int x = r.x + (r.w - glyphsW(g.size())) / 2;
+    const int x = r.x + (r.w - (glyphsW(g.size()) - spareColumn(g))) / 2;
     c.mark(x, y, s, true);
     for (size_t i = 0; i < g.size(); ++i) drawGlyph(c, x + static_cast<int>(i) * kFontAdvance, y, g[i], col);
 }
@@ -482,7 +513,7 @@ inline void drawCentredSqueezed(Canvas& c, Rect r, int y, const std::string& s, 
     const std::vector<int> all = glyphs(s);
     if (glyphsW(all.size()) <= r.w - gM.centrePad || squeezedW(all.size()) > r.w - gM.centrePad)
         return drawCentred(c, r, y, s, col);
-    const int x = r.x + (r.w - squeezedW(all.size())) / 2;
+    const int x = r.x + (r.w - (squeezedW(all.size()) - spareColumn(all))) / 2;
     c.mark(x, y, s, true);
     for (size_t i = 0; i < all.size(); ++i) drawGlyph(c, x + static_cast<int>(i) * (kFontAdvance - gM.squeeze), y, all[i], col);
 }
@@ -988,7 +1019,7 @@ inline void drawControl(Canvas& c, const Control& k, const View& v) {
         case Kind::Radio: {
             drawBevel(c, k.r, pressed || k.on, k.enabled);
             // The lamp, a 3 px gap and the label are centred together (odd + even width in an odd box).
-            const int gx = k.r.x + (k.r.w - (gM.lampTextDx + textW(k.label))) / 2;
+            const int gx = k.r.x + (k.r.w - (gM.lampTextDx + labelW(k.label))) / 2;
             const Rect led{gx, k.r.y + gM.lampDy, gM.lampS, gM.lampS};
             if (k.on) c.fill(led, R_ACCENT);
             else c.frame(led, R_FACE_LO);
@@ -998,7 +1029,7 @@ inline void drawControl(Canvas& c, const Control& k, const View& v) {
         case Kind::Toggle: {
             drawBevel(c, k.r, pressed, k.enabled);
             // The 9 x 9 box, a 3 px gap and the label are centred together; the box has 3 px above and below.
-            const int gx = k.r.x + (k.r.w - (gM.tickTextDx + textW(k.label))) / 2;
+            const int gx = k.r.x + (k.r.w - (gM.tickTextDx + labelW(k.label))) / 2;
             const Rect box{gx, k.r.y + gM.tickDy, gM.tickS, gM.tickS};
             c.fill(box, R_DISP_BG);
             c.frame(box, R_LINE);

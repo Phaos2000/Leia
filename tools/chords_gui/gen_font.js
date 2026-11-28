@@ -1,5 +1,5 @@
 // Turns every Leia font in design/chords-gui/font/ into include/ChordsGuiFont.h: font-5x9.txt (1X),
-// font-5x11.txt (the native 1.2X size) and font-7x14.txt (the native 1.5X size).
+// font-6x10.txt (the native 1.2X size) and font-7x13.txt (the native 1.5X size).
 // Usage (from the repo root): node tools/chords_gui/gen_font.js
 "use strict";
 const fs = require("fs");
@@ -8,8 +8,8 @@ const root = path.resolve(__dirname, "..", "..");
 // name, file, glyph width, rows, advance, rows above the baseline (capital height + 0: the cap line is row 0)
 const fonts = [
   { name: "kFont5x9", file: "font-5x9.txt", w: 5, h: 9, advance: 6, cap: 7 },
-  { name: "kFont5x11", file: "font-5x11.txt", w: 5, h: 11, advance: 7, cap: 9 },
-  { name: "kFont7x14", file: "font-7x14.txt", w: 7, h: 14, advance: 9, cap: 11 },
+  { name: "kFont6x10", file: "font-6x10.txt", w: 6, h: 10, advance: 7, cap: 8 },
+  { name: "kFont7x13", file: "font-7x13.txt", w: 7, h: 13, advance: 9, cap: 10 },
 ];
 const first = 32, last = 131;
 function read(f) {

@@ -62,8 +62,29 @@ static void testFont() {
             CHECK(glyphsW(n) <= 74);
         }
     // Every glyph of every font stays inside its columns.
-    for (const FontData* f : {&kFont5x9, &kFont5x11, &kFont7x14})
+    for (const FontData* f : {&kFont5x9, &kFont6x10, &kFont7x13})
         for (int i = 0; i < (kFontLast - kFontFirst + 1) * f->h; ++i) CHECK((f->rows[i] & ~((1u << f->w) - 1u)) == 0);
+    // The same letter shape at every drawn size. A capital H fills the font's width and capital height, and
+    // its width to height stays within 0.05 of the 5 : 7 of 1X (0.71; 6 : 8 is 0.75, 7 : 10 is 0.70). A
+    // lowercase x is the same share of a capital, again within 0.05 of 5 : 7. Strokes stay 1 px (the stem
+    // of L), and the letter box has room below the baseline.
+    for (const Metrics& m : kMetrics) {
+        const FontData* f = m.font;
+        const auto row = [f](char ch, int y) { return static_cast<unsigned>(f->rows[(ch - kFontFirst) * f->h + y]); };
+        const auto inkRows = [&](char ch) {
+            int n = 0;
+            for (int y = 0; y < f->h; ++y) n += row(ch, y) != 0;
+            return n;
+        };
+        unsigned across = 0;
+        for (int y = 0; y < f->h; ++y) across |= row('H', y);
+        const int capW = across == (1u << f->w) - 1u ? f->w : 0, capH = inkRows('H'), xH = inkRows('x');
+        CHECK(capW == f->w && capH == f->cap && f->h > f->cap);
+        CHECK(20 * std::abs(7 * capW - 5 * capH) <= 7 * capH);  // |width / height - 5 / 7| <= 0.05
+        CHECK(20 * std::abs(7 * xH - 5 * capH) <= 7 * capH);    // |x height / capital height - 5 / 7| <= 0.05
+        for (int y = 0; y < f->cap - 1; ++y) CHECK(row('L', y) == 1u << (f->w - 1));
+        if (m.id == 0) CHECK(capW == 5 && capH == 7 && xH == 5);
+    }
     // A drawn letter lands where expected and in the right colour.
     Canvas c(20, 12, R_BG);
     drawText(c, 1, 1, "I", R_TEXT);
@@ -254,7 +275,7 @@ static void checkGrid(bool inside, int t) {
         CHECK(lay.rowPlay == kRowPlay && lay.rowMode == kRowMode && lay.rowCaption == kRowCaption && lay.rowTiles == kTileY);
         CHECK(lay.rowListTitle == kRowListTitle && lay.list.y == kListY && lay.rowActions == kRowActions);
         CHECK(lay.rowTrailCaption == kRowTrailCaption && lay.rowTrail == kRowTrail && lay.rowMidi == kRowMidi);
-        const int wantH[kMetricsCount] = {583, 676, 889};
+        const int wantH[kMetricsCount] = {583, 675, 888};
         CHECK(lay.rowPresets == kRowPresets && lay.foot == kFootY && lay.h == kH && lay.h == wantH[gM.id]);
         CHECK(lay.listRow0 == kListRow0 && lay.list.h == kListRect.h && lay.vfd.h == kVfdRect.h);
         CHECK(lay.list.y == kListRect.y && lay.vfd.y == kVfdRect.y);
@@ -313,8 +334,8 @@ static void testTextGrid() {
 
 // Text and marks are centred: inside each enabled button (less its 2 px bevel) the drawn pixels have
 // equal space above and below, and equal space left and right; in an even-width box the spare pixel
-// goes to the right (exception 5), and in an even-height box (1.2X: 18 px controls, 9 px capitals) it
-// goes below.
+// goes to the right (exception 5), and where the room above and below is an odd number of pixels
+// (1.5X: 23 px controls, 10 px capitals) the spare pixel goes below.
 static void testCentred() {
     for (int d = 0; d < 2; ++d)
         for (int mode : {1, 2}) {
@@ -893,7 +914,7 @@ static void testIni() {
 // The play pad: its own key grid, controls on that grid, every text inside its box, the held key lit,
 // and its settings lines (host-neutral, round-tripping, never in a preset).
 static void testPlayPad() {
-    const int wantW[kMetricsCount] = {372, 448, 548}, wantH[kMetricsCount] = {236, 275, 361};
+    const int wantW[kMetricsCount] = {372, 448, 548}, wantH[kMetricsCount] = {236, 275, 360};
     CHECK(kPadW == wantW[gM.id] && kPadW % 4 == 0 && kPadH == wantH[gM.id] && kPadKeyPitch % 2 == 0);
     // Key help: every key with its colon ends a label gap before its description, every description
     // fits its column, and both columns fill the content width; the longest panic key name too.
