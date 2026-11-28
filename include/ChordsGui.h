@@ -17,6 +17,7 @@
 #include "ChordsGuiFont.h"
 #include "ChordsGuiIcon.h"
 #include "ChordsGuiModel.h"
+#include "QwertyKeys.h"
 
 namespace chordsgui {
 
@@ -346,6 +347,7 @@ struct View {
     int zoom = kZoomDefault;  // index into kZoomTenths
     bool remember = true;      // MENU > Remember settings: load the settings file at start, save it on close
     bool trayOnClose = false;  // MENU > Stay in tray when closed: the close button hides to the tray
+    bool playPad = false;      // MENU > PLAY PAD: the play pad window is open
     int mode = 1;  // 0 OFF, 1 SMART, 2 FREE
     std::string input, output, status;
     bool statusOk = true, inOk = true, outOk = true;
@@ -599,12 +601,15 @@ inline std::vector<Control> controls(const View& v) {
 // The MENU drop-down, in order. THEME and ZOOM read like the buttons they replaced: the current theme and
 // size (a click switches dark/light, or steps to the next size that fits). After a separator (an empty
 // item) come two options, each ticked while on: Remember settings, and Stay in tray when closed.
-enum TitleMenuItem : int { M_THEME, M_ZOOM, M_SEPARATOR, M_REMEMBER, M_TRAY_ON_CLOSE, M_COUNT };
+// PLAY PAD opens the play pad (PlayPadGui.h) and is ticked while it is open; a second pick closes it.
+enum TitleMenuItem : int { M_THEME, M_ZOOM, M_PLAY_PAD, M_SEPARATOR, M_REMEMBER, M_TRAY_ON_CLOSE, M_COUNT };
 inline std::vector<std::string> titleMenu(const View& v) {
-    return {v.light ? "THEME LIGHT" : "THEME DARK", std::string("ZOOM ") + kZoomNames[zoomIndex(v.zoom)], "",
+    return {v.light ? "THEME LIGHT" : "THEME DARK", std::string("ZOOM ") + kZoomNames[zoomIndex(v.zoom)], "PLAY PAD", "",
             "Remember settings", "Stay in tray when closed"};
 }
-inline std::vector<bool> titleMenuTicks(const View& v) { return {false, false, false, v.remember, v.trayOnClose}; }
+inline std::vector<bool> titleMenuTicks(const View& v) {
+    return {false, false, v.playPad, false, v.remember, v.trayOnClose};
+}
 
 // One-line help for each control (shown on the last line while it has keyboard focus; also in DESIGN.md).
 inline const char* controlHelp(int id) {
@@ -612,7 +617,7 @@ inline const char* controlHelp(int id) {
     if (id >= C_TRAIL0 && id < C_TRAIL0 + kTrailCells)
         return "Click to pin this chord to its key; click a pinned one to unpin it";
     switch (id) {
-        case C_MENU: return "THEME (the logo does the same), ZOOM, Remember settings, Stay in tray when closed";
+        case C_MENU: return "THEME (the logo does the same), ZOOM, PLAY PAD, Remember settings, Stay in tray when closed";
         case C_INPUT: return "The keyboard to read (MIDI input)";
         case C_OUTPUT: return "Where chords go: the loopMIDI port your music program reads";
         case C_NEVER_SEND: return "Refuse any output named like the keyboard in, so chords never go back into it";
@@ -1171,12 +1176,64 @@ inline void fillFromRouter(View& v, ChordRouter& r, int selKey, const KnobLearn&
 // preset=<name of the last preset loaded or saved> (empty for none).
 // The two MENU options: remember=on|off (default on), trayclose=on|off (default off).
 // The router's loadIni counts unknown keys as errors, so these lines are split off before it runs.
+// The play pad (PC keyboard play, docs\QWERTY_MODE_DESIGN.md section 4.8): keys=off|pad (pad: open the
+// pad with PLAY KEYS on at start), keyslayout=piano, keysoctave=0-8, keysvelocity=1-127,
+// keysaccent=1-127|off (Shift), keyspanic=<key>, keyspanic2=<key>|none. Older or later lines
+// (keystarget, keysarm, keys=hook) are read and dropped; nothing here goes into a preset.
+struct KeysPrefs {
+    bool pad = false;
+    int octave = mpk225::QwertyKeys::kOctaveDefault;
+    uint8_t velocity = mpk225::QwertyKeys::kVelocityDefault, accent = mpk225::QwertyKeys::kAccentDefault;
+    uint8_t panic = mpk225::vk::kPause, panic2 = 0;
+};
+inline int parseSmallInt(const std::string& s, int lo, int hi, int fallback) {
+    if (s.empty() || s.size() > 3) return fallback;
+    int n = 0;
+    for (char ch : s) {
+        if (ch < '0' || ch > '9') return fallback;
+        n = n * 10 + (ch - '0');
+    }
+    return n < lo || n > hi ? fallback : n;
+}
+// One keys* line; false if the key is not a keys* key at all.
+inline bool parseKeysLine(const std::string& key, const std::string& value, KeysPrefs& k) {
+    if (key.rfind("keys", 0) != 0) return false;
+    if (key == "keys") {
+        k.pad = value == "pad";
+    } else if (key == "keysoctave") {
+        k.octave = parseSmallInt(value, mpk225::QwertyKeys::kOctaveMin, mpk225::QwertyKeys::kOctaveMax, k.octave);
+    } else if (key == "keysvelocity") {
+        k.velocity = static_cast<uint8_t>(parseSmallInt(value, 1, 127, k.velocity));
+    } else if (key == "keysaccent") {
+        k.accent = value == "off" ? uint8_t{0} : static_cast<uint8_t>(parseSmallInt(value, 1, 127, k.accent));
+    } else if (key == "keyspanic") {
+        uint8_t code = k.panic;
+        if (mpk225::panicKeyFromName(value, code) && code != 0) k.panic = code;
+    } else if (key == "keyspanic2") {
+        (void)mpk225::panicKeyFromName(value, k.panic2);
+    }  // keyslayout (piano is the only layout), keystarget, keysarm: read and dropped
+    return true;
+}
+inline std::string keysIni(const KeysPrefs& k) {
+    std::string o = "# Play pad: keys=off|pad (open at start), layout, octave of Z (0-8), velocity, Shift velocity "
+                    "(or off), all-notes-off keys\n";
+    o += std::string("keys=") + (k.pad ? "pad" : "off") + "\n";
+    o += "keyslayout=piano\n";
+    o += "keysoctave=" + std::to_string(k.octave) + "\n";
+    o += "keysvelocity=" + std::to_string(k.velocity) + "\n";
+    o += "keysaccent=" + (k.accent ? std::to_string(k.accent) : std::string("off")) + "\n";
+    o += std::string("keyspanic=") + mpk225::panicKeyName(k.panic) + "\n";
+    o += std::string("keyspanic2=") + mpk225::panicKeyName(k.panic2) + "\n";
+    return o;
+}
+
 struct GuiPrefs {
     bool light = false, themeSet = false;
     int zoom = kZoomDefault;
     bool knobWaitSet = false;
     bool remember = true, trayOnClose = false;
     std::string preset;  // last preset loaded or saved (shown in the PRESET picker on start)
+    KeysPrefs keys;
 };
 
 inline std::string splitGuiIni(const std::string& text, GuiPrefs& p, KnobLearn& k) {
@@ -1197,7 +1254,8 @@ inline std::string splitGuiIni(const std::string& text, GuiPrefs& p, KnobLearn& 
         while (!key.empty() && (key.back() == ' ' || key.back() == '\t')) key.pop_back();
         while (!value.empty() && (value[0] == ' ' || value[0] == '\t')) value.erase(0, 1);
         for (char& ch : key) ch = static_cast<char>(ch >= 'A' && ch <= 'Z' ? ch - 'A' + 'a' : ch);
-        if (t.rfind("# Window:", 0) == 0 || t.rfind("# Options:", 0) == 0) {
+        if (t.rfind("# Window:", 0) == 0 || t.rfind("# Options:", 0) == 0 || t.rfind("# Play pad:", 0) == 0) {
+        } else if (parseKeysLine(key, value, p.keys)) {
         } else if (key == "remember") {
             p.remember = value != "off" && value != "0";
         } else if (key == "trayclose") {

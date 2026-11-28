@@ -5,6 +5,7 @@
 //   test_chords_gui design/chords-gui/mockups
 // With --write-presets <file> it only writes the built-in preset table (include\BuiltinPresets.h).
 #include "ChordPresets.h"
+#include "PlayPadGui.h"
 #include "PresetMenu.h"
 #include "../tools/presets/BuiltinPresetGenerator.h"
 #include <stdio.h>
@@ -760,13 +761,14 @@ static void testPresets() {
         View mv;
         mv.light = true;
         mv.zoom = 1;
-        CHECK(titleMenu(mv) == (std::vector<std::string>{"THEME LIGHT", "ZOOM 1.1X", "", "Remember settings",
+        CHECK(titleMenu(mv) == (std::vector<std::string>{"THEME LIGHT", "ZOOM 1.1X", "PLAY PAD", "", "Remember settings",
                                                           "Stay in tray when closed"}));
         CHECK(titleMenu(mv).size() == M_COUNT && titleMenuTicks(mv).size() == M_COUNT);
-        CHECK(titleMenuTicks(mv) == (std::vector<bool>{false, false, false, true, false}));  // the defaults
+        CHECK(titleMenuTicks(mv) == (std::vector<bool>{false, false, false, false, true, false}));  // the defaults
         mv.remember = false;
         mv.trayOnClose = true;
-        CHECK(titleMenuTicks(mv) == (std::vector<bool>{false, false, false, false, true}));
+        mv.playPad = true;
+        CHECK(titleMenuTicks(mv) == (std::vector<bool>{false, false, true, false, false, true}));
         mv.light = false;
         mv.zoom = -1;  // unset: the default size
         CHECK(titleMenu(mv)[M_THEME] == "THEME DARK" && titleMenu(mv)[M_ZOOM] == "ZOOM 1.5X");
@@ -855,6 +857,82 @@ static void testIni() {
         splitGuiIni(std::string("zoom=") + w + "\n", pw, kw);
         CHECK(kZoomWords[pw.zoom] == std::string(w));
     }
+}
+
+// The play pad: its own key grid, controls on that grid, every text inside its box, the held key lit,
+// and its settings lines (host-neutral, round-tripping, never in a preset).
+static void testPlayPad() {
+    CHECK(kPadW == 372 && kPadW % 4 == 0 && kPadH == 220 && kPadKeyPitch % 2 == 0);
+    const std::vector<PadCap> caps = padCaps();
+    CHECK(caps.size() == 37);
+    for (const PadCap& k : caps) {
+        CHECK((k.r.x - kMargin) % (kPadKeyPitch / 2) == 0 && k.r.w == kPadKeyW && k.r.h == kCtlH);
+        CHECK(k.r.x >= kMargin && k.r.x + k.r.w <= kPadW - kMargin);
+        CHECK(k.r.y == padRowY(4) || k.r.y == padRowY(5) || k.r.y == padRowY(7) || k.r.y == padRowY(8));
+        for (const PadCap& o : caps)
+            if (&o != &k && o.r.y == k.r.y) CHECK(o.r.x + o.r.w + kGap <= k.r.x || k.r.x + k.r.w + kGap <= o.r.x);
+    }
+    CHECK(caps.front().label == 'Q' && caps.front().r.x == kMargin);
+    const std::vector<Control> pc = padControls(PadView{});
+    CHECK(pc[P_PLAY].r.x == kMargin && pc[P_PLAY].r.x + pc[P_PLAY].r.w + kGap == pc[P_OCT_DOWN].r.x);
+    CHECK(pc[P_OCT_DOWN].r.x + pc[P_OCT_DOWN].r.w + kGap == pc[P_OCT_UP].r.x);
+    CHECK(pc[P_OCT_UP].r.x + pc[P_OCT_UP].r.w == kPadW - kMargin);
+    for (const Control& k : pc) CHECK((k.r.x - kMargin) % kPadKeyPitch == 0 && textW(k.label) + 16 <= k.r.w);
+    CHECK(padHit(PadView{}, pc[P_OCT_UP].r.x + 2, pc[P_OCT_UP].r.y + 2) == P_OCT_UP);
+    CHECK(padHit(PadView{}, caps.front().r.x + 2, caps.front().r.y + 2) == -1);
+    // Every text stays inside the pad's content width, in every state.
+    for (int s = 0; s < kPadDemoCount; ++s)
+        for (bool light : {false, true}) {
+            PadView v;
+            buildPadDemo(s, light, v);
+            v.latch = true;
+            v.accent = 127;
+            std::vector<TextMark> marks;
+            Canvas c(kPadW, kPadH);
+            c.marks = &marks;
+            renderPad(v, c);
+            for (const TextMark& m : marks) {
+                CHECK(m.x >= kMargin && m.x + textW(m.s) <= kPadW - kMargin);
+                CHECK(m.y >= kMargin && m.y + kFontH <= kPadH - kMargin);
+            }
+            // The held Z lights in the accent colour only while PLAY KEYS is on.
+            bool lit = false;
+            for (const PadCap& k : caps)
+                if (k.label == 'Z')
+                    for (int y = k.r.y; y < k.r.y + k.r.h; ++y)
+                        for (int x = k.r.x; x < k.r.x + k.r.w; ++x) lit = lit || c.at(x, y) == R_ACCENT;
+            CHECK(lit == (s == 0));
+        }
+    // Settings lines.
+    KeysPrefs k;
+    k.pad = true;
+    k.octave = 5;
+    k.velocity = 90;
+    k.accent = 0;
+    k.panic2 = mpk225::vk::kEscape;
+    const std::string text = keysIni(k);
+    CHECK(text.find("renoise") == std::string::npos && text.find("keystarget") == std::string::npos);
+    GuiPrefs gp;
+    KnobLearn gk;
+    CHECK(splitGuiIni(text, gp, gk).empty());
+    CHECK(gp.keys.pad && gp.keys.octave == 5 && gp.keys.velocity == 90 && gp.keys.accent == 0 &&
+          gp.keys.panic == mpk225::vk::kPause && gp.keys.panic2 == mpk225::vk::kEscape);
+    CHECK(keysIni(gp.keys) == text);
+    GuiPrefs dp;
+    CHECK(keysIni(dp.keys).find("keysaccent=127\n") != std::string::npos &&
+          keysIni(dp.keys).find("keys=off\n") != std::string::npos);
+    // Old or later lines are read and dropped; bad values keep the default.
+    GuiPrefs op;
+    const std::string left = splitGuiIni(
+        "keys=hook\nkeystarget=some.exe\nkeysarm=scrolllock\nkeyslayout=piano\nkeysoctave=12\nkeysvelocity=0\n"
+        "keysaccent=x\nkeyspanic=none\nkeyspanic2=bogus\nmode=smart\n",
+        op, gk);
+    CHECK(left == "mode=smart\n");
+    CHECK(!op.keys.pad && op.keys.octave == 3 && op.keys.velocity == 100 && op.keys.accent == 127 &&
+          op.keys.panic == mpk225::vk::kPause && op.keys.panic2 == 0);
+    for (const char* key : {"keys", "keysoctave", "keysvelocity", "keysaccent", "keyspanic", "keyspanic2", "keyslayout"})
+        CHECK(presetSkipsKey(key));
+    CHECK(!presetSkipsKey("mode"));
 }
 
 static void testZoomSteps() {
@@ -1305,6 +1383,7 @@ int main(int argc, char** argv) {
     testFocus();
     testKnobLearn();
     testIni();
+    testPlayPad();
     testZoomSteps();
     testPresets();
     testBuiltinPresets();
@@ -1312,7 +1391,7 @@ int main(int argc, char** argv) {
     testRender();
     if (argc > 1) {
         std::string err;
-        if (!writeMockups(argv[1], err)) {
+        if (!writeMockups(argv[1], err) || !writePadMockups(argv[1], err)) {
             printf("FAIL %s\n", err.c_str());
             ++failures;
         } else {

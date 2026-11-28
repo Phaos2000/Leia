@@ -82,7 +82,7 @@ inline bool presetSkipsKey(const std::string& key) {
                                         "pin", "pinname", "keepcc", "undocc"};
     for (const char* s : kSkip)
         if (key == s) return true;
-    return false;
+    return key.rfind("keys", 0) == 0;  // the play pad's lines belong to the PC, not to a chord set
 }
 
 inline std::string lineKey(const std::string& line) {

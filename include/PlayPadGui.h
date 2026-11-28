@@ -1,0 +1,189 @@
+// PlayPadGui.h - the play pad: a small always-on-top window that turns the PC keyboard into a MIDI
+// keyboard while it is in front (docs\QWERTY_MODE_DESIGN.md, Step 1). Pure drawing and hit testing on
+// the same 16-role canvas as the main window (ChordsGui.h); the app owns the window and the keys.
+//
+// Grid. The pad keeps the main window's rows (15 px controls on a 19 px pitch, 4 px gaps, 8 px
+// margins, 6 px label gap) and declares one column unit of its own: the key cap, 26 px wide on a
+// 30 px pitch, twelve across (the upper row's white keys). Black keys sit half a pitch (15 px) to the
+// right of the white key below them, as on a piano and as the number row sits over the letter row on
+// a PC keyboard. Controls span three key pitches (86 px), so every edge in the pad lies on the key grid.
+//
+//   row 0   [x] PLAY KEYS (6 keys wide)   [OCTAVE -] [OCTAVE +]
+//   row 1-2 display: the chord now, then the two rows' first notes, velocity and accent
+//   row 3   caption: upper row and its range
+//   row 4-5 upper row: black keys 2 3 5 6 7 9 0 =, white keys Q W E R T Y U I O P [ ]
+//   row 6   caption: lower row and its range
+//   row 7-8 lower row: black keys S D G H J L ;, white keys Z X C V B N M , . /
+//   foot    three help lines on the main window's 12 px foot pitch, 8 px bottom margin
+#pragma once
+
+#include <array>
+#include <iterator>
+#include <string>
+#include <vector>
+
+#include "ChordsGui.h"
+#include "QwertyKeys.h"
+
+namespace chordsgui {
+
+inline constexpr int kPadKeyW = 26, kPadKeyPitch = kPadKeyW + kGap;  // 30: half a pitch is a whole 15 px
+inline constexpr int kPadKeys = 12;                                  // white keys across (the upper row)
+inline constexpr int kPadW = 2 * kMargin + kPadKeys * kPadKeyPitch - kGap;  // 372 (a multiple of 4: DIB rows)
+inline constexpr int kPadContentW = kPadW - 2 * kMargin;             // 356
+inline constexpr int kPadColKeys = 3;                                // a control spans three keys
+inline constexpr int kPadColW = kPadColKeys * kPadKeyPitch - kGap;   // 86
+inline constexpr int padRowY(int k) { return kMargin + k * kPitch; }  // 8 + 19k (no title bar: Windows draws it)
+inline constexpr int padKeyX(int i) { return kMargin + i * kPadKeyPitch; }
+inline constexpr int padColX(int k) { return padKeyX(k * kPadColKeys); }  // 8 98 188 278
+inline constexpr int kPadDispY = padRowY(1), kPadDispH = 2 * kPitch - kGap;  // 27, 34 tall
+inline constexpr int kPadFootY = padRowY(9);                                   // 179
+inline constexpr int kPadH = kPadFootY + 2 * kFootPitch + kFontH + kMargin;    // 220
+
+enum PadControl : int { P_PLAY, P_OCT_DOWN, P_OCT_UP, P_COUNT };
+
+struct PadView {
+    bool light = false;
+    bool on = true;        // PLAY KEYS
+    bool active = false;   // the pad is the window in front (keys count only then)
+    int pressed = -1;      // control held down by the mouse
+    int mode = 1;          // 0 OFF, 1 SMART, 2 FREE (as View::mode)
+    bool latch = false;
+    std::string chord;     // the chord of the last key played (as the main window's display)
+    std::string sent;      // its notes, as sent
+    std::string lowerC, upperC;  // names of the first note of each row, e.g. "C3" and "C4"
+    uint8_t velocity = mpk225::QwertyKeys::kVelocityDefault, accent = mpk225::QwertyKeys::kAccentDefault;
+    std::string panicName = "pause";
+    bool octaveDownOk = true, octaveUpOk = true;
+    std::array<bool, 128> down{};  // by scan code: the key is sounding
+};
+
+inline std::vector<Control> padControls(const PadView& v) {
+    std::vector<Control> cs(P_COUNT);
+    cs[P_PLAY].id = P_PLAY;
+    cs[P_PLAY].kind = Kind::Toggle;
+    cs[P_PLAY].r = Rect{padColX(0), padRowY(0), 2 * kPadColW + kGap, kCtlH};
+    cs[P_PLAY].label = "PLAY KEYS";
+    cs[P_PLAY].on = v.on;
+    cs[P_OCT_DOWN].id = P_OCT_DOWN;
+    cs[P_OCT_DOWN].r = Rect{padColX(2), padRowY(0), kPadColW, kCtlH};
+    cs[P_OCT_DOWN].label = "OCTAVE -";
+    cs[P_OCT_DOWN].enabled = v.octaveDownOk;
+    cs[P_OCT_UP].id = P_OCT_UP;
+    cs[P_OCT_UP].r = Rect{padColX(3), padRowY(0), kPadColW, kCtlH};
+    cs[P_OCT_UP].label = "OCTAVE +";
+    cs[P_OCT_UP].enabled = v.octaveUpOk;
+    return cs;
+}
+
+inline int padHit(const PadView& v, int x, int y) {
+    const std::vector<Control> cs = padControls(v);
+    for (const Control& k : cs)
+        if (k.r.contains(x, y)) return k.id;
+    return -1;
+}
+
+// Where a key cap is drawn: white keys on the key grid, black keys half a pitch right of the white key
+// one semitone below them, one row higher.
+struct PadCap {
+    Rect r;
+    char label;
+    uint8_t scan;
+};
+inline std::vector<PadCap> padCaps() {
+    std::vector<PadCap> caps;
+    auto row = [&](const mpk225::QwertyKeyCap* white, size_t nw, const mpk225::QwertyKeyCap* black, size_t nb,
+                   int whiteRow) {
+        for (size_t i = 0; i < nw; ++i)
+            caps.push_back(PadCap{Rect{padKeyX(static_cast<int>(i)), padRowY(whiteRow), kPadKeyW, kCtlH}, white[i].label,
+                                  white[i].scan});
+        for (size_t b = 0; b < nb; ++b)
+            for (size_t i = 0; i < nw; ++i)
+                if (white[i].offset + 1 == black[b].offset)
+                    caps.push_back(PadCap{Rect{padKeyX(static_cast<int>(i)) + kPadKeyPitch / 2, padRowY(whiteRow - 1),
+                                               kPadKeyW, kCtlH},
+                                          black[b].label, black[b].scan});
+    };
+    row(mpk225::kUpperWhite, std::size(mpk225::kUpperWhite), mpk225::kUpperBlack, std::size(mpk225::kUpperBlack), 5);
+    row(mpk225::kLowerWhite, std::size(mpk225::kLowerWhite), mpk225::kLowerBlack, std::size(mpk225::kLowerBlack), 8);
+    return caps;
+}
+
+inline void renderPad(const PadView& v, Canvas& c) {
+    c.fill(Rect{0, 0, c.w, c.h}, R_FACE);  // the caller sizes it: Canvas(kPadW, kPadH)
+    View cv;  // drawControl reads only pressed, focus and labelsInside from it
+    cv.pressed = v.pressed;
+    cv.focus = -1;
+    for (const Control& k : padControls(v)) drawControl(c, k, cv);
+
+    // Display: two text lines in a 34 px box, 7 px of dark above the first capitals and below the second.
+    const Rect d{kMargin, kPadDispY, kPadContentW, kPadDispH};
+    c.frame(d, R_LINE);
+    c.fill(inset(d, 1), R_FACE_LO);
+    c.fill(Rect{d.x + 3, d.y + 3, d.w - 6, d.h - 6}, R_DISP_BG);
+    const int tx = d.x + kPanelTextDx, tw = d.w - 2 * kPanelTextDx, y1 = d.y + 7, y2 = d.y + 20;
+    if (!v.on) {
+        drawText(c, tx, y1, "PLAY KEYS OFF: THE PC KEYBOARD PLAYS NOTHING", R_DISP_MID, tw);
+    } else if (!v.active) {
+        drawText(c, tx, y1, "CLICK THE PAD TO PLAY: KEYS COUNT ONLY IN FRONT", R_DISP_MID, tw);
+    } else if (v.mode == 0) {
+        drawText(c, tx, y1, "CHORDS OFF: EACH KEY PLAYS ONE NOTE", R_DISP_MID, tw);
+    } else {
+        const int lw = drawText(c, tx, y1, "CHORD", R_DISP_MID);
+        drawText(c, tx + lw + 7, y1, v.chord.empty() ? std::string("--") : v.chord + (v.sent.empty() ? "" : "  " + v.sent),
+                 R_DISP_ON, tw - lw - 7);
+    }
+    const std::string acc = v.accent ? std::to_string(v.accent) : std::string("OFF");
+    drawText(c, tx, y2,
+             "Z = " + v.lowerC + "  Q = " + v.upperC + "  VELOCITY " + std::to_string(v.velocity) + "  SHIFT " + acc +
+                 (v.latch ? "  LATCH" : ""),
+             v.on ? R_DISP_ON : R_DISP_MID, tw);
+
+    drawText(c, kMargin, padRowY(3) + kTextDy, "UPPER ROW, FROM Q = " + v.upperC, R_TEXT_DIM, kPadContentW);
+    drawText(c, kMargin, padRowY(6) + kTextDy, "LOWER ROW, FROM Z = " + v.lowerC, R_TEXT_DIM, kPadContentW);
+    for (const PadCap& k : padCaps()) {
+        const bool on = v.on && v.down[k.scan & 0x7Fu];
+        drawBevel(c, k.r, on, v.on);
+        const int dy = on ? 1 : 0;
+        drawCentred(c, Rect{k.r.x + dy, k.r.y, k.r.w, k.r.h}, k.r.y + kTextDy + dy, std::string(1, k.label),
+                    on ? R_ACCENT : (v.on ? R_TEXT : R_TEXT_DIM));
+    }
+
+    drawText(c, kMargin, kPadFootY, "Up/Down chord select.  Left/Right list group.", R_TEXT_DIM, kPadContentW);
+    drawText(c, kMargin, kPadFootY + kFootPitch, "Enter keep last.  Backspace undo pin.  Num -/+ octave.",
+             R_TEXT_DIM, kPadContentW);
+    drawText(c, kMargin, kPadFootY + 2 * kFootPitch, "Shift accent.  " + upper(v.panicName) + " all notes off.",
+             R_TEXT_DIM, kPadContentW);
+}
+
+// ---- demo states (mockups, tests) --------------------------------------------------------------------
+inline constexpr int kPadDemoCount = 3;
+inline constexpr const char* kPadDemoStates[kPadDemoCount] = {"playing", "behind", "off"};
+inline void buildPadDemo(int state, bool light, PadView& v) {
+    v = PadView{};
+    v.light = light;
+    v.lowerC = "C3";
+    v.upperC = "C4";
+    v.active = state != 1;
+    v.on = state != 2;
+    if (state == 0) {
+        v.chord = "C MAJ7";
+        v.sent = "C3 E3 G3 B3";
+        v.down[0x2C] = true;  // Z, held
+        v.latch = false;
+    }
+}
+inline bool writePadMockups(const std::string& dir, std::string& error) {
+    for (int s = 0; s < kPadDemoCount; ++s)
+        for (int t = 0; t < 2; ++t) {
+            PadView v;
+            buildPadDemo(s, t == 1, v);
+            Canvas c(kPadW, kPadH);
+            renderPad(v, c);
+            const std::string path = dir + "/pad-" + kPadDemoStates[s] + (t ? "-light.png" : "-dark.png");
+            if (!writeFile(path, encodePng(c, palette(v.light), 16))) { error = "could not write " + path; return false; }
+        }
+    return true;
+}
+
+}  // namespace chordsgui
