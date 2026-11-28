@@ -7,13 +7,17 @@ live window, the mockups in `mockups/` and the self-test snapshots, so the mocku
 
 ## Canvas and grid
 
-- 720 x 583 canvas pixels, 16 colours (indexed). Shown at 1x, 1.1x, 1.2x, 1.3x, 1.5x or 2x (MENU > ZOOM,
-  saved as `zoom=1|1.1|1.2|1.3|1.5|2` in the settings file; 1.5x when unset). Zoom is a plain
-  nearest-neighbour stretch done by the app (canvas pixel c starts at window pixel c x zoom, rounded down;
-  GDI's own stretch is not used because a partial repaint did not match a full one at 1.1x and 1.3x); zooms that do not fit the screen's work area are
-  skipped. ZOOM steps to the next bigger size that fits, then back to 1x, and the LAST line says which; when no
-  bigger size fits it says "no bigger size fits this screen". On a 1024 x 768 screen (728 px usable) only
-  1x (622 px tall with its frame) and 1.1x (680 px) fit.
+- 720 x 583 canvas pixels at 1X, 16 colours (indexed). Six window sizes, MENU > ZOOM: 1X, 1.2X, 1.5X, 2X,
+  3X and 4X (saved as `zoom=1|1.2|1.5|2|3|4` in the settings file; an old in-between value such as 1.3
+  opens at the nearest size). Nothing is ever stretched or smoothed: 1X, 1.2X and 1.5X are three drawings
+  of the same design, each on its own whole-pixel grid with its own font ("Sizes" below), shown pixel for
+  pixel; 2X, 3X and 4X show the 1X drawing with every pixel as a 2 x 2, 3 x 3 or 4 x 4 block. The app opens
+  at the biggest size whose window fits the screen's work area (when the setting is unset, and when a saved
+  size no longer fits). The ZOOM pop-out lists every size, ticks the current one and greys those that do
+  not fit. Dragging the window's left, right or bottom edge or a bottom corner snaps it to the nearest size
+  that fits (the play pad's edges too); the LAST line names the new size. On a 1024 x 768 screen (728 px
+  usable) 1X (622 px tall with its frame) and 1.2X (715 px) fit; a 1080p screen takes up to 1.5X, 1440p up
+  to 2X, 4K up to 3X.
 - Layout D, "six cells on the twelve columns, names inside" (chosen 2026-11-22). One declared grid, the
   constants at the top of `include/ChordsGui.h`; `buildLayout()` places every box on it and `controls()`
   takes each control's box from `layout()`. Rules (TECH-WIKI
@@ -45,6 +49,34 @@ on the left margin, the last ends on the right margin, gaps are kGap. A picker o
 name inside the box, in TEXT_DIM, then the value one character after the colon ("KEY: C", "SCALE: Major");
 buttons, radios and tick boxes carry their own words. There are no label rows, so the rows follow one
 another on the 19 px pitch.
+
+Sizes. The numbers above and the rows below are the 1X drawing. 1.2X and 1.5X are drawn again on the same
+rules (twelve columns, six cells, one gap, one row pitch, every edge on the grid, the same exceptions) with
+the numbers below. Every number of every size is in one table, `kMetrics` in `include/ChordsGui.h`;
+`gridOk()` there and `tests/test_chords_gui.cpp` check the rules at each size.
+
+| Number | 1X | 1.2X | 1.5X |
+|--------|----|------|------|
+| Canvas | 720 x 583 | 844 x 676 | 1088 x 889 |
+| Margin | 8 | 10 | 13 |
+| Column width, every | 55, 59 | 65, 69 | 83, 89 |
+| Cell width | 114 | 134 | 172 |
+| Gap | 4 | 4 | 6 |
+| Control height, row pitch | 15, 19 | 18, 22 | 23, 29 |
+| Top of grid row k | 29 + 19k | 33 + 22k | 43 + 29k |
+| Title bar height, icon | 24, 16 | 28, 20 | 36, 24 |
+| Font, letter step | 5 x 9, 6 | 5 x 11, 7 | 7 x 14, 9 |
+| Capital height | 7 | 9 | 11 |
+| Width of n letters | 6n - 1 | 7n - 2 | 9n - 2 |
+| Footer line pitch | 12 | 14 | 18 |
+| Dot of the chord name | 2 x 3 | 3 x 4 | 4 x 5 |
+| Play pad canvas | 372 x 236 | 448 x 275 | 548 x 361 |
+
+Rules that hold at every size: a lamp is the capital height less 2 and sits centred on the capitals; a
+tick box is the capital height plus 2; the status lamp is the capital height; a value starts one whole
+letter step after its "NAME:"; the title icon is centred in the title bar. The big chord name keeps the
+5 x 9 letter shapes at every size and grows by its dots. With their frames the windows are 736 x 622,
+860 x 715, 1104 x 928, 1456 x 1205 (2X), 2176 x 1788 (3X) and 2896 x 2371 (4X).
 
 Rows, top to bottom (y of the row's top edge):
 
@@ -108,8 +140,10 @@ words in the display sit on columns 8, 9 and 10; the list's name, function, use 
     where every control goes to the music program. The long description moves to the FOCUS line when
     LEARN, CLEAR or one of the radios has the focus.
 11. LEAD TO is a one-cell picker; its box shows only the numeral (exception 14).
-12. At 2x the window is 1440 x 1166, more than a 1080p screen less its taskbar; that zoom is skipped there.
-    At 1.1x to 1.5x nearest-neighbour rounding moves odd edges by up to 1 px.
+12. From 2X up the window (1456 x 1205 with its frame at 2X) is taller than a 1080p screen less its
+    taskbar; those sizes are greyed in MENU > ZOOM there and the app opens at 1.5X. At 1.2X a control is
+    18 px, an even height, so its 9 px capitals have 4 px above and 5 below (the spare pixel goes below, as
+    in the title bar); at 1X and 1.5X the capitals are exactly centred.
 13. Arrow and Tab order follow the rows: MENU (the title bar) comes first, LEAD TO is in the mode row. In FREE,
     Left from FAMILY goes to BASS in the play row just above (the SMART half of the mode row is off).
 14. Short forms in the boxes. With the name inside, a one-cell picker has room for 8 characters after
@@ -132,7 +166,7 @@ D. Its rows: ports 48 (labels at 29), status 67, display 86, key 181, play 219, 
 tiles 295, list title 352, list 371, actions 523, Trail caption 542, Trail 561, MIDI 580, presets 618,
 footer 637.
 
-- `tests/test_chords_gui.cpp` checks all of this in both layouts at 1x and 2x (`checkGrid`): every box
+- `tests/test_chords_gui.cpp` checks all of this in both layouts at each drawn size (1X, 1.2X, 1.5X) and each multiple, 1 to 4 (`checkGrid`): every box
   on a column edge and a grid row, kinds at their declared sizes, rows filled with kGap gaps, labels flush
   above their boxes (F), the exceptions above, text on the column positions (`testTextGrid`), centred text
   by pixels (`testCentred`), and every value of every picker with a fixed list fitting its box over every
@@ -170,12 +204,15 @@ switches, the choice is saved as `theme=dark|light`.
 
 ## Type
 
-- One font, `font/font-5x9.txt`: 5 x 9 glyphs on a 6 px advance (7 rows above the baseline, 2 below),
+- One font per drawn size, the same letter shapes: `font/font-5x9.txt` for 1X (and 2X to 4X),
+  `font/font-5x11.txt` for 1.2X (7 px advance, capitals 9 tall) and `font/font-7x14.txt` for 1.5X (9 px
+  advance, capitals 11 tall). The 1X font: 5 x 9 glyphs on a 6 px advance (7 rows above the baseline, 2 below),
   codes 32-126 plus five app glyphs (127 degree, 128 half-diminished o-slash, 129/130 triangles,
   131 check). Drawn by hand for this project on 2026-11-21, not derived from any other font; licence: the
   project's own. `tools/chords_gui/gen_font.js` turns it into `include/ChordsGuiFont.h`.
 - Big display text reuses the same glyphs as a dot matrix: each font pixel becomes a 2 x 3 dot on a 3 x 4
-  pitch (18 px per character, 36 px tall), and unlit dots are drawn in DISP_OFF like a real tube.
+  pitch (18 px per character, 36 px tall), and unlit dots are drawn in DISP_OFF like a real tube. 1.2X and
+  1.5X keep the 5 x 9 shapes and use bigger dots (3 x 4 on a 4 x 5 pitch, 4 x 5 on a 5 x 6 pitch).
 
 ## Icon
 
@@ -196,7 +233,7 @@ to the exe use icon 1, the light SMART icon. The tray icon follows the app's lig
 | Control | What it does |
 |---------|--------------|
 | Logo | Switch between the dark and the light theme (the same as MENU > THEME) |
-| MENU | A drop-down with THEME (dark or light), ZOOM (window size: 1x, 1.1x, 1.2x, 1.3x, 1.5x or 2x, only the sizes that fit the screen; each pick goes to the next size), PLAY PAD (ticked while the play pad is open; see "Play pad" below), a separator, then two options ticked while on: Remember settings (on by default: the settings file is loaded at start and saved; off: the next start uses the defaults and only the two option lines are written) and Stay in tray when closed (off by default: the close button quits; on: it hides to the tray and the chords keep running; the tray icon or its Show window brings it back, its Quit quits) |
+| MENU | A drop-down with THEME (dark or light), ZOOM (a pop-out of the window sizes 1X, 1.2X, 1.5X, 2X, 3X and 4X: the current one ticked, sizes too big for the screen greyed), PLAY PAD (ticked while the play pad is open; see "Play pad" below), a separator, then two options ticked while on: Remember settings (on by default: the settings file is loaded at start and saved; off: the next start uses the defaults and only the two option lines are written) and Stay in tray when closed (off by default: the close button quits; on: it hides to the tray and the chords keep running; the tray icon or its Show window brings it back, its Quit quits) |
 | KEYBOARD IN | The keyboard to read (MIDI input) |
 | SEND TO | Where chords go: the loopMIDI port your music program reads (never offers the input keyboard while NEVER SEND is ticked) |
 | OFF | Every key and control passes through unchanged |
