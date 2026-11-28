@@ -194,14 +194,15 @@ inline void buildPadDemo(int state, bool light, PadView& v) {
         v.latch = false;
     }
 }
-inline bool writePadMockups(const std::string& dir, std::string& error) {
+inline bool writePadMockups(const std::string& dir, std::string& error, int size = 0) {
+    const UseSize use(size);
     for (int s = 0; s < kPadDemoCount; ++s)
         for (int t = 0; t < 2; ++t) {
             PadView v;
             buildPadDemo(s, t == 1, v);
             Canvas c(kPadW, kPadH);
             renderPad(v, c);
-            const std::string path = dir + "/pad-" + kPadDemoStates[s] + (t ? "-light.png" : "-dark.png");
+            const std::string path = dir + "/pad-" + kPadDemoStates[s] + sizeTag(size) + (t ? "-light.png" : "-dark.png");
             if (!writeFile(path, encodePng(c, palette(v.light), 16))) { error = "could not write " + path; return false; }
         }
     return true;

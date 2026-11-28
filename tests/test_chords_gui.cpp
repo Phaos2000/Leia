@@ -117,17 +117,17 @@ static void testLayout() {
     }
     View v;
     const std::vector<Control> cs = controls(v);
-    CHECK(hitTest(cs, 370, kRowKey + 4) == C_OFF);
+    CHECK(hitTest(cs, cellX(3) + 8, kRowKey + 4) == C_OFF);
     CHECK(hitTest(cs, colX(3) + 5, kTileY + 10) == C_TILE0 + 3);
-    CHECK(hitTest(cs, 400, kListY + 40) == C_LIST);
-    CHECK(hitTest(cs, 50, 10) == C_LOGO);
-    CHECK(hitTest(cs, 440, kVfdY + 20) == -1);         // the display is not a control
+    CHECK(hitTest(cs, kW / 2, kListY + 40) == C_LIST);
+    CHECK(hitTest(cs, kTitleX + 20, 10) == C_LOGO);
+    CHECK(hitTest(cs, kW / 2, kVfdY + 20) == -1);      // the display is not a control
     {
         View fv;
         fv.labelsInside = false;
-        CHECK(hitTest(controls(fv), 10, layout(false).rowKey - kPitch + 5) == -1);  // nor is a label row (variant F)
+        CHECK(hitTest(controls(fv), kMargin + 2, layout(false).rowKey - kPitch + 5) == -1);  // nor is a label row (variant F)
     }
-    CHECK(hitTest(cs, 500, kRowPorts + 5) == C_NEVER_SEND);  // the NEVER SEND tick box is a control
+    CHECK(hitTest(cs, cellX(4) + 20, kRowPorts + 5) == C_NEVER_SEND);  // the NEVER SEND tick box is a control
     CHECK(hitTest(cs, cellX(3) + 20, kRowActions + 5) == C_KEEP);
     CHECK(hitTest(cs, cellX(3) + 20, kRowMidi + 5) == -1);  // nor the MIDI readout
     CHECK(hitTest(cs, cellX(2) + 20, kRowTrail + 5) == C_TRAIL0 + 2);
@@ -141,10 +141,11 @@ static void testLayout() {
     CHECK(ss[C_COLOUR].enabled && !ss[C_FAMILY].enabled && !ss[C_SNAP].enabled);
 }
 
-// The grid (design/chords-gui/DESIGN.md, "Grid"): twelve 55 px columns on a 59 px pitch from x 8, paired
-// into six 114 px cells; rows on a 19 px pitch from y 29. Checked for both layouts at every
-// whole-number size (t = zoom in tenths, mapped like the app: x * t / 10); each canvas pixel becomes a
-// k by k block there, so the scaled edges stay exact.
+// The grid (design/chords-gui/DESIGN.md, "Grid"): at 1X twelve 55 px columns on a 59 px pitch from x 8,
+// paired into six 114 px cells; rows on a 19 px pitch from y 29. Checked for both layouts, for every
+// drawn size (1X, 1.2X, 1.5X: main runs this under each) and every whole-number enlargement of it
+// (t = the multiplier in tenths, mapped like the app: x * t / 10); each canvas pixel becomes a k by k
+// block there, so the scaled edges stay exact.
 static bool onColumnLeft(int x) { return x >= kMargin && (x - kMargin) % kColPitch == 0 && x <= colX(11); }
 static bool onColumnRight(int x) { return onColumnLeft(x - kColW); }
 static bool onRow(int y) { return y >= rowY(0) && (y - rowY(0)) % kPitch == 0; }
@@ -170,7 +171,7 @@ static void checkGrid(bool inside, int t) {
         CHECK(sc(r.x) == sc(colX(k0)) && sc(r.x + r.w) == sc(colX(k1) + kColW));
         if (r.y > kHeadH) CHECK(onRow(r.y));
     }
-    // One size for each kind: 15 px tall controls; buttons, tick boxes and radio buttons one cell;
+    // One size for each kind: controls one height (15 px at 1X); buttons, tick boxes and radio buttons one cell;
     // pickers one or two cells (exception 7); the name field two cells; tiles one column. The NEVER SEND
     // tick box is two cells (exception 6).
     for (const Control& c : cs) {
@@ -192,9 +193,11 @@ static void checkGrid(bool inside, int t) {
     }
     // Exception 6: the planned never-send tick box is the only two-cell toggle.
     CHECK(lay.r[C_NEVER_SEND].w == cellsW(2) && lay.r[C_NEVER_SEND].x == cellX(4) && lay.r[C_NEVER_SEND].y == lay.rowPorts);
-    // Exception 1: the one title-bar button, MENU, is one cell in cell 5, 4 px from the top of the 24 px bar,
-    // and ends on the right margin like every row below it. Nothing else is in the bar but the logo.
-    CHECK(lay.r[C_MENU].y == 4 && lay.r[C_MENU].y + kCtlH + 5 == kHeadH);
+    // Exception 1: the one title-bar button, MENU, is one cell in cell 5, centred in the bar (at 1X 4 px from
+    // the top of the 24 px bar; a spare pixel goes below), and ends on the right margin like every row below
+    // it. Nothing else is in the bar but the logo.
+    CHECK(lay.r[C_MENU].y == (kHeadH - kCtlH) / 2 && lay.r[C_MENU].h == kCtlH);
+    if (gM.id == 0) CHECK(lay.r[C_MENU].y == 4 && kHeadH == 24);
     CHECK(lay.r[C_MENU].x == cellX(5) && lay.r[C_MENU].w == cellsW(1) && lay.r[C_MENU].x + lay.r[C_MENU].w == kMargin + kContentW);
     for (int c = 0; c < C_COUNT; ++c)
         if (c != C_LOGO && c != C_MENU) CHECK(lay.r[c].y >= kHeadH);
@@ -251,26 +254,30 @@ static void checkGrid(bool inside, int t) {
         CHECK(lay.rowPlay == kRowPlay && lay.rowMode == kRowMode && lay.rowCaption == kRowCaption && lay.rowTiles == kTileY);
         CHECK(lay.rowListTitle == kRowListTitle && lay.list.y == kListY && lay.rowActions == kRowActions);
         CHECK(lay.rowTrailCaption == kRowTrailCaption && lay.rowTrail == kRowTrail && lay.rowMidi == kRowMidi);
-        CHECK(lay.rowPresets == kRowPresets && lay.foot == kFootY && lay.h == kH && lay.h == 583);
+        const int wantH[kMetricsCount] = {583, 676, 889};
+        CHECK(lay.rowPresets == kRowPresets && lay.foot == kFootY && lay.h == kH && lay.h == wantH[gM.id]);
         CHECK(lay.listRow0 == kListRow0 && lay.list.h == kListRect.h && lay.vfd.h == kVfdRect.h);
         CHECK(lay.list.y == kListRect.y && lay.vfd.y == kVfdRect.y);
-    } else {
+    } else if (gM.id == 0) {
         const int want[] = {48, 67, 86, 181, 219, 257, 276, 295, 352, 371, 523, 542, 561, 580, 618, 637};
         const int got[] = {lay.rowPorts,   lay.rowStatus,     lay.vfd.y,   lay.rowKey,     lay.rowPlay,
                            lay.rowMode,    lay.rowCaption,    lay.rowTiles, lay.rowListTitle, lay.list.y,
                            lay.rowActions, lay.rowTrailCaption, lay.rowTrail, lay.rowMidi,  lay.rowPresets, lay.foot};
         for (size_t i = 0; i < sizeof(want) / sizeof(want[0]); ++i) CHECK(got[i] == want[i]);
         CHECK(lay.h == kHAbove && lay.h == 678);
+    } else {
+        CHECK(lay.h == kHAbove && lay.h == kH + 5 * kPitch);
     }
-    // The bottom margin equals the side margins (exception 4: the footer has its own 12 px pitch).
+    // The bottom margin equals the side margins (exception 4: the footer has its own pitch, 12 px at 1X).
     CHECK(sc(lay.h) - sc(lay.foot + 2 * kFootPitch + kFontH) == sc(kMargin));
-    // Exception 9: 13 list rows of 11 px fill the eight-row list box.
-    CHECK(kListRows == 13 && kListPadTop + kListRows * kListRowH + 2 == lay.list.h);
+    // Exception 9: 13 list rows (11 px each at 1X) fill the eight-row list box.
+    CHECK(kListRows == 13 && kListPadTop + kListRows * kListRowH + gM.listPadBottom == lay.list.h);
 }
 
-// Every piece of left-aligned text starts on the text grid: a column edge, 4 px into a box, or
-// kPanelTextDx into a display panel, or a whole number of characters after one of those (a name and
-// its value, "MIDI  K5"), or 9 px after a lamp that sits there. The rest are the listed exceptions.
+// Every piece of left-aligned text starts on the text grid: a column edge, the box text inset (4 px at 1X)
+// into a box, or kPanelTextDx into a display panel, or a whole number of characters after one of those (a
+// name and its value, "MIDI  K5"), or the lamp-to-word step (9 px at 1X) after a lamp that sits there. The
+// rest are the listed exceptions.
 static void testTextGrid() {
     for (int d = 0; d < 2; ++d)
         for (int s = 0; s < kDemoCount; ++s) {
@@ -290,12 +297,12 @@ static void testTextGrid() {
                     if ((k.kind == Kind::Radio || k.kind == Kind::Toggle) && k.r.contains(m.x, m.y)) inGroup = true;
                 if (inGroup) continue;
                 bool ok = m.x == kTitleX                                   // exception 2
-                          || m.x == kMargin + 7 + kLabelGap                // exception 3: status text after the lamp
-                          || (m.x == kMargin + 3 && m.s == ">");           // exception 8: the current-row mark
+                          || m.x == kMargin + gM.statusLamp + kLabelGap    // exception 3: status text after the lamp
+                          || (m.x == kMargin + gM.listMarkDx && m.s == ">");  // exception 8: the current-row mark
                 for (int k = 0; k < 12 && !ok; ++k)
-                    for (int base : {0, 4, kPanelTextDx}) {
+                    for (int base : {0, gM.boxTextDx, kPanelTextDx}) {
                         const int dx = m.x - colX(k) - base;
-                        if (dx >= 0 && dx < cellsW(2) && (dx % kFontAdvance == 0 || (base == kPanelTextDx && dx == 9)))
+                        if (dx >= 0 && dx < cellsW(2) && (dx % kFontAdvance == 0 || (base == kPanelTextDx && dx == gM.modeTextDx)))
                             ok = true;
                     }
                 if (!ok) printf("text off the grid (state %d%s): x=%d \"%s\"\n", s, d ? " D" : "", m.x, m.s.c_str());
@@ -306,7 +313,8 @@ static void testTextGrid() {
 
 // Text and marks are centred: inside each enabled button (less its 2 px bevel) the drawn pixels have
 // equal space above and below, and equal space left and right; in an even-width box the spare pixel
-// goes to the right (exception 5).
+// goes to the right (exception 5), and in an even-height box (1.2X: 18 px controls, 9 px capitals) it
+// goes below.
 static void testCentred() {
     for (int d = 0; d < 2; ++d)
         for (int mode : {1, 2}) {
@@ -321,7 +329,7 @@ static void testCentred() {
                 if (!k.enabled || (k.kind == Kind::Button && k.on)) continue;
                 Rect in;
                 if (k.kind == Kind::Button || k.kind == Kind::Toggle || k.kind == Kind::Radio) in = inset(k.r, 2);
-                else if (k.kind == Kind::Picker) in = inset(Rect{k.r.x + k.r.w - 13, k.r.y, 13, k.r.h}, 2);
+                else if (k.kind == Kind::Picker) in = inset(Rect{k.r.x + k.r.w - gM.arrowW, k.r.y, gM.arrowW, k.r.h}, 2);
                 else continue;
                 int x0 = 1 << 20, y0 = 1 << 20, x1 = -1, y1 = -1;
                 for (int y = in.y; y < in.y + in.h; ++y)
@@ -331,10 +339,11 @@ static void testCentred() {
                             y0 = std::min(y0, y); y1 = std::max(y1, y);
                         }
                 const int l = x0 - in.x, r = in.x + in.w - 1 - x1, u = y0 - in.y, dn = in.y + in.h - 1 - y1;
-                const int spare = (l + r) % 2;
-                if (x1 < 0 || r != l + spare || u != dn)
+                const int spare = (l + r) % 2, spareV = (u + dn) % 2;
+                if (gM.id == 0) CHECK(spareV == 0);
+                if (x1 < 0 || r != l + spare || dn != u + spareV)
                     printf("off centre: control %d (%s) l%d r%d u%d d%d\n", k.id, k.label.c_str(), l, r, u, dn);
-                CHECK(x1 >= 0 && r == l + spare && u == dn);
+                CHECK(x1 >= 0 && r == l + spare && dn == u + spareV);
                 if (in.w % 2 == 0 && (x1 - x0 + 1) % 2 == 1) CHECK(r == l + 1);  // exception 5
             }
         }
@@ -359,8 +368,8 @@ static void testPickerFit() {
                 CHECK(r.map.setTonic(tonic));
                 for (int ctl : pickers) {
                     Control k = cs[static_cast<size_t>(ctl)];
-                    const int pre = v.labelsInside ? textW(std::string(boxName(k)) + ":") + 7 : 0;
-                    const int room = k.r.w - 21 - pre;
+                    const int pre = v.labelsInside ? textW(std::string(boxName(k)) + ":") + gM.nameGap : 0;
+                    const int room = k.r.w - gM.pickerPad - pre;
                     for (const std::string& s : choicesFor(ctl, &r)) {
                         k.value = s;
                         const std::string shown = boxText(k, v.labelsInside);
@@ -874,7 +883,8 @@ static void testIni() {
 // The play pad: its own key grid, controls on that grid, every text inside its box, the held key lit,
 // and its settings lines (host-neutral, round-tripping, never in a preset).
 static void testPlayPad() {
-    CHECK(kPadW == 372 && kPadW % 4 == 0 && kPadH == 236 && kPadKeyPitch % 2 == 0);
+    const int wantW[kMetricsCount] = {372, 448, 548}, wantH[kMetricsCount] = {236, 275, 361};
+    CHECK(kPadW == wantW[gM.id] && kPadW % 4 == 0 && kPadH == wantH[gM.id] && kPadKeyPitch % 2 == 0);
     // Key help: every key with its colon ends a label gap before its description, every description
     // fits its column, and both columns fill the content width; the longest panic key name too.
     for (const char* panic : {"pause", "scrolllock", "pagedown", "f12"}) {
@@ -904,7 +914,7 @@ static void testPlayPad() {
     CHECK(pc[P_PLAY].r.x == kMargin && pc[P_PLAY].r.x + pc[P_PLAY].r.w + kGap == pc[P_OCT_DOWN].r.x);
     CHECK(pc[P_OCT_DOWN].r.x + pc[P_OCT_DOWN].r.w + kGap == pc[P_OCT_UP].r.x);
     CHECK(pc[P_OCT_UP].r.x + pc[P_OCT_UP].r.w == kPadW - kMargin);
-    for (const Control& k : pc) CHECK((k.r.x - kMargin) % kPadKeyPitch == 0 && textW(k.label) + 16 <= k.r.w);
+    for (const Control& k : pc) CHECK((k.r.x - kMargin) % kPadKeyPitch == 0 && textW(k.label) + gM.togglePad <= k.r.w);
     CHECK(padHit(PadView{}, pc[P_OCT_UP].r.x + 2, pc[P_OCT_UP].r.y + 2) == P_OCT_UP);
     CHECK(padHit(PadView{}, caps.front().r.x + 2, caps.front().r.y + 2) == -1);
     // Every text stays inside the pad's content width, in every state.
@@ -1399,16 +1409,22 @@ int main(int argc, char** argv) {
     }
     testFont();
     testPalettes();
-    testLayout();
-    for (bool inside : {false, true})
-        for (int t : kZoomScale10) checkGrid(inside, t);
-    testTextGrid();
-    testCentred();
-    testPickerFit();
+    // Everything that depends on the drawn size runs once under each of them (1X, 1.2X, 1.5X).
+    for (int size = 0; size < kMetricsCount; ++size) {
+        const UseSize use(size);
+        const int before = failures;
+        testLayout();
+        for (bool inside : {false, true})
+            for (int mult = 1; mult <= 4; ++mult) checkGrid(inside, 10 * mult);
+        testTextGrid();
+        testCentred();
+        testPickerFit();
+        testPlayPad();
+        if (failures != before) printf("... at the %s size\n", gM.name);
+    }
     testFocus();
     testKnobLearn();
     testIni();
-    testPlayPad();
     testZoomSteps();
     testPresets();
     testBuiltinPresets();
@@ -1416,7 +1432,9 @@ int main(int argc, char** argv) {
     testRender();
     if (argc > 1) {
         std::string err;
-        if (!writeMockups(argv[1], err) || !writePadMockups(argv[1], err)) {
+        bool ok = true;
+        for (int size = 0; size < kMetricsCount && ok; ++size) ok = writeMockups(argv[1], err, size) && writePadMockups(argv[1], err, size);
+        if (!ok) {
             printf("FAIL %s\n", err.c_str());
             ++failures;
         } else {

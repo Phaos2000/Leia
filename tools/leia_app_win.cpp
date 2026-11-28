@@ -2075,13 +2075,16 @@ ULONGLONG threadCpuMs() {
     return (ticks(kernel) + ticks(user)) / 10000u;  // 100 ns units
 }
 
-// Write the mockups and the live window, in both themes, into dir.
+// Write the mockups and the live window, in both themes, into dir: the 1X set under its own names, then
+// the redrawn sizes (1.2X, 1.5X) with the size in the name, the play pad too.
 bool snapshot(const std::wstring& dir) {
     if (dir.empty()) return true;
     CreateDirectoryW(dir.c_str(), nullptr);
     const std::string d = narrow(dir);
     std::string err;
-    if (!writeMockups(d, err)) {
+    bool ok = writeMockups(d, err);
+    for (int size = 1; size < kMetricsCount && ok; ++size) ok = writeMockups(d, err, size) && writePadMockups(d, err, size);
+    if (!ok) {
         std::printf("%s\n", err.c_str());
         return false;
     }

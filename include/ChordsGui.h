@@ -85,17 +85,19 @@ struct Metrics {
     // shortest thumb.
     int listIn = 0, listRowPad = 0, listTextDy = 0, listMarkDx = 0, scrollW = 0, scrollIn = 0, thumbMin = 0;
     // Display: dark inset, the three left lines, readout pitch, mode lamps, the IN / OUT check marks, the
-    // gap after SENT; dot-matrix dot size and pitch, cells.
+    // gap after SENT. Dot matrix: its font (the 1X letters at every size: the same dots, bigger), dot size
+    // and pitch, character pitch, cells.
     int vfdIn = 0, vfdTop = 0, vfdDots = 0, vfdBottom = 0, readPitch = 0, modeLamp = 0, modeLampDy = 0, modeTextDx = 0,
         inCheckDx = 0, outCheckDx = 0, sentGap = 0;
-    int dotW = 0, dotH = 0, dotPX = 0, dotPY = 0, dotCells = 0;
+    const FontData* dotFont = nullptr;
+    int dotW = 0, dotH = 0, dotPX = 0, dotPY = 0, dotCell = 0, dotCells = 0;
     int statusLamp = 0;
     // Play pad: key cap width; display inset, line tops and the gap after CHORD.
     int padKeyW = 0, padDispIn = 0, padY1 = 0, padY2 = 0, padGap = 0;
 
     // Derived by finishMetrics.
     int fontW = 0, fontH = 0, advance = 0, contentW = 0, pitch = 0, tileH = 0, colW = 0, colPitch = 0, cellW = 0,
-        row0 = 0, dotCell = 0;
+        row0 = 0;
     int rowPorts = 0, rowStatus = 0, vfdY = 0, vfdH = 0, rowKey = 0, rowPlay = 0, rowMode = 0, rowCaption = 0,
         tileY = 0, rowListTitle = 0, listY = 0, listH = 0, rowActions = 0, rowTrailCaption = 0, rowTrail = 0,
         rowMidi = 0, rowPresets = 0, footY = 0, footValueX = 0, H = 0, HAbove = 0, listRow0 = 0, titleBtnY = 0,
@@ -116,7 +118,6 @@ inline constexpr Metrics finishMetrics(Metrics m) {
     m.colPitch = m.tileW + m.gap;
     m.cellW = 2 * m.colW + m.gap;
     m.row0 = m.headH + 1 + m.gap;
-    m.dotCell = m.advance * m.dotPX;
     auto row = [&](int k) { return m.row0 + k * m.pitch; };
     m.rowPorts = row(0);
     m.rowStatus = row(1);
@@ -173,13 +174,63 @@ inline constexpr Metrics metrics1x() {
     m.listIn = 2, m.listRowPad = 12, m.listTextDy = 1, m.listMarkDx = 3, m.scrollW = 10, m.scrollIn = 2, m.thumbMin = 8;
     m.vfdIn = 3, m.vfdTop = 6, m.vfdDots = 18, m.vfdBottom = 58, m.readPitch = 13, m.modeLamp = 5, m.modeLampDy = 1;
     m.modeTextDx = 9, m.inCheckDx = 18, m.outCheckDx = 24, m.sentGap = 7;
-    m.dotW = 2, m.dotH = 3, m.dotPX = 3, m.dotPY = 4, m.dotCells = 22;
+    m.dotFont = &kFont5x9, m.dotW = 2, m.dotH = 3, m.dotPX = 3, m.dotPY = 4, m.dotCell = 18, m.dotCells = 22;
     m.statusLamp = 7;
     m.padKeyW = 26, m.padDispIn = 3, m.padY1 = 7, m.padY2 = 20, m.padGap = 7;
     return finishMetrics(m);
 }
-inline constexpr int kMetricsCount = 1;
-inline constexpr Metrics kMetrics[kMetricsCount] = {metrics1x()};
+// 1.2X: redrawn, not stretched. The 5 x 11 font (capitals 9 tall, 7 px a letter); column k starts at
+// x 10 + 69k, rows at 33 + 22k; canvas 844 x 676. Rules that carry over from 1X: a lamp is the capital
+// height less 2 and centred on the capitals; a tick box is the capital height plus 2; the status lamp is
+// the capital height; a value starts one whole letter step after its "NAME:". A control is 18 px, an even number, so
+// its 9 px capitals have 4 px above and 5 below (the spare pixel goes below, as in the title bar).
+inline constexpr Metrics metrics12x() {
+    Metrics m;
+    m.id = 1, m.name = "1.2X", m.font = &kFont5x11;
+    m.W = 844, m.margin = 10, m.gap = 4, m.labelGap = 7, m.ctlH = 18, m.textDy = 4, m.tileW = 65, m.headH = 28;
+    m.footPitch = 14, m.panelTextDx = 12, m.listRowH = 13, m.listPadTop = 2, m.listPadBottom = 1;
+    m.titleIcon = 20, m.iconY = 4, m.titleY = 5, m.titleScale = 2;
+    m.centrePad = 4, m.squeeze = 1, m.focusOut = 2, m.boxTextDx = 5, m.nameGap = 9;
+    m.lampS = 7, m.lampDy = 5, m.lampTextDx = 11, m.radioPad = 15;
+    m.tickS = 11, m.tickDy = 3, m.tickTextDx = 15, m.togglePad = 19, m.checkDx = 3, m.checkDy = 2;
+    m.arrowW = 15, m.arrowDx = 5, m.pickerPad = 25;
+    m.editPad = 10, m.editRoomPad = 12, m.caretDy = 2, m.caretH = 14;
+    m.tileY0 = 6, m.tileLinePitch = 15, m.cornerIn = 2, m.cornerLen = 5, m.tLampW = 15, m.tLampH = 4, m.tLampUp = 10;
+    m.pinGap = 4, m.pinS = 4, m.tileDither = 2;
+    m.listIn = 2, m.listRowPad = 14, m.listTextDy = 1, m.listMarkDx = 4, m.scrollW = 12, m.scrollIn = 2, m.thumbMin = 10;
+    m.vfdIn = 3, m.vfdTop = 7, m.vfdDots = 20, m.vfdBottom = 67, m.readPitch = 15, m.modeLamp = 7, m.modeLampDy = 1;
+    m.modeTextDx = 12, m.inCheckDx = 21, m.outCheckDx = 28, m.sentGap = 9;
+    m.dotFont = &kFont5x9, m.dotW = 3, m.dotH = 4, m.dotPX = 4, m.dotPY = 5, m.dotCell = 22, m.dotCells = 22;
+    m.statusLamp = 9;
+    m.padKeyW = 32, m.padDispIn = 3, m.padY1 = 8, m.padY2 = 23, m.padGap = 9;
+    return finishMetrics(m);
+}
+// 1.5X: redrawn, not stretched. The 7 x 14 font (capitals 11 tall, 9 px a letter); column k starts at
+// x 13 + 89k, rows at 43 + 29k; canvas 1088 x 889. Every 1X number times one and a half, to the nearest
+// pixel that keeps the grid; a control is 23 px with its capitals centred (6 above, 6 below), as at 1X.
+inline constexpr Metrics metrics15x() {
+    Metrics m;
+    m.id = 2, m.name = "1.5X", m.font = &kFont7x14;
+    m.W = 1088, m.margin = 13, m.gap = 6, m.labelGap = 9, m.ctlH = 23, m.textDy = 6, m.tileW = 83, m.headH = 36;
+    m.footPitch = 18, m.panelTextDx = 15, m.listRowH = 17, m.listPadTop = 3, m.listPadBottom = 2;
+    m.titleIcon = 24, m.iconY = 6, m.titleY = 7, m.titleScale = 2;
+    m.centrePad = 6, m.squeeze = 1, m.focusOut = 3, m.boxTextDx = 6, m.nameGap = 11;
+    m.lampS = 9, m.lampDy = 7, m.lampTextDx = 14, m.radioPad = 20;
+    m.tickS = 13, m.tickDy = 5, m.tickTextDx = 18, m.togglePad = 24, m.checkDx = 3, m.checkDy = 2;
+    m.arrowW = 19, m.arrowDx = 6, m.pickerPad = 31;
+    m.editPad = 12, m.editRoomPad = 15, m.caretDy = 3, m.caretH = 17;
+    m.tileY0 = 7, m.tileLinePitch = 20, m.cornerIn = 3, m.cornerLen = 6, m.tLampW = 19, m.tLampH = 5, m.tLampUp = 12;
+    m.pinGap = 5, m.pinS = 5, m.tileDither = 3;
+    m.listIn = 3, m.listRowPad = 18, m.listTextDy = 2, m.listMarkDx = 5, m.scrollW = 15, m.scrollIn = 3, m.thumbMin = 12;
+    m.vfdIn = 4, m.vfdTop = 9, m.vfdDots = 28, m.vfdBottom = 89, m.readPitch = 20, m.modeLamp = 9, m.modeLampDy = 1;
+    m.modeTextDx = 15, m.inCheckDx = 27, m.outCheckDx = 36, m.sentGap = 11;
+    m.dotFont = &kFont5x9, m.dotW = 4, m.dotH = 5, m.dotPX = 5, m.dotPY = 6, m.dotCell = 27, m.dotCells = 22;
+    m.statusLamp = 11;
+    m.padKeyW = 38, m.padDispIn = 4, m.padY1 = 10, m.padY2 = 30, m.padGap = 11;
+    return finishMetrics(m);
+}
+inline constexpr int kMetricsCount = 3;
+inline constexpr Metrics kMetrics[kMetricsCount] = {metrics1x(), metrics12x(), metrics15x()};
 
 // The grid rules every size keeps (checked at compile time for every Metrics).
 inline constexpr bool gridOk(const Metrics& m) {
@@ -187,9 +238,19 @@ inline constexpr bool gridOk(const Metrics& m) {
            && 12 * m.tileW + 11 * m.gap == m.contentW && 6 * m.cellW + 5 * m.gap == m.contentW  // tiles, cells fill
            && m.listPadTop + kListRows * m.listRowH + m.listPadBottom == m.listH      // Exception 9
            && m.padKeyPitch % 2 == 0                                                  // black keys on a whole pixel
-           && m.dotCell == m.advance * m.dotPX && m.dotW < m.dotPX && m.dotH < m.dotPY;
+           && m.dotCell >= m.dotFont->w * m.dotPX && m.dotW < m.dotPX && m.dotH < m.dotPY           // dot matrix
+           && m.titleIcon + 2 * m.iconY == m.headH                                    // the icon is centred in the bar
+           && m.lampS == m.font->cap - 2 && m.modeLamp == m.lampS && m.lampDy == m.textDy + 1  // lamps on the capitals
+           && m.tickS == m.font->cap + 2 && m.tickDy == m.textDy - 1 && m.statusLamp == m.font->cap
+           && m.nameGap == 2 * m.advance - m.font->w && m.sentGap == m.nameGap && m.padGap == m.nameGap  // one letter step
+           && m.inCheckDx == 3 * m.advance && m.outCheckDx == 4 * m.advance           // on the character grid
+           && m.vfdBottom == m.vfdTop + 4 * m.readPitch && m.tLampH == m.pinS;
 }
 static_assert(gridOk(kMetrics[0]), "1X grid");
+static_assert(gridOk(kMetrics[1]), "1.2X grid");
+static_assert(gridOk(kMetrics[2]), "1.5X grid");
+static_assert(kMetrics[1].H == 676 && kMetrics[1].padW == 448 && kMetrics[1].padH == 275, "1.2X: fits a 1024 x 768 screen");
+static_assert(kMetrics[2].H == 889 && kMetrics[2].padW == 548 && kMetrics[2].padH == 361, "1.5X: fits a 1920 x 1080 screen");
 static_assert(kMetrics[0].H == 583 && kMetrics[0].HAbove == 678 && kMetrics[0].padW == 372 && kMetrics[0].padH == 236,
               "1X window heights of layout D and variant F, and the play pad");
 // Exception 5: one- and two-cell boxes are 114 and 232 px, even widths, while text is always odd, so
@@ -359,7 +420,9 @@ inline std::vector<int> glyphs(const std::string& s) {
     return g;
 }
 
-inline int glyphsW(size_t n, int scale = 1) { return n ? (static_cast<int>(n) * kFontAdvance - 1) * scale : 0; }
+// The width of n letters: n steps less the empty space after the last one (1 px at 1X, 2 px at 1.2X and 1.5X).
+inline int kFontSpace() { return kFontAdvance - gM.font->w; }
+inline int glyphsW(size_t n, int scale = 1) { return n ? (static_cast<int>(n) * kFontAdvance - kFontSpace()) * scale : 0; }
 inline int textW(const std::string& s, int scale = 1) { return glyphsW(glyphs(s).size(), scale); }
 
 // Cut to fit maxW pixels, ending in "..." when something was cut. maxW < 0 = no limit.
@@ -405,7 +468,7 @@ inline void drawCentred(Canvas& c, Rect r, int y, const std::string& s, uint8_t 
 
 // Like drawCentred, but text one glyph too long for the box is drawn with the letters 1 px closer
 // (tile chord names such as "C#maj9#11" fit a 55 px tile that way). Still too long: cut with "...".
-inline int squeezedW(size_t n) { return n ? static_cast<int>(n) * (kFontAdvance - gM.squeeze) - 1 : 0; }
+inline int squeezedW(size_t n) { return n ? static_cast<int>(n) * (kFontAdvance - gM.squeeze) - kFontSpace() : 0; }
 inline void drawCentredSqueezed(Canvas& c, Rect r, int y, const std::string& s, uint8_t col) {
     const std::vector<int> all = glyphs(s);
     if (glyphsW(all.size()) <= r.w - gM.centrePad || squeezedW(all.size()) > r.w - gM.centrePad)
@@ -429,7 +492,7 @@ inline void drawDots(Canvas& c, int x, int y, const std::string& s, int cells) {
     c.mark(x, y, s, false);
     for (int i = 0; i < cells; ++i) {
         const int code = i < static_cast<int>(g.size()) ? g[static_cast<size_t>(i)] : ' ';
-        const FontData& f = *gM.font;
+        const FontData& f = *gM.dotFont;
         const uint8_t* rows = f.rows + (code - kFontFirst) * f.h;
         for (int r = 0; r < f.h; ++r)
             for (int b = 0; b < f.w; ++b)
@@ -452,10 +515,11 @@ inline uint8_t iconRole(char ch) {
         default: return 255;
     }
 }
-// mode: 0 OFF, 1 SMART, 2 FREE. size: 16 or 32 (the grid used); scale: whole-number enlargement.
+// mode: 0 OFF, 1 SMART, 2 FREE. size: the grid used (16, 20, 24 or 32; 20 and 24 are the title-bar grids of
+// 1.2X and 1.5X, the 16 px drawing enlarged by hand); scale: whole-number enlargement.
 inline void drawIcon(Canvas& c, int x, int y, int mode, int size, int scale = 1, uint8_t offset = 0) {
     for (int r = 0; r < size; ++r) {
-        const char* row = size == 16 ? kIcon16[mode][r] : kIcon32[mode][r];
+        const char* row = size == 16 ? kIcon16[mode][r] : size == 20 ? kIcon20[mode][r] : size == 24 ? kIcon24[mode][r] : kIcon32[mode][r];
         for (int k = 0; k < size; ++k) {
             const uint8_t role = iconRole(row[k]);
             if (role != 255) c.fill(Rect{x + k * scale, y + r * scale, scale, scale}, static_cast<uint8_t>(role + offset));
@@ -1788,15 +1852,33 @@ inline Canvas contactSheet() {
     return sheet;
 }
 
+// "" for 1X, "-1.2x" and "-1.5x" for the redrawn sizes: the part of a picture's file name that says its size.
+inline std::string sizeTag(int size) {
+    std::string tag = size > 0 && size < kMetricsCount ? std::string("-") + kMetrics[size].name : std::string();
+    for (char& ch : tag)
+        if (ch == 'X') ch = 'x';
+    return tag;
+}
+// Draws with one size's numbers for as long as it lives, then puts back the size that was in use.
+struct UseSize {
+    int was = gM.id;
+    explicit UseSize(int size) { useMetrics(size); }
+    ~UseSize() { useMetrics(was); }
+    UseSize(const UseSize&) = delete;
+    UseSize& operator=(const UseSize&) = delete;
+};
 // Writes chords-<state>-dark.png / -light.png for every demo state and chords-contact-sheet.png into dir.
-inline bool writeMockups(const std::string& dir, std::string& error) {
+// size 1 or 2: the same pictures redrawn at 1.2X or 1.5X, as chords-<state>-1.2x-dark.png (no contact sheet).
+inline bool writeMockups(const std::string& dir, std::string& error, int size = 0) {
+    const UseSize use(size);
     for (int s = 0; s < kDemoCount; ++s)
         for (int t = 0; t < 2; ++t) {
             View v;
             buildDemo(s, t == 1, v);
-            const std::string path = dir + "/chords-" + kDemoStates[s] + (t ? "-light.png" : "-dark.png");
+            const std::string path = dir + "/chords-" + kDemoStates[s] + sizeTag(size) + (t ? "-light.png" : "-dark.png");
             if (!writeViewPng(path, v)) { error = "could not write " + path; return false; }
         }
+    if (size) return true;
     const std::vector<uint32_t> pal = contactPalette();
     const std::string path = dir + "/chords-contact-sheet.png";
     if (!writeFile(path, encodePng(contactSheet(), pal.data(), 32))) { error = "could not write " + path; return false; }
