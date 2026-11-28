@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <stdio.h>
+#include <memory>
 #include <vector>
 using namespace mpk225;  // the shared chord engine keeps its old namespace (see DESIGN.md)
 
@@ -47,6 +48,19 @@ static ChordCandidate cand(uint8_t root, uint8_t bass, ChordType t, CandidateKin
     c.kind = k;
     c.tag = tag;
     return c;
+}
+
+#if defined(_MSC_VER)
+#define TEST_NOINLINE __declspec(noinline)
+#else
+#define TEST_NOINLINE __attribute__((noinline))
+#endif
+TEST_NOINLINE static void testTwoSources();
+// main's frame is already near the 1 MB stack, so these routers live on the heap.
+static std::unique_ptr<ChordRouter> newRouter() {
+    auto r = std::make_unique<ChordRouter>();
+    applyAppDefaults(*r);
+    return r;
 }
 
 int main() {
@@ -857,7 +871,175 @@ int main() {
         CHECK(m.press(127) && !m.press(100) && !m.press(64) && !m.press(63) && m.press(64));
     }
 
+    testTwoSources();
+
     if (failures) { printf("pc chord router: %d failures\n", failures); return 1; }
     printf("pc chord router: ok\n");
     return 0;
+}
+
+// Two sources (MIDI keyboard, PC keyboard) on the same key. Kept out of main so
+// its routers get their own stack frame.
+TEST_NOINLINE static void testTwoSources() {
+    {
+        auto none = [](const ChordRouter& r) { for (bool b : r.sounding) if (b) return false; return true; };
+        const KeySource pc = KeySource::Pc, midi = KeySource::Midi;
+        {   // releasing one keeps the chord, releasing both ends it; the second press changes nothing
+            auto rp = newRouter();
+            ChordRouter& r = *rp;
+            Sink s;
+            r.consume(pack(0x90, 60, 100), 0, s, midi);
+            const size_t ons = s.shortMsgs.size();
+            CHECK(ons >= 3);
+            const unsigned presses = r.keyPresses;
+            const int trail = r.trail.size;
+            r.consume(pack(0x90, 60, 90), 0, s, pc);
+            CHECK(s.shortMsgs.size() == ons && r.keyPresses == presses && r.trail.size == trail);
+            r.consume(pack(0x80, 60, 0), 0, s, midi);
+            CHECK(s.shortMsgs.size() == ons && !none(r));
+            r.consume(pack(0x80, 60, 0), 0, s, pc);
+            CHECK(countStatus(s.shortMsgs, 0x80) == ons && none(r));
+            r.consume(pack(0x90, 62, 100), 0, s, pc);          // either order
+            r.consume(pack(0x90, 62, 100), 0, s, midi);
+            r.consume(pack(0x80, 62, 0), 0, s, pc);
+            CHECK(!none(r));
+            r.consume(pack(0x80, 62, 0), 0, s, midi);
+            CHECK(none(r));
+        }
+        {   // a duplicate MIDI note-on then one note-off leaves nothing stuck
+            auto rp = newRouter();
+            ChordRouter& r = *rp;
+            Sink s;
+            r.consume(pack(0x90, 60, 100), 0, s);
+            r.consume(pack(0x90, 60, 100), 0, s);
+            r.consume(pack(0x80, 60, 0), 0, s);
+            CHECK(none(r) && r.heldBits[60] == 0);
+        }
+        {   // the second press does not release LATCH chords
+            auto rp = newRouter();
+            ChordRouter& r = *rp;
+            r.latch = true;
+            Sink s;
+            r.consume(pack(0x90, 64, 100), 0, s, midi);
+            r.consume(pack(0x80, 64, 0), 0, s, midi);         // latched
+            r.consume(pack(0x90, 67, 100), 0, s, midi);        // releases 64's chord, plays 67's
+            const size_t n = s.shortMsgs.size();
+            r.consume(pack(0x90, 67, 100), 0, s, pc);
+            CHECK(s.shortMsgs.size() == n);
+            r.consume(pack(0x80, 67, 0), 0, s, pc);
+            r.consume(pack(0x80, 67, 0), 0, s, midi);
+            CHECK(s.shortMsgs.size() == n && r.latched.size() == 1 && !none(r));  // latched, still sounding
+        }
+        {   // panic and OFF clear both bits: the next press from the other source plays
+            auto rp = newRouter();
+            ChordRouter& r = *rp;
+            Sink s;
+            r.consume(pack(0x90, 60, 100), 0, s, midi);
+            r.panic(s);
+            CHECK(r.heldBits[60] == 0);
+            Sink t;
+            r.consume(pack(0x90, 60, 100), 0, t, pc);
+            CHECK(countStatus(t.shortMsgs, 0x90) >= 3);
+            r.consume(pack(0x80, 60, 0), 0, t, midi);         // the late MIDI release does not end the PC chord
+            CHECK(!none(r));
+            r.setBypass(true, t);
+            CHECK(r.heldBits[60] == 0 && none(r));
+        }
+        {   // release one source: only its chords (latched too) and its raw notes end
+            auto rp = newRouter();
+            ChordRouter& r = *rp;
+            r.latch = true;
+            Sink s;
+            r.consume(pack(0x90, 60, 100), 0, s, midi);        // MIDI holds 60
+            r.consume(pack(0x90, 72, 100), 0, s, pc);          // releases nothing held; PC holds 72
+            r.consume(pack(0x80, 72, 0), 0, s, pc);            // 72 latched, from the PC
+            r.consume(pack(0x91, 50, 90), 0, s, midi);         // raw on channel 2
+            CHECK(r.latched.size() == 1 && r.latchedFrom[72] == sourceBit(pc));
+            Sink u;
+            r.releaseSource(midi, 0, u);
+            CHECK(countStatus(u.shortMsgs, 0x80) >= 3 && countStatus(u.shortMsgs, 0x81) == 1);
+            CHECK(r.latched.size() == 1 && r.engine.isHeld(72) && !r.engine.isHeld(60) && !none(r));
+            Sink v;
+            r.releaseSource(pc, 0, v);                         // turning keyboard play off ends the latched chord
+            CHECK(countStatus(v.shortMsgs, 0x80) >= 3 && r.latched.empty() && none(r));
+            Sink w;
+            r.releaseSource(pc, 0, w);
+            r.releaseSource(midi, 0, w);
+            CHECK(w.shortMsgs.empty());
+        }
+        {   // a key both hold, then one source released: the chord stays for the other
+            auto rp = newRouter();
+            ChordRouter& r = *rp;
+            Sink s;
+            r.consume(pack(0x90, 60, 100), 0, s, midi);
+            r.consume(pack(0x90, 60, 100), 0, s, pc);
+            Sink u;
+            r.releaseSource(midi, 0, u);
+            CHECK(u.shortMsgs.empty() && !none(r));
+            r.consume(pack(0x80, 60, 0), 0, u, pc);
+            CHECK(none(r));
+        }
+        {   // OFF: raw notes per source; one note both hold goes out once and ends with the last
+            auto rp = newRouter();
+            ChordRouter& r = *rp;
+            Sink s;
+            r.setBypass(true, s);
+            CHECK(passesUnchanged(r, pack(0x90, 60, 100)));     // MIDI
+            Sink t;
+            r.consume(pack(0x90, 60, 90), 0, t, pc);
+            r.consume(pack(0x80, 60, 0), 0, t, midi);
+            CHECK(t.shortMsgs.empty() && r.rawDown(0, 60));
+            r.consume(pack(0x80, 60, 0), 0, t, pc);
+            CHECK(t.shortMsgs.size() == 1 && t.shortMsgs[0] == pack(0x80, 60, 0) && !r.rawDown(0, 60));
+            r.consume(pack(0x90, 64, 90), 0, t, pc);           // a PC note alone passes as a plain note
+            CHECK(t.shortMsgs.size() == 2 && t.shortMsgs[1] == pack(0x90, 64, 90));
+            CHECK(passesUnchanged(r, pack(0x90, 67, 80)));     // MIDI
+            Sink u;
+            r.releaseSource(KeySource::Pc, 0, u);
+            CHECK(u.shortMsgs.size() == 1 && u.shortMsgs[0] == pack(0x80, 64, 0) && r.rawDown(0, 67));
+            Sink v;
+            r.releaseSource(KeySource::Midi, 0, v);
+            CHECK(v.shortMsgs.size() == 1 && v.shortMsgs[0] == pack(0x80, 67, 0));
+        }
+        {   // SMART, FREE and a pinned key from the PC source play exactly as from MIDI
+            for (int m = 0; m < 3; ++m) {
+                auto ap = newRouter(), bp = newRouter();
+                ChordRouter& a = *ap;
+                ChordRouter& b = *bp;
+                if (m == 1) { a.mode = b.mode = ChordPlayMode::Free; }
+                Sink sa, sb;
+                if (m == 2) {
+                    a.consume(pack(0x90, 62, 100), 0, sa, midi);
+                    a.consume(pack(0x80, 62, 0), 0, sa, midi);
+                    a.pinNewest();
+                    b.consume(pack(0x90, 62, 100), 0, sb, pc);
+                    b.consume(pack(0x80, 62, 0), 0, sb, pc);
+                    b.pinNewest();
+                    CHECK(a.pins.pinned(62) && b.pins.pinned(62));
+                    sa.shortMsgs.clear();
+                    sb.shortMsgs.clear();
+                }
+                a.consume(pack(0x90, 62, 100), 0, sa, midi);
+                b.consume(pack(0x90, 62, 100), 0, sb, pc);
+                a.consume(pack(0x80, 62, 0), 0, sa, midi);
+                b.consume(pack(0x80, 62, 0), 0, sb, pc);
+                CHECK(sa.shortMsgs == sb.shortMsgs && !sa.shortMsgs.empty());
+            }
+        }
+        {   // CHORD SELECT and the list group from the play pad's arrow keys
+            auto rp = newRouter();
+            ChordRouter& r = *rp;
+            Sink s;
+            r.consume(pack(0x90, 60, 100), 0, s, pc);
+            const size_t n = s.shortMsgs.size();
+            const unsigned steps = r.chordSteps;
+            r.selectStep(1, 0, s);                             // a held chord changes at once
+            CHECK(r.chordSteps == steps + 1 && s.shortMsgs.size() > n);
+            const ChordColour c = r.map.settings().colour;
+            r.groupStep(1);
+            CHECK(r.map.settings().colour != c);
+            r.groupStep(-1);
+            CHECK(r.map.settings().colour == c);
+        }
+    }
 }

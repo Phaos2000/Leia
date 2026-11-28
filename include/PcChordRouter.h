@@ -16,6 +16,7 @@
 #include "VoicingPlanner.h"
 #include <algorithm>
 #include <array>
+#include <bitset>
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
@@ -218,6 +219,10 @@ struct Controls {
 
 struct PendingNote { uint64_t due; uint8_t note; uint8_t velocity; };
 
+// Where a note came from: the MIDI keyboard, or the PC keyboard through the play pad (QwertyKeys.h).
+enum class KeySource : uint8_t { Midi = 0, Pc = 1 };
+inline constexpr uint8_t sourceBit(KeySource s) { return static_cast<uint8_t>(1u << static_cast<unsigned>(s)); }
+
 struct ChordRouter {
     ChordEngine engine;
     uint8_t inputChannel = 0; // 0 = MIDI channel 1, where most keyboards send their keys
@@ -232,11 +237,23 @@ struct ChordRouter {
     bool bassNote = false, latch = false, strum = false;
     Controls controls;
     unsigned middleC = kMiddleCDefault;  // octave number shown for MIDI note 60 (C3, C4 or C5); display only
-    // OFF: everything passes through unchanged, keys included. rawHeld[channel][note] marks notes
-    // whose note-on went out raw (in OFF, or passed through on another channel), so their note-off
-    // also goes out raw after leaving OFF, and releaseRawHeld() can end them if the input goes away.
+    // OFF: everything passes through unchanged, keys included. rawHeld[source][channel][note] marks
+    // notes whose note-on went out raw (in OFF, or passed through on another channel), so their
+    // note-off also goes out raw after leaving OFF, and releaseSource() / releaseRawHeld() can end
+    // them if the input goes away. Kept per source (MIDI keyboard, PC keyboard): a note both hold
+    // goes out once and ends when the last of them lets go.
     bool bypass = false;
-    bool rawHeld[16][128]{};
+    std::bitset<128> rawHeld[2][16]{};  // bits, not bools: keeps the router small enough to copy on the stack
+    bool rawDown(unsigned channel, unsigned note) const {
+        return rawHeld[0][channel & 15u][note & 127u] || rawHeld[1][channel & 15u][note & 127u];
+    }
+    // Chord keys (on inputChannel) from two sources: bit 1 << source per key, never a count, so a
+    // duplicate note-on or a lost note-off cannot leave a chord stuck. The chord ends when both bits
+    // are clear. pressBits gathers every source that held the key during one press; a key that goes
+    // into LATCH keeps them in latchedFrom, so releasing one source also ends its latched chords.
+    uint8_t heldBits[128]{};
+    uint8_t pressBits[128]{};
+    uint8_t latchedFrom[128]{};
     uint32_t sysexForwarded = 0;
     std::string inputPort;                      // matched by exact name, then by prefix; empty = none chosen
     bool protectInput = true;                   // never open an output named like the input (protectinput=)
@@ -472,13 +489,22 @@ struct ChordRouter {
 
     template <typename Send>
     void releaseLatched(uint64_t now, Send& send, int except) {
-        for (uint8_t k : latched)
-            if (static_cast<int>(k) != except) emitBatch(engine.noteOff(k), now, send);
+        for (uint8_t k : latched) {
+            if (static_cast<int>(k) == except) continue;
+            emitBatch(engine.noteOff(k), now, send);
+            latchedFrom[k] = 0;
+        }
         latched.clear();
     }
 
     template <typename Send>
-    void keyOn(uint8_t key, uint8_t velocity, uint64_t now, Send& send) {
+    void keyOn(uint8_t key, uint8_t velocity, uint64_t now, Send& send, KeySource src = KeySource::Midi) {
+        const uint8_t bit = sourceBit(src);
+        // The other source already holds this key: its chord is sounding. Nothing is replayed, counted,
+        // added to the Trail or released from LATCH; the key just stays down until both let go.
+        if (heldBits[key] & ~bit) { heldBits[key] |= bit; pressBits[key] |= bit; return; }
+        heldBits[key] |= bit;
+        pressBits[key] = bit;
         if (latch) releaseLatched(now, send, key);
         lastKey = key;
         ++keyPresses;
@@ -487,12 +513,54 @@ struct ChordRouter {
     }
 
     template <typename Send>
-    void keyOff(uint8_t key, uint64_t now, Send& send) {
+    void keyOff(uint8_t key, uint64_t now, Send& send, KeySource src = KeySource::Midi) {
+        heldBits[key] &= static_cast<uint8_t>(~sourceBit(src));
+        if (heldBits[key]) return;  // the other source still holds it
         if (latch && engine.isHeld(key)) {
             if (std::find(latched.begin(), latched.end(), key) == latched.end()) latched.push_back(key);
+            latchedFrom[key] = static_cast<uint8_t>(latchedFrom[key] | pressBits[key] | sourceBit(src));
+            pressBits[key] = 0;
             return;
         }
+        pressBits[key] = 0;
         emitBatch(engine.noteOff(key), now, send);
+    }
+    void clearHeldBits() {
+        std::memset(heldBits, 0, sizeof(heldBits));
+        std::memset(pressBits, 0, sizeof(pressBits));
+        std::memset(latchedFrom, 0, sizeof(latchedFrom));
+    }
+
+    // One source has gone away (MIDI keyboard unplugged, PC keyboard play switched off): its chord
+    // keys end even with LATCH on, its latched chords end, and so do its raw notes. The other
+    // source's keys, chords and raw notes stay exactly as they are.
+    template <typename Send>
+    void releaseSource(KeySource src, uint64_t now, Send&& send) {
+        const uint8_t bit = sourceBit(src);
+        for (unsigned k = 0; k < 128; ++k) {
+            if (!(heldBits[k] & bit)) continue;
+            heldBits[k] &= static_cast<uint8_t>(~bit);
+            if (heldBits[k]) continue;
+            pressBits[k] = 0;
+            emitBatch(engine.noteOff(static_cast<uint8_t>(k)), now, send);
+        }
+        for (size_t i = 0; i < latched.size();) {
+            const uint8_t k = latched[i];
+            if (latchedFrom[k] & bit) {
+                emitBatch(engine.noteOff(k), now, send);
+                latchedFrom[k] = 0;
+                latched.erase(latched.begin() + static_cast<std::ptrdiff_t>(i));
+            } else {
+                ++i;
+            }
+        }
+        const unsigned s = static_cast<unsigned>(src), o = s ^ 1u;
+        for (unsigned c = 0; c < 16; ++c)
+            for (unsigned k = 0; k < 128; ++k) {
+                if (!rawHeld[s][c][k]) continue;
+                rawHeld[s][c][k] = false;
+                if (!rawHeld[o][c][k]) out(send, static_cast<uint8_t>(0x80 | c), static_cast<uint8_t>(k), 0);
+            }
     }
 
     void resetTap() {
@@ -520,6 +588,7 @@ struct ChordRouter {
     void panic(Send& send) {
         pending.clear();
         latched.clear();
+        clearHeldBits();
         engine.allNotesOff([&](MidiEvent e) {
             out(send, static_cast<uint8_t>(0x80 | inputChannel), e.note, 0);
         });
@@ -551,6 +620,36 @@ struct ChordRouter {
             if (t < 0) t = 0;
             if (t >= n) t = n - 1;
             engine.setChordType(static_cast<ChordType>(t));
+        }
+    }
+
+    // CHORD SELECT one or more steps (the learned knob, or the play pad's Up / Down): a held chord
+    // changes at once.
+    template <typename Send>
+    void selectStep(int delta, uint64_t now, Send& send) {
+        if (!delta) return;
+        dirty = true;
+        chordStep(delta);
+        if (lastKey >= 0 && engine.isHeld(static_cast<uint8_t>(lastKey)))
+            play(static_cast<uint8_t>(lastKey), lastVelocity, now, send);
+    }
+    // The list group (SMART: colour; FREE: family) one or more steps (knob 2, or Left / Right).
+    void groupStep(int delta) {
+        if (!delta) return;
+        dirty = true;
+        auto clampStep = [&](unsigned current, unsigned count) {
+            int next = static_cast<int>(current) + delta;
+            if (next < 0) next = 0;
+            if (next >= static_cast<int>(count)) next = static_cast<int>(count) - 1;
+            return static_cast<unsigned>(next);
+        };
+        if (mode == ChordPlayMode::Smart)
+            (void)map.setColour(static_cast<ChordColour>(clampStep(
+                static_cast<unsigned>(map.settings().colour), static_cast<unsigned>(ChordColour::Count))));
+        else if (mode == ChordPlayMode::Free) {
+            family = static_cast<ChordFamily>(clampStep(
+                static_cast<unsigned>(family), static_cast<unsigned>(ChordFamily::Count)));
+            shape = 0;
         }
     }
 
@@ -600,21 +699,8 @@ struct ChordRouter {
             return static_cast<unsigned>(next);
         };
         switch (k) {
-            case 0:
-                chordStep(delta);
-                if (lastKey >= 0 && engine.isHeld(static_cast<uint8_t>(lastKey)))
-                    play(static_cast<uint8_t>(lastKey), lastVelocity, now, send);
-                break;
-            case 1:
-                if (mode == ChordPlayMode::Smart)
-                    (void)map.setColour(static_cast<ChordColour>(clampStep(
-                        static_cast<unsigned>(map.settings().colour), static_cast<unsigned>(ChordColour::Count))));
-                else if (mode == ChordPlayMode::Free) {
-                    family = static_cast<ChordFamily>(clampStep(
-                        static_cast<unsigned>(family), static_cast<unsigned>(ChordFamily::Count)));
-                    shape = 0;
-                }
-                break;
+            case 0: selectStep(delta, now, send); break;
+            case 1: groupStep(delta); break;
             case 2:
                 style = static_cast<VoicingStyle>(clampStep(
                     static_cast<unsigned>(style), static_cast<unsigned>(VoicingStyle::Count)));
@@ -636,8 +722,19 @@ struct ChordRouter {
         }
     }
 
+    // A note going out raw (OFF, or passed through on another channel), per source: a note-on the
+    // other source already holds raw is only marked; a note-off waits while the other still holds it.
     template <typename Send>
-    void consume(uint32_t raw, uint64_t now, Send&& send) {
+    void rawNote(uint32_t raw, unsigned s, uint8_t channel, uint8_t key, bool on, Send& send) {
+        rawHeld[s][channel][key] = on;
+        if (rawHeld[s ^ 1u][channel][key]) return;  // the other source's note stays as it is
+        send(raw & 0x00FFFFFFu);
+        ++emitted;
+    }
+
+    template <typename Send>
+    void consume(uint32_t raw, uint64_t now, Send&& send, KeySource src = KeySource::Midi) {
+        const unsigned s = static_cast<unsigned>(src);
         const uint8_t status = static_cast<uint8_t>(raw & 0xFF);
         const uint8_t key = static_cast<uint8_t>((raw >> 8) & 0x7F);
         const uint8_t velocity = static_cast<uint8_t>((raw >> 16) & 0x7F);
@@ -660,15 +757,13 @@ struct ChordRouter {
             else if (channel == controls.knobChannel && controls.knobs[0] == static_cast<int>(key)) learnedSeen[0] = velocity;
         }
         if (bypass) {
-            if (noteMsg) rawHeld[channel][key] = on;
+            if (noteMsg) { rawNote(raw, s, channel, key, on, send); return; }
             send(raw & 0x00FFFFFFu);
             ++emitted;
             return;
         }
-        if (noteMsg && !on && rawHeld[channel][key]) {
-            rawHeld[channel][key] = false;  // went out raw: release it the way it went out
-            send(raw & 0x00FFFFFFu);
-            ++emitted;
+        if (noteMsg && !on && rawHeld[s][channel][key]) {  // went out raw: release it the way it went out
+            rawNote(raw, s, channel, key, false, send);
             return;
         }
         // Learned KEEP LAST and UNDO PIN: used here, never passed on.
@@ -685,12 +780,12 @@ struct ChordRouter {
                 if (controls.knobs[k] == static_cast<int>(key)) { handleKnob(k, velocity, now, send); return; }
         }
         if (noteMsg && channel == inputChannel) {
-            if (on) keyOn(key, velocity, now, send);
-            else keyOff(key, now, send);
+            if (on) keyOn(key, velocity, now, send, src);
+            else keyOff(key, now, send, src);
             return;
         }
-        if (noteMsg) rawHeld[channel][key] = on;
-        send(raw & 0x00FFFFFFu); // pass through CC, pitch wheel, other channels
+        if (noteMsg) { rawNote(raw, s, channel, key, on, send); return; }  // notes on other channels
+        send(raw & 0x00FFFFFFu); // pass through CC, pitch wheel
         ++emitted;
     }
     template <typename Send>
@@ -709,6 +804,7 @@ struct ChordRouter {
     void setBypass(bool on, Send&& send) {
         if (on == bypass) return;
         if (on) stop(send);
+        clearHeldBits();
         bypass = on;
         previous = VoicedChord{};
         note(on ? "OFF: everything passes through unchanged"
@@ -733,6 +829,7 @@ struct ChordRouter {
     void stop(Send&& send) {
         pending.clear();
         latched.clear();
+        clearHeldBits();
         engine.allNotesOff([&](MidiEvent e) {
             if (!sounding[e.note]) return;
             sounding[e.note] = false;
@@ -740,15 +837,15 @@ struct ChordRouter {
         });
     }
 
-    // The keyboard input is gone (unplugged, closed): notes that went out raw (keys pressed while
-    // OFF, notes passed through on any channel) will never get their note-off, so send it now.
-    // Not part of stop(), because a mode change must keep them held.
+    // Every note that went out raw, from both sources (keys pressed while OFF, notes passed through
+    // on any channel), released now: one note-off each. Not part of stop(), because a mode change
+    // must keep them held. An input going away uses releaseSource(), which ends only its own.
     template <typename Send>
     void releaseRawHeld(Send&& send) {
         for (unsigned c = 0; c < 16; ++c)
             for (unsigned k = 0; k < 128; ++k) {
-                if (!rawHeld[c][k]) continue;
-                rawHeld[c][k] = false;
+                if (!rawHeld[0][c][k] && !rawHeld[1][c][k]) continue;
+                rawHeld[0][c][k] = rawHeld[1][c][k] = false;
                 out(send, static_cast<uint8_t>(0x80 | c), static_cast<uint8_t>(k), 0);
             }
     }

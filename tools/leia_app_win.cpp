@@ -305,8 +305,9 @@ void closeInput() {
     g.closedIn.push_back(g.in);
     g.in = nullptr;
     g.inName.clear();
-    g.router.stop(ShortSender{});            // release any chord notes still sounding
-    g.router.releaseRawHeld(ShortSender{});  // and notes that went out raw, whose release cannot come now
+    // The MIDI keyboard's chords (latched ones too) and its raw notes end; whatever the PC
+    // keyboard holds on the play pad keeps sounding.
+    g.router.releaseSource(KeySource::Midi, nowMs(), ShortSender{});
 }
 
 void closeOutput() {
