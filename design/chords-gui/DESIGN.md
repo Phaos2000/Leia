@@ -16,7 +16,7 @@ live window, the mockups in `mockups/` and the self-test snapshots, so the mocku
   size no longer fits). The ZOOM pop-out lists every size, ticks the current one and greys those that do
   not fit. Dragging the window's left, right or bottom edge or a bottom corner snaps it to the nearest size
   that fits (the play pad's edges too); the LAST line names the new size. On a 1024 x 768 screen (728 px
-  usable) 1X (622 px tall with its frame) and 1.2X (715 px) fit; a 1080p screen takes up to 1.5X, 1440p up
+  usable) 1X (622 px tall with its frame) and 1.2X (714 px) fit; a 1080p screen takes up to 1.5X, 1440p up
   to 2X, 4K up to 3X.
 - Layout D, "six cells on the twelve columns, names inside" (chosen 2026-11-22). One declared grid, the
   constants at the top of `include/ChordsGui.h`; `buildLayout()` places every box on it and `controls()`
@@ -57,7 +57,7 @@ the numbers below. Every number of every size is in one table, `kMetrics` in `in
 
 | Number | 1X | 1.2X | 1.5X |
 |--------|----|------|------|
-| Canvas | 720 x 583 | 844 x 676 | 1088 x 889 |
+| Canvas | 720 x 583 | 844 x 675 | 1088 x 888 |
 | Margin | 8 | 10 | 13 |
 | Column width, every | 55, 59 | 65, 69 | 83, 89 |
 | Cell width | 114 | 134 | 172 |
@@ -65,18 +65,39 @@ the numbers below. Every number of every size is in one table, `kMetrics` in `in
 | Control height, row pitch | 15, 19 | 18, 22 | 23, 29 |
 | Top of grid row k | 29 + 19k | 33 + 22k | 43 + 29k |
 | Title bar height, icon | 24, 16 | 28, 20 | 36, 24 |
-| Font, letter step | 5 x 9, 6 | 5 x 11, 7 | 7 x 14, 9 |
-| Capital height | 7 | 9 | 11 |
-| Width of n letters | 6n - 1 | 7n - 2 | 9n - 2 |
+| Font, letter step | 5 x 9, 6 | 6 x 10, 7 | 7 x 13, 9 |
+| Capital, width x height | 5 x 7 (0.71) | 6 x 8 (0.75) | 7 x 10 (0.70) |
+| Lowercase height | 5 | 6 | 7 |
+| Rows below the baseline | 2 | 2 | 3 |
+| Width of n letters | 6n - 1 | 7n - 1 | 9n - 2 |
 | Footer line pitch | 12 | 14 | 18 |
 | Dot of the chord name | 2 x 3 | 3 x 4 | 4 x 5 |
-| Play pad canvas | 372 x 236 | 448 x 275 | 548 x 361 |
+| Play pad canvas | 372 x 236 | 448 x 275 | 548 x 360 |
 
 Rules that hold at every size: a lamp is the capital height less 2 and sits centred on the capitals; a
 tick box is the capital height plus 2; the status lamp is the capital height; a value starts one whole
-letter step after its "NAME:"; the title icon is centred in the title bar. The big chord name keeps the
-5 x 9 letter shapes at every size and grows by its dots. With their frames the windows are 736 x 622,
-860 x 715, 1104 x 928, 1456 x 1205 (2X), 2176 x 1788 (3X) and 2896 x 2371 (4X).
+letter step after its "NAME:"; the title icon is centred in the title bar; the lamp and the tick box keep
+one gap to their label. Text is centred by its capitals: in a control, in the title bar, the five lines of
+the display, the two lines of the play pad's display; where the room is an odd number of pixels the spare
+pixel goes below the text. The canvas height is the last footer line plus the letter box plus the margin.
+The big chord name keeps the 5 x 9 letter shapes at every size and grows by its dots. With their frames
+the windows are 736 x 622, 860 x 714, 1104 x 927, 1456 x 1205 (2X), 2176 x 1788 (3X) and 2896 x 2371 (4X).
+
+The letters keep one shape at every size (redrawn 2026-11-28). A 1X capital is 5 wide and 7 tall. The first
+1.2X and 1.5X fonts had capitals of 5 x 9 and 7 x 11: the same width as 1X or nearly, but taller, so the
+text looked stretched upward. The capitals are now 6 x 8 and 7 x 10, within 0.05 of the 1X width to height
+of 0.71, the lowercase letters are the same share of a capital, and strokes stay 1 px;
+`tests/test_chords_gui.cpp` checks all three for every drawn size. The letter box lost one row (10 rows
+for 11, 13 for 14), so the canvases are one row shorter than before (675 for 676, 888 for 889, the 1.5X
+play pad 360 for 361): the height rule above is kept and the number follows it.
+
+The even width at 1.2X: a 6-wide letter has no middle column, so a letter with a centre stem (I, T, Y, 1,
+i, l, m, w, and ! ' + |) cannot be symmetric at full width. Those letters are drawn as the 5-wide 1X form
+in the first five columns, with the stem on the third and the sixth column left empty. The other two ways
+were drawn and rejected: a stem one pixel off-centre under a full-width bar reads as a slanted letter, and
+a 2 px stem reads as bold next to the 1 px strokes. The empty sixth column is not part of the letter:
+where such a letter ends a centred label it is left out of the label's width (`spareColumn()` in
+`include/ChordsGui.h`), so "CHORD SELECT" sits centred as it does at 1X.
 
 Rows, top to bottom (y of the row's top edge):
 
@@ -145,9 +166,9 @@ words in the display sit on columns 8, 9 and 10; the list's name, function, use 
     LEARN, CLEAR or one of the radios has the focus.
 11. LEAD TO is a one-cell picker; its box shows only the numeral (exception 14).
 12. From 2X up the window (1456 x 1205 with its frame at 2X) is taller than a 1080p screen less its
-    taskbar; those sizes are greyed in MENU > ZOOM there and the app opens at 1.5X. At 1.2X a control is
-    18 px, an even height, so its 9 px capitals have 4 px above and 5 below (the spare pixel goes below, as
-    in the title bar); at 1X and 1.5X the capitals are exactly centred.
+    taskbar; those sizes are greyed in MENU > ZOOM there and the app opens at 1.5X. At 1.5X a control is
+    23 px and its capitals 10, so they have 6 px above and 7 below (the spare pixel goes below, as in the
+    1X title bar); at 1X and 1.2X the capitals are exactly centred.
 13. Arrow and Tab order follow the rows: MENU (the title bar) comes first, LEAD TO is in the mode row. In FREE,
     Left from FAMILY goes to BASS in the play row just above (the SMART half of the mode row is off).
 14. Short forms in the boxes. With the name inside, a one-cell picker has room for 8 characters after
@@ -209,8 +230,8 @@ switches, the choice is saved as `theme=dark|light`.
 ## Type
 
 - One font per drawn size, the same letter shapes: `font/font-5x9.txt` for 1X (and 2X to 4X),
-  `font/font-5x11.txt` for 1.2X (7 px advance, capitals 9 tall) and `font/font-7x14.txt` for 1.5X (9 px
-  advance, capitals 11 tall). The 1X font: 5 x 9 glyphs on a 6 px advance (7 rows above the baseline, 2 below),
+  `font/font-6x10.txt` for 1.2X (7 px advance, capitals 6 x 8) and `font/font-7x13.txt` for 1.5X (9 px
+  advance, capitals 7 x 10). The 1X font: 5 x 9 glyphs on a 6 px advance (7 rows above the baseline, 2 below),
   codes 32-126 plus five app glyphs (127 degree, 128 half-diminished o-slash, 129/130 triangles,
   131 check). Drawn by hand for this project on 2026-11-21, not derived from any other font; licence: the
   project's own. `tools/chords_gui/gen_font.js` turns it into `include/ChordsGuiFont.h`.
