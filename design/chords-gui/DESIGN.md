@@ -50,7 +50,7 @@ Rows, top to bottom (y of the row's top edge):
 
 | y | Row | Cells |
 |---|-----|-------|
-| 0-24 | Title bar | icon and title over cells 0-1; MENU one cell in cell 5 (THEME, ZOOM and the two options drop down from it); cells 2-4 empty |
+| 0-24 | Title bar | icon and title over cells 0-1; MENU one cell in cell 5 (THEME, ZOOM, PLAY PAD and the two options drop down from it); cells 2-4 empty |
 | 29 | Ports | KEYBOARD IN 2, SEND TO 2, NEVER SEND tick box 2 |
 | 48 | Status line | lamp and text |
 | 67-138 | Display | 72 px (four rows less a gap): chord name, function, SENT; mode, key, keys, ports, PLAYING from cell 4 |
@@ -196,7 +196,7 @@ to the exe use icon 1, the light SMART icon. The tray icon follows the app's lig
 | Control | What it does |
 |---------|--------------|
 | Logo | Switch between the dark and the light theme (the same as MENU > THEME) |
-| MENU | A drop-down with THEME (dark or light), ZOOM (window size: 1x, 1.1x, 1.2x, 1.3x, 1.5x or 2x, only the sizes that fit the screen; each pick goes to the next size), a separator, then two options ticked while on: Remember settings (on by default: the settings file is loaded at start and saved; off: the next start uses the defaults and only the two option lines are written) and Stay in tray when closed (off by default: the close button quits; on: it hides to the tray and the chords keep running; the tray icon or its Show window brings it back, its Quit quits) |
+| MENU | A drop-down with THEME (dark or light), ZOOM (window size: 1x, 1.1x, 1.2x, 1.3x, 1.5x or 2x, only the sizes that fit the screen; each pick goes to the next size), PLAY PAD (ticked while the play pad is open; see "Play pad" below), a separator, then two options ticked while on: Remember settings (on by default: the settings file is loaded at start and saved; off: the next start uses the defaults and only the two option lines are written) and Stay in tray when closed (off by default: the close button quits; on: it hides to the tray and the chords keep running; the tray icon or its Show window brings it back, its Quit quits) |
 | KEYBOARD IN | The keyboard to read (MIDI input) |
 | SEND TO | Where chords go: the loopMIDI port your music program reads (never offers the input keyboard while NEVER SEND is ticked) |
 | OFF | Every key and control passes through unchanged |
@@ -284,6 +284,40 @@ Windows device names such as CON or NUL refused). Loading first releases every s
 note on the window thread, so nothing hangs. The settings file remembers the last preset as
 `preset=<name>`; it is shown again at start if the file still exists.
 
+## Play pad
+
+MENU > PLAY PAD opens a second, small window, "Leia play pad" (`include/PlayPadGui.h`, behaviour in
+`docs\QWERTY_MODE_DESIGN.md`, Step 1): while it is the window in front, the PC keyboard plays notes into
+the chords exactly as the MIDI keyboard does, for any music program. It is always on top, has the normal
+Windows title bar and close button, opens under the main window's left edge, follows THEME and ZOOM, and
+is reopened at start when it was open at quit (`keys=pad`), except when Leia starts in the tray.
+
+- **Grid.** The pad keeps the main window's rows (15 px controls on a 19 px pitch, 4 px gaps, 8 px
+  margins) and declares one column unit of its own: the key cap, 26 px wide on a 30 px pitch, twelve
+  across (the upper row's white keys), so the pad is 372 x 236 canvas pixels. Black keys sit half a pitch
+  (15 px) right of the white key below them, as the number row sits over the letter row on a PC keyboard.
+  Its three buttons each span three key pitches (86 px; PLAY KEYS spans two of those), so every edge lies
+  on the key grid. The same 16-colour palettes; mockups `pad-playing-*`, `pad-behind-*`, `pad-off-*`.
+- **Rows.** Row 0: PLAY KEYS (switch), OCTAVE -, OCTAVE +. Rows 1-2: a display box like the main one,
+  with the last chord and its notes, then the first note of each row, the velocity, the Shift velocity
+  and LATCH. Rows 3-8: a caption and the two key rows, upper (Q to ], black keys 2 3 5 6 7 9 0 =) and
+  lower (Z to /, black keys S D G H J L ;). A sounding key is drawn pressed with an ACCENT letter.
+- **Key help.** From row 9's text slot, a table of two columns (six key pitches each) and four lines
+  on the main window's 12 px foot pitch. Each entry is the key in full-contrast TEXT with a colon, then
+  what it does in TEXT_DIM, starting three key pitches into the column, so keys and descriptions each
+  start on one grid line. Both are the normal weight: a doubled-pixel bold was tried and was too heavy.
+  Lines are grouped by job: choosing a chord (UP/DOWN, LEFT/RIGHT), pins (ENTER, BACKSPACE), playing
+  (SHIFT, NUM -/+), stopping (the panic key, ALT+F4).
+- **Keys.** Keys count only while the pad is in front; nothing listens system-wide. Mapped keys type
+  nothing (`WM_CHAR` swallowed) and Alt+letter neither beeps nor opens a menu, but Alt+F4 and Alt+Space
+  stay Windows' own. Losing focus, an Alt key-up, PLAY KEYS off and closing the pad end every note the
+  keys started. Up/Down step CHORD SELECT, Left/Right the list group, Enter is KEEP LAST, Backspace UNDO
+  PIN, numpad -/+ the octave, Shift the accent velocity, Pause (and an optional second key) all notes off.
+- **Settings.** `keys=off|pad`, `keyslayout=piano`, `keysoctave=0-8` (3: Z is MIDI note 48),
+  `keysvelocity=1-127` (100), `keysaccent=1-127|off` (127), `keyspanic=` and `keyspanic2=` (a key name:
+  pause, scrolllock, escape, insert, delete, home, end, pageup, pagedown, f1-f12; `none` for the second).
+  Written with the window lines, kept only with Remember settings on, never in presets.
+
 ## Names, ports and settings
 
 - The app is called Leia everywhere the user can see: window title, tray, `Leia.exe`, the settings file `leia.ini`, the window class, the single-copy lock, the icons and the docs.
@@ -316,3 +350,7 @@ note on the window thread, so nothing hangs. The settings file remembers the las
   without Windows. `test_chords_gui.exe MOCKUPDIR REVIEWDIR` also writes the mockups and, into REVIEWDIR,
   every state in variant F plus `chords-overlay-D-*.png` and `chords-overlay-F-*.png`, the window with its
   12 column lines and its row lines drawn over it.
+- The play pad: `test_chords_gui` checks its key grid, its controls on that grid, that every text and
+  every key-help entry fits its column, and the `keys*` settings lines; the mockups are `pad-playing-*`,
+  `pad-behind-*` and `pad-off-*`. Self-test step 33 drives the real pad window with the capture sender
+  (focus, keys, autorepeat, Alt, latch, panic, OFF and FREE, settings, closing).

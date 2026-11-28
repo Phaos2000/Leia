@@ -862,7 +862,22 @@ static void testIni() {
 // The play pad: its own key grid, controls on that grid, every text inside its box, the held key lit,
 // and its settings lines (host-neutral, round-tripping, never in a preset).
 static void testPlayPad() {
-    CHECK(kPadW == 372 && kPadW % 4 == 0 && kPadH == 220 && kPadKeyPitch % 2 == 0);
+    CHECK(kPadW == 372 && kPadW % 4 == 0 && kPadH == 236 && kPadKeyPitch % 2 == 0);
+    // Key help: every key with its colon ends a label gap before its description, every description
+    // fits its column, and both columns fill the content width; the longest panic key name too.
+    for (const char* panic : {"pause", "scrolllock", "pagedown", "f12"}) {
+        PadView hv;
+        hv.panicName = panic;
+        const std::vector<PadHelp> help = padHelp(hv);
+        CHECK(help.size() == 2u * kPadHelpRows);
+        for (const PadHelp& h : help) {
+            CHECK(h.row >= 0 && h.row < kPadHelpRows && (h.col == 0 || h.col == 1));
+            CHECK(textW(h.key + ":") + kLabelGap <= kPadHelpTabKeys * kPadKeyPitch);
+            CHECK(textW(h.what) <= kPadHelpWhatW);
+        }
+    }
+    CHECK(padKeyX(2 * kPadHelpColKeys) - kGap == kPadW - kMargin);
+    CHECK(padHelpY(kPadHelpRows - 1) + kFontH + kMargin == kPadH);
     const std::vector<PadCap> caps = padCaps();
     CHECK(caps.size() == 37);
     for (const PadCap& k : caps) {

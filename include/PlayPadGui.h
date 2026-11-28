@@ -14,7 +14,7 @@
 //   row 4-5 upper row: black keys 2 3 5 6 7 9 0 =, white keys Q W E R T Y U I O P [ ]
 //   row 6   caption: lower row and its range
 //   row 7-8 lower row: black keys S D G H J L ;, white keys Z X C V B N M , . /
-//   foot    three help lines on the main window's 12 px foot pitch, 8 px bottom margin
+//   foot    key help, two columns of four lines on the main window's 12 px foot pitch, 8 px bottom margin
 #pragma once
 
 #include <array>
@@ -37,8 +37,8 @@ inline constexpr int padRowY(int k) { return kMargin + k * kPitch; }  // 8 + 19k
 inline constexpr int padKeyX(int i) { return kMargin + i * kPadKeyPitch; }
 inline constexpr int padColX(int k) { return padKeyX(k * kPadColKeys); }  // 8 98 188 278
 inline constexpr int kPadDispY = padRowY(1), kPadDispH = 2 * kPitch - kGap;  // 27, 34 tall
-inline constexpr int kPadFootY = padRowY(9);                                   // 179
-inline constexpr int kPadH = kPadFootY + 2 * kFootPitch + kFontH + kMargin;    // 220
+inline constexpr int kPadFootY = padRowY(9) + kTextDy;  // 183: row 9's text slot, as the captions sit in theirs
+inline constexpr int kPadH = kPadFootY + 3 * kFootPitch + kFontH + kMargin;    // 236: four help lines
 
 enum PadControl : int { P_PLAY, P_OCT_DOWN, P_OCT_UP, P_COUNT };
 
@@ -109,6 +109,25 @@ inline std::vector<PadCap> padCaps() {
     return caps;
 }
 
+// Key help: a table of two columns, each six key pitches wide, four lines on the foot pitch. The key is
+// in full-contrast TEXT with a colon after it; what it does starts three key pitches in, in TEXT_DIM, so
+// every line of a column starts its two parts on the same two grid lines. Same weight for both (a
+// doubled-pixel bold was tried and was too heavy). Lines are grouped by job: choosing a chord, pins,
+// playing, stopping.
+inline constexpr int kPadHelpColKeys = 6, kPadHelpTabKeys = 3, kPadHelpRows = 4;
+inline constexpr int kPadHelpWhatW = kPadHelpTabKeys * kPadKeyPitch - kGap;  // 86: 14 characters
+inline constexpr int padHelpY(int row) { return kPadFootY + row * kFootPitch; }
+struct PadHelp {
+    int col, row;
+    std::string key, what;
+};
+inline std::vector<PadHelp> padHelp(const PadView& v) {
+    return {{0, 0, "UP/DOWN", "chord select"},  {1, 0, "LEFT/RIGHT", "list group"},
+            {0, 1, "ENTER", "keep last"},       {1, 1, "BACKSPACE", "undo pin"},
+            {0, 2, "SHIFT", "accent"},          {1, 2, "NUM -/+", "octave"},
+            {0, 3, upper(v.panicName), "all notes off"}, {1, 3, "ALT+F4", "close pad"}};
+}
+
 inline void renderPad(const PadView& v, Canvas& c) {
     c.fill(Rect{0, 0, c.w, c.h}, R_FACE);  // the caller sizes it: Canvas(kPadW, kPadH)
     View cv;  // drawControl reads only pressed, focus and labelsInside from it
@@ -149,11 +168,11 @@ inline void renderPad(const PadView& v, Canvas& c) {
                     on ? R_ACCENT : (v.on ? R_TEXT : R_TEXT_DIM));
     }
 
-    drawText(c, kMargin, kPadFootY, "Up/Down chord select.  Left/Right list group.", R_TEXT_DIM, kPadContentW);
-    drawText(c, kMargin, kPadFootY + kFootPitch, "Enter keep last.  Backspace undo pin.  Num -/+ octave.",
-             R_TEXT_DIM, kPadContentW);
-    drawText(c, kMargin, kPadFootY + 2 * kFootPitch, "Shift accent.  " + upper(v.panicName) + " all notes off.",
-             R_TEXT_DIM, kPadContentW);
+    for (const PadHelp& h : padHelp(v)) {
+        drawText(c, padKeyX(h.col * kPadHelpColKeys), padHelpY(h.row), h.key + ":", R_TEXT);
+        drawText(c, padKeyX(h.col * kPadHelpColKeys + kPadHelpTabKeys), padHelpY(h.row), h.what, R_TEXT_DIM,
+                 kPadHelpWhatW);
+    }
 }
 
 // ---- demo states (mockups, tests) --------------------------------------------------------------------
