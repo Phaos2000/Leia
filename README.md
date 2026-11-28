@@ -4,7 +4,7 @@
 
 **Safety: offline-built, NOT installable MPK225 firmware. DO NOT FLASH.** The C++ musical engine and guarded OpenKlave-derived Cortex-M3 ELF builds pass CI, but real MPK225 USB/keybed timing, velocity, bootloader backup and recovery remain unverified.
 
-**Recommended route: PC chords.** Play SMART and FREE chords today with the stock Akai firmware: run `Leia.exe` (tray app), which reads your MIDI keyboard and sends chords to loopMIDI, and set Renoise to listen to the loopMIDI port. See [docs/PC_CHORDS_RENOISE.md](docs/PC_CHORDS_RENOISE.md). Firmware work is paused.
+**Recommended route: PC chords.** Play SMART and FREE chords today with the stock Akai firmware: run `Leia.exe` (tray app), which reads your MIDI keyboard and sends chords to loopMIDI, and set your music program to listen to the loopMIDI port. See [docs/PC_CHORDS_GUIDE.md](docs/PC_CHORDS_GUIDE.md). Firmware work is paused.
 
 ## Working host-side modules (v0.3 milestone)
 
@@ -15,7 +15,7 @@
 - `tests/test_harmony_to_midi.cpp`: suggested G7 → one keyboard note → four proper note-ons and note-offs, with chord-mode held-key protection.
 - `tests/test_voicing_planner.cpp` and `tests/test_voiced_playback.cpp`: all 588 root/type voicings fit their pitch classes, and minimal-motion Fmaj7 playback cleanly retriggers/releases 16 MIDI events.
 
-**SMART and FREE chord modes** (`include/SmartChordMap.h`, `include/ChordFamilies.h`, the Windows app `tools/leia_app_win.cpp`): in SMART every key plays a chord that fits the chosen key and scale, off-scale keys play a "spice" chord with that key in the bass, and a knob steps through the other chords offered for that key. FREE plays one chosen chord shape on every key. Pads always pass straight through; settings are saved to a plain-text ini. The chord lists are **rule-based: scale fit plus a curated table** of borrowed chords, secondary dominants and passing chords. They are **not context-aware**: nothing looks at what was played before except to keep voice movement small. See [docs/PC_CHORDS_RENOISE.md](docs/PC_CHORDS_RENOISE.md) and [docs/SMART_CHORDS_UX_DESIGN.md](docs/SMART_CHORDS_UX_DESIGN.md).
+**SMART and FREE chord modes** (`include/SmartChordMap.h`, `include/ChordFamilies.h`, the Windows app `tools/leia_app_win.cpp`): in SMART every key plays a chord that fits the chosen key and scale, off-scale keys play a "spice" chord with that key in the bass, and a knob steps through the other chords offered for that key. FREE plays one chosen chord shape on every key. Pads always pass straight through; settings are saved to a plain-text ini. The chord lists are **rule-based: scale fit plus a curated table** of borrowed chords, secondary dominants and passing chords. They are **not context-aware**: nothing looks at what was played before except to keep voice movement small. See [docs/PC_CHORDS_GUIDE.md](docs/PC_CHORDS_GUIDE.md) and [docs/SMART_CHORDS_UX_DESIGN.md](docs/SMART_CHORDS_UX_DESIGN.md).
 
 **Important musical limitation:** scale membership checks the *actual voiced pitches*, not complete theoretical chord spellings. Current ranking uses pitch-class proximity and shared tones, **not** full functional harmony, full functional chord substitutions or globally optimal multi-chord orchestration. Those are next design/implementation work, not completed features.
 
