@@ -37,6 +37,7 @@
 #include <shellapi.h>
 #include <dbt.h>
 #include <dwmapi.h>
+#include <wtsapi32.h>
 
 #include <algorithm>
 #include <atomic>
@@ -50,6 +51,7 @@
 #include <vector>
 
 #include "ChordPresets.h"
+#include "PlayAnywhere.h"
 #include "PlayPadGui.h"
 #include "PopupMenuGui.h"
 #include "PresetMenu.h"
@@ -61,6 +63,7 @@
 #pragma comment(lib, "dwmapi.lib")
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "comdlg32.lib")
+#pragma comment(lib, "wtsapi32.lib")
 
 namespace {
 
@@ -106,7 +109,10 @@ constexpr char kNoInputItem[] = "NONE (PLAY PAD ONLY)";  // KEYBOARD IN for a PC
 constexpr UINT WM_APP_TICK = WM_APP + 1;
 constexpr UINT WM_APP_TRAY = WM_APP + 2;
 constexpr UINT WM_APP_SHOW = WM_APP + 3;
-constexpr UINT_PTR TIMER_REFRESH = 1, TIMER_RESCAN = 2, TIMER_RESCAN_SOON = 3, TIMER_SAVE = 4, TIMER_FLASH = 5;
+constexpr UINT WM_APP_KEYS = WM_APP + 4;  // PLAY ANYWHERE: a key the hook handed over (wParam vkey, lParam scan | flags)
+constexpr UINT_PTR TIMER_REFRESH = 1, TIMER_RESCAN = 2, TIMER_RESCAN_SOON = 3, TIMER_SAVE = 4, TIMER_FLASH = 5,
+                   TIMER_ANYWHERE = 6;  // PLAY ANYWHERE: checks that Windows still runs the keyboard hook
+constexpr int kAnywhereHotkey = 1;      // RegisterHotKey id of the PLAY ANYWHERE toggle key
 constexpr unsigned kInBufs = 4, kInBufSize = 4096, kOutBufs = 8;
 constexpr DWORD kStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
 // The play pad: a small tool window over every other window (no taskbar button), owned by the main one.
@@ -244,6 +250,19 @@ struct App {
     std::array<char, 128> padLabels{};  // the pad's cap letters in the PC's keyboard layout (padLayoutLabels)
     int padPressed = -1;      // pad control held down by the mouse
     bool padWanted = false;   // keys=pad: open the pad at start
+
+    // PLAY ANYWHERE (include\PlayAnywhere.h): the pad's note rows play while another window has the keyboard.
+    // Always off at start. hook: the WH_KEYBOARD_LL hook, there only while it is on (fakeHook in the self-test).
+    PlayAnywhere anywhere;
+    HookWitness witness;
+    HHOOK hook = nullptr;
+    bool fakeHook = false;
+    uint8_t anywhereToggle = vk::kScroll;             // keysarm=
+    AnywhereForm anywhereForm = AnywhereForm::Strip;  // keysanywhere=
+    bool hotkeyOn = false;           // the toggle key is registered with Windows
+    bool rawOn = false;              // raw keyboard input is registered (the witness)
+    bool padBeforeAnywhere = false;  // the pad was open when PLAY ANYWHERE came on (it stays open after)
+    DWORD lampAt = 0;                // when Leia last pressed Scroll Lock to set its lamp (that press is no toggle)
 
     // Chord memory (docs/CHORD_MEMORY_STAGES_2_4.md): the sketch, and what is sounding from it. A memory
     // cell, a FITS NEXT cell, PREVIOUS or NEXT sounds while the mouse button or key is held (holdId);
@@ -602,6 +621,8 @@ KeysPrefs currentKeysPrefs() {
     k.accent = g.keys.accent;
     k.panic = g.keys.panicKey;
     k.panic2 = g.keys.panicKey2;
+    k.arm = g.anywhereToggle;
+    k.anywhere = g.anywhereForm;
     return k;
 }
 
@@ -655,6 +676,8 @@ bool loadSettings(const std::string& ini, const std::string& oldIni) {
     g.keys.accent = p.keys.accent;
     g.keys.panicKey = p.keys.panic;
     g.keys.panicKey2 = p.keys.panic2;
+    g.anywhereToggle = p.keys.arm;
+    g.anywhereForm = p.keys.anywhere;
     if (p.keys.droppedScrollLock)  // bug 10: Scroll Lock is never a panic key
         g.router.note("Scroll Lock is no longer a panic key: the settings line was dropped (Pause and Escape still are)");
     g.padWanted = p.keys.pad;
@@ -706,6 +729,60 @@ HICON appIcon(int id, bool tiny) {
 // The tray icon for the current mode, in the colours of the app's theme.
 int trayIconId() { return (g.light ? kModeIconLight : kModeIconDark)[modeIndex(g.router)]; }
 
+// PLAY ANYWHERE on: the mode icon with an accent square in its top-right corner, made once per icon and kept.
+HICON anywhereIcon(int id) {
+    static HICON made[8]{};
+    if (id < 0 || id >= 8) return appIcon(id, true);
+    if (made[id]) return made[id];
+    HICON base = appIcon(id, true);
+    const int cx = GetSystemMetrics(SM_CXSMICON), cy = GetSystemMetrics(SM_CYSMICON);
+    BITMAPINFO bi{};
+    bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+    bi.bmiHeader.biWidth = cx;
+    bi.bmiHeader.biHeight = -cy;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    void* bits = nullptr;
+    HDC screen = GetDC(nullptr);
+    HBITMAP color = CreateDIBSection(screen, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    ReleaseDC(nullptr, screen);
+    HBITMAP mask = CreateBitmap(cx, cy, 1, 1, nullptr);
+    if (!color || !bits || !mask) {
+        if (color) DeleteObject(color);
+        if (mask) DeleteObject(mask);
+        return base;
+    }
+    HDC dc = CreateCompatibleDC(nullptr);
+    HGDIOBJ old = SelectObject(dc, color);
+    std::memset(bits, 0, static_cast<size_t>(cx) * cy * 4);
+    DrawIconEx(dc, 0, 0, base, cx, cy, 0, nullptr, DI_NORMAL);
+    GdiFlush();
+    const uint32_t a = palette(g.light)[R_ACCENT];  // 0x00RRGGBB, as a DIB pixel wants it
+    uint32_t* px = static_cast<uint32_t*>(bits);
+    const int s = std::max(4, cx * 7 / 16);  // the square: 7 of 16 pixels, with a 1-pixel dark rim
+    for (int y = 0; y < s; ++y)
+        for (int x = cx - s; x < cx; ++x) {
+            const bool rim = y == s - 1 || x == cx - s;
+            px[y * cx + x] = 0xFF000000u | (rim ? 0x000000u : (a & 0xFFFFFFu));
+        }
+    SelectObject(dc, old);
+    DeleteDC(dc);
+    // The mask must be all zeros so the alpha channel decides (a 1-bit bitmap from CreateBitmap starts unset).
+    HDC mdc = CreateCompatibleDC(nullptr);
+    HGDIOBJ mold = SelectObject(mdc, mask);
+    PatBlt(mdc, 0, 0, cx, cy, BLACKNESS);
+    SelectObject(mdc, mold);
+    DeleteDC(mdc);
+    ICONINFO ii{};
+    ii.fIcon = TRUE;
+    ii.hbmColor = color;
+    ii.hbmMask = mask;
+    HICON icon = CreateIconIndirect(&ii);
+    DeleteObject(color);
+    DeleteObject(mask);
+    return made[id] = icon ? icon : base;
+}
+
 void updateTray() {
     if (!g.hwnd) return;
     g.nid.cbSize = sizeof(g.nid);
@@ -717,14 +794,16 @@ void updateTray() {
     // 50 ms refresh while playing made the whole window lag after many chords.
     static int lastIcon = -1;
     static std::wstring lastTip;
-    const int iconId = trayIconId();
-    const std::wstring tip = widen(trayTip(g.router, g.in != nullptr, outRunning()));
+    const bool armed = g.anywhere.armed;
+    const int iconId = trayIconId() + (armed ? 100 : 0);
+    const std::wstring tip = widen((armed ? std::string("PLAY ANYWHERE ON - ") : std::string()) +
+                                   trayTip(g.router, g.in != nullptr, outRunning()));
     if ((g.trayAdded || g.selftest) && iconId == lastIcon && tip == lastTip) return;
     lastIcon = iconId;
     lastTip = tip;
     ++g.trayCalls;
     if (g.selftest) return;  // count only: the self-test never touches the real tray
-    g.nid.hIcon = appIcon(iconId, true);  // shared: never destroyed
+    g.nid.hIcon = armed ? anywhereIcon(iconId - 100) : appIcon(iconId, true);  // shared or kept: never destroyed
     wcsncpy_s(g.nid.szTip, tip.c_str(), _TRUNCATE);
     if (!g.trayAdded) g.trayAdded = Shell_NotifyIconW(NIM_ADD, &g.nid) != FALSE;
     else Shell_NotifyIconW(NIM_MODIFY, &g.nid);
@@ -1286,6 +1365,9 @@ void refreshAll() {
     v.remember = g.remember;
     v.trayOnClose = g.trayOnClose;
     v.playPad = g.padHwnd != nullptr;
+    v.anywhere = g.anywhere.armed;
+    v.anywhereKey = anywhereToggleIndex(g.anywhereToggle);
+    v.anywhereHide = g.anywhereForm == AnywhereForm::Hide;
     v.startup = g.startup;
     v.keysChannel = r.inputChannel;
     v.sendChannel = r.sendChannel;
@@ -1389,6 +1471,9 @@ PadView padView() {
     v.octaveDownOk = g.keys.octave > QwertyKeys::kOctaveMin;
     v.octaveUpOk = g.keys.octave < QwertyKeys::kOctaveMax;
     for (const PadCap& k : padCaps()) v.down[k.scan & 0x7Fu] = g.keys.sounding(k.scan, false);
+    v.anywhere = g.anywhere.armed;
+    v.strip = g.anywhere.armed && g.anywhereForm == AnywhereForm::Strip;
+    if (g.anywhereToggle) v.toggleName = kAnywhereToggles[anywhereToggleIndex(g.anywhereToggle)].label;
     return v;
 }
 
@@ -1396,7 +1481,7 @@ void refreshPad() {
     if (!g.padHwnd) return;
     syncSize();
     const PadView v = padView();
-    Canvas next(kPadW, kPadH);
+    Canvas next(kPadW, v.strip ? padStripH() : kPadH);
     renderPad(v, next);
     const bool changed = !g.padPainted || g.padDrawnLight != v.light || next.px != g.padCanvas.px;
     g.padCanvas = std::move(next);
@@ -1525,7 +1610,8 @@ void padSetOn(bool on) {
 }
 
 RECT padFrame() {
-    RECT rc{0, 0, zoomPadW(g.zoom), zoomPadH(g.zoom)};
+    const bool strip = g.anywhere.armed && g.anywhereForm == AnywhereForm::Strip;  // PLAY ANYWHERE's thin strip
+    RECT rc{0, 0, zoomPadW(g.zoom), strip ? zoomPadStripH(g.zoom) : zoomPadH(g.zoom)};
     AdjustWindowRectEx(&rc, kPadStyle, FALSE, kPadExStyle);
     return rc;
 }
@@ -1537,7 +1623,8 @@ void sizePad() {
     InvalidateRect(g.padHwnd, nullptr, FALSE);
 }
 
-bool openPad() {
+// activate false: shown without taking the keys from the window in front (PLAY ANYWHERE).
+bool openPad(bool activate = true) {
     if (g.padHwnd) return true;
     const RECT f = padFrame();
     int x = CW_USEDEFAULT, y = CW_USEDEFAULT;
@@ -1562,7 +1649,7 @@ bool openPad() {
     if (!g.padHwnd) return false;
     applyTitleBar();
     refreshPad();
-    if (!g.selftest) ShowWindow(g.padHwnd, SW_SHOW);  // shown and in front: it has the keys at once
+    if (!g.selftest) ShowWindow(g.padHwnd, activate ? SW_SHOW : SW_SHOWNOACTIVATE);  // in front: it has the keys at once
     g.router.dirty = true;
     return true;
 }
@@ -1582,7 +1669,217 @@ void togglePad() {
     if (g.padHwnd) closePad();
     else if (!openPad()) g.router.note("The play pad could not be opened");
     g.padWanted = g.padHwnd != nullptr;
+    g.padBeforeAnywhere = g.padWanted;  // with PLAY ANYWHERE on: the pad stays as the player left it after
     saveIfChanged();
+}
+
+// ---- PLAY ANYWHERE (include\PlayAnywhere.h) -----------------------------------------
+// While it is on, a low-level keyboard hook keeps the pad's two note rows and numpad - / + from the
+// window in front and hands them to Leia's window (WM_APP_KEYS), which plays them as the pad does.
+// The toggle key (keysarm=, Scroll Lock unless changed in MENU) is a hotkey: it works from any window.
+// Turning it off, Windows dropping the hook, locking the PC, sleep and quitting all end every note.
+bool padStrip() { return g.anywhere.armed && g.anywhereForm == AnywhereForm::Strip; }
+const char* anywhereToggleLabel() { return kAnywhereToggles[anywhereToggleIndex(g.anywhereToggle)].label; }
+
+bool foregroundIsLeia() {
+    HWND f = GetForegroundWindow();
+    DWORD pid = 0;
+    if (f) GetWindowThreadProcessId(f, &pid);
+    return pid == GetCurrentProcessId();
+}
+
+// lParam of WM_APP_KEYS: the scan code, then the extended, key-up and Shift bits.
+LPARAM anywhereKeyParam(const AnywhereKey& k, bool shift) {
+    return static_cast<LPARAM>(k.scan | (k.extended ? 0x100 : 0) | (k.up ? 0x200 : 0) | (shift ? 0x400 : 0));
+}
+
+// The hook itself. Windows drops a low-level hook that answers slowly, so it only decides and posts:
+// no MIDI goes out here; the window plays the key when it reads the message.
+LRESULT CALLBACK anywhereHookProc(int code, WPARAM wp, LPARAM lp) {
+    if (code == HC_ACTION) {
+        const KBDLLHOOKSTRUCT* h = reinterpret_cast<const KBDLLHOOKSTRUCT*>(lp);
+        AnywhereKey k;
+        k.vkey = static_cast<uint8_t>(h->vkCode & 0xFF);
+        k.scan = static_cast<uint8_t>(h->scanCode & 0xFF);
+        k.extended = (h->flags & LLKHF_EXTENDED) != 0;
+        k.up = (h->flags & LLKHF_UP) != 0;
+        k.injected = (h->flags & LLKHF_INJECTED) != 0;
+        if (!k.up) {
+            k.mods = (h->flags & LLKHF_ALTDOWN) != 0 || GetAsyncKeyState(VK_CONTROL) < 0 || GetAsyncKeyState(VK_MENU) < 0 ||
+                     GetAsyncKeyState(VK_LWIN) < 0 || GetAsyncKeyState(VK_RWIN) < 0;
+            k.own = foregroundIsLeia();
+            if (!k.injected && anywhereCandidate(k.vkey, k.scan, k.extended))
+                g.witness.onHook(anywhereIndex(k.scan, k.extended), h->time);
+        }
+        const AnywhereVerdict v = g.anywhere.decide(k);
+        if (v.post) PostMessageW(g.hwnd, WM_APP_KEYS, k.vkey, anywhereKeyParam(k, GetAsyncKeyState(VK_SHIFT) < 0));
+        if (v.swallow) return 1;
+    }
+    return CallNextHookEx(nullptr, code, wp, lp);
+}
+
+// A key the hook handed over, played as the pad plays it. Only note keys, the octave keys and the
+// panic keys ever arrive.
+void anywhereKey(WPARAM wp, LPARAM lp) {
+    if (!g.anywhere.armed) return;  // posted just before it went off: its notes are already ended
+    QwertyKeyEvent e;
+    e.vkey = static_cast<uint8_t>(wp & 0xFF);
+    e.scan = static_cast<uint8_t>(lp & 0xFF);
+    e.extended = (lp & 0x100) != 0;
+    e.down = (lp & 0x200) == 0;
+    e.shift = (lp & 0x400) != 0;
+    ChordRouter& r = g.router;
+    if (e.down && e.vkey && (e.vkey == g.keys.panicKey || e.vkey == g.keys.panicKey2)) {
+        padReleaseAll(true);
+        memoryHoldEnd();
+        ShortSender s;
+        r.panic(s);
+        r.note("All notes off (" + upper(panicKeyName(e.vkey)) + ", PLAY ANYWHERE)");
+        r.dirty = true;
+        return;
+    }
+    const QwertyAction a = g.keys.onKey(e, [](uint8_t n, uint8_t v, bool on) { padNote(n, v, on); });
+    if (a == QwertyAction::Octave) saveIfChanged();
+    r.dirty = true;
+}
+
+// The Scroll Lock lamp shows PLAY ANYWHERE's state when Scroll Lock is its key: one software press
+// fixes a lamp that disagrees (the hotkey ignores that press). Never at start, never in the self-test.
+void anywhereLamp() {
+    if (g.selftest || g.anywhereToggle != vk::kScroll) return;
+    const bool lit = (GetKeyState(VK_SCROLL) & 1) != 0;
+    if (lit == g.anywhere.armed) return;
+    INPUT in[2]{};
+    for (INPUT& i : in) {
+        i.type = INPUT_KEYBOARD;
+        i.ki.wVk = VK_SCROLL;
+        i.ki.wScan = 0x46;
+    }
+    in[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    g.lampAt = GetTickCount();
+    SendInput(2, in, sizeof(INPUT));
+}
+
+// Scroll Lock stops being the key while it is on: its lamp goes out first (one press, as above).
+void anywhereLampOff() {
+    if (g.selftest || g.anywhereToggle != vk::kScroll || !(GetKeyState(VK_SCROLL) & 1)) return;
+    INPUT in[2]{};
+    for (INPUT& i : in) {
+        i.type = INPUT_KEYBOARD;
+        i.ki.wVk = VK_SCROLL;
+        i.ki.wScan = 0x46;
+    }
+    in[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    g.lampAt = GetTickCount();
+    SendInput(2, in, sizeof(INPUT));
+}
+
+// The toggle key as a Windows hotkey (none in the self-test). Another program holding it is reported.
+void anywhereHotkey() {
+    if (g.selftest || !g.hwnd) return;
+    if (g.hotkeyOn) UnregisterHotKey(g.hwnd, kAnywhereHotkey);
+    g.hotkeyOn = false;
+    if (!g.anywhereToggle) return;
+    g.hotkeyOn = RegisterHotKey(g.hwnd, kAnywhereHotkey, MOD_NOREPEAT, g.anywhereToggle) != FALSE;
+    if (!g.hotkeyOn) {
+        g.router.note(std::string(anywhereToggleLabel()) +
+                      " is taken by another program: turn PLAY ANYWHERE on and off in MENU or the tray, or pick another key");
+        g.router.dirty = true;
+    }
+}
+
+// Raw keyboard input for the witness, only while PLAY ANYWHERE is on.
+void anywhereRaw(bool on) {
+    if (g.selftest || !g.hwnd || on == g.rawOn) return;
+    RAWINPUTDEVICE d{};
+    d.usUsagePage = 1;
+    d.usUsage = 6;  // keyboard
+    d.dwFlags = on ? RIDEV_INPUTSINK : RIDEV_REMOVE;
+    d.hwndTarget = on ? g.hwnd : nullptr;
+    if (RegisterRawInputDevices(&d, 1, sizeof(d))) g.rawOn = on;
+}
+
+// WM_INPUT: a real key-down of a note-row key counts for the witness.
+void anywhereRawKey(LPARAM lp) {
+    RAWINPUT ri;
+    UINT size = sizeof(ri);
+    if (GetRawInputData(reinterpret_cast<HRAWINPUT>(lp), RID_INPUT, &ri, &size, sizeof(RAWINPUTHEADER)) == static_cast<UINT>(-1))
+        return;
+    if (ri.header.dwType != RIM_TYPEKEYBOARD || !ri.header.hDevice) return;  // no device: typed by software
+    const RAWKEYBOARD& k = ri.data.keyboard;
+    if (k.Flags & RI_KEY_BREAK) return;
+    const uint8_t scan = static_cast<uint8_t>(k.MakeCode & 0xFF);
+    const bool ext = (k.Flags & RI_KEY_E0) != 0;
+    if (anywhereCandidate(static_cast<uint8_t>(k.VKey & 0xFF), scan, ext))
+        g.witness.onRaw(anywhereIndex(scan, ext), static_cast<uint32_t>(GetMessageTime()));
+}
+
+// The pad while it is on: the strip (opened without taking the keys from the window in front), or
+// hidden. Off again, it comes back as it was: full size if it was open, closed if it was not.
+void anywherePadForm() {
+    if (g.anywhereForm == AnywhereForm::Strip) {
+        if (g.padHwnd) sizePad();
+        else (void)openPad(false);
+    } else if (g.padHwnd) {
+        closePad();
+    }
+    refreshPad();
+}
+
+bool anywhereOn() {
+    if (g.anywhere.armed) return true;
+    if (!g.fakeHook) {
+        g.hook = SetWindowsHookExW(WH_KEYBOARD_LL, anywhereHookProc, g.inst, 0);
+        if (!g.hook) {
+            g.router.note("PLAY ANYWHERE could not start: Windows refused the keyboard hook");
+            g.router.dirty = true;
+            return false;
+        }
+    }
+    g.anywhere.toggleKey = g.anywhereToggle;
+    g.anywhere.panicKey = g.keys.panicKey;
+    g.anywhere.panicKey2 = g.keys.panicKey2;
+    g.witness.reset();
+    g.anywhere.arm();
+    anywhereRaw(true);
+    if (!g.selftest) SetTimer(g.hwnd, TIMER_ANYWHERE, 250, nullptr);
+    g.padBeforeAnywhere = g.padHwnd != nullptr;
+    anywherePadForm();
+    anywhereLamp();
+    const std::string key = g.anywhereToggle ? std::string(" (") + anywhereToggleLabel() + " turns it off)" : std::string();
+    g.router.note("PLAY ANYWHERE ON: the two note rows play in every window" + key);
+    g.router.dirty = true;
+    updateTray();
+    return true;
+}
+
+// Off: the hook goes first, then every note it started ends. why: the status line (empty: the usual one).
+void anywhereOff(const std::string& why) {
+    if (!g.anywhere.armed) return;
+    if (g.hook) UnhookWindowsHookEx(g.hook);
+    g.hook = nullptr;
+    g.anywhere.disarm();
+    g.witness.reset();
+    anywhereRaw(false);
+    if (g.hwnd) KillTimer(g.hwnd, TIMER_ANYWHERE);
+    padReleaseAll(true);
+    memoryHoldEnd();
+    if (g.padBeforeAnywhere) {
+        if (g.padHwnd) sizePad();
+        else (void)openPad(false);
+    } else {
+        closePad();
+    }
+    refreshPad();
+    anywhereLamp();
+    g.router.note(why.empty() ? std::string("PLAY ANYWHERE OFF") : why);
+    g.router.dirty = true;
+    updateTray();
+}
+
+void anywhereToggle() {
+    if (g.anywhere.armed) anywhereOff("");
+    else (void)anywhereOn();
 }
 
 // ---- window: dragging an edge or corner ----------------------------------------------
@@ -1758,7 +2055,10 @@ LRESULT CALLBACK padWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             g.router.dirty = true;
             break;
         }
-        case WM_NCHITTEST: res = edgeHitTest(h, wp, lp); break;
+        case WM_NCHITTEST:  // the strip has one size per ZOOM: no edge drag
+            if (padStrip()) done = false;
+            else res = edgeHitTest(h, wp, lp);
+            break;
         case WM_SETCURSOR: done = edgeCursor(LOWORD(lp)); res = TRUE; break;
         case WM_NCLBUTTONDOWN: done = edgeDragStart(h, static_cast<int>(wp)); break;
         case WM_MOUSEMOVE: edgeDragMove(); break;
@@ -1769,7 +2069,8 @@ LRESULT CALLBACK padWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             g.padPressed = -1;
             if (GetCapture() == h) ReleaseCapture();
             if (was >= 0 && padHit(padView(), p.x, p.y) == was) {
-                if (was == P_PLAY) padSetOn(!g.padOn);
+                if (was == P_PLAY && padStrip()) anywhereOff("");  // the strip's button: PLAY ANYWHERE
+                else if (was == P_PLAY) padSetOn(!g.padOn);
                 else if (g.keys.setOctave(g.keys.octave + (was == P_OCT_UP ? 1 : -1))) saveIfChanged();
             }
             g.router.dirty = true;
@@ -1790,6 +2091,7 @@ LRESULT CALLBACK padWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_CLOSE:
             closePad();
             g.padWanted = false;
+            g.padBeforeAnywhere = false;  // closed by the player: PLAY ANYWHERE off leaves it closed
             saveIfChanged();
             break;
         case WM_DESTROY:  // the pad's close button, or the main window closing it (closePad) while the output is open
@@ -2421,6 +2723,30 @@ void applyTitleMenu(int pick, MenuRun* from = nullptr) {
             if (g.memory.clear()) g.router.note("Sketch cleared: UNDO SKETCH brings it back");
             saveIfChanged();
             break;
+        case MC_ANYWHERE: anywhereToggle(); break;
+        case MC_ANYWHERE_KEY: {  // the key that turns PLAY ANYWHERE on and off, from any window
+            const int i = listUnder(titleMenuCell(pick, from), anywhereKeyChoices(), anywhereToggleIndex(g.anywhereToggle), {},
+                                    C_MENU, from);
+            if (i < 0 || i >= static_cast<int>(kAnywhereToggleCount)) break;
+            if (g.anywhereToggle != kAnywhereToggles[i].vk && g.anywhere.armed) anywhereLampOff();
+            g.anywhereToggle = kAnywhereToggles[i].vk;
+            if (g.anywhere.armed) g.anywhere.toggleKey = g.anywhereToggle;
+            anywhereHotkey();
+            anywhereLamp();
+            g.router.note(g.anywhereToggle ? std::string("PLAY ANYWHERE key: ") + anywhereToggleLabel()
+                                           : std::string("PLAY ANYWHERE has no key: turn it on and off in MENU or the tray"));
+            saveIfChanged();
+            break;
+        }
+        case MC_ANYWHERE_FORM: {  // the pad while PLAY ANYWHERE is on
+            const int i = listUnder(titleMenuCell(pick, from), anywhereFormChoices(),
+                                    g.anywhereForm == AnywhereForm::Hide ? 1 : 0, {}, C_MENU, from);
+            if (i < 0) break;
+            g.anywhereForm = i == 1 ? AnywhereForm::Hide : AnywhereForm::Strip;
+            if (g.anywhere.armed) anywherePadForm();
+            saveIfChanged();
+            break;
+        }
         case MC_LEARN_FOR: {
             const int i = listUnder(titleMenuCell(pick, from), learnChoices(), static_cast<int>(g.knob.target), {}, C_MENU, from);
             if (i >= 0) setChoice(C_LEARN_FOR, i);
@@ -2819,6 +3145,7 @@ void onTrayCommand(int id) {
     else if (id >= T_MIDDLEC0 && id < T_MIDDLEC0 + 3) setMiddleC(3u + static_cast<unsigned>(id - T_MIDDLEC0));
     else switch (id) {
         case T_PLAY_PAD: togglePad(); break;
+        case T_ANYWHERE: anywhereToggle(); break;
         case T_SHOW: showWindow(); break;
         case T_PANIC: { ShortSender s; g.router.panic(s); break; }
         case T_QUIT: DestroyWindow(g.hwnd); return;
@@ -2835,6 +3162,7 @@ void trayMenuBuild(MenuRun& m) {
     s.scale = static_cast<int>(g.router.map.settings().scale);
     s.middleC = g.router.middleC;
     s.playPad = g.padHwnd != nullptr;
+    s.anywhere = g.anywhere.armed;
     const UseSize use(m.size);
     m.menu = PopupMenu::flat(trayPopup(s));
 }
@@ -3253,6 +3581,19 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_APP_SHOW: showWindow(); return 0;
+        case WM_APP_KEYS: anywhereKey(wp, lp); refreshAll(); return 0;  // a key PLAY ANYWHERE kept from another window
+        case WM_HOTKEY:  // the PLAY ANYWHERE key, from any window (not the lamp fix Leia typed itself)
+            if (wp == kAnywhereHotkey && GetTickCount() - g.lampAt >= 250) { anywhereToggle(); refreshAll(); }
+            return 0;
+        case WM_INPUT:
+            if (g.anywhere.armed) anywhereRawKey(lp);
+            break;
+        case WM_WTSSESSION_CHANGE:  // locked or switched away: nothing may keep playing from a hidden desk
+            if (wp == WTS_SESSION_LOCK || wp == WTS_CONSOLE_DISCONNECT || wp == WTS_REMOTE_DISCONNECT) {
+                anywhereOff("PLAY ANYWHERE OFF: the PC was locked");
+                refreshAll();
+            }
+            return 0;
         case WM_DEVICECHANGE:
             if (wp == DBT_DEVNODES_CHANGED || wp == DBT_DEVICEARRIVAL || wp == DBT_DEVICEREMOVECOMPLETE)
                 SetTimer(h, TIMER_RESCAN_SOON, 400, nullptr);
@@ -3266,6 +3607,10 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             else if (wp == TIMER_RESCAN) rescan();
             else if (wp == TIMER_SAVE) saveIfChanged();
             else if (wp == TIMER_FLASH) { KillTimer(h, TIMER_FLASH); g.view.drawerFlash = false; g.router.dirty = true; refreshAll(); }
+            else if (wp == TIMER_ANYWHERE && g.witness.lost(GetTickCount())) {
+                anywhereOff("PLAY ANYWHERE stopped: Windows removed the keyboard hook; turn it on again");
+                refreshAll();
+            }
             return 0;
         case WM_EXITSIZEMOVE:  // moved by its title bar: that top is the one to keep; still on a screen?
             g.hasChosenTop = false;
@@ -3374,6 +3719,7 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             break;
         case WM_ENDSESSION:  // shutdown or sign-out: WM_DESTROY may never arrive, so end the notes, close and save now
             if (wp) {
+                anywhereOff("");  // the hook goes and its notes end before the output closes
                 stopTick();
                 closeInput();
                 closeOutput();  // note-offs for everything still sounding go out first
@@ -3381,6 +3727,7 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_POWERBROADCAST:  // after sleep the ports are often dead though still open: reopen both
+            if (wp == PBT_APMSUSPEND) anywhereOff("PLAY ANYWHERE OFF: the PC went to sleep");
             if (wp == PBT_APMRESUMEAUTOMATIC || wp == PBT_APMRESUMESUSPEND) {
                 closeInput();
                 closeOutput();
@@ -3395,6 +3742,11 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             g.refreshTimerOn = false;
             KillTimer(h, TIMER_RESCAN);
             KillTimer(h, TIMER_SAVE);
+            g.padBeforeAnywhere = false;  // quitting: the pad is not brought back
+            anywhereOff("");
+            if (g.hotkeyOn) UnregisterHotKey(h, kAnywhereHotkey);
+            g.hotkeyOn = false;
+            if (!g.selftest) WTSUnRegisterSessionNotification(h);
             closePad();  // normally gone already (owned windows are destroyed first); keys=pad stays as it was
             closeInput();
             closeOutput();
@@ -5149,6 +5501,129 @@ int selftest() {
         if (g.padHwnd || g.padWanted) return fail(33, "PLAY PAD twice should close the pad again");
         sent.clear();
     }
+    // 36. PLAY ANYWHERE (include\PlayAnywhere.h; after 33, as it uses the pad), with a fake hook: it starts off; MENU turns it on and
+    //     off; the pad becomes the thin strip (or hides with WHILE ON: HIDE) and comes back as it was; a
+    //     key the hook hands over plays; off, a panic key, the strip's button, locking the PC and sleep
+    //     end every note; the tray and MENU show it; keysarm= and keysanywhere= round-trip.
+    {
+        auto noteOns = [&]() {
+            unsigned n = 0;
+            for (uint32_t m : sent)
+                if ((m & 0xF0u) == 0x90u && ((m >> 16) & 0x7Fu)) ++n;
+            return n;
+        };
+        auto noteOffs = [&]() {
+            unsigned n = 0;
+            for (uint32_t m : sent)
+                if ((m & 0xF0u) == 0x80u || ((m & 0xF0u) == 0x90u && !((m >> 16) & 0x7Fu))) ++n;
+            return n;
+        };
+        auto handed = [&](uint8_t vkc, uint8_t scan, bool up) {  // as the hook posts it
+            SendMessageW(g.hwnd, WM_APP_KEYS, vkc, static_cast<LPARAM>(scan | (up ? 0x200 : 0)));
+            refreshAll();
+        };
+        auto clientH = [&]() {
+            RECT c{};
+            if (g.padHwnd) GetClientRect(g.padHwnd, &c);
+            return static_cast<int>(c.bottom - c.top);
+        };
+        const auto menuValue = [&](int cmd) { return titleMenuPopup(v).cells[static_cast<size_t>(cmd)].value; };
+        const uint8_t kZ = 0x2C;
+        g.fakeHook = true;
+        setMode(1);
+        r.latch = false;
+        refreshAll();
+        if (g.anywhere.armed || menuOn(MC_ANYWHERE) || g.padHwnd || g.hook)
+            return fail(36, "PLAY ANYWHERE should start off, with the pad closed");
+        if (menuValue(MC_ANYWHERE_KEY) != "SCROLL LOCK" || menuValue(MC_ANYWHERE_FORM) != "STRIP")
+            return fail(36, "MENU should show ON/OFF KEY: SCROLL LOCK and WHILE ON: STRIP");
+        handed('Z', kZ, false);
+        if (!sent.empty()) return fail(36, "a handed-over key should play nothing while it is off");
+        menuPick(MC_ANYWHERE);
+        if (!g.anywhere.armed || !menuOn(MC_ANYWHERE) || !g.padHwnd || !padStrip() || !padView().strip)
+            return fail(36, "MENU > PLAY ANYWHERE should turn it on and show the strip");
+        if (clientH() != zoomPadStripH(g.zoom) || g.padCanvas.h != padStripH())
+            return fail(36, "the strip should be the strip's height");
+        {
+            TrayState ts;
+            ts.anywhere = g.anywhere.armed;
+            const Popup tp = trayPopup(ts);
+            if (!tp.cells[T_ANYWHERE].on || !anywhereIcon(trayIconId())) return fail(36, "the tray should show it on");
+        }
+        sent.clear();
+        handed('Z', kZ, false);
+        if (noteOns() < 1 || !g.keys.soundingCount()) return fail(36, "a handed-over Z should play");
+        handed('Z', kZ, true);
+        if (!noteOffs() || g.keys.soundingCount()) return fail(36, "a handed-over Z key-up should end it");
+        handed('Z', kZ, false);
+        sent.clear();
+        menuPick(MC_ANYWHERE);
+        if (g.anywhere.armed || g.padHwnd || g.keys.soundingCount() || !noteOffs())
+            return fail(36, "MENU > PLAY ANYWHERE off should end every note and close the strip it opened");
+        sent.clear();
+        handed('Z', kZ, false);
+        if (!sent.empty()) return fail(36, "a key posted just before it went off should play nothing");
+        // The pad open before: back at full size after.
+        menuPick(MC_PLAY_PAD);
+        const int fullH = clientH();  // the full pad (capped by the screen at a big ZOOM)
+        onTrayCommand(T_ANYWHERE);
+        if (!g.anywhere.armed || clientH() != zoomPadStripH(g.zoom)) return fail(36, "the tray should turn it on");
+        handed('Z', kZ, false);
+        sent.clear();
+        SendMessageW(g.hwnd, WM_POWERBROADCAST, PBT_APMSUSPEND, 0);
+        refreshAll();
+        if (g.anywhere.armed || !noteOffs()) return fail(36, "sleep should turn it off and end the notes");
+        if (!g.padHwnd || clientH() != fullH || g.padCanvas.h != kPadH) return fail(36, "off, the pad should come back full size");
+        // WHILE ON: HIDE.
+        menuPick(MC_ANYWHERE_FORM, 1);
+        if (g.anywhereForm != AnywhereForm::Hide || menuValue(MC_ANYWHERE_FORM) != "HIDE")
+            return fail(36, "WHILE ON: HIDE should be picked");
+        menuPick(MC_ANYWHERE);
+        if (!g.anywhere.armed || g.padHwnd) return fail(36, "with HIDE the pad should hide while it is on");
+        handed('Z', kZ, false);
+        if (!g.keys.soundingCount()) return fail(36, "a hidden pad should still play handed-over keys");
+        sent.clear();
+        handed(VK_PAUSE, 0x45, false);
+        if (g.keys.soundingCount() || !noteOffs()) return fail(36, "a panic key handed over should end all notes");
+        SendMessageW(g.hwnd, WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK, 0);
+        refreshAll();
+        if (g.anywhere.armed || !g.padHwnd) return fail(36, "locking the PC should turn it off and bring the pad back");
+        // The strip's own button turns it off.
+        menuPick(MC_ANYWHERE_FORM, 0);
+        menuPick(MC_ANYWHERE);
+        handed('Z', kZ, false);
+        sent.clear();
+        {
+            const Rect pb = padControls(padView())[P_PLAY].r;
+            const LPARAM at = MAKELPARAM(pb.x * zoomMult() + 1, pb.y * zoomMult() + 1);
+            SendMessageW(g.padHwnd, WM_LBUTTONDOWN, MK_LBUTTON, at);
+            SendMessageW(g.padHwnd, WM_LBUTTONUP, 0, at);
+            refreshAll();
+        }
+        if (g.anywhere.armed || g.keys.soundingCount() || !noteOffs() || !g.padHwnd || clientH() != fullH)
+            return fail(36, "the strip's PLAY ANYWHERE button should turn it off and end the notes");
+        // ON/OFF KEY and the settings lines.
+        menuPick(MC_ANYWHERE_KEY, 2);
+        if (g.anywhereToggle != 0x78 || menuValue(MC_ANYWHERE_KEY) != "F9") return fail(36, "ON/OFF KEY: F9 should be picked");
+        {
+            const std::string text = settingsText();
+            GuiPrefs gp;
+            KnobLearn k;
+            ChordRouter copy;
+            applyAppDefaults(copy);
+            if (loadIni(splitGuiIni(withoutMemLines(text), gp, k), copy) != 0)
+                return fail(36, "settings with the PLAY ANYWHERE lines have bad lines");
+            if (text.find("\nkeysarm=f9\n") == std::string::npos || text.find("\nkeysanywhere=strip\n") == std::string::npos ||
+                gp.keys.arm != 0x78 || gp.keys.anywhere != AnywhereForm::Strip)
+                return fail(36, "keysarm= and keysanywhere= did not round-trip");
+            if (("\n" + presetText(r)).find("\nkeysarm") != std::string::npos) return fail(36, "a preset should not keep keysarm=");
+        }
+        menuPick(MC_ANYWHERE_KEY, 0);
+        menuPick(MC_PLAY_PAD);
+        if (g.padHwnd || g.anywhere.armed) return fail(36, "the pad should close again at the end");
+        g.fakeHook = false;
+        sent.clear();
+    }
     // 34. The sketch (docs\CHORD_MEMORY_STAGES_2_4.md): ADD TO SKETCH keeps what was played; nine items page
     //     as 8 + 1; a cell, PREVIOUS/NEXT and keys 1-8 sound only while held; NEXT wraps unless MENU >
     //     MEMORY: WRAP AT THE ENDS is off; UNDO/REDO, Delete and CLEAR SKETCH then UNDO; FITS NEXT
@@ -5583,6 +6058,7 @@ int selftest() {
                 "CHORD SELECT learn/clear, settings, keyboard, theme, tray text, icons, many chords, presets, "
                 "never send to the input, first input, old settings file, "
                 "chord memory: Trail, pins, PIN LAST, UNDO PIN, CLEAR PINS, play pad keys, "
+                "PLAY ANYWHERE: on/off, strip, hide, handed keys, panic, sleep, lock, key choice, "
                 "sketch: ADD TO SKETCH, pages, held cells and keys 1-8, WRAP, UNDO, FITS NEXT, export, "
                 "audit fixes: pins per key, UNDO PIN, Escape, Insert, Ctrl+Z scope, HINT, greyed focus, status)\n");
     return 0;
@@ -5653,6 +6129,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     refreshAll();  // adds the tray icon
     if (tray && !g.trayAdded) ShowWindow(g.hwnd, SW_SHOWMINNOACTIVE);  // no tray icon: keep a taskbar button
     if (g.padWanted && !tray) openPad();  // keys=pad; a start in the tray leaves it closed until PLAY PAD
+    anywhereHotkey();  // PLAY ANYWHERE starts off; its key works from any window
+    WTSRegisterSessionNotification(g.hwnd, NOTIFY_FOR_THIS_SESSION);  // locking the PC turns it off
     g.router.dirty = true;  // one more refresh once the window is up; the timer then stops when idle
     armRefresh();
     SetTimer(g.hwnd, TIMER_SAVE, 2000, nullptr);

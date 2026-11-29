@@ -118,7 +118,8 @@ struct PopRows {
 // every group has a dim label and a rule. Picking closes it, except the ticks, sizes and drop-downs.
 //   VIEW              DARK | LIGHT, then the six sizes (every one can be picked; one too big for the screen
 //                     says by how many pixels on the status line)
-//   TOOLS             PLAY PAD (ticked while the pad is open)
+//   TOOLS             PLAY PAD (ticked while the pad is open) | PLAY ANYWHERE (ticked while on), then
+//                     ON/OFF KEY: SCROLL LOCK / F8 / F9 / NONE | WHILE ON: STRIP / HIDE (drop-downs)
 //   SKETCH            WRAP AT THE ENDS (ticked while on) | CLEAR SKETCH, then EXPORT SKETCH .MID | EXPORT SKETCH
 //                     SHEET (greyed while the sketch is empty), then OPEN EXPORTS FOLDER
 //   MIDI              KEYBOARD CHANNEL: 1-16 / ANY | SEND CHANNEL: 1-16 / SAME (drop-downs)
@@ -127,11 +128,24 @@ struct PopRows {
 //   APP               REMEMBER SETTINGS | X HIDES TO TRAY, then START WITH WINDOWS | QUIT
 // A drop-down opens the same Leia list as the main window's (listPopup) over the menu; MENU stays open.
 enum TitleMenuCmd : int {
-    MC_DARK, MC_LIGHT, MC_ZOOM0, MC_PLAY_PAD = MC_ZOOM0 + kZoomCount, MC_MEM_WRAP, MC_MEM_CLEAR, MC_EXPORT_MID,
+    MC_DARK, MC_LIGHT, MC_ZOOM0, MC_PLAY_PAD = MC_ZOOM0 + kZoomCount, MC_ANYWHERE, MC_ANYWHERE_KEY,
+    MC_ANYWHERE_FORM, MC_MEM_WRAP, MC_MEM_CLEAR, MC_EXPORT_MID,
     MC_EXPORT_SHEET, MC_OPEN_EXPORTS, MC_KEYS_CH, MC_SEND_CH, MC_LEARN_FOR, MC_LEARN, MC_LEARN_CLEAR, MC_REMEMBER,
     MC_TRAY_ON_CLOSE, MC_STARTUP, MC_QUIT, MC_COUNT
 };
-inline bool titleMenuDropDown(int cmd) { return cmd == MC_KEYS_CH || cmd == MC_SEND_CH || cmd == MC_LEARN_FOR; }
+inline bool titleMenuDropDown(int cmd) {
+    return cmd == MC_KEYS_CH || cmd == MC_SEND_CH || cmd == MC_LEARN_FOR || cmd == MC_ANYWHERE_KEY || cmd == MC_ANYWHERE_FORM;
+}
+// PLAY ANYWHERE's two drop-downs: the key that turns it on and off (index into kAnywhereToggles), and what
+// the pad does while it is on (index = AnywhereForm).
+inline std::vector<std::string> anywhereKeyChoices() {
+    std::vector<std::string> out;
+    for (const mpk225::AnywhereToggleName& t : mpk225::kAnywhereToggles) out.push_back(t.label);
+    return out;
+}
+inline std::vector<std::string> anywhereFormChoices() {
+    return {mpk225::anywhereFormLabel(mpk225::AnywhereForm::Strip), mpk225::anywhereFormLabel(mpk225::AnywhereForm::Hide)};
+}
 // The values: channel 0-15 as 1-16, 16 as ANY (keyboard) or SAME (send).
 inline std::string keysChannelValue(int ch) { return ch >= 0 && ch < 16 ? std::to_string(ch + 1) : std::string("ANY"); }
 inline std::string sendChannelValue(int ch) { return ch >= 0 && ch < 16 ? std::to_string(ch + 1) : std::string("SAME"); }
@@ -162,7 +176,11 @@ inline Popup titleMenuPopup(const View& v, const bool* fits = nullptr) {
     (void)fits;  // kept for callers; a size too big says so on the status line instead
     r.next();
     r.label("TOOLS");
-    r.cell(0, 6, Kind::Toggle, "PLAY PAD", MC_PLAY_PAD, v.playPad);
+    r.cell(0, 3, Kind::Toggle, "PLAY PAD", MC_PLAY_PAD, v.playPad);
+    r.cell(3, 3, Kind::Toggle, "PLAY ANYWHERE", MC_ANYWHERE, v.anywhere);
+    r.next();
+    r.picker(0, 3, "ON/OFF KEY", mpk225::kAnywhereToggles[v.anywhereKey % mpk225::kAnywhereToggleCount].label, MC_ANYWHERE_KEY);
+    r.picker(3, 3, "WHILE ON", v.anywhereHide ? "HIDE" : "STRIP", MC_ANYWHERE_FORM);
     r.next();
     r.label("SKETCH");
     r.cell(0, 3, Kind::Toggle, "WRAP AT THE ENDS", MC_MEM_WRAP, v.memWrap);
@@ -255,12 +273,12 @@ inline Popup exportPopup(const ExportPrefs& e, bool sheet) {
 // The tray icon's right-click menu, six columns wide, built at (0, 0); the app places it at the icon.
 //   MODE   OFF | SMART | FREE, and what OFF does
 //   MUSIC  KEY: the twelve notes; SCALE: the twelve scales; MIDDLE C NAME: C3 | C4 | C5
-//   TOOLS  PLAY PAD (ticked while open) | ALL NOTES OFF
+//   TOOLS  PLAY PAD (ticked while open) | PLAY ANYWHERE (ticked while on), then ALL NOTES OFF
 //   APP    SHOW WINDOW | QUIT
 inline constexpr int kScaleCount = static_cast<int>(ScaleMode::Count);
 enum TrayCmd : int {
     T_MODE0 = 0, T_KEY0 = T_MODE0 + 3, T_SCALE0 = T_KEY0 + 12, T_MIDDLEC0 = T_SCALE0 + kScaleCount,
-    T_PLAY_PAD = T_MIDDLEC0 + 3, T_PANIC, T_SHOW, T_QUIT, T_COUNT
+    T_PLAY_PAD = T_MIDDLEC0 + 3, T_ANYWHERE, T_PANIC, T_SHOW, T_QUIT, T_COUNT
 };
 struct TrayState {
     int mode = 1;            // 0 OFF, 1 SMART, 2 FREE
@@ -268,6 +286,7 @@ struct TrayState {
     int scale = 0;           // ScaleMode
     unsigned middleC = 4;    // the octave number middle C is named with: 3, 4 or 5
     bool playPad = false;
+    bool anywhere = false;   // PLAY ANYWHERE on
 };
 inline Popup trayPopup(const TrayState& s) {
     Popup p;
@@ -297,7 +316,9 @@ inline Popup trayPopup(const TrayState& s) {
     r.next();
     r.label("TOOLS");
     r.cell(0, 3, Kind::Toggle, "PLAY PAD", T_PLAY_PAD, s.playPad);
-    r.cell(3, 3, Kind::Button, "ALL NOTES OFF", T_PANIC, false);
+    r.cell(3, 3, Kind::Toggle, "PLAY ANYWHERE", T_ANYWHERE, s.anywhere);
+    r.next();
+    r.cell(0, 6, Kind::Button, "ALL NOTES OFF", T_PANIC, false);
     r.next();
     r.label("APP");
     r.cell(0, 3, Kind::Button, "SHOW WINDOW", T_SHOW, false);

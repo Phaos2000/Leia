@@ -16,6 +16,11 @@
 //   row 8   caption: lower row and its range
 //   row 9-10 lower row: black keys S D G H J L ;, white keys Z X C V B N M , . /
 //   foot    key help, two columns of six lines on the main window's 12 px foot pitch, 8 px bottom margin
+//
+// PLAY ANYWHERE (PlayAnywhere.h) on, with MENU > TOOLS > WHILE ON: STRIP, the pad shrinks to its first two
+// rows on the same grid (padStripH, 50 px at 1X):
+//   row 0   [x] PLAY ANYWHERE (6 keys wide, a click turns it off)   [OCTAVE -] [OCTAVE +]
+//   row 1   the chord now and its notes, or which key turns it off
 #pragma once
 
 #include <array>
@@ -63,7 +68,12 @@ struct PadView {
     bool octaveDownOk = true, octaveUpOk = true;
     std::array<bool, 128> down{};  // by scan code: the key is sounding
     std::array<char, 128> label{};  // by scan code: the cap's letter in the PC's keyboard layout (0: the US letter)
+    bool anywhere = false;   // PLAY ANYWHERE is on: the note rows play in every window
+    bool strip = false;      // drawn as the thin strip (anywhere on, WHILE ON: STRIP)
+    std::string toggleName;  // the key that turns PLAY ANYWHERE off, e.g. "SCROLL LOCK" (empty: none)
 };
+// The strip's height at the size being drawn.
+inline int padStripH() { return padStripH(gM); }
 
 // The letter a cap shows: the layout's, or the built-in US letter when the app gave none.
 inline char padLabel(const PadView& v, uint8_t scan, char builtIn) {
@@ -76,8 +86,8 @@ inline std::vector<Control> padControls(const PadView& v) {
     cs[P_PLAY].id = P_PLAY;
     cs[P_PLAY].kind = Kind::Toggle;
     cs[P_PLAY].r = Rect{padColX(0), padRowY(0), 2 * kPadColW + kGap, kCtlH};
-    cs[P_PLAY].label = "PLAY KEYS";
-    cs[P_PLAY].on = v.on;
+    cs[P_PLAY].label = v.strip ? "PLAY ANYWHERE" : "PLAY KEYS";
+    cs[P_PLAY].on = v.strip ? v.anywhere : v.on;
     cs[P_OCT_DOWN].id = P_OCT_DOWN;
     cs[P_OCT_DOWN].r = Rect{padColX(2), padRowY(0), kPadColW, kCtlH};
     cs[P_OCT_DOWN].label = "OCTAVE -";
@@ -150,11 +160,18 @@ inline std::vector<PadHelp> padHelp(const PadView& v) {
 }
 
 inline void renderPad(const PadView& v, Canvas& c) {
-    c.fill(Rect{0, 0, c.w, c.h}, R_FACE);  // the caller sizes it: Canvas(kPadW, kPadH)
+    c.fill(Rect{0, 0, c.w, c.h}, R_FACE);  // the caller sizes it: Canvas(kPadW, kPadH), or padStripH() for the strip
     View cv;  // drawControl reads only pressed, focus and labelsInside from it
     cv.pressed = v.pressed;
     cv.focus = -1;
     for (const Control& k : padControls(v)) drawControl(c, k, cv);
+    if (v.strip) {
+        std::string line;
+        if (!v.chord.empty()) line = v.chord + (v.sent.empty() ? std::string() : "  SENT " + v.sent);
+        else line = v.toggleName.empty() ? std::string("PLAYS IN EVERY WINDOW") : "PLAYS IN EVERY WINDOW: " + v.toggleName + " TURNS IT OFF";
+        drawText(c, kMargin, padRowY(1) + kTextDy, line, v.chord.empty() ? R_TEXT_DIM : R_TEXT, kPadContentW);
+        return;
+    }
 
     // Display: the main window's (72 px, the same inset and line tops). Line 1, the mode and the notes
     // sent; the chord in the same dot-matrix letters as the main window's chord name; the last line,
@@ -168,6 +185,8 @@ inline void renderPad(const PadView& v, Canvas& c) {
     std::string big = "--";
     if (!v.on) {
         drawText(c, tx, y1, "PLAY KEYS OFF: THE PC KEYBOARD PLAYS NOTHING", R_DISP_MID, tw);
+    } else if (!v.active && v.anywhere) {
+        drawText(c, tx, y1, "PLAY ANYWHERE ON: THE NOTE ROWS PLAY IN EVERY WINDOW", R_DISP_MID, tw);
     } else if (!v.active) {
         drawText(c, tx, y1, "ANOTHER WINDOW HAS THE KEYBOARD: CLICK THE PAD", R_DISP_MID, tw);
     } else if (v.mode == 0) {
@@ -193,7 +212,7 @@ inline void renderPad(const PadView& v, Canvas& c) {
              kPadContentW);
     drawText(c, kMargin, padRowY(kPadLowerRow) + kTextDy, "LOWER ROW, FROM " + zKey + " = " + v.lowerC, R_TEXT_DIM,
              kPadContentW);
-    const bool live = v.on && v.active;  // behind another window the keys are dimmed: they play nothing
+    const bool live = v.on && (v.active || v.anywhere);  // behind another window the keys are dimmed: they play nothing
     for (const PadCap& k : padCaps()) {
         const bool on = live && v.down[k.scan & 0x7Fu];
         drawBevel(c, k.r, on, live);
@@ -209,8 +228,8 @@ inline void renderPad(const PadView& v, Canvas& c) {
 }
 
 // ---- demo states (mockups, tests) --------------------------------------------------------------------
-inline constexpr int kPadDemoCount = 3;
-inline constexpr const char* kPadDemoStates[kPadDemoCount] = {"playing", "behind", "off"};
+inline constexpr int kPadDemoCount = 4;
+inline constexpr const char* kPadDemoStates[kPadDemoCount] = {"playing", "behind", "off", "strip"};
 inline void buildPadDemo(int state, bool light, PadView& v) {
     v = PadView{};
     v.light = light;
@@ -224,6 +243,13 @@ inline void buildPadDemo(int state, bool light, PadView& v) {
         v.down[0x2C] = true;  // Z, held
         v.latch = false;
     }
+    if (state == 3) {  // PLAY ANYWHERE on, the strip, a chord just played in another window
+        v.active = false;
+        v.anywhere = v.strip = true;
+        v.toggleName = "SCROLL LOCK";
+        v.chord = "C4 Cmaj7";
+        v.sent = "C3 E3 G3 B3";
+    }
 }
 inline bool writePadMockups(const std::string& dir, std::string& error, int size = 0) {
     const UseSize use(size);
@@ -231,7 +257,7 @@ inline bool writePadMockups(const std::string& dir, std::string& error, int size
         for (int t = 0; t < 2; ++t) {
             PadView v;
             buildPadDemo(s, t == 1, v);
-            Canvas c(kPadW, kPadH);
+            Canvas c(kPadW, v.strip ? padStripH() : kPadH);
             renderPad(v, c);
             const std::string path = dir + "/pad-" + kPadDemoStates[s] + sizeTag(size) + (t ? "-light.png" : "-dark.png");
             if (!writeFile(path, encodePng(c, palette(v.light), 16))) { error = "could not write " + path; return false; }

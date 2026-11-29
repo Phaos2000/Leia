@@ -19,6 +19,7 @@
 #include "ChordsGuiIcon.h"
 #include "ChordsGuiModel.h"
 #include "MidiFileExport.h"
+#include "PlayAnywhere.h"
 #include "QwertyKeys.h"
 
 namespace chordsgui {
@@ -714,6 +715,9 @@ inline constexpr int zoomH(int z, bool open) {
 }
 inline constexpr int zoomPadW(int z) { return kMetrics[kZoomMetrics[zoomIndex(z)]].padW * kZoomMult[zoomIndex(z)]; }
 inline constexpr int zoomPadH(int z) { return kMetrics[kZoomMetrics[zoomIndex(z)]].padH * kZoomMult[zoomIndex(z)]; }
+// The pad as a thin strip while PLAY ANYWHERE is on (PlayPadGui.h padStripH): two rows, the margins.
+inline constexpr int padStripH(const Metrics& m) { return 2 * m.margin + 2 * m.pitch - m.gap; }
+inline constexpr int zoomPadStripH(int z) { return padStripH(kMetrics[kZoomMetrics[zoomIndex(z)]]) * kZoomMult[zoomIndex(z)]; }
 // Each size is bigger than the one before in every direction, so "the biggest that fits" is one walk down.
 constexpr bool zoomsGrow() {
     for (int z = 1; z < kZoomCount; ++z)
@@ -764,6 +768,9 @@ struct View {
     bool remember = true;      // MENU > Remember settings: load the settings file at start, save it on close
     bool trayOnClose = false;  // MENU > X HIDES TO TRAY: the close button hides to the tray
     bool playPad = false;      // MENU > PLAY PAD: the play pad window is open
+    bool anywhere = false;     // MENU > PLAY ANYWHERE: the note rows play in every window (PlayAnywhere.h)
+    int anywhereKey = 0;       // MENU > ANYWHERE KEY: index into mpk225::kAnywhereToggles
+    bool anywhereHide = false; // MENU > WHILE ON: HIDE (else STRIP)
     bool startup = false;      // MENU > START WITH WINDOWS: Leia starts in the tray when Windows starts
     int keysChannel = 0, sendChannel = 16;  // MENU > MIDI: 0-15 = channel 1-16; 16 = ANY / SAME
     int mode = 1;  // 0 OFF, 1 SMART, 2 FREE
@@ -1867,14 +1874,18 @@ inline std::string withoutMemLines(const std::string& text) {
 // The router's loadIni counts unknown keys as errors, so these lines are split off before it runs.
 // The play pad (PC keyboard play, docs\QWERTY_MODE_DESIGN.md section 4.8): keys=off|pad (pad: open the
 // pad with PLAY KEYS on at start), keyslayout=piano, keysoctave=0-8, keysvelocity=1-127,
-// keysaccent=1-127|off (Shift), keyspanic=<key>, keyspanic2=<key>|none. Older or later lines
-// (keystarget, keysarm, keys=hook) are read and dropped; nothing here goes into a preset.
+// keysaccent=1-127|off (Shift), keyspanic=<key>, keyspanic2=<key>|none. PLAY ANYWHERE (PlayAnywhere.h):
+// keysarm=scrolllock|f8|f9|none (the key that turns it on and off), keysanywhere=strip|hide (the pad while
+// it is on); Leia always starts with it off. Older lines (keystarget, keys=hook) are read and dropped;
+// nothing here goes into a preset.
 struct KeysPrefs {
     bool pad = false;
     int octave = mpk225::QwertyKeys::kOctaveDefault;
     uint8_t velocity = mpk225::QwertyKeys::kVelocityDefault, accent = mpk225::QwertyKeys::kAccentDefault;
     uint8_t panic = mpk225::vk::kPause, panic2 = mpk225::vk::kEscape;  // an ini line keyspanic2= wins
     bool droppedScrollLock = false;  // keyspanic(2)=scrolllock was read and dropped (Scroll Lock is never a panic key)
+    uint8_t arm = mpk225::vk::kScroll;  // PLAY ANYWHERE's toggle key (0: none)
+    mpk225::AnywhereForm anywhere = mpk225::AnywhereForm::Strip;
 };
 inline int parseSmallInt(const std::string& s, int lo, int hi, int fallback) {
     if (s.empty() || s.size() > 3) return fallback;
@@ -1903,7 +1914,11 @@ inline bool parseKeysLine(const std::string& key, const std::string& value, Keys
         if (mpk225::panicKeyFromName(value, code) && code != 0) k.panic = code;
     } else if (key == "keyspanic2") {
         (void)mpk225::panicKeyFromName(value, k.panic2);
-    }  // keyslayout (piano is the only layout), keystarget, keysarm: read and dropped
+    } else if (key == "keysarm") {
+        (void)mpk225::anywhereToggleFromName(value, k.arm);
+    } else if (key == "keysanywhere") {
+        (void)mpk225::anywhereFormFromName(value, k.anywhere);
+    }  // keyslayout (piano is the only layout), keystarget: read and dropped
     return true;
 }
 inline std::string keysIni(const KeysPrefs& k) {
@@ -1916,6 +1931,9 @@ inline std::string keysIni(const KeysPrefs& k) {
     o += "keysaccent=" + (k.accent ? std::to_string(k.accent) : std::string("off")) + "\n";
     o += std::string("keyspanic=") + mpk225::panicKeyName(k.panic) + "\n";
     o += std::string("keyspanic2=") + mpk225::panicKeyName(k.panic2) + "\n";
+    o += "# PLAY ANYWHERE: the key that turns it on and off (scrolllock, f8, f9, none), the pad while on (strip, hide)\n";
+    o += std::string("keysarm=") + mpk225::kAnywhereToggles[mpk225::anywhereToggleIndex(k.arm)].name + "\n";
+    o += std::string("keysanywhere=") + mpk225::anywhereFormName(k.anywhere) + "\n";
     return o;
 }
 
@@ -2030,7 +2048,7 @@ inline std::string splitGuiIni(const std::string& text, GuiPrefs& p, KnobLearn& 
         while (!value.empty() && (value[0] == ' ' || value[0] == '\t')) value.erase(0, 1);
         for (char& ch : key) ch = static_cast<char>(ch >= 'A' && ch <= 'Z' ? ch - 'A' + 'a' : ch);
         if (t.rfind("# Window:", 0) == 0 || t.rfind("# Options:", 0) == 0 || t.rfind("# Play pad:", 0) == 0 ||
-            t.rfind("# Places:", 0) == 0 || t.rfind("# Export:", 0) == 0) {
+            t.rfind("# Places:", 0) == 0 || t.rfind("# Export:", 0) == 0 || t.rfind("# PLAY ANYWHERE:", 0) == 0) {
         } else if (key == "window") {
             p.winSet = parseXY(value, p.winX, p.winY);
         } else if (key == "padwindow") {

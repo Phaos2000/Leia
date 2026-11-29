@@ -544,7 +544,7 @@ static void testPopups() {
         for (int i = 0; i < 20; ++i) applyExportCmd(e, EX_CH_UP);
         CHECK(e.channel == 15 && !applyExportCmd(e, EX_SAVE));
     }
-    // MENU: VIEW (DARK, LIGHT, the six sizes), TOOLS (PLAY PAD), SKETCH (WRAP AT THE ENDS, CLEAR SKETCH,
+    // MENU: VIEW (DARK, LIGHT, the six sizes), TOOLS (PLAY PAD, PLAY ANYWHERE and its two drop-downs), SKETCH (WRAP AT THE ENDS, CLEAR SKETCH,
     // EXPORT .MID, EXPORT SHEET, OPEN EXPORTS FOLDER), MIDI (the two channel drop-downs), PEDALS AND KNOBS
     // (CONTROL, SET TO, LEARN, CLEAR), APP (REMEMBER SETTINGS, X HIDES TO TRAY, START WITH WINDOWS, QUIT).
     {
@@ -552,7 +552,7 @@ static void testPopups() {
         checkPopupCells(p, "MENU");
         CHECK(p.cells.size() == MC_COUNT && p.info.size() == MC_COUNT && p.panels.size() == 1);
         const char* const labels[MC_COUNT] = {"DARK", "LIGHT", "1X", "1.2X", "1.5X", "2X", "3X", "4X",
-                                              "PLAY PAD", "WRAP AT THE ENDS", "CLEAR SKETCH", "EXPORT SKETCH .MID",
+                                              "PLAY PAD", "PLAY ANYWHERE", "ON/OFF KEY", "WHILE ON", "WRAP AT THE ENDS", "CLEAR SKETCH", "EXPORT SKETCH .MID",
                                               "EXPORT SKETCH SHEET", "OPEN EXPORTS FOLDER", "KEYBOARD CHANNEL", "SEND CHANNEL",
                                               "CONTROL", "LEARN", "CLEAR", "REMEMBER SETTINGS", "X HIDES TO TRAY",
                                               "START WITH WINDOWS", "QUIT"};
@@ -578,7 +578,28 @@ static void testPopups() {
         }
         CHECK(p.cells[MC_KEYS_CH].value == "1" && p.cells[MC_SEND_CH].value == "SAME" && p.cells[MC_LEARN_FOR].value == "CHORD SELECT");
         CHECK(p.cells[MC_KEYS_CH].r.x == colX(6) && p.cells[MC_SEND_CH].r.x == colX(9) && p.cells[MC_LEARN_FOR].r.x == colX(6));
-        CHECK(!titleMenuDropDown(MC_LEARN) && !titleMenuDropDown(MC_QUIT));
+        CHECK(!titleMenuDropDown(MC_LEARN) && !titleMenuDropDown(MC_QUIT) && !titleMenuDropDown(MC_ANYWHERE));
+        // TOOLS: PLAY PAD | PLAY ANYWHERE, then ANYWHERE KEY | WHILE ON; the longest value fits its box.
+        for (int c : {MC_ANYWHERE_KEY, MC_ANYWHERE_FORM}) {
+            const Control& k = p.cells[static_cast<size_t>(c)];
+            CHECK(k.kind == Kind::Picker && titleMenuDropDown(c) && k.r.w == colsW(3));
+        }
+        CHECK(p.cells[MC_PLAY_PAD].r.w == colsW(3) && p.cells[MC_ANYWHERE].r.x == p.cells[MC_PLAY_PAD].r.x + kColPitch * 3 && p.cells[MC_ANYWHERE].kind == Kind::Toggle);
+        CHECK(p.cells[MC_ANYWHERE_KEY].r.y == p.cells[MC_ANYWHERE].r.y + kPitch && p.cells[MC_ANYWHERE_FORM].r.x == p.cells[MC_ANYWHERE].r.x);
+        CHECK(p.cells[MC_ANYWHERE_KEY].value == "SCROLL LOCK" && p.cells[MC_ANYWHERE_FORM].value == "STRIP" && !p.cells[MC_ANYWHERE].on);
+        for (int c : {MC_ANYWHERE_KEY, MC_ANYWHERE_FORM})  // as drawn: NAME:, the gap, the longest value, the arrow
+            CHECK(gM.boxTextDx + textW(p.cells[static_cast<size_t>(c)].label + ":") + gM.nameGap + textW("SCROLL LOCK") + gM.pickerPad <=
+                  colsW(3));
+        CHECK(anywhereKeyChoices() == (std::vector<std::string>{"SCROLL LOCK", "F8", "F9", "NONE"}) &&
+              anywhereFormChoices() == (std::vector<std::string>{"STRIP", "HIDE"}));
+        {
+            View av = v;
+            av.anywhere = true;
+            av.anywhereKey = 2;
+            av.anywhereHide = true;
+            const Popup ap = titleMenuPopup(av);
+            CHECK(ap.cells[MC_ANYWHERE].on && ap.cells[MC_ANYWHERE_KEY].value == "F9" && ap.cells[MC_ANYWHERE_FORM].value == "HIDE");
+        }
         CHECK(keysChannelText(15) == "KEYBOARD CHANNEL 16" && keysChannelText(16) == "KEYBOARD CHANNEL ANY" &&
               sendChannelText(0) == "SEND CHANNEL 1");
         {
@@ -702,6 +723,9 @@ static void testPopups() {
         CHECK(p.cells[T_MODE0].label == "OFF" && p.cells[T_MODE0 + 2].on && !p.cells[T_MODE0 + 1].on);
         CHECK(p.cells[T_KEY0 + 3].on && p.cells[T_KEY0 + 3].label == kTonicNames[3] && p.cells[T_SCALE0 + 1].on);
         CHECK(p.cells[T_MIDDLEC0].label == "C3" && p.cells[T_MIDDLEC0].on && p.cells[T_PLAY_PAD].on);
+        CHECK(p.cells[T_ANYWHERE].label == "PLAY ANYWHERE" && p.cells[T_ANYWHERE].kind == Kind::Toggle && !p.cells[T_ANYWHERE].on &&
+              p.cells[T_ANYWHERE].r.y == p.cells[T_PLAY_PAD].r.y && p.cells[T_PANIC].r.y == p.cells[T_PLAY_PAD].r.y + kPitch &&
+              p.cells[T_PANIC].r.w == colsW(6));
         CHECK(p.cells[T_PANIC].label == "ALL NOTES OFF" && p.cells[T_SHOW].label == "SHOW WINDOW" && p.cells[T_QUIT].label == "QUIT");
         for (const Control& k : p.cells)
             CHECK((k.r.x - kMargin) % kColPitch == 0 && (k.r.x + k.r.w + kGap - kMargin) % kColPitch == 0 &&
@@ -1617,6 +1641,25 @@ static void testPlayPad() {
                         for (int x = k.r.x; x < k.r.x + k.r.w; ++x) lit = lit || c.at(x, y) == R_ACCENT;
             CHECK(lit == (s == 0));
         }
+    // PLAY ANYWHERE's strip: the pad's first two rows, every text inside it; its toggle reads PLAY ANYWHERE.
+    {
+        CHECK(padStripH() == padRowY(2) - kGap + kMargin && padStripH() < kPadH);
+        CHECK(zoomPadStripH(0) == padStripH(kMetrics[kZoomMetrics[0]]) && zoomPadStripH(3) == 2 * zoomPadStripH(0));
+        PadView v;
+        buildPadDemo(3, false, v);
+        for (bool chord : {true, false}) {
+            if (!chord) v.chord.clear();
+            std::vector<TextMark> marks;
+            Canvas c(kPadW, padStripH());
+            c.marks = &marks;
+            renderPad(v, c);
+            CHECK(marks.size() >= 2u);
+            for (const TextMark& m : marks)
+                CHECK(m.x >= kMargin && m.x + textW(m.s) <= kPadW - kMargin && m.y + kFontH <= padStripH() - kMargin);
+        }
+        const std::vector<Control> sc = padControls(v);
+        CHECK(sc[P_PLAY].label == "PLAY ANYWHERE" && sc[P_PLAY].on && textW(sc[P_PLAY].label) + gM.togglePad <= sc[P_PLAY].r.w);
+    }
     // Settings lines.
     KeysPrefs k;
     k.pad = true;
@@ -1624,7 +1667,10 @@ static void testPlayPad() {
     k.velocity = 90;
     k.accent = 0;
     k.panic2 = mpk225::vk::kEscape;
+    k.arm = 0x77;  // F8
+    k.anywhere = mpk225::AnywhereForm::Hide;
     const std::string text = keysIni(k);
+    CHECK(text.find("keysarm=f8\n") != std::string::npos && text.find("keysanywhere=hide\n") != std::string::npos);
     CHECK(text.find("renoise") == std::string::npos && text.find("keystarget") == std::string::npos);
     GuiPrefs gp;
     KnobLearn gk;
@@ -1632,9 +1678,14 @@ static void testPlayPad() {
     CHECK(gp.keys.pad && gp.keys.octave == 5 && gp.keys.velocity == 90 && gp.keys.accent == 0 &&
           gp.keys.panic == mpk225::vk::kPause && gp.keys.panic2 == mpk225::vk::kEscape);
     CHECK(keysIni(gp.keys) == text);
+    CHECK(gp.keys.arm == 0x77 && gp.keys.anywhere == mpk225::AnywhereForm::Hide);
     GuiPrefs dp;
     CHECK(keysIni(dp.keys).find("keysaccent=127\n") != std::string::npos &&
           keysIni(dp.keys).find("keys=off\n") != std::string::npos);
+    CHECK(keysIni(dp.keys).find("keysarm=scrolllock\nkeysanywhere=strip\n") != std::string::npos);
+    GuiPrefs np;
+    CHECK(splitGuiIni("keysarm=none\nkeysanywhere=bogus\n", np, gk).empty());
+    CHECK(np.keys.arm == 0 && np.keys.anywhere == mpk225::AnywhereForm::Strip);
     // Old or later lines are read and dropped; bad values keep the default.
     GuiPrefs op;
     const std::string left = splitGuiIni(
