@@ -22,6 +22,7 @@ struct Spec {
     std::string tradition;             // first sentence of the description
     std::string settings;              // "key=value key=value", applied on top of kBase
     std::vector<std::string> choices;  // "step:type:offset" = choiceN line (semitones above the home note)
+    std::string extra;                 // a last sentence for the description, or ""
 };
 
 struct Preset {
@@ -76,9 +77,16 @@ inline std::string scaleName(const std::string& w) {
     if (w == "minor-pentatonic") return "minor pentatonic";
     return w;  // major, minor, chromatic
 }
-// voicingName is for preset names, which keep their words until the preset audit; voicingPhrase is for
-// descriptions and uses the words on screen.
-inline std::string voicingName(const std::string& w) { return w == "drop2" ? std::string("drop 2") : w; }
+// voicingName and colourName are for preset names (the preset audit, .goal\preset-audit.md section 5): the
+// words on screen, shortened to fit kPresetNameMax letters ('/' cannot be in a name). voicingPhrase is for
+// descriptions.
+inline std::string voicingName(const std::string& w) {
+    if (w == "drop2") return "drop 2";
+    if (w == "open") return "drop 2&4";
+    if (w == "smooth") return "voice-led";
+    return w;
+}
+inline std::string colourName(const std::string& c) { return c == "lush" ? std::string("11&13") : c; }
 inline std::string voicingPhrase(const std::string& w) {
     if (w == "drop2") return "drop-2";
     if (w == "open") return "drop-2-and-4";
@@ -149,6 +157,7 @@ inline std::string describe(const Spec& sp) {
     if (settingOf(sp, "bass") == "on") d += " Low bass note added.";
     if (settingOf(sp, "layout") == "degrees") d += " White keys play the scale steps.";
     if (settingOf(sp, "strum") == "on") d += " Strummed.";
+    if (!sp.extra.empty()) d += " " + sp.extra;
     return d;
 }
 
@@ -183,222 +192,203 @@ inline std::vector<Spec> catalogue() {
     const char* const tBossa = "Bossa nova: rootless jazz chords over a low bass note.";
     const char* const tCeltic = "Celtic folk: modal triads and drone fifths.";
 
-    // Jazz: the scale x voicing x colour grid, then 7ths with the two jazz piano voicings.
-    const char* const jazzScales[] = {"major", "dorian", "mixolydian", "lydian", "melodic-minor", "minor"};
-    for (const char* s : jazzScales)
-        for (const char* voi : {"rootless", "drop2", "smooth", "open"})
-            for (const char* col : {"9ths", "lush"})
-                add("Jazz", cap(scaleName(s)) + " " + col + ", " + voicingName(voi), tJazz,
-                    std::string("scale=") + s + " colour=" + col + " voicing=" + voi);
-    for (const char* s : jazzScales)
-        for (const char* voi : {"rootless", "drop2"})
-            add("Jazz", cap(scaleName(s)) + " 7ths, " + voicingName(voi), tJazz,
-                std::string("scale=") + s + " colour=7ths voicing=" + voi);
+    // The library as the preset audit kept it (.goal\preset-audit.md section 5, Q213 = A): 10 groups. Each
+    // grid group lists only the combinations that carry its sound; any other combination is three boxes
+    // away. Name form: scale, extensions, voicing, then ", bass" (colourName, voicingName). Names of cut and
+    // renamed presets still load their nearest kept preset: kBuiltinOldNames in include\ChordPresets.h.
+    // A few specs below are kept only because they merge into an earlier preset (generate() names them
+    // in its "Also:" line); they are marked "merges".
+    struct Grid { const char* scale; const char* colour; const char* voicing; };
+    auto gridName = [](const Grid& g) {
+        return cap(scaleName(g.scale)) + " " + colourName(g.colour) + ", " + voicingName(g.voicing);
+    };
+    auto gridSet = [](const Grid& g) {
+        return std::string("scale=") + g.scale + " colour=" + g.colour + " voicing=" + g.voicing;
+    };
+
+    // 5.1 Jazz: one rootless 9ths voicing per scale, a second voicing for five of them, and the LEAD TO and
+    // substitution presets.
+    const Grid jazz[] = {{"major", "9ths", "rootless"},         {"major", "lush", "drop2"},
+                         {"dorian", "9ths", "rootless"},        {"dorian", "lush", "open"},
+                         {"mixolydian", "9ths", "rootless"},    {"mixolydian", "lush", "smooth"},
+                         {"lydian", "9ths", "open"},            {"lydian", "lush", "rootless"},
+                         {"melodic-minor", "9ths", "rootless"}, {"melodic-minor", "lush", "drop2"},
+                         {"minor", "9ths", "rootless"}};
+    for (const Grid& g : jazz) add("Jazz", gridName(g), tJazz, gridSet(g));
     add("Jazz", "Backdoor and tritone subs", tJazz, "colour=lush voicing=smooth target=1",
         {"5:m11:0", "1:7:0", "6:7:8"});
-    add("Jazz", "Tritone subs to I, rootless", tJazz, "colour=9ths voicing=rootless target=1", {"1:7:0", "6:7:8"});
+    add("Jazz", "Tritone subs to I, rootless", tJazz, "colour=9ths voicing=rootless target=1",
+        {"1:7:0", "6:7:8"});  // merges
     add("Jazz", "ii-V to ii, rootless", tJazz, "colour=9ths voicing=rootless target=2", {"9:7b9:0"});
     add("Jazz", "Lead to IV, 9ths, drop 2", tJazz, "colour=9ths voicing=drop2 target=4", {"0:9:0"});
     add("Jazz", "Lead to vi, minor turn", tJazz, "colour=9ths voicing=smooth target=6", {"4:7b9:0"});
+
+    // 5.2 Planing: one chord shape moved to every key (FREE); SCALE cannot set these, so they have a group.
     struct Plane { const char* family; unsigned shape; const char* voicing; };
     const Plane planes[] = {
-        {"major", 1, "smooth"},   {"major", 2, "open"},      {"major", 3, "wide"},     {"major", 6, "drop2"},
-        {"minor", 1, "drop2"},    {"minor", 2, "smooth"},    {"minor", 3, "open"},     {"minor", 4, "rootless"},
-        {"dominant", 1, "rootless"}, {"dominant", 2, "rootless"}, {"dominant", 3, "drop2"},
-        {"altered", 0, "drop2"},  {"altered", 1, "close"},   {"altered", 7, "rootless"},
-        {"sus", 3, "open"},       {"sus", 7, "rootless"},    {"sus", 8, "drop2"},
-        {"sixths", 4, "open"},    {"sixths", 5, "drop2"},    {"sixths", 6, "wide"},
-        {"quartal", 1, "close"},  {"quartal", 1, "open"}};
+        {"major", 1, "smooth"},      {"major", 2, "open"},        {"major", 3, "wide"},
+        {"minor", 1, "drop2"},       {"minor", 2, "smooth"},      {"minor", 3, "open"},
+        {"dominant", 1, "rootless"}, {"dominant", 2, "rootless"} /* merges */, {"altered", 1, "close"},
+        {"sus", 3, "open"},          {"sus", 7, "rootless"},      {"sixths", 4, "open"},
+        {"quartal", 1, "open"}};
     for (const Plane& p : planes) {
         ChordFamily f = ChordFamily::Major;
         tryParseFamily(p.family, f);
         const std::string type = kChords[static_cast<unsigned>(ChordFamilies::shape(f, p.shape))].name;
-        add("Jazz", "Parallel " + typeNameForTitle(type) + ", " + voicingName(p.voicing), tPlane,
+        add("Planing", "Parallel " + typeNameForTitle(type) + ", " + voicingName(p.voicing), tPlane,
             std::string("mode=free family=") + p.family + " shape=" + std::to_string(p.shape) +
                 " voicing=" + p.voicing);
     }
 
-    // Gospel.
-    for (const char* s : {"major", "mixolydian", "minor", "dorian"})
-        for (const char* col : {"7ths", "9ths", "lush"})
-            for (const char* voi : {"smooth", "open", "drop2"}) {
-                // Held (M96: no added presets): since open became drop-2-and-4, 7ths in drop 2 no longer
-                // merge into 7ths in open and would be 4 new presets. Left out until the user decides.
-                if (std::string(col) == "7ths" && std::string(voi) == "drop2") continue;
-                add("Gospel", "Gospel " + scaleName(s) + " " + col + ", " + voicingName(voi), tGospel,
-                    std::string("bass=on scale=") + s + " colour=" + col + " voicing=" + voi);
-            }
+    // 5.3 Gospel. With BASS on, voice leading plays close chords, so the major 7ths preset says close and
+    // is set to close.
+    const Grid gospel[] = {{"major", "7ths", "close"},      {"major", "9ths", "open"},  {"major", "9ths", "drop2"},
+                           {"major", "lush", "open"},       {"mixolydian", "9ths", "open"},
+                           {"minor", "9ths", "open"},       {"dorian", "9ths", "open"},
+                           {"dorian", "lush", "open"}};
+    for (const Grid& g : gospel)
+        add("Gospel", "Gospel " + scaleName(g.scale) + " " + colourName(g.colour) + ", " + voicingName(g.voicing),
+            tGospel, "bass=on " + gridSet(g));
+    add("Gospel", "Gospel major 11&13, drop 2", tGospel, "bass=on scale=major colour=lush voicing=drop2");  // merges
+    add("Gospel", "Gospel minor 9ths, wide", tGospel, "bass=on scale=minor colour=9ths voicing=wide");
     add("Gospel", "Gospel passing dim to ii", tGospel, "bass=on colour=7ths voicing=smooth target=2", {"1:dim7:0"});
     add("Gospel", "Gospel walk-up to IV", tGospel, "bass=on colour=7ths voicing=smooth target=4", {"4:7:8"});
     add("Gospel", "Gospel 2-5-1 to V", tGospel, "bass=on colour=9ths voicing=open target=5", {"2:9:0"});
-    add("Gospel", "Gospel minor 9ths, wide", tGospel, "bass=on scale=minor colour=9ths voicing=wide");
-    add("Gospel", "Sunday six-nine, wide", tGospel, "bass=on colour=lush voicing=wide");
+    add("Gospel", "Sunday six-nine, wide", tGospel, "bass=on colour=lush voicing=wide", {"0:6/9:0"});
 
-    // Melancholy (the preset names keep their "Sad" prefix until the preset audit decides them).
-    for (const char* s : {"minor", "dorian", "phrygian", "harmonic-minor", "minor-pentatonic"})
-        for (const char* voi : {"wide", "open", "smooth"})
-            for (const char* col : {"triads", "7ths", "9ths"}) {
-                const std::string sc = std::string(s) == "minor-pentatonic" ? std::string("pentatonic") : scaleName(s);
-                std::string name = "Sad " + sc + " " + col + ", " + voicingName(voi);
-                if (name.size() > kPresetNameMax) name = cap(sc) + " " + col + ", " + voicingName(voi);
-                add("Melancholy", name, tSad, std::string("range=in-key scale=") + s + " colour=" + col + " voicing=" + voi);
-            }
+    // 5.4 Bossa nova: the Jazz rootless voicing over a low bass note.
+    for (const char* s : {"major", "dorian", "minor", "melodic-minor"})
+        for (const char* col : {"9ths", "lush"})
+            add("Bossa", "Bossa " + scaleName(s) + " " + colourName(col), tBossa,
+                std::string("bass=on voicing=rootless scale=") + s + " colour=" + col);
+    add("Bossa", "Bossa tritone subs, 11&13", tBossa, "bass=on voicing=rootless colour=lush target=1",
+        {"1:7:0", "6:7:8"});
 
-    // Dream pop (Q209): plain names made from the settings: scale, extensions, voicing, and ", bass" when the
-    // low bass note is on. To fit every name in kPresetNameMax letters the same way, "11ths & 13ths" is
-    // written "11&13" (the box shows "11/13"; '/' cannot be in a name) and drop-2-and-4 is "drop 2&4".
-    // The old names (song titles and coined words) still load from a settings file: kBuiltinOldNames
-    // in include\ChordPresets.h.
+    // 5.5 Melancholy: per scale one triad, one 7ths and one 9ths preset in different voicings (Phrygian
+    // keeps two triad presets instead of its harsh 9ths).
+    const Grid sad[] = {{"minor", "triads", "wide"},           {"minor", "7ths", "open"},
+                        {"minor", "9ths", "smooth"},           {"dorian", "triads", "open"},
+                        {"dorian", "7ths", "smooth"},          {"dorian", "9ths", "wide"},
+                        {"phrygian", "triads", "smooth"},      {"phrygian", "triads", "wide"},
+                        {"phrygian", "7ths", "open"},          {"harmonic-minor", "triads", "wide"},
+                        {"harmonic-minor", "7ths", "open"},    {"harmonic-minor", "9ths", "smooth"},
+                        {"minor-pentatonic", "triads", "wide"}, {"minor-pentatonic", "7ths", "open"},
+                        {"minor-pentatonic", "9ths", "smooth"}};
+    for (const Grid& g : sad) add("Melancholy", gridName(g), tSad, "range=in-key " + gridSet(g));
+
+    // 5.6 Dream pop (Q209 names): every preset with a chosen colour chord, plus five plain wide ones.
     struct Dream { const char* scale; const char* colour; const char* voicing; bool bass; const char* choice; };
     const Dream dreams[] = {
         {"lydian", "lush", "wide", false, "0:maj7#11:0"},
-        {"lydian", "9ths", "open", false, nullptr},
         {"lydian", "9ths", "wide", false, nullptr},
-        {"lydian", "lush", "open", false, nullptr},
         {"major", "lush", "open", false, "0:maj7sus2:0"},
-        {"major", "lush", "wide", false, nullptr},
         {"major", "9ths", "open", false, "0:add9:0"},
         {"major", "9ths", "wide", false, "0:sus4add9:0"},
-        {"mixolydian", "9ths", "open", false, nullptr},
         {"mixolydian", "9ths", "wide", false, nullptr},
         {"mixolydian", "lush", "open", false, "0:add9:0"},
         {"mixolydian", "lush", "wide", false, nullptr},
-        {"major", "9ths", "wide", true, nullptr},
         {"lydian", "9ths", "wide", true, "0:add9:0"},
-        {"lydian", "9ths", "open", true, nullptr},
-        {"lydian", "lush", "wide", true, nullptr},
         {"lydian", "lush", "open", true, "0:6/9#11:0"},
         {"major", "9ths", "open", true, "0:sus2:0"},
-        {"major", "lush", "wide", true, nullptr},
-        {"major", "lush", "open", true, nullptr},
-        {"mixolydian", "9ths", "open", true, nullptr},
-        {"mixolydian", "9ths", "wide", true, nullptr},
-        {"mixolydian", "lush", "open", true, nullptr},
-        {"mixolydian", "lush", "wide", true, nullptr},
         {"dorian", "lush", "wide", true, nullptr},
         {"dorian", "9ths", "wide", true, nullptr},
-        {"dorian", "9ths", "open", true, nullptr},
-        {"dorian", "lush", "open", true, nullptr},
         {"minor", "lush", "wide", true, "0:madd9:0"},
         {"minor", "9ths", "open", true, "0:madd9:0"}};
     for (const Dream& d : dreams) {
         std::vector<std::string> ch;
         if (d.choice) ch.push_back(d.choice);
-        const std::string name = cap(scaleName(d.scale)) + (std::string(d.colour) == "lush" ? " 11&13" : " 9ths") +
-                                 (std::string(d.voicing) == "open" ? ", drop 2&4" : ", wide") + (d.bass ? ", bass" : "");
-        add("Dream pop", name, tDream,
-            std::string("range=in-key scale=") + d.scale + " colour=" + d.colour + " voicing=" + d.voicing +
-                (d.bass ? " bass=on" : ""),
-            ch);
+        add("Dream pop", gridName(Grid{d.scale, d.colour, d.voicing}) + (d.bass ? ", bass" : ""), tDream,
+            "range=in-key " + gridSet(Grid{d.scale, d.colour, d.voicing}) + (d.bass ? " bass=on" : ""), ch);
     }
 
-    // Hymn and chorale.
-    add("Hymn", "Hymn, major, close", tHymn, "bass=on colour=triads voicing=close");
-    add("Hymn", "Hymn, major, smooth", tHymn, "bass=on colour=triads voicing=smooth");
-    add("Hymn", "Hymn, minor, close", tHymn, "bass=on scale=minor colour=triads voicing=close");
-    add("Hymn", "Chorale, harmonic minor", tHymn, "bass=on scale=harmonic-minor colour=triads voicing=close");
-    add("Hymn", "Chorale, harmonic minor, smooth", tHymn, "bass=on scale=harmonic-minor colour=triads voicing=smooth");
-    add("Hymn", "Amen cadence, open", tHymn, "bass=on colour=triads voicing=open");
-    add("Hymn", "Chorale, V of V", tHymn, "bass=on colour=triads voicing=close target=5", {"2:7:0", "6:7:8"});
-    add("Hymn", "Chorale 7ths, close", tHymn, "bass=on colour=7ths voicing=close");
-    add("Hymn", "Chorale 7ths, minor, close", tHymn, "bass=on scale=harmonic-minor colour=7ths voicing=close");
-    add("Hymn", "Hymn, Dorian, close", tHymn, "bass=on scale=dorian colour=triads voicing=close");
-
-    // Plainchant and organum.
-    for (const char* s : {"dorian", "phrygian", "lydian", "mixolydian"})
-        add("Chant", "Organum fifths, " + scaleName(s), tChant,
+    // 5.7 Hymn & chant: hymn and chorale, plainchant and organum, and the Byzantine ison.
+    const char* const kHymnChant = "Hymn & chant";
+    add(kHymnChant, "Hymn, major, close", tHymn, "bass=on colour=triads voicing=close");
+    add(kHymnChant, "Hymn, major, smooth", tHymn, "bass=on colour=triads voicing=smooth");  // merges
+    add(kHymnChant, "Hymn, minor, close", tHymn, "bass=on scale=minor colour=triads voicing=close");
+    add(kHymnChant, "Chorale, harmonic minor", tHymn, "bass=on scale=harmonic-minor colour=triads voicing=close");
+    add(kHymnChant, "Chorale, harmonic minor, smooth", tHymn,
+        "bass=on scale=harmonic-minor colour=triads voicing=smooth");  // merges
+    add(kHymnChant, "Amen cadence, drop 2&4", tHymn, "bass=on colour=triads voicing=open");
+    v.back().extra = "Also: maqam Ajam on a piano.";
+    add(kHymnChant, "Chorale, V of V", tHymn, "bass=on colour=triads voicing=close target=5", {"2:7:0", "6:7:8"});
+    add(kHymnChant, "Chorale 7ths, close", tHymn, "bass=on colour=7ths voicing=close");  // merges
+    add(kHymnChant, "Chorale 7ths, minor, close", tHymn, "bass=on scale=harmonic-minor colour=7ths voicing=close");
+    for (const char* s : {"dorian", "phrygian", "mixolydian" /* merges */})
+        add(kHymnChant, "Organum fifths, " + scaleName(s), tChant,
             std::string("mode=free family=quartal shape=0 snap=on voicing=close scale=") + s);
     for (const char* s : {"dorian", "phrygian", "lydian", "mixolydian"})
-        add("Chant", "Chant, " + scaleName(s) + " triads", tChant,
+        add(kHymnChant, "Chant, " + scaleName(s) + " triads", tChant,
             std::string("range=in-key bass=on colour=triads voicing=close scale=") + s);
-    add("Chant", "Quartal organum, Dorian", tChant, "mode=free family=quartal shape=1 snap=on voicing=close scale=dorian");
-    add("Chant", "Quartal organum, Phrygian", tChant,
+    add(kHymnChant, "Quartal organum, Dorian", tChant,
+        "mode=free family=quartal shape=1 snap=on voicing=close scale=dorian");
+    add(kHymnChant, "Quartal organum, Phrygian", tChant,
         "mode=free family=quartal shape=1 snap=on voicing=close scale=phrygian");
+    add(kHymnChant, "Ison-like fifths (approx.)", tByz,
+        "range=in-key scale=dorian colour=triads voicing=wide bass=on", {"0:5:0", "3:5:0", "5:5:0", "7:5:0", "10:5:0"});
 
-    // Byzantine.
-    add("Byzantine", "Byzantine chromatic (approx.)", tByz, "scale=phrygian colour=7ths voicing=open bass=on", {"0:7:0"});
-    add("Byzantine", "Ison-like fifths (approx.)", tByz, "range=in-key scale=dorian colour=triads voicing=wide bass=on",
-        {"0:5:0", "3:5:0", "5:5:0", "7:5:0", "10:5:0"});
+    // 5.8 Maqam, klezmer, flamenco: on a piano they share Phrygian with a major home chord.
+    const char* const kNearEast = "Maqam, klezmer, flamenco";
+    add(kNearEast, "Hijaz (approx.)", tMaqam, "bass=on scale=phrygian colour=triads voicing=close", {"0:maj:0"});
+    add(kNearEast, "Nahawand (approx.)", tMaqam, "bass=on scale=harmonic-minor colour=7ths voicing=drop2");
+    add(kNearEast, "Kurd (approx.)", tMaqam, "bass=on scale=phrygian colour=7ths voicing=close");
+    add(kNearEast, "Byzantine chromatic (approx.)", tByz, "scale=phrygian colour=7ths voicing=open bass=on",
+        {"0:7:0"});
+    // Klezmer: Freygish in close triads is Hijaz (merges). The others use wide triads over a low bass, with
+    // the chords each prayer mode is known for: Freygish = I major, Mi sheberakh (Ukrainian Dorian, raised
+    // 4th) = II7 and II7 over its 3rd on the raised 4th, Adonai malakh = I7, Magen avot = a major V.
+    add(kNearEast, "Freygish (approx.)", tKlez, "bass=on scale=phrygian colour=triads voicing=close", {"0:maj:0"});
+    add(kNearEast, "Freygish, wide (approx.)", tKlez, "bass=on scale=phrygian colour=triads voicing=wide",
+        {"0:maj:0"});
+    add(kNearEast, "Mi sheberakh (approx.)", tKlez, "bass=on scale=dorian colour=7ths voicing=wide",
+        {"2:7:0", "6:7:8"});
+    add(kNearEast, "Adonai malakh (approx.)", tKlez, "bass=on scale=mixolydian colour=triads voicing=wide",
+        {"0:7:0"});
+    add(kNearEast, "Magen avot (approx.)", tKlez, "bass=on scale=minor colour=triads voicing=wide", {"7:maj:0"});
+    add(kNearEast, "Andalusian cadence, triads", tFlamenco,
+        "scale=phrygian colour=triads voicing=close strum=on", {"0:maj:0"});
+    add(kNearEast, "Andalusian cadence, bass", tFlamenco, "scale=phrygian colour=triads voicing=open bass=on",
+        {"0:maj:0"});
+    add(kNearEast, "Phrygian dominant 7ths", tFlamenco, "scale=phrygian colour=7ths voicing=smooth", {"0:7:0"});
+    add(kNearEast, "Flamenco 7b9, drop 2", tFlamenco, "scale=phrygian colour=9ths voicing=drop2 target=4",
+        {"0:7b9:0"});
 
-    // Maqam.
-    add("Maqam", "Hijaz (approx.)", tMaqam, "bass=on scale=phrygian colour=triads voicing=close", {"0:maj:0"});
-    // Held (M96: no added presets): these two used to merge into Byzantine chromatic and Amen cadence, open;
-    // since open became drop-2-and-4 they no longer do and would be 2 new presets. Left out until decided:
-    //   add("Maqam", "Hijaz 7ths (approx.)", tMaqam, "bass=on scale=phrygian colour=7ths voicing=drop2", {"0:7:0"});
-    //   add("Maqam", "Ajam (approx.)", tMaqam, "bass=on scale=major colour=triads voicing=drop2");
-    add("Maqam", "Nahawand (approx.)", tMaqam, "bass=on scale=harmonic-minor colour=7ths voicing=drop2");
-    add("Maqam", "Kurd (approx.)", tMaqam, "bass=on scale=phrygian colour=7ths voicing=close");
-
-    // Raga: thaat over a Sa-Pa drone (bass plus an open fifth on the home note).
+    // 5.9 Asia: raga thaats over a Sa-Pa drone (bass plus an open fifth on the home note), gamelan, Japan.
     struct Thaat { const char* name; const char* scale; };
     const Thaat thaats[] = {{"Kalyan", "lydian"}, {"Bilaval", "major"}, {"Khamaj", "mixolydian"},
                             {"Kafi", "dorian"},  {"Asavari", "minor"}, {"Bhairavi", "phrygian"}};
     for (const Thaat& t : thaats)
-        add("Raga", std::string(t.name) + " thaat, Sa-Pa drone", tRaga,
+        add("Asia", std::string(t.name) + " thaat, Sa-Pa drone", tRaga,
             std::string("range=in-key colour=triads voicing=open bass=on scale=") + t.scale, {"0:5:0"});
-
-    // Gamelan.
-    add("Gamelan", "Slendro-like, open (approx.)", tGamelan, "range=in-key scale=major-pentatonic colour=triads voicing=open");
-    add("Gamelan", "Slendro-like, white keys", tGamelan,
+    add("Asia", "Slendro-like, drop 2&4 (approx.)", tGamelan,
+        "range=in-key scale=major-pentatonic colour=triads voicing=open");
+    add("Asia", "Slendro-like, white keys", tGamelan,
         "range=in-key scale=major-pentatonic colour=triads voicing=open layout=degrees");
-    add("Gamelan", "Pelog-like fifths (approx.)", tGamelan,
+    add("Asia", "Pelog-like fifths (approx.)", tGamelan,
         "mode=free family=quartal shape=0 snap=on scale=phrygian voicing=wide");
-    add("Gamelan", "Gamelan quartal shimmer", tGamelan,
+    add("Asia", "Gamelan quartal shimmer", tGamelan,
         "mode=free family=quartal shape=1 snap=on scale=major-pentatonic voicing=wide");
-    add("Gamelan", "Slendro fifths (approx.)", tGamelan,
-        "mode=free family=quartal shape=0 snap=on scale=major-pentatonic voicing=open");
-
-    // Japanese.
-    add("Japanese", "In scale (approx.)", tJapan, "range=in-key scale=phrygian colour=triads voicing=open",
+    add("Asia", "Japanese In (approx.)", tJapan, "range=in-key scale=phrygian colour=triads voicing=open",
         {"0:sus4:0", "1:maj7:0", "5:sus2:0", "7:quartal:0", "8:maj7:0"});
-    add("Japanese", "Hirajoshi (approx.)", tJapan, "range=in-key scale=minor colour=triads voicing=wide",
+    add("Asia", "Hirajoshi (approx.)", tJapan, "range=in-key scale=minor colour=triads voicing=wide",
         {"0:madd9:0", "2:quartal:0", "3:maj7:0", "7:sus4:0", "8:maj7:0"});
-    add("Japanese", "Yo scale (approx.)", tJapan, "range=in-key scale=dorian colour=triads voicing=open",
+    add("Asia", "Japanese Yo (approx.)", tJapan, "range=in-key scale=dorian colour=triads voicing=open",
         {"0:sus4add9:0", "2:sus4:0", "5:sus2:0", "7:sus4:0", "9:quartal:0"});
 
-    // Flamenco.
-    add("Flamenco", "Andalusian cadence, triads", tFlamenco, "scale=phrygian colour=triads voicing=close strum=on",
-        {"0:maj:0"});
-    add("Flamenco", "Andalusian cadence, bass", tFlamenco, "scale=phrygian colour=triads voicing=open bass=on",
-        {"0:maj:0"});
-    add("Flamenco", "Phrygian dominant 7ths", tFlamenco, "scale=phrygian colour=7ths voicing=smooth", {"0:7:0"});
-    add("Flamenco", "Flamenco 7b9, drop 2", tFlamenco, "scale=phrygian colour=9ths voicing=drop2 target=4", {"0:7b9:0"});
-
-    // Klezmer. Freygish in close triads is the same preset as Hijaz; the generator keeps one and names
-    // both. The others use wide triads over a low bass, with the chords each prayer mode is known for:
-    // Freygish = I major, Mi sheberakh (Ukrainian Dorian, raised 4th) = II7 and II7 over its 3rd on
-    // the raised 4th, Adonai malakh = I7, Magen avot = a major V.
-    add("Klezmer", "Freygish (approx.)", tKlez, "bass=on scale=phrygian colour=triads voicing=close", {"0:maj:0"});
-    add("Klezmer", "Freygish, wide (approx.)", tKlez, "bass=on scale=phrygian colour=triads voicing=wide", {"0:maj:0"});
-    add("Klezmer", "Freygish 7ths, wide (approx.)", tKlez, "bass=on scale=phrygian colour=7ths voicing=wide", {"0:7:0"});
-    add("Klezmer", "Mi sheberakh (approx.)", tKlez, "bass=on scale=dorian colour=7ths voicing=wide",
-        {"2:7:0", "6:7:8"});
-    add("Klezmer", "Adonai malakh (approx.)", tKlez, "bass=on scale=mixolydian colour=triads voicing=wide", {"0:7:0"});
-    add("Klezmer", "Magen avot (approx.)", tKlez, "bass=on scale=minor colour=triads voicing=wide", {"7:maj:0"});
-
-    // Ethiopian.
-    add("Ethiopian", "Tizita major (approx.)", tEthiopia,
-        "range=in-key scale=major-pentatonic colour=triads voicing=open bass=on", {"0:add9:0"});
-
-    // Highlife.
-    add("Highlife", "Highlife triads, close", tHighlife, "range=in-key colour=triads voicing=close strum=on");
-    add("Highlife", "Highlife 7ths, open", tHighlife, "range=in-key colour=7ths voicing=open");
-    add("Highlife", "Highlife, Mixolydian triads", tHighlife, "range=in-key scale=mixolydian colour=triads voicing=close");
-
-    // Bossa nova.
-    for (const char* s : {"major", "dorian", "minor", "melodic-minor"})
-        for (const char* col : {"9ths", "lush"})
-            add("Bossa", "Bossa " + scaleName(s) + " " + col, tBossa,
-                std::string("bass=on voicing=rootless scale=") + s + " colour=" + col);
-    add("Bossa", "Bossa tritone subs, lush", tBossa, "bass=on voicing=rootless colour=lush target=1", {"1:7:0", "6:7:8"});
-
-    // Celtic.
+    // 5.10 Folk & dance: Celtic, highlife, Ethiopian.
+    const char* const kFolk = "Folk & dance";
     for (const char* s : {"dorian", "mixolydian", "major", "minor"})
-        add("Celtic", "Celtic " + scaleName(s) + " triads, wide", tCeltic,
+        add(kFolk, "Celtic " + scaleName(s) + " triads, wide", tCeltic,
             std::string("range=in-key bass=on colour=triads voicing=wide scale=") + s);
-    for (const char* s : {"dorian", "mixolydian", "major"})
-        add("Celtic", "Celtic fifths, " + scaleName(s), tCeltic,
+    for (const char* s : {"dorian", "mixolydian"})  // merge into Organum fifths, Dorian
+        add(kFolk, "Celtic fifths, " + scaleName(s), tCeltic,
             std::string("mode=free family=quartal shape=0 snap=on voicing=open scale=") + s);
+    add(kFolk, "Highlife triads, close", tHighlife, "range=in-key colour=triads voicing=close strum=on");
+    add(kFolk, "Highlife 7ths, drop 2&4", tHighlife, "range=in-key colour=7ths voicing=open");
+    add(kFolk, "Highlife, Mixolydian triads", tHighlife,
+        "range=in-key scale=mixolydian colour=triads voicing=close");
+    add(kFolk, "Tizita major (approx.)", tEthiopia,
+        "range=in-key scale=major-pentatonic colour=triads voicing=open bass=on", {"0:add9:0"});
     return v;
 }
 
@@ -480,6 +470,38 @@ inline Signature signature(const std::string& text) {
     return s;
 }
 
+// The value of one "key=value" line of a preset text, or "".
+inline std::string lineValue(const std::string& text, const std::string& key) {
+    const std::string want = key + "=";
+    size_t at = 0;
+    while (at < text.size()) {
+        size_t end = text.find('\n', at);
+        if (end == std::string::npos) end = text.size();
+        if (text.compare(at, want.size(), want) == 0) return text.substr(at + want.size(), end - at - want.size());
+        at = end + 1;
+    }
+    return std::string();
+}
+// Rule 3 compares only presets whose texts are the same apart from the RANGE line.
+inline std::string withoutRange(const std::string& text) {
+    std::string o;
+    size_t at = 0;
+    while (at < text.size()) {
+        size_t end = text.find('\n', at);
+        if (end == std::string::npos) end = text.size();
+        if (text.compare(at, 6, "range=") != 0) o += text.substr(at, end - at) + "\n";
+        at = end + 1;
+    }
+    return o;
+}
+
+// The scale's keys at KEY C for a preset text (bit k = input key 60 + k is a scale key).
+inline uint16_t scaleKeysOf(const std::string& text) {
+    ChordRouter r = freshRouter(0);
+    applyPresetText(text, r);
+    return SmartChordMap::scaleMask(r.map.settings());
+}
+
 inline uint16_t pitchClasses(const std::vector<uint8_t>& notes) {
     uint16_t m = 0;
     for (uint8_t n : notes) m = static_cast<uint16_t>(m | (1u << (n % 12u)));
@@ -494,11 +516,24 @@ inline uint16_t pitchClasses(const std::vector<uint8_t>& notes) {
 //     count of key k in one equal those of key k+s in the other. Only between presets with the same
 //     scale and voicing: two modes of one scale put home on a different chord, and the player hears
 //     that, so they are kept apart.
-inline std::string similarity(const Signature& a, const Signature& b, bool sameScaleAndVoicing) {
+//  3. The same notes on every scale key (preset audit, section 3). scaleKeys is the scale's keys at KEY C,
+//     passed (nonzero) only between presets whose settings differ in RANGE alone (withoutRange). Such
+//     a pair (In key against In key + chromatic) plays the same chord on every scale key and differs
+//     only on the keys outside the scale, which rule 1 does not see; to a player who stays in the scale
+//     they are one preset. Presets that differ in anything else (a LEAD TO, a chosen chord) are not
+//     compared this way: their difference outside the scale is the point of them.
+inline std::string similarity(const Signature& a, const Signature& b, bool sameScaleAndVoicing,
+                              uint16_t scaleKeys = 0) {
     unsigned differ = 0;
     for (size_t k = 0; k < 12; ++k)
         if (a[k] != b[k]) ++differ;
     if (differ < 3) return "the same notes on " + std::to_string(12 - differ) + " of 12 keys";
+    if (scaleKeys) {
+        bool same = true;
+        for (size_t k = 0; k < 12 && same; ++k)
+            if ((scaleKeys >> k) & 1u) same = a[k] == b[k];
+        if (same) return "the same notes on every scale key (only keys outside the scale differ)";
+    }
     if (!sameScaleAndVoicing) return std::string();
     for (unsigned s = 1; s < 12; ++s) {
         bool same = true;
@@ -554,7 +589,7 @@ inline std::string mood(ChordRouter& r) {
 // ---- the whole library -----------------------------------------------------------------------------------
 inline Result generate() {
     Result res;
-    struct Kept { size_t index; Signature sig; std::string scale, voicing; };
+    struct Kept { size_t index; Signature sig; std::string scale, voicing, scaleSet; };
     std::vector<Kept> kept;
     for (const Spec& sp : catalogue()) {
         const std::string label = sp.group + " / " + sp.name;
@@ -587,9 +622,12 @@ inline Result generate() {
         }
         const Signature sig = signature(text);
         const std::string scale = settingOf(sp, "scale"), voicing = settingOf(sp, "voicing");
+        const std::string scaleSet = withoutRange(text);
+        const uint16_t scaleKeys = scaleKeysOf(text);
         bool merged = false;
         for (const Kept& k : kept) {
-            const std::string why = similarity(sig, k.sig, scale == k.scale && voicing == k.voicing);
+            const std::string why = similarity(sig, k.sig, scale == k.scale && voicing == k.voicing,
+                                               scaleSet == k.scaleSet ? scaleKeys : 0);
             if (why.empty()) continue;
             Preset& keep = res.presets[k.index];
             keep.description += " Also: " + sp.group + " (" + sp.name + ").";
@@ -598,7 +636,7 @@ inline Result generate() {
             break;
         }
         if (merged) continue;
-        kept.push_back(Kept{res.presets.size(), sig, scale, voicing});
+        kept.push_back(Kept{res.presets.size(), sig, scale, voicing, scaleSet});
         res.presets.push_back(Preset{sp.name, sp.group, mood(r), describe(sp), text});
     }
     return res;

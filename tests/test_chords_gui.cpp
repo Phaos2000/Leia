@@ -790,14 +790,14 @@ static void testPopups() {
         for (const PopText& t : m.p.texts) labels.push_back(t.s);
         CHECK(std::count(labels.begin(), labels.end(), "GROUPS") == 1 && std::count(labels.begin(), labels.end(), "PRESETS IN USER") == 1);
         // The groups: every one shows, counts at the right; USER is chosen and lit (the current preset is in it).
-        for (int gi = 0; gi < 18; ++gi) {
+        for (int gi = 0; gi < 11; ++gi) {
             const int c = m.find(PZ_GROUPS, gi);
             CHECK(c >= 0 && m.p.cells[static_cast<size_t>(c)].r.x == colX(6) && m.p.cells[static_cast<size_t>(c)].r.w == colsW(2) + kGap);  // M72: a tab out to the pane
         }
         const int user = m.find(PZ_GROUPS, 0), jazz = m.find(PZ_GROUPS, 1);
         CHECK(m.p.cells[static_cast<size_t>(user)].label == "USER" && m.p.cells[static_cast<size_t>(user)].value == "2" &&
               m.p.cells[static_cast<size_t>(user)].on && m.p.info[static_cast<size_t>(user)].open);
-        CHECK(m.p.cells[static_cast<size_t>(jazz)].label == "JAZZ" && m.p.cells[static_cast<size_t>(jazz)].value == "85" &&
+        CHECK(m.p.cells[static_cast<size_t>(jazz)].label == "JAZZ" && m.p.cells[static_cast<size_t>(jazz)].value == "15" &&
               !m.p.cells[static_cast<size_t>(jazz)].on);
         // It opens with the loaded preset lit and the cursor on it; the HINT line names it in full.
         const int verse = m.find(PZ_ROWS, 1);
@@ -818,12 +818,12 @@ static void testPopups() {
         labels.clear();
         for (const PopText& t : m.p.texts) labels.push_back(t.s);
         CHECK(std::count(labels.begin(), labels.end(), "PRESETS IN JAZZ") == 1 && std::count(labels.begin(), labels.end(), "MAJOR") == 1);
-        CHECK(m.p.listTotal == 85 + 8 && m.p.listShown == kPresetPanelRows && m.p.listFirst == 0 && m.p.track.h > 0);
+        CHECK(m.p.listTotal == 15 + 7 && m.p.listShown == kPresetPanelRows && m.p.listFirst == 0 && m.p.track.h > 0);
         CHECK(!m.p.cells[static_cast<size_t>(m.find(PZ_ACTS, 3))].enabled);  // nothing lit: DELETE greyed
         // Keys: Right goes to the first preset (past the MAJOR rule), Down the next, End the last, Home back.
         CHECK(m.key(PK_RIGHT) == kPopNone && m.pv.sel == 1 && m.p.cursor == m.find(PZ_ROWS, 1));
         CHECK(m.key(PK_DOWN) == kPopNone && m.pv.sel == 2);
-        CHECK(m.key(PK_END) == kPopNone && m.pv.sel == 85 + 8 - 1 && m.p.listFirst == 85 + 8 - kPresetPanelRows);
+        CHECK(m.key(PK_END) == kPopNone && m.pv.sel == 15 + 7 - 1 && m.p.listFirst == 15 + 7 - kPresetPanelRows);
         CHECK(m.key(PK_HOME) == kPopNone && m.pv.sel == 1 && m.p.listFirst == 0);  // its rule row shows too
         CHECK(m.key(PK_PGDN) == kPopNone && m.pv.sel > 1 && m.leafRow(m.pv.sel));
         CHECK(m.panelHint().find(": ") != std::string::npos && m.panelHint().find(kBuiltinPresets[0].name) == std::string::npos);
@@ -841,9 +841,9 @@ static void testPopups() {
         // A press on the scroll bar below its thumb: a page down; its release and click pick nothing (Q190).
         {
             const Rect th = listThumb(m.p);
-            CHECK(m.barPress(m.p.track.x, th.y + th.h + 1) && m.p.listFirst == kPresetPanelRows - 1 && m.pv.sel == 1);
+            CHECK(m.barPress(m.p.track.x, th.y + th.h + 1) && m.p.listFirst == 15 + 7 - kPresetPanelRows && m.pv.sel == 1);
             m.barRelease(m.p.track.x, th.y + th.h + 1);
-            CHECK(m.click(m.p.track.x, th.y + th.h + 1) == kPopNone && m.p.listFirst == kPresetPanelRows - 1);
+            CHECK(m.click(m.p.track.x, th.y + th.h + 1) == kPopNone && m.p.listFirst == 15 + 7 - kPresetPanelRows);
             m.wheel(-100);
         }
         // A click on a preset loads it and the panel stays open; Enter loads it and says to close.
@@ -852,7 +852,7 @@ static void testPopups() {
         const int cmd2 = m.p.info[static_cast<size_t>(row2)].cmd;
         CHECK(cmd2 >= 0 && m.menu.order[static_cast<size_t>(cmd2)].builtin);
         CHECK(m.click(r2.x + r2.w - 1, r2.y + r2.h - 1) == cmd2 && !m.pickedByKey && m.pv.sel == 2);
-        CHECK(m.key(PK_DOWN) == kPopNone && m.key(PK_ENTER) == m.menu.groups[1].rows[3].leaf && m.pickedByKey);
+        CHECK(m.key(PK_DOWN) == kPopNone && m.key(PK_ENTER) == m.menu.groups[1].rows[4].leaf && m.pickedByKey);
         // Left goes back to the groups; Up from the first group to UNDO, then NAME; Right SAVE; Down DELETE.
         CHECK(m.key(PK_LEFT) == kPopNone && m.p.cursor == m.find(PZ_GROUPS, 1));
         CHECK(m.key(PK_UP) == kPopNone && m.p.cursor == m.find(PZ_GROUPS, 0));
@@ -877,7 +877,7 @@ static void testPopups() {
     // A short work area: fewer rows, the frame still inside it.
     {
         const Rect shortArea{0, 0, 800, kHeadH + presetPanelHeight(8)};
-        PopupMenu s = PopupMenu::presetPanel(presetMenu({}, "Minor 9ths, open"), shortArea);
+        PopupMenu s = PopupMenu::presetPanel(presetMenu({}, "Minor 9ths, rootless"), shortArea);
         CHECK(s.panelRows() == 8 && s.p.panels[0].y + s.p.panels[0].h <= shortArea.y + shortArea.h);
         CHECK(s.pv.group == 1 && s.find(PZ_ROWS, s.pv.sel) >= 0);  // the loaded preset is in view
     }
@@ -1365,7 +1365,7 @@ static void testPresetHeadingsAndScrollBars() {
         const UseSize use(size);
         CHECK(scrollBarW() == gM.scrollT && kGap + scrollBarRoom() == scrollRoom() && thumbMinH() == 2 * kCtlH);
         const Rect area{0, 0, kW, 4000};
-        PopupMenu m = PopupMenu::presetPanel(presetMenu({}, "Minor 9ths, open"), area);
+        PopupMenu m = PopupMenu::presetPanel(presetMenu({}, "Minor 9ths, rootless"), area);
         CHECK(m.pv.group == 1 && m.leafRow(m.pv.sel));
         const PresetGroup& g = m.menu.groups[1];
         const int n = static_cast<int>(g.rows.size());
@@ -1874,13 +1874,13 @@ static void testScrollBarMouse() {
             CHECK(d.key(PK_ENTER) == 5);  // still open, the same choice under the keys
         }
         {
-            PopupMenu m = PopupMenu::presetPanel(presetMenu({}, "Minor 9ths, open"), Rect{0, 0, kW, 4000});
+            PopupMenu m = PopupMenu::presetPanel(presetMenu({}, "Lead to vi, minor turn"), Rect{0, 0, kW, 4000});
             const int sel = m.pv.sel, group = m.pv.group;
             exercise(m);
             CHECK(m.pv.sel == sel && m.pv.group == group && m.pv.first == m.p.listFirst && !m.byKeys);
         }
         {  // A drag that takes PRESET's lit row out of view, let go, then a second drag back: the keys' cursor is on it again.
-            PopupMenu m = PopupMenu::presetPanel(presetMenu({}, "Minor 9ths, open"), Rect{0, 0, kW, 4000});
+            PopupMenu m = PopupMenu::presetPanel(presetMenu({}, "Lead to vi, minor turn"), Rect{0, 0, kW, 4000});
             const int cur = m.p.cursor, f0 = m.p.listFirst, end = m.p.listTotal - m.p.listShown;
             const Rect t = m.p.track, th0 = listThumb(m.p);
             const int x = t.x + t.w / 2, to = f0 > end / 2 ? 0 : end, away = to == 0 ? t.y - 300 : t.y + t.h + 300;
@@ -3018,7 +3018,7 @@ static void testBuiltinPresets() {
     }
     if (!same) printf("FAIL include/BuiltinPresets.h is out of date: run test_chords_gui --write-presets include/BuiltinPresets.h\n");
     CHECK(same);
-    CHECK(kBuiltinPresetCount >= 200);
+    CHECK(kBuiltinPresetCount == 127);  // the preset audit's library (Q213 = A)
 
     std::set<std::string> names;
     std::vector<presetgen::Signature> sigs;
@@ -3037,14 +3037,19 @@ static void testBuiltinPresets() {
     }
     // No pair breaks the too-similar rule.
     std::vector<std::pair<ScaleMode, VoicingStyle>> sv;
+    std::vector<std::string> scaleSet;
+    std::vector<uint16_t> scaleKeys;
     for (const BuiltinPreset& b : kBuiltinPresets) {
         ChordRouter a = appRouter();
         applyPresetText(b.text, a);
         sv.push_back({a.map.settings().scale, a.style});
+        scaleSet.push_back(presetgen::withoutRange(b.text));
+        scaleKeys.push_back(presetgen::scaleKeysOf(b.text));
     }
     for (size_t i = 0; i < kBuiltinPresetCount; ++i)
         for (size_t j = i + 1; j < kBuiltinPresetCount; ++j) {
-            const std::string why = presetgen::similarity(sigs[i], sigs[j], sv[i] == sv[j]);
+            const std::string why = presetgen::similarity(sigs[i], sigs[j], sv[i] == sv[j],
+                                                          scaleSet[i] == scaleSet[j] ? scaleKeys[i] : 0);
             if (!why.empty())
                 printf("FAIL too similar: %s / %s: %s\n", kBuiltinPresets[i].name, kBuiltinPresets[j].name, why.c_str());
             CHECK(why.empty());
@@ -3058,6 +3063,16 @@ static void testBuiltinPresets() {
         CHECK(!presetgen::similarity(s, s, false).empty());
         CHECK(!presetgen::similarity(s, moved, true).empty());
         CHECK(presetgen::similarity(s, moved, false).empty() || s == moved);
+        // Rule 3: the same notes on every scale key, other notes on three keys outside the scale.
+        const uint16_t major = presetgen::scaleKeysOf(kBuiltinPresets[0].text);
+        CHECK(major == 0xAB5);  // C D E F G A B
+        presetgen::Signature outside = s;
+        for (unsigned k : {1u, 3u, 6u}) outside[k].push_back(static_cast<uint8_t>(outside[k].back() + 12));
+        CHECK(!presetgen::similarity(s, outside, false, major).empty());
+        CHECK(presetgen::similarity(s, outside, false, 0).empty());
+        CHECK(presetgen::lineValue("mode=smart\nscale=dorian\n", "scale") == "dorian");
+        CHECK(presetgen::withoutRange("mode=smart\nrange=in-key\nscale=dorian\n") ==
+              presetgen::withoutRange("mode=smart\nrange=spice\nscale=dorian"));
     }
     // A built-in keeps the KEY it is loaded in; a saved preset with tonic= still sets the KEY.
     {
@@ -3097,15 +3112,19 @@ static std::vector<std::string> groupHeadings(const PresetGroup& g, size_t& unso
 }
 
 static void testPresetMenu() {
-    // USER first, then the 17 groups in library order with their counts; every preset once, in panel order.
+    // USER first, then the 10 groups in library order with their counts; every preset once, in panel order.
     {
         const PresetMenu m = presetMenu({}, "");
-        CHECK(m.groups.size() == 1 + 17);
+        CHECK(m.groups.size() == 1 + 10);
         CHECK(m.groups[0].label == "USER" && m.groups[0].count == 0 && m.groups[0].rows.empty());
-        const char* const kGroups[] = {"Jazz", "Gospel", "Melancholy", "Dream pop", "Hymn", "Chant", "Byzantine", "Maqam", "Raga",
-                                       "Gamelan", "Japanese", "Flamenco", "Klezmer", "Ethiopian", "Highlife", "Bossa", "Celtic"};
-        const size_t kCounts[] = {85, 33, 45, 30, 7, 9, 2, 3, 6, 4, 3, 4, 5, 1, 3, 9, 4};
-        for (size_t i = 0; i < 17; ++i) CHECK(m.groups[1 + i].label == kGroups[i] && m.groups[1 + i].count == kCounts[i]);
+        const char* const kGroups[] = {"Jazz",         "Planing", "Gospel", "Bossa", "Melancholy", "Dream pop",
+                                       "Hymn & chant", "Maqam, klezmer, flamenco", "Asia", "Folk & dance"};
+        const size_t kCounts[] = {15, 12, 13, 9, 15, 15, 15, 12, 13, 8};
+        for (size_t i = 0; i < 10 && i + 1 < m.groups.size(); ++i) {
+            if (m.groups[1 + i].label != kGroups[i] || m.groups[1 + i].count != kCounts[i])
+                printf("FAIL group %zu: %s %zu\n", i, m.groups[1 + i].label.c_str(), m.groups[1 + i].count);
+            CHECK(m.groups[1 + i].label == kGroups[i] && m.groups[1 + i].count == kCounts[i]);
+        }
         CHECK(m.order.size() == kBuiltinPresetCount && m.current == -1 && m.currentGroup == 0 && m.currentRow == -1);
         std::vector<int> leaves;
         size_t unsorted = 0;
@@ -3124,36 +3143,32 @@ static void testPresetMenu() {
         CHECK(std::count(seen.begin(), seen.end(), 1) == static_cast<std::ptrdiff_t>(kBuiltinPresetCount));
         // The big groups have a rule row for each sub-type; the small ones are plain lists.
         CHECK(groupHeadings(m.groups[1], unsorted) ==
-              (std::vector<std::string>{"Major", "Dorian", "Lydian", "Mixolydian", "Minor", "Melodic minor", "Lead-ins",
-                                        "Parallel chords"}));
-        CHECK(m.groups[1].rows.size() == 85 + 8 && m.groups[1].rows[0].heading);
-        const std::vector<std::string> sad = groupHeadings(m.groups[3], unsorted);
-        CHECK(sad.size() == 5 && sad[0] == "Dorian");
-        const std::vector<std::string> gospel = groupHeadings(m.groups[2], unsorted);
+              (std::vector<std::string>{"Major", "Dorian", "Lydian", "Mixolydian", "Minor", "Melodic minor", "Lead-ins"}));
+        CHECK(m.groups[1].rows.size() == 15 + 7 && m.groups[1].rows[0].heading);
+        CHECK(groupHeadings(m.groups[2], unsorted).empty() && m.groups[2].rows.size() == 12);  // Planing: all FREE
+        const std::vector<std::string> gospel = groupHeadings(m.groups[3], unsorted);
         CHECK(std::count(gospel.begin(), gospel.end(), "Lead-ins") == 1 && std::count(gospel.begin(), gospel.end(), "Mixolydian") == 1);
-        const std::vector<std::string> dream = groupHeadings(m.groups[4], unsorted);
+        CHECK(groupHeadings(m.groups[4], unsorted).size() == 5 && m.groups[4].rows.size() == 9 + 5);  // Bossa
+        const std::vector<std::string> sad = groupHeadings(m.groups[5], unsorted);
+        CHECK(sad.size() == 5 && sad[0] == "Dorian");
+        const std::vector<std::string> dream = groupHeadings(m.groups[6], unsorted);
         CHECK(std::count(dream.begin(), dream.end(), "Lydian") == 1 && std::count(dream.begin(), dream.end(), "Minor") == 1);
-        // Q209: the renamed Dream pop presets still load by their old names; every new name is a Dream
-        // pop built-in, no old name is still a built-in, and each new name is reached from one old name.
-        std::vector<std::string> renamedTo;
+        CHECK(groupHeadings(m.groups[10], unsorted).size() == 5 && m.groups[10].rows.size() == 8 + 5);  // Folk & dance
+        // Q209 and the preset audit: renamed and cut presets still load, by their old names, the nearest
+        // kept preset; no old name is still a built-in.
         for (const BuiltinRename& r : kBuiltinOldNames) {
-            const BuiltinPreset* now = findBuiltin(r.newName);
-            CHECK(now && std::string(now->group) == "Dream pop");
-            CHECK(!findBuiltin(r.oldName) && currentPresetName(r.oldName) == r.newName);
-            renamedTo.push_back(r.newName);
+            if (!findBuiltin(r.newName) || findBuiltin(r.oldName)) printf("FAIL old name %s -> %s\n", r.oldName, r.newName);
+            CHECK(findBuiltin(r.newName) && !findBuiltin(r.oldName) && currentPresetName(r.oldName) == r.newName);
         }
-        std::sort(renamedTo.begin(), renamedTo.end());
-        CHECK(renamedTo.size() == 30 && std::adjacent_find(renamedTo.begin(), renamedTo.end()) == renamedTo.end());
         CHECK(currentPresetName("Lydian 11&13, wide") == "Lydian 11&13, wide" && currentPresetName("my own") == "my own");
-        CHECK(groupHeadings(m.groups[16], unsorted).size() == 5 && m.groups[16].rows.size() == 9 + 5);  // Bossa
-        CHECK(groupHeadings(m.groups[14], unsorted).empty() && m.groups[14].rows.size() == 1);    // Ethiopian
+        CHECK(currentPresetName("Hymn, Dorian, close") == "Chant, Dorian triads");
     }
     // The current preset: its group and row.
     {
-        const PresetMenu m = presetMenu({"Song1"}, "Minor 9ths, open");
+        const PresetMenu m = presetMenu({"Song1"}, "Minor 9ths, rootless");
         CHECK(m.current >= 1 && m.order[static_cast<size_t>(m.current)].builtin && m.currentGroup == 1);
         const PresetRow& r = m.groups[1].rows[static_cast<size_t>(m.currentRow)];
-        CHECK(r.label == "Minor 9ths, open" && r.leaf == m.current);
+        CHECK(r.label == "Minor 9ths, rootless" && r.leaf == m.current);
         CHECK(m.groups[0].count == 1 && m.groups[0].rows[0].label == "Song1");
     }
     // A saved preset of a built-in's name wins, as when loading; USER is alphabetical.

@@ -1,6 +1,7 @@
 # Built-in preset library
 
-The Chords app ships 253 read-only presets inside the exe. They are made by rule from our own chord
+The Chords app ships 127 read-only presets in 10 groups inside the exe (253 in 17 groups until the
+preset audit, `.goal\preset-audit.md`, cut and renamed them). They are made by rule from our own chord
 engine (phase 1). Researched progressions are phase 2 and use the same format.
 
 - Generator: `tools\presets\BuiltinPresetGenerator.h` (our own code; no clock, no random numbers, no files read).
@@ -57,35 +58,43 @@ too-similar rule). Nothing in the app changes.
 
 ## The rules (phase 1)
 
-Each group is a small grid of the engine's own settings. Names say what you get in plain musician words:
-scale or mode, extensions, then voicing.
+Each group is a small set of the engine's own settings. Names say what you get in plain musician words,
+always in one order: scale, extensions, voicing, then ", bass" when BASS is on, for example "Dorian
+11&13, drop 2&4" or "Minor 9ths, drop 2&4, bass". A style word stays in front where it names the style
+(Gospel, Bossa, Celtic, Highlife, Chant, Hymn ...). Built-in names are 32 letters at most, so the
+voicing and extension words have short forms:
 
-**Old words in preset names.** The window now says EXTENSIONS (was COLOUR), "11ths & 13ths" (was
-lush), "Voice leading" (was smooth), "Drop-2-and-4" (was open) and "In key + chromatic" (was "In key +
-spice"); the descriptions and the files use the new words (`extensions=`, `11ths-13ths`,
-`drop-2-and-4`, `voice-leading`, `chromatic`). Older files still load: `colour=` and `color=`, `lush`,
-`open`, `smooth` and `spice` are read as the new words. Only the preset names and the "Sad" name
-prefix keep the old words for now: renaming single presets waits for the preset audit.
+| In a name | Means (the word in the window and in files) |
+|---|---|
+| 11&13 | 11ths & 13ths (`11ths-13ths`) |
+| drop 2 | Drop-2 (`drop-2`) |
+| drop 2&4 | Drop-2-and-4 (`drop-2-and-4`) |
+| voice-led | Voice leading (`voice-leading`) |
+| close, wide, rootless | the voicing of that name |
+| (approx.) | a tradition not tuned to 12 equal steps, played on a piano (see "Approximations") |
+
+**Old words.** Until the preset audit the names said lush (now 11&13), open (now drop 2&4) and smooth
+(now voice-led; with BASS on, close, because voice leading plays close there, see "Engine limits"),
+and the Melancholy presets began with "Sad" (dropped: the group and the mood tag already say it).
+Older settings files still load: `colour=` and `color=`, `lush`, `open`, `smooth` and `spice` are read
+as the new words, and old preset names load as described in "Old and cut names" below.
 
 | Group | How it is built | Kept |
 |---|---|---|
-| Jazz | 6 scales (major, Dorian, Mixolydian, Lydian, melodic minor, minor) x 9ths / lush x rootless / drop 2 / smooth / open; 7ths in rootless and drop 2; a few LEAD TO and tritone-sub presets; FREE planing with one shape on every key (maj7 ... quartal) | 85 |
-| Gospel | major, Mixolydian, minor, Dorian x 7ths / 9ths / lush x smooth / open / drop 2, bass on; passing diminished, walk-up, 2-5-1 | 33 |
-| Melancholy | minor, Dorian, Phrygian, harmonic minor, minor pentatonic x triads / 7ths / 9ths x wide / open / smooth, in key only | 45 |
-| Dream pop | named by scale, extensions and voicing (see below); Lydian, Mixolydian, major, Dorian, minor, sus, open and wide | 30 |
-| Hymn | major, minor, Dorian, harmonic minor in close parts; an Amen (IV-I) cadence; V of V | 7 |
-| Chant | organum in fifths and fourths; church-mode triads (Dorian, Phrygian, Lydian, Mixolydian) | 9 |
-| Byzantine | chromatic mode, ison-like drone fifths (approx.) | 2 |
-| Maqam | Hijaz, Nahawand, Kurd (approx.) | 3 |
-| Raga | six thaats over a Sa-Pa drone (approx.) | 6 |
-| Gamelan | slendro-like and pelog-like (approx.) | 4 |
-| Japanese | In, Hirajoshi, Yo (approx.) | 3 |
-| Flamenco | Andalusian cadence, Phrygian dominant 7ths, 7b9 | 4 |
-| Klezmer | Freygish, Mi sheberakh, Adonai malakh, Magen avot (approx.) | 5 |
-| Ethiopian | tizita major (approx.) | 1 |
-| Highlife | bright triads and 7ths | 3 |
-| Bossa | major, Dorian, minor, melodic minor 9ths and lush; tritone subs | 9 |
-| Celtic | Dorian, Mixolydian, major, minor triads, wide | 4 |
+| Jazz | one rootless 9ths voicing per scale (major, Dorian, Mixolydian, Lydian, melodic minor, minor), a second 9ths or 11&13 voicing for five of them, and four lead-in presets (backdoor and tritone subs, ii-V to ii, lead to IV, lead to vi) | 15 |
+| Planing | FREE mode: one chord shape moved to every key (Debussy, modal jazz): maj7, maj9, maj9#11, m7, m9, m11, 9, 7#9, 9sus4, 13sus4, six-nine, quartal | 12 |
+| Gospel | major, Mixolydian, minor, Dorian in 7ths, 9ths and 11&13, BASS on; passing diminished, walk-up to IV, 2-5-1 to V; Sunday six-nine (a chosen 6/9 home chord) | 13 |
+| Bossa | the Jazz rootless voicings with BASS on: major, Dorian, minor, melodic minor in 9ths and 11&13; tritone subs | 9 |
+| Melancholy | minor, Dorian, Phrygian, harmonic minor, minor pentatonic: one triad, one 7ths and one 9ths preset each in a different voicing (Phrygian: two triads and a 7ths), in key only | 15 |
+| Dream pop | every preset with a chosen colour chord (add9, sus2, sus4add9, maj7sus2, maj7#11, 6/9#11, madd9) plus five plain wide ones; Lydian, Mixolydian, major, Dorian, minor (see "Dream pop presets and the band") | 15 |
+| Hymn & chant | hymn and chorale parts (major, minor, harmonic minor, 7ths, V of V, Amen cadence); organum in fifths and fourths; church-mode chant triads; Byzantine ison-like fifths | 15 |
+| Maqam, klezmer, flamenco | Hijaz, Nahawand, Kurd, Byzantine chromatic; Freygish, Mi sheberakh, Adonai malakh, Magen avot; Andalusian cadence, Phrygian dominant 7ths, flamenco 7b9 | 12 |
+| Asia | six raga thaats over a Sa-Pa drone; slendro-like and pelog-like gamelan; Japanese In, Yo, Hirajoshi (all approx.) | 13 |
+| Folk & dance | Celtic Dorian, Mixolydian, major, minor triads; highlife triads and 7ths; Ethiopian tizita major | 8 |
+
+The groups Hymn & chant, Maqam, klezmer, flamenco, Asia and Folk & dance each join several former
+groups that share a sound on a piano, so no group is a single preset. Planing holds the FREE presets
+that used to sit in Jazz: they cannot be set from SCALE, so they get their own group.
 
 **Approximations.** Every tradition that is not tuned to 12 equal steps carries "(approx.)" in its
 name and "approximated" in its description. These presets suggest the scale on a piano; they are
@@ -94,7 +103,8 @@ not the real intervals.
 **Engine limits worth knowing.**
 - A true pedal bass (one held note under changing chords) is not possible: BASS follows each chord's
   root. Drones are made from open fifths ("5") or sus chords on the home note instead.
-- With BASS on, smooth (voice-leading) voicing equals close, so those pairs merge.
+- With BASS on, voice-leading voicing plays close, so presets with BASS on are written and named
+  close rather than voice-led.
 - For triads, drop 2 gives the same notes as open (drop-2-and-4 has no fourth voice to drop in a
   triad); for four-note chords the two differ.
 
@@ -106,41 +116,59 @@ too similar when:
 
 1. their note lists differ on fewer than 3 of the 12 keys, or
 2. they have the same scale and voicing and one is the other moved up 1..11 semitones on every key
-   (same pitch classes and note count on key k and key k+s).
+   (same pitch classes and note count on key k and key k+s), or
+3. their settings differ in RANGE alone and they send the same notes on every scale key. Rule 1
+   misses these: "In key" and "In key + chromatic" differ only on the 5 keys outside the scale, but
+   to a player who stays in the scale they are the same preset.
 
 Two modes of one scale are not counted as transpositions: home sits on a different chord and the
 player hears that.
 
 When a preset is too similar to one already kept, the generator keeps the first and adds
 "Also: <group> (<name>)" to its description, so both traditions stay listed. The tests check every
-pair of the 253 against this rule. The 15 merges:
+pair of the 127 against all three rules. The catalogue was cut so that rule 3 finds nothing left to
+merge (the audit removed every such pair by hand). The 10 merges, all by rules 1 and 2:
 
 - Tritone subs to I, rootless = Major 9ths, rootless
 - Parallel 13, rootless = Parallel 9, rootless
-- Gospel drop 2 lush (major, Mixolydian, minor, Dorian) = the same in 9ths drop 2 (4 merges)
+- Gospel major 11&13, drop 2 = Gospel major 9ths, drop 2
 - Hymn, major, smooth = Hymn, major, close
 - Chorale, harmonic minor, smooth = Chorale, harmonic minor
-- Chorale 7ths, close = Gospel major 7ths, smooth
+- Chorale 7ths, close = Gospel major 7ths, close
 - Organum fifths, Mixolydian = Organum fifths, Dorian
-- Slendro fifths (approx.) = Organum fifths, Lydian
-- Freygish (approx.) = Hijaz (approx.) (all three are the Phrygian dominant scale)
-- Celtic fifths, Dorian / Mixolydian / major = Organum fifths, Dorian / Dorian / Lydian (3 merges)
+- Freygish (approx.) = Hijaz (approx.) (both are the Phrygian dominant scale)
+- Celtic fifths, Dorian and Celtic fifths, Mixolydian = Organum fifths, Dorian (2 merges)
 
-**Held out.** Six specs used to merge and no longer do since Open became drop-2-and-4: Gospel 7ths,
-drop 2 (major, Mixolydian, minor, Dorian), Hijaz 7ths (approx.) and Ajam (approx.). Adding them
-would be six new presets, so they are left out of the catalogue until the user decides (the preset
-audit). The 253 names are unchanged.
+**Held out, and why.** Six specs stay out of the catalogue (audit section 6):
+- Gospel 7ths, drop 2 (major, Mixolydian, minor, Dorian): Gospel keeps one 7ths preset, Gospel major
+  7ths, close; four more grid presets would undo the cut.
+- Hijaz 7ths (approx.): plays what Byzantine chromatic (approx.) and Phrygian dominant 7ths play.
+- Ajam (approx.): on a piano Ajam is the major scale. Amen cadence, drop 2&4 says "Also: maqam Ajam
+  on a piano." instead.
+
+**Near repeat kept on purpose.** Hijaz (approx.), Andalusian cadence, bass and Freygish, wide
+(approx.) all play Phrygian triads with a major home chord and BASS, and differ only in voicing
+(close, drop 2&4, wide). Each names its own tradition, so all three stay.
+
+## Old and cut names
+
+A settings file (`preset=`) that names a preset which was renamed or cut loads its nearest kept
+preset: the one with the same scale and extensions (the same chord shape for a FREE preset), and among
+those the one whose other settings and notes match best. The 200 old names and the kept preset each
+one loads are listed in `kBuiltinOldNames` in `include\ChordPresets.h`; the tests check that every
+old name loads a preset that exists. Names that were only renamed load the renamed preset, for
+example "Lydian lush, rootless" loads "Lydian 11&13, rootless".
 
 ## Moods
 
 Moods are worked out from the settings, not hand-picked:
 
-- **sad**: the home chord is minor and the voicing is smooth, open or wide.
-- **ethereal**: open or wide voicing, and Lydian, 9ths or lush colour, or a colour chord (maj7, 9, sus,
+- **sad**: the home chord is minor and the voicing is voice-led, drop 2&4 or wide.
+- **ethereal**: drop 2&4 or wide voicing, and Lydian, 9ths or 11&13, or a colour chord (maj7, 9, sus,
   6/9 ...) at home. In FREE mode: a colour chord as the shape.
 
-Counts: 54 sad, 46 ethereal, 29 both, 124 neither. Every Melancholy preset is sad and every Dream pop preset
-is ethereal; many Jazz, Gospel and world presets carry one or both (the `mood` field in
+Counts (127 presets): 19 sad only, 26 ethereal only, 12 both, 70 neither. Every Melancholy preset is
+sad and every Dream pop preset is ethereal; many Jazz, Gospel and world presets carry one or both (the `mood` field in
 `include\BuiltinPresets.h` lists each).
 
 ## Dream pop presets and the band
@@ -150,10 +178,11 @@ inspiration (the band may be named here, in the doc only). The band's name never
 name or in the window.
 
 Each name says what the preset is: scale, extensions, voicing, and ", bass" when a low bass note is
-added, for example "Lydian 11&13, wide" or "Mixolydian 9ths, drop 2&4, bass". Built-in names may be 32
-letters at most, so every Dream pop name uses the same two short forms: "11&13" for 11th and 13th
-chords and "drop 2&4" for the drop-2-and-4 voicing (Q209). No two Dream pop presets share all their
-settings: each scale, extension and voicing comes once without bass and once with it.
+added, for example "Lydian 11&13, wide" or "Mixolydian 9ths, drop 2&4, bass" (Q209; the whole library
+now uses this form). The 15 kept are the ones with a chosen colour chord on the home step (add9, sus2,
+sus4add9, maj7sus2, maj7#11, 6/9#11, madd9), which the boxes alone cannot give, and five plain wide
+ones. The drop 2&4 presets without a chosen chord were cut: on the scale keys they play what a Jazz or
+Gospel preset already plays (rule 3).
 
 No sourced chord analysis of the band was found; the one detailed interview found says the guitarist
 builds harmony from single notes layered over many tracks, with reverb, chorus and delay, and cares
@@ -201,24 +230,23 @@ Each claim is in our own words. Pages were read, nothing downloaded; no tab site
 
 ## The PRESET picker
 
-Built in `include\PresetMenu.h` (pure code, tested) and shown by the Leia app as cascading lists it draws
-itself, in its own colours and font (`include\PopupMenuGui.h`; design\chords-gui\DESIGN.md "Pop-up menus").
-Pictures: `design\chords-gui\mockups\chords-preset-menu-light.png` and `-dark.png` (and the `-1.2x-`,
-`-1.5x-` sizes).
+Built in `include\PresetMenu.h` (pure code, tested) and drawn by the Leia app in its own colours and
+font (`include\PopupMenuGui.h`; design\chords-gui\DESIGN.md "Pop-up menus").
 
-- **Top menu**: `USER (n)`, the saved presets, which appear only inside this list ("(NONE YET)",
-  greyed, when there are none); a dim BUILT-IN label; then one list per built-in group in the table's order,
-  each labelled with its count: Jazz (85), Gospel (33), Melancholy (45), Dream pop (30), Hymn (7) ... Celtic (4).
-- **At most 24 entries per list**, so no list runs off the screen or needs scroll arrows. A
-  bigger group splits by musical sub-type: its scale (in the SCALE picker's order), then "Lead-ins"
-  (presets with LEAD TO set), then "Parallel chords" (FREE mode). Jazz: Major 10, Dorian 10,
-  Lydian 10, Mixolydian 10, Minor 10, Melodic minor 10, Lead-ins 4, Parallel chords 21. Anything still
-  longer than 24, and USER, splits into name ranges ("A-G", "G-M" ...; a letter can end one range and
-  start the next).
-- **Alphabetical** inside every list.
-- **Lit lamps** on the current preset and on each group on the way to it.
-- **Keys**: arrows move, Right opens a group, Left goes back, Enter loads, Esc closes. Hovering a group
-  opens it; a click outside closes the picker.
+- **Two panes.** The left pane lists the groups: `USER (n)`, the saved presets ("(NONE YET)", greyed,
+  when there are none), then the 10 built-in groups in the table's order, each with its count: Jazz
+  (15), Planing (12), Gospel (13), Bossa (9), Melancholy (15), Dream pop (15), Hymn & chant (15),
+  Maqam, klezmer, flamenco (12), Asia (13), Folk & dance (8). The right pane is the chosen group's
+  presets as one scrolling list of 18 rows; a group is never split into further lists.
+- **Sub-type headings.** Inside a built-in group the presets are sorted by sub-type: the scale in the
+  SCALE picker's order, then "Lead-ins" (presets with LEAD TO set), then "Parallel chords" (FREE mode).
+  When a group holds more than one sub-type, each starts with a heading row. Jazz: Major, Dorian,
+  Lydian, Mixolydian, Minor, Melodic minor, Lead-ins (15 presets and 7 headings, 22 rows). Planing has
+  one sub-type, so no headings.
+- **Alphabetical** inside each sub-type; USER is alphabetical.
+- **Lit lamps** on the current preset and on its group.
+- **Keys**: arrows move, Enter loads, Esc closes; the scroll bar takes the mouse (drag the thumb, page
+  on the track). A click outside closes the panel.
 - **Mouse wheel over PRESET** loads the next or previous preset without opening the menu, in menu
   order (USER first, then the built-in groups), and wraps at both ends; wheel up goes back. The
   status line names each one as it loads.

@@ -170,6 +170,8 @@ inline constexpr HelpSection kHelpSections[H_COUNT] = {
      "EXTENSIONS sets how rich the chords are. Triads have three notes. 7ths add a fourth note, and 9ths a "
      "fifth, for a fuller, jazzier sound. 11ths & 13ths add more.\n"
      "RANGE sets how far the chords may stray from the key: IN KEY, IN KEY + CHROMATIC, or ANYTHING.\n"
+     "The scale CHROMATIC is not the range IN KEY + CHROMATIC. The scale CHROMATIC makes every key a scale "
+     "key. The range IN KEY + CHROMATIC keeps your scale and adds chords from outside it.\n"
      "LEAD TO picks one chord of the key to aim for. Every note that can lead into it then offers chords "
      "that move there.\n"
      "# FREE only\n"
