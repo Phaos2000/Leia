@@ -5167,8 +5167,30 @@ int selftest() {
                 ok = ok && !g.listBar.held() && v.focus == focusWas && v.listCursor == curWas;
                 listBarSet(topWas);
                 if (!ok) return fail(14, "Q190: CHORDS FOR's scroll bar should drag and page with the mouse and keep the cursor row and the focus");
+                // M90: MENU's own drop-downs (ANYWHERE KEY, LEARN, KEYBOARD IN and SEND TO channels) are the same
+                // drop-down: on a screen short enough that they scroll, their bar drags and pages too.
+                const UseSize useSub(kZoomMetrics[z]);  // CHORDS FOR's handlers above set the app's own size
+                const std::vector<std::vector<std::string>> subs = {anywhereKeyChoices(), learnChoices(),
+                                                                    channelChoices(false), channelChoices(true)};
+                int subsTried = 0;
+                for (const auto& items : subs) {
+                    bool tried = false;
+                    for (int h = 728; h > 100 + 4 * kCtlH && !tried; h -= kPitch) {
+                        const PopupMenu sd = PopupMenu::dropDown(items, 0, Rect{colX(2), 100, colsW(2), kCtlH}, Rect{0, 0, 1024, h});
+                        if (sd.p.listShown >= sd.p.listTotal || sd.p.listShown < 3) continue;
+                        tried = true;
+                        ++subsTried;
+                        if (!barOk(kZoomMetrics[z], sd, true))
+                            return fail(14, "M90: a MENU drop-down's scroll bar should drag and page with the mouse, stay open and keep its lit choice");
+                    }
+                }
+                if (subsTried < 2) return fail(14, "M90: MENU's channel drop-downs should scroll on a short screen");
             }
-            std::printf("  Q190 scroll bars: drag, clamp and paging by the mouse in a drop-down, PRESET, HELP and CHORDS FOR\n");
+            // M90: the pop-ups that never scroll (MENU, the tray menu, a sketch cell's menu, EXPORT) draw no bar.
+            for (const Popup& fp : {titleMenuPopup(v), trayPopup(TrayState{}), savedCellPopup(savedCellState(0)),
+                                    exportPopup(g.exportPrefs, false), exportPopup(g.exportPrefs, true)})
+                if (fp.track.w != 0 || fp.track.h != 0) return fail(14, "M90: a pop-up that never scrolls should draw no scroll bar");
+            std::printf("  Q190/M90 scroll bars: drag, clamp and paging by the mouse in every drop-down (MENU's too), PRESET, HELP and CHORDS FOR; no bar on pop-ups that never scroll\n");
         }
     }
     // HELP opens from MENU (one HELP, the last group, directly above QUIT) and from the tray at Start here, even
