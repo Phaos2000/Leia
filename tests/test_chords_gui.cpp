@@ -1131,6 +1131,17 @@ static void testHelpCopyLinks() {
         CHECK(k.p.info[static_cast<size_t>(k.p.cursor)].list == HZ_CLOSE);
         k.helpTab(true);
         CHECK(k.helpLink == n - 1);
+        // M102: from the keys the link's frame shows; a press in the text hides it, and Tab shows it again.
+        {
+            PopupMenu q = k;
+            const Rect ta = q.p.textArea;
+            CHECK(q.byKeys && q.p.keys && q.p.linkFocus == n - 1);
+            (void)q.helpPress(ta.x + 1, ta.y + 1, false, 1);
+            (void)q.helpRelease(ta.x + 1, ta.y + 1);
+            CHECK(!q.byKeys && !q.p.keys);
+            q.helpTab(false);
+            CHECK(q.byKeys && q.p.keys);
+        }
         // On a link: Enter opens it; an arrow leaves it for the part's row without moving; Esc closes.
         CHECK(k.key(PK_ENTER) == kPopNone && opened.size() == 1 && opened[0] == k.hlinks[static_cast<size_t>(n - 1)].url);
         opened.clear();
@@ -2802,6 +2813,35 @@ static void testPng() {
     CHECK(encodePng(big, kPaletteDark, 16).size() < big.px.size() / 4);
 }
 
+// M102, the Windows rule: the focus ring and the chord list's cursor band show only after a focus key
+// (View::focusCues; the app sets it on Tab, the arrows, Enter, Space ... and clears it on a click).
+static void testFocusCues() {
+    for (int id : {static_cast<int>(C_STRUM), static_cast<int>(C_LIST)}) {
+        View v;
+        buildDemo(3, false, v);  // "Keyboard focus in the chord list": rows and a cursor row
+        v.focus = id;
+        v.focusCues = false;
+        Canvas off(kW, layout(v).h), on(kW, layout(v).h);
+        render(v, off);  // as after a click: the focus moved, nothing shows it
+        v.focusCues = true;
+        render(v, on);  // as after Tab
+        const Rect r = controls(v)[static_cast<size_t>(id)].r;
+        const Rect f = inset(r, -gM.focusOut);
+        CHECK(off.at(f.x, f.y + f.h / 2) != R_TEXT && on.at(f.x, f.y + f.h / 2) == R_TEXT);
+        // Nothing else changes, outside the ring (and, for the list, its cursor band).
+        int outside = 0, inside = 0;
+        for (int y = 0; y < on.h; ++y)
+            for (int x = 0; x < on.w; ++x) {
+                if (on.at(x, y) == off.at(x, y)) continue;
+                const bool ring = f.contains(x, y) && !inset(f, 2).contains(x, y);
+                if (ring) continue;
+                (r.contains(x, y) ? inside : outside) += 1;
+            }
+        CHECK(outside == 0);
+        CHECK(id == C_LIST ? inside > 0 : inside == 0);  // the band is the list's only change inside
+    }
+}
+
 static void testRender() {
     for (int s = 0; s < kDemoCount; ++s)
         for (int t = 0; t < 2; ++t) {
@@ -2812,8 +2852,14 @@ static void testRender() {
             std::set<uint8_t> used(c.px.begin(), c.px.end());
             CHECK(*used.rbegin() < 16);
             CHECK(used.count(R_HEAD) && used.count(R_DISP_BG) && used.count(R_TEXT));
-            // Focus ring is drawn (accent pixels just outside the focused control).
+            // Focus ring is drawn (accent pixels just outside the focused control), but only once a focus
+            // key was used (M102): until then, or after a click, there is none.
             const Control k = controls(v)[static_cast<size_t>(v.focus)];
+            if (!v.focusCues) {
+                CHECK(c.at(k.r.x - gM.focusOut, k.r.y - gM.focusOut) != R_TEXT);
+                v.focusCues = true;
+                render(v, c);
+            }
             CHECK(c.at(k.r.x - gM.focusOut, k.r.y - gM.focusOut) == R_TEXT);  // item 8: a TEXT ring
             // Variant F renders too, at its own height.
             v.labelsInside = false;
@@ -3242,6 +3288,7 @@ int main(int argc, char** argv) {
     testPresets();
     testBuiltinPresets();
     testPng();
+    testFocusCues();
     testRender();
     if (argc > 1) {
         std::string err;

@@ -842,6 +842,10 @@ struct View {
     bool drawerOpen = false, drawerFlash = false;
     int focus = C_SMART, pressed = -1;
     int hover = -1;  // the control under the mouse: the HINT line follows it, else the focus
+    // M102, the Windows rule: the focus ring and the chord list's cursor band show only once a key that
+    // moves or uses the focus is pressed (Tab, the arrows, Enter, Space ...). A click moves the focus but
+    // hides them until the next such key; the window starts with them hidden.
+    bool focusCues = false;
 };
 
 inline const Rect& kVfdRect = gM.vfdRect;    // the app's layout D (variant F moves both down)
@@ -1486,7 +1490,7 @@ inline void drawList(Canvas& c, const View& v, const Layout& lay) {
         if (idx >= n) break;
         const Row& row = v.rows[static_cast<size_t>(idx)];
         const int y = lay.listRow0 + i * kListRowH;
-        const bool cursor = v.focus == C_LIST && idx == v.listCursor;
+        const bool cursor = v.focusCues && v.focus == C_LIST && idx == v.listCursor;
         uint8_t col = row.current ? R_DISP_ON : R_DISP_MID;
         if (row.header) {
             c.fill(Rect{r.x + ri, y, rowW, kListRowH - 1}, cursor ? R_DISP_MID : R_DISP_OFF);
@@ -1634,7 +1638,7 @@ inline void render(const View& v, Canvas& c) {
     drawText(c, kFootValueX, lay.foot, v.lastLine, R_TEXT, kW - kMargin - kFootValueX);
     drawText(c, kMargin, lay.foot + kFootPitch, "HINT", R_TEXT_DIM);
     drawText(c, kFootValueX, lay.foot + kFootPitch, hintText(v, cs), R_TEXT_DIM, kW - kMargin - kFootValueX);
-    if (v.focus >= 0 && v.focus < C_COUNT && cs[static_cast<size_t>(v.focus)].focusable &&
+    if (v.focusCues && v.focus >= 0 && v.focus < C_COUNT && cs[static_cast<size_t>(v.focus)].focusable &&
         cs[static_cast<size_t>(v.focus)].visible)
         drawFocus(c, cs[static_cast<size_t>(v.focus)].r);
 }
@@ -2466,7 +2470,7 @@ inline void buildDemo(int state, bool light, View& v, bool drawerOpen = true) {
         v.presetNameOk = v.presetExists = true;
         v.focus = C_PRESET;
     }
-    if (state == 3) v.listCursor = listMove(v.rows, v.listCursor, 2);
+    if (state == 3) v.listCursor = listMove(v.rows, v.listCursor, 2), v.focusCues = true;  // as after an arrow key
     v.listTop = listTopFor(0, v.listCursor, static_cast<int>(v.rows.size()));
 }
 

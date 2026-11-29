@@ -2291,6 +2291,7 @@ bool helpShortcut(MenuRun& m, WPARAM vk, bool ctrl, bool shift) {
     else if (vk == VK_APPS || (shift && vk == VK_F10)) {
         m.ctx = true;
         m.ctxKeys = true;
+        h.useKeys(true);  // M102: the link frame shows, and the right-click menu opens with its cursor lit
         m.ctxUrl = h.helpLinkUrl(h.helpLink);
         Rect r = h.p.textArea;
         for (const PopLink& l : h.p.links)
@@ -2371,6 +2372,7 @@ LRESULT CALLBACK menuWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 const UseSize use(m->size);  // M81: runMenu's loop opens the right-click menu here
                 m->ctx = true;
                 m->ctxKeys = false;
+                m->menu.useKeys(false);  // M102: a click hides the link frame
                 m->ctxAt = p;
                 m->ctxUrl = m->menu.helpLinkUrl(m->menu.helpLinkAt(p.x, p.y));
                 return 0;
@@ -2442,6 +2444,10 @@ int runMenu(MenuRun& m) {
     }
     SetWindowLongPtrW(m.hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&m));
     g_menu = &m;
+    if (outer ? outer->menu.byKeys : g.view.focusCues) {  // M102: opened from the keys, its cursor shows at once
+        const UseSize use(m.size);
+        m.menu.useKeys(true);
+    }
     placeMenu(m);
     if (m.activate) {
         ShowWindow(m.hwnd, SW_SHOW);
@@ -2566,6 +2572,14 @@ int runMenu(MenuRun& m) {
     if (outer) {
         if (!outer->done && outer->hwnd) SetCapture(outer->hwnd);
         outer->nested = false;
+        if (!outer->done && outer->menu.byKeys != m.menu.byKeys) {  // M102: shut by a key or a click, as there
+            const UseSize use(outer->size);
+            outer->menu.useKeys(m.menu.byKeys);
+            if (outer->hwnd) InvalidateRect(outer->hwnd, nullptr, FALSE);
+        }
+    } else if (g.view.focusCues != m.menu.byKeys) {
+        g.view.focusCues = m.menu.byKeys;
+        g.router.dirty = true;  // the refresh timer redraws the window
     }
     return m.result;
 }
@@ -3718,11 +3732,19 @@ bool onStatusLine(int x, int y) {
 void onMouseDown(int x, int y, bool second = false) {
     const std::vector<Control> cs = controls(g.view);
     const int id = hitTest(cs, x, y);
+    // M102: a click hides the focus ring and the list's cursor band until a focus key (onKey). Only the
+    // list's scroll bar leaves them as they are, as a pop-up's does.
+    auto hideCues = [] {
+        if (!g.view.focusCues) return;
+        g.view.focusCues = false;
+        refreshAll();
+    };
     if (id < 0 && onStatusLine(x, y)) {  // the status line opens the help that answers it, on the release
+        hideCues();
         g.statusPress = true;
         return;
     }
-    if (id < 0 || !cs[static_cast<size_t>(id)].enabled) return;
+    if (id < 0 || !cs[static_cast<size_t>(id)].enabled) return hideCues();
     // Just after SKETCH opened or shut, the window has changed under the pointer: the second press of a
     // double click would land on whatever is there now (or shut the drawer again), so it is ignored. Only
     // that second press: a plain click always counts, however soon it comes (M40: a time window that ate
@@ -3730,6 +3752,7 @@ void onMouseDown(int x, int y, bool second = false) {
     if (second && GetTickCount() - g.drawerToggledAt < GetDoubleClickTime()) return;
     View& v = g.view;
     if (id == C_LIST && listBarPress(x, y)) return;  // the scroll bar: the focus and the cursor row stay (Q190)
+    if (v.focusCues) v.focusCues = false, g.router.dirty = true;  // redrawn below, or by the refresh timer
     if (canFocus(cs[static_cast<size_t>(id)])) v.focus = id;
     if (id == C_LIST) {
         const int row = listRowAt(v, x, y);
@@ -3819,6 +3842,18 @@ void onKey(WPARAM key, LPARAM lp) {
         v.listTop = listTopFor(v.listTop, v.listCursor, n);
     };
     if (memoryKey(key, lp, repeat)) return;
+    // M102: a key that moves or uses the focus shows the focus ring and the list's cursor band (a click hid
+    // them, onMouseDown). The window is redrawn by the key's own work or here.
+    // In the preset name box, Space, Left, Right, Home, End and Delete edit the text, as letters do: not these.
+    const bool editKey = key == VK_SPACE || key == VK_LEFT || key == VK_RIGHT || key == VK_HOME || key == VK_END ||
+                         key == VK_DELETE;
+    const bool focusKey = (key == VK_TAB || key == VK_UP || key == VK_DOWN || key == VK_RETURN || key == VK_PRIOR ||
+                           key == VK_NEXT || key == VK_APPS || editKey) &&
+                          !(editKey && v.focus == C_PRESET_NAME);
+    if (focusKey && !v.focusCues) {
+        v.focusCues = true;
+        g.router.dirty = true;
+    }
     const bool ctrl = g.selftest ? g.padCtrl : GetKeyState(VK_CONTROL) < 0;  // the self-test sets its own Ctrl
     // Insert or Ctrl+Enter: ADD TO SKETCH, wherever the focus is (bug 5).
     if (!repeat && (key == VK_INSERT || (ctrl && key == VK_RETURN)) && (g.selftest || GetKeyState(VK_MENU) >= 0)) {
@@ -4065,11 +4100,13 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             const POINT p = toCanvas(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
             POINT s{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
             ClientToScreen(h, &s);
+            if (g.view.focusCues) g.view.focusCues = false, g.router.dirty = true;  // M102: a click hides them
             if (savedCellMenuAt(hitTest(controls(g.view), p.x, p.y), s)) return 0;
             break;
         }
         case WM_CONTEXTMENU: {  // the menu key or Shift+F10 on a focused saved cell
             if (GET_X_LPARAM(lp) != -1 || GET_Y_LPARAM(lp) != -1) break;  // a mouse right-click: WM_RBUTTONUP did it
+            if (!g.view.focusCues) g.view.focusCues = true, g.router.dirty = true;  // M102: a key shows them
             const std::vector<Control> cs = controls(g.view);
             const int f = g.view.focus;
             if (f < 0 || f >= static_cast<int>(cs.size())) break;
@@ -4818,6 +4855,24 @@ int selftest() {
     const int before = v.listCursor;
     onKey(VK_DOWN, 0);
     if (v.listCursor == before || v.rows[static_cast<size_t>(v.listCursor)].header) return fail(12, "Down should move in the list");
+    {  // M102: a click on STRUM moves the focus there with no ring; Tab (a focus key) shows the ring again
+        auto ringShown = [&](int id) {
+            const Rect f = inset(controls(v)[static_cast<size_t>(id)].r, -gM.focusOut);
+            refreshAll();
+            return g.canvas.at(f.x, f.y + f.h / 2) == R_TEXT && g.canvas.at(f.x + 1, f.y + f.h / 2) == R_TEXT;
+        };
+        if (!v.focusCues || !ringShown(v.focus)) return fail(12, "after the arrow key the focus ring should show");
+        const Rect sr = controls(v)[C_STRUM].r;
+        const int strumX = sr.x + sr.w / 2, strumY = sr.y + sr.h / 2;
+        const bool strumWas = r.strum;
+        onMouseDown(strumX, strumY);
+        onMouseUp(strumX, strumY);
+        if (v.focus != C_STRUM || v.focusCues || ringShown(C_STRUM)) return fail(12, "a click on STRUM should hide the focus ring");
+        onKey(VK_TAB, 0);
+        if (!v.focusCues || v.focus == C_STRUM || !ringShown(v.focus)) return fail(12, "Tab after a click should show the focus ring");
+        if (r.strum != strumWas) act(C_STRUM);
+        refreshAll();
+    }
     // 12. Theme: MENU > DARK / LIGHT and the logo switch it; MENU > a size picks that size; MENU > STAY IN TRAY
     //     makes the close button hide instead of quit; closing the menu without a choice does nothing.
     const bool wasLight = g.light;
