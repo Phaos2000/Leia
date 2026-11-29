@@ -1376,6 +1376,69 @@ inline Rect scrollThumb(Rect t, int total, int shown, int first) {
     const int ty = in.y + (in.h - th) * std::clamp(first, 0, total - shown) / (total - shown);
     return Rect{in.x, ty, in.w, th};
 }
+// The mouse on a scroll bar (Q190), the same for every list. A press on the thumb drags it: the list follows
+// the pointer with the grab point kept (the thumb never jumps to centre under it), clamped at both ends, and
+// it keeps following while the button is held, wherever the pointer goes. A press on the track above or
+// below the thumb scrolls a page (the rows shown less one) towards it; held, it pages again after
+// kScrollFirstDelayMs, then every kScrollRepeatMs, until the thumb reaches the pointer (and not while the
+// pointer is off the track sideways). Only the drawn track takes the press, at every size. None of it moves
+// a list's cursor, its lit or chosen row, or the focus.
+enum ScrollPart { kBarOff, kBarAbove, kBarThumb, kBarBelow };
+constexpr unsigned kScrollFirstDelayMs = 200, kScrollRepeatMs = 50;  // Wine's and ReactOS's scroll bar timing
+inline ScrollPart scrollPartAt(Rect track, Rect thumb, int x, int y) {
+    if (track.w <= 0 || track.h <= 0 || x < track.x || x >= track.x + track.w || y < track.y || y >= track.y + track.h)
+        return kBarOff;
+    if (y < thumb.y) return kBarAbove;
+    if (y >= thumb.y + thumb.h) return kBarBelow;
+    return kBarThumb;
+}
+inline int scrollPage(int shown) { return std::max(1, shown - 1); }
+// The first row whose thumb top is nearest top (scrollThumb backwards), clamped to the list: the first row
+// whose thumb reaches top, or the one before it when that one's thumb is nearer. A top some row's thumb sits
+// at exactly gives a row whose thumb sits there, so a dragged thumb keeps its grab point to the pixel.
+inline int scrollFirstAt(Rect track, int total, int shown, int top) {
+    if (total <= shown) return 0;
+    const Rect in = inset(track, 1);
+    const int room = in.h - scrollThumb(track, total, shown, 0).h, span = total - shown;
+    if (room <= 0) return 0;
+    const int d = std::clamp(top - in.y, 0, room);
+    const int f1 = std::min(span, (d * span + room - 1) / room), f0 = std::max(0, f1 - 1);
+    const int y1 = room * f1 / span, y0 = room * f0 / span;
+    return y1 - d <= d - y0 ? f1 : f0;
+}
+// One press held on a bar: the part pressed, the grab point (the pointer's y less the thumb's top at the
+// press) and where the pointer is now.
+struct ScrollHold {
+    ScrollPart part = kBarOff;
+    int grab = 0, x = 0, y = 0;
+    bool held() const { return part != kBarOff; }
+    bool paging() const { return part == kBarAbove || part == kBarBelow; }
+};
+// While paging: the first row after one more page towards the pointer, or first when the thumb has reached it.
+inline int scrollStep(const ScrollHold& h, Rect track, int total, int shown, int first) {
+    if (!h.paging() || h.x < track.x || h.x >= track.x + track.w) return first;
+    const Rect th = scrollThumb(track, total, shown, first);
+    const int top = std::max(0, total - shown);
+    if (h.part == kBarAbove && h.y < th.y) return std::clamp(first - scrollPage(shown), 0, top);
+    if (h.part == kBarBelow && h.y >= th.y + th.h) return std::clamp(first + scrollPage(shown), 0, top);
+    return first;
+}
+// A press at (x, y): h says what it took (kBarOff: not the bar); returns the first row now (a page moved).
+inline int scrollPress(ScrollHold& h, Rect track, int total, int shown, int first, int x, int y) {
+    const Rect th = scrollThumb(track, total, shown, first);
+    h = ScrollHold{scrollPartAt(track, th, x, y), y - th.y, x, y};
+    return scrollStep(h, track, total, shown, first);
+}
+// The pointer moved to (x, y) with the press held: the first row now (a drag moves it; paging only notes the
+// pointer for the next repeat). The first row stays while its thumb already sits at the grab, so a press
+// that does not move changes nothing.
+inline int scrollMove(ScrollHold& h, Rect track, int total, int shown, int first, int x, int y) {
+    h.x = x, h.y = y;
+    if (h.part != kBarThumb) return first;
+    const int top = y - h.grab;
+    if (scrollThumb(track, total, shown, first).y == top) return first;
+    return scrollFirstAt(track, total, shown, top);
+}
 // The thumb is flat (Q189 A, after M84, M86 and M87): a one-pixel dark outline round one face colour, with
 // no bevel. A light left edge and dark right edge made any grip look off-centre in the light theme. The
 // grip is a groove across the middle, its dark line on top and its light line below, both over the same x

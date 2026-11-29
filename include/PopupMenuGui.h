@@ -1477,22 +1477,55 @@ struct PopupMenu {
         const int h = pointerIn ? hit(x, y) : -1;
         if (h != p.hot) p.hot = h, ++rev;
     }
+    // The scroll bar (Q190, ChordsGui.h scrollPress): exactly the drawn track, on a list, PRESET's presets or
+    // HELP's text. bar: the press held on it. While it is held the pointer lights nothing (hover waits for the
+    // release), and nothing but the first row shown changes: not the keys' cursor or ring, a list's lit
+    // choice, PRESET's lit preset or group, nor HELP's part.
+    ScrollHold bar;
+    int barList = -1, barKid = -1;  // the keys' cursor when the bar was pressed: back on it whenever the bar shows it
+    bool scrolls() const { return (listing || panel || help) && p.track.w > 0 && p.track.h > 0; }
     bool onTrack(int x, int y) const {
-        return p.listShown < p.listTotal && p.track.h > 0 && x >= p.track.x - kGap / 2 && x < p.track.x + p.track.w + kGap / 2 &&
-               y >= p.track.y && y < p.track.y + p.track.h;
+        return scrolls() && scrollPartAt(p.track, scrollThumb(p.track, p.listTotal, p.listShown, p.listFirst), x, y) != kBarOff;
+    }
+    void setFirst(int f) {
+        if (f == p.listFirst) return;
+        if (help) helpFirst = std::max(0, f), rebuildHelp();
+        else if (panel) pv.first = f, rebuild();
+        else if (listing) first = f, relist();
+        // A drag that scrolls the cursor's row out of view and back again leaves the cursor where it was.
+        if (bar.held() && barList >= 0 && (help || panel)) p.cursor = find(barList, barKid);
+    }
+    // A press at (x, y): true when the bar took it.
+    bool barPress(int x, int y) {
+        bar = ScrollHold{};
+        if (!scrolls()) return false;
+        ScrollHold h;
+        const int f = scrollPress(h, p.track, p.listTotal, p.listShown, p.listFirst, x, y);
+        if (!h.held()) return false;
+        if (p.hot >= 0) p.hot = -1, ++rev;
+        // A cursor out of view since an earlier press keeps the one remembered then.
+        if (p.cursor >= 0 && p.cursor < static_cast<int>(p.info.size()))
+            barList = p.info[static_cast<size_t>(p.cursor)].list, barKid = p.info[static_cast<size_t>(p.cursor)].kid;
+        bar = h;
+        setFirst(f);
+        return true;
+    }
+    void barMove(int x, int y) {
+        if (bar.held()) setFirst(scrollMove(bar, p.track, p.listTotal, p.listShown, p.listFirst, x, y));
+    }
+    void barRepeat() {
+        if (bar.paging()) setFirst(scrollStep(bar, p.track, p.listTotal, p.listShown, p.listFirst));
+    }
+    // The button went up (or the press was lost): the pointer lights what it is on again.
+    void barRelease(int x, int y) {
+        bar = ScrollHold{};
+        hover(x, y);
     }
     int click(int x, int y) {
         pickedByKey = false;
-        useKeys(false);
         const int h = hit(x, y);
-        if ((listing || panel || help) && h < 0 && onTrack(x, y)) {
-            // On the scroll bar: a page towards the click.
-            const Rect th = listThumb(p);
-            const int page = std::max(1, p.listShown - 1);
-            if (y < th.y) wheel(-page);
-            else if (y >= th.y + th.h) wheel(page);
-            return kPopNone;
-        }
+        if (h < 0 && onTrack(x, y)) return kPopNone;  // the bar's press did its work (barPress)
+        useKeys(false);
         if (panel && pv.editing && !(h >= 0 && p.info[static_cast<size_t>(h)].list == PZ_ACTS && p.info[static_cast<size_t>(h)].kid == 0))
             setEditing(false);  // a click anywhere but NAME stops the typing; the text stays
         if (h < 0) return p.inside(x, y) ? kPopNone : kPopClose;

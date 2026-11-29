@@ -111,7 +111,9 @@ constexpr UINT WM_APP_TRAY = WM_APP + 2;
 constexpr UINT WM_APP_SHOW = WM_APP + 3;
 constexpr UINT WM_APP_KEYS = WM_APP + 4;  // KEYS: ALL WINDOWS: a key the hook handed over (wParam vkey, lParam scan | flags)
 constexpr UINT_PTR TIMER_REFRESH = 1, TIMER_RESCAN = 2, TIMER_RESCAN_SOON = 3, TIMER_SAVE = 4, TIMER_FLASH = 5,
-                   TIMER_ANYWHERE = 6;  // ALL WINDOWS: checks that Windows still runs the keyboard hook
+                   TIMER_ANYWHERE = 6,  // ALL WINDOWS: checks that Windows still runs the keyboard hook
+                   TIMER_SCROLL = 7;    // CHORDS FOR's scroll bar held on its track: the next page (Q190)
+constexpr UINT_PTR kMenuBarTimer = 2;   // a pop-up's scroll bar held on its track (timer 1 watches the front window)
 constexpr int kAnywhereHotkey = 1;      // RegisterHotKey id of the KEYS switch key (F9)
 constexpr unsigned kInBufs = 4, kInBufSize = 4096, kOutBufs = 8;
 constexpr DWORD kStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
@@ -230,6 +232,7 @@ struct App {
     int testPick = -1;  // self-test: the row the next popup menu "chooses" (-1: closed without a choice)
     int helpOpened = -1;  // self-test: the help part the last HELP asked for (-1: none)
     bool statusPress = false;  // the mouse went down on the status line: its release there opens the help
+    ScrollHold listBar;        // the mouse held on CHORDS FOR's scroll bar (Q190): a drag or paging
     // Q161: a press outside a pop-up shut it; its release is eaten, so it cannot open the pop-up again (a click
     // on the drop-down that opened the list shuts the list). Cleared by the next press.
     bool eatRelease = false;
@@ -2206,7 +2209,9 @@ LRESULT CALLBACK menuWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             const int revWas = m->menu.rev;
             // M76: the cell under the pointer lights while it is there; off the cells, or outside the window (it
             // has the mouse captured), nothing does. The keys' cursor and the lit choice stay where they are.
-            m->menu.hover(p.x, p.y);
+            // With the scroll bar held (Q190) the thumb follows instead, and nothing lights.
+            if (m->menu.bar.held()) m->menu.barMove(p.x, p.y);
+            else m->menu.hover(p.x, p.y);
             if (!m->done && m->menu.rev != revWas) InvalidateRect(m->hwnd, nullptr, FALSE);
             TRACKMOUSEEVENT t{sizeof(t), TME_LEAVE, h, 0};
             TrackMouseEvent(&t);
@@ -2221,12 +2226,27 @@ LRESULT CALLBACK menuWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_LBUTTONDOWN:
         case WM_RBUTTONDOWN:
             g.eatRelease = false;
-            if (!m->menu.p.inside(p.x, p.y)) menuClose(*m), g.eatRelease = true;
+            if (!m->menu.p.inside(p.x, p.y)) {
+                menuClose(*m), g.eatRelease = true;
+            } else if (msg == WM_LBUTTONDOWN) {  // the scroll bar takes the press (Q190): a drag or a page
+                const UseSize use(m->size);
+                if (m->menu.barPress(p.x, p.y)) {
+                    if (m->menu.bar.paging() && !g.selftest) SetTimer(h, kMenuBarTimer, kScrollFirstDelayMs, nullptr);
+                    InvalidateRect(h, nullptr, FALSE);
+                }
+            }
             return 0;
         case WM_LBUTTONUP:
         case WM_RBUTTONUP: {
             if (g.eatRelease) {
                 g.eatRelease = false;
+                return 0;
+            }
+            if (msg == WM_LBUTTONUP && m->menu.bar.held()) {  // the end of a drag or of paging: no click
+                const UseSize use(m->size);
+                KillTimer(h, kMenuBarTimer);
+                m->menu.barRelease(p.x, p.y);
+                InvalidateRect(h, nullptr, FALSE);
                 return 0;
             }
             if (!m->menu.p.inside(p.x, p.y)) return 0;
@@ -2243,7 +2263,20 @@ LRESULT CALLBACK menuWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_CANCELMODE:
             if (!m->nested && !m->done) menuClose(*m), g.eatRelease = false;
             return 0;
-        case WM_TIMER:  // another window came to the front (a click on another program, Alt+Tab)
+        case WM_TIMER:
+            if (wp == kMenuBarTimer) {  // the scroll bar held on its track: another page, at the repeat rate
+                const UseSize use(m->size);
+                if (!m->menu.bar.paging()) {
+                    KillTimer(h, kMenuBarTimer);
+                    return 0;
+                }
+                const int firstWas = m->menu.p.listFirst;
+                m->menu.barRepeat();
+                if (!g.selftest) SetTimer(h, kMenuBarTimer, kScrollRepeatMs, nullptr);
+                if (m->menu.p.listFirst != firstWas) InvalidateRect(h, nullptr, FALSE);
+                return 0;
+            }
+            // another window came to the front (a click on another program, Alt+Tab)
             if (GetForegroundWindow() != m->front && !m->nested && !m->done) menuClose(*m), g.eatRelease = false;
             return 0;
         case WM_PAINT: {
@@ -2391,6 +2424,7 @@ int runMenu(MenuRun& m) {
     }
     g_menu = outer;
     KillTimer(m.hwnd, 1);
+    KillTimer(m.hwnd, kMenuBarTimer);
     if (GetCapture() == m.hwnd) ReleaseCapture();
     DestroyWindow(m.hwnd);
     m.hwnd = nullptr;
@@ -3451,9 +3485,55 @@ POINT toCanvas(int x, int y) {
     return POINT{x / k, y / k};
 }
 
+// CHORDS FOR's scroll bar and the mouse (Q190, ChordsGui.h scrollPress): a press on the drawn track drags
+// the thumb or pages, the window keeps the mouse until the release, and the timer pages again while it is
+// held. Only the first row shown changes: never the cursor row, the focus or the HINT line's control.
+Rect listTrack() { return scrollTrack(layout(g.view).list); }
+int listCount() { return static_cast<int>(g.view.rows.size()); }
+void listBarSet(int first) {
+    const int f = listTopFor(first, -1, listCount());
+    if (f == g.view.listTop) return;
+    g.view.listTop = f;
+    refreshAll();
+}
+bool listBarPress(int x, int y) {
+    ScrollHold h;
+    const int f = scrollPress(h, listTrack(), listCount(), kListRows, g.view.listTop, x, y);
+    if (!h.held()) return false;
+    g.listBar = h;
+    if (g.hwnd) {
+        SetCapture(g.hwnd);
+        if (h.paging() && !g.selftest) SetTimer(g.hwnd, TIMER_SCROLL, kScrollFirstDelayMs, nullptr);
+    }
+    listBarSet(f);
+    return true;
+}
+void listBarRepeat() {
+    if (!g.listBar.paging()) {
+        if (g.hwnd) KillTimer(g.hwnd, TIMER_SCROLL);
+        return;
+    }
+    if (g.hwnd && !g.selftest) SetTimer(g.hwnd, TIMER_SCROLL, kScrollRepeatMs, nullptr);
+    listBarSet(scrollStep(g.listBar, listTrack(), listCount(), kListRows, g.view.listTop));
+}
+// The release, or the mouse taken away: the bar lets go.
+void listBarEnd() {
+    if (!g.listBar.held()) return;
+    g.listBar = ScrollHold{};
+    if (g.hwnd) {
+        KillTimer(g.hwnd, TIMER_SCROLL);
+        if (GetCapture() == g.hwnd) ReleaseCapture();
+    }
+}
+
 // The pointer moved to canvas point x, y (-1, -1: it left the window): the HINT line follows the control
-// under it, else the focus (bug 6, P253). Redraws only when the control under the pointer changes.
+// under it, else the focus (bug 6, P253). Redraws only when the control under the pointer changes. With
+// CHORDS FOR's scroll bar held, the thumb follows the pointer instead.
 void onMouseMove(int x, int y) {
+    if (g.listBar.held()) {
+        listBarSet(scrollMove(g.listBar, listTrack(), listCount(), kListRows, g.view.listTop, x, y));
+        return;
+    }
     const int id = x < 0 ? -1 : hitTest(controls(g.view), x, y);
     if (id == g.view.hover) return;
     g.view.hover = id;
@@ -3482,19 +3562,14 @@ void onMouseDown(int x, int y, bool second = false) {
     // every press for half a second made SKETCH feel as if it needed two clicks).
     if (second && GetTickCount() - g.drawerToggledAt < GetDoubleClickTime()) return;
     View& v = g.view;
+    if (id == C_LIST && listBarPress(x, y)) return;  // the scroll bar: the focus and the cursor row stay (Q190)
     if (canFocus(cs[static_cast<size_t>(id)])) v.focus = id;
     if (id == C_LIST) {
-        const int n = static_cast<int>(v.rows.size());
-        if (x >= kListRect.x + kListRect.w - scrollRoom()) {  // scroll bar (its room at this ZOOM): a page up or down
-            const int page = y < kListRect.y + kListRect.h / 2 ? -(kListRows - 1) : kListRows - 1;
-            v.listTop = listTopFor(v.listTop + page, -1, n);
-        } else {
-            const int row = listRowAt(v, x, y);
-            if (row >= 0 && !v.rows[static_cast<size_t>(row)].header) {
-                v.listCursor = row;
-                applyCursorRow();
-                g.router.dirty = true;
-            }
+        const int row = listRowAt(v, x, y);
+        if (row >= 0 && !v.rows[static_cast<size_t>(row)].header) {
+            v.listCursor = row;
+            applyCursorRow();
+            g.router.dirty = true;
         }
         refreshAll();
         return;
@@ -3506,6 +3581,10 @@ void onMouseDown(int x, int y, bool second = false) {
 }
 
 void onMouseUp(int x, int y) {
+    if (g.listBar.held()) {
+        listBarEnd();
+        return;
+    }
     if (g.statusPress) {
         g.statusPress = false;
         if (onStatusLine(x, y)) openHelp(helpPartNow());
@@ -3763,6 +3842,7 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             else if (wp == TIMER_RESCAN_SOON) { KillTimer(h, TIMER_RESCAN_SOON); rescan(); }
             else if (wp == TIMER_RESCAN) rescan();
             else if (wp == TIMER_SAVE) saveIfChanged();
+            else if (wp == TIMER_SCROLL) listBarRepeat();
             else if (wp == TIMER_FLASH) { KillTimer(h, TIMER_FLASH); g.view.drawerFlash = false; g.router.dirty = true; refreshAll(); }
             else if (wp == TIMER_ANYWHERE && g.witness.lost(GetTickCount())) {
                 anywhereOff("KEYS: PAD IN FRONT: Windows removed the keyboard hook; turn ALL WINDOWS on again");
@@ -3850,9 +3930,10 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_MOUSELEAVE:
-            onMouseMove(-1, -1);
+            if (!g.listBar.held()) onMouseMove(-1, -1);
             return 0;
         case WM_CAPTURECHANGED:
+            if (reinterpret_cast<HWND>(lp) != h) listBarEnd();
             edgeDragEnd();
             if (g.pressed >= 0) { g.pressed = -1; memoryHoldEnd(); refreshAll(); }
             return 0;
@@ -4971,6 +5052,123 @@ int selftest() {
             if (hs.helpFirst != std::max(0, hs.p.listTotal - hs.p.listShown)) return fail(14, "HELP: End should show the last rows");
             (void)hs.key(PK_DOWN);
             if (hs.helpSection != leiahelp::H_CONNECT || hs.helpFirst != 0) return fail(14, "HELP: Down should pick the next part");
+        }
+        // Q190 at 1X, 1.2X and 1.5X: every scroll bar takes the mouse, in the drawn menu window (a long
+        // drop-down, PRESET, HELP) and in CHORDS FOR. A press on the thumb and a drag past either end stops at
+        // that end, and the drag keeps following off the bar and outside the window; a press on the track pages
+        // toward it and the held button (the timer) pages again until the thumb is under the pointer. None of
+        // it picks, closes, or moves the lit choice, PRESET's preset or group, HELP's part, CHORDS FOR's cursor
+        // row or the focus: Enter afterwards still picks what was lit.
+        {
+            auto timer = [] {
+                MSG x{};
+                x.message = WM_TIMER;
+                x.wParam = kMenuBarTimer;
+                return x;
+            };
+            auto barRun = [&](int sz, const PopupMenu& pm, std::vector<MSG> s, PopupMenu& out) {
+                MenuRun m;
+                m.menu = pm;
+                m.size = sz;
+                m.k = k;
+                m.origin = POINT{-30000, -30000};
+                m.script = std::move(s);
+                const int r = runMenu(m);
+                out = m.menu;
+                return r;
+            };
+            // pm scrolls; enter: Enter picks what was lit (else Esc closes, expected kPopClose).
+            auto barOk = [&](int sz, PopupMenu pm, bool enter) {
+                pm.setFirst(0);
+                const Rect b = pm.p.bounds(), t = pm.p.track;
+                const int total = pm.p.listTotal, shown = pm.p.listShown, last = total - shown;
+                if (shown >= total || pm.p.listFirst != 0) return false;
+                const std::vector<MSG> close = enter ? std::vector<MSG>{key(VK_RETURN), key(VK_ESCAPE)} : std::vector<MSG>{key(VK_ESCAPE)};
+                PopupMenu out = pm;
+                const int expected = barRun(sz, pm, close, out);
+                const Rect th = listThumb(pm.p);
+                const int cx = th.x + th.w / 2, gy = th.y + th.h / 2, below = t.y + t.h + 40, away = b.x - 40;
+                std::vector<MSG> s = {mouse(WM_LBUTTONDOWN, b, cx, gy), mouse(WM_MOUSEMOVE, b, cx, gy + 1),
+                                      mouse(WM_MOUSEMOVE, b, cx, below), mouse(WM_MOUSEMOVE, b, away, below),
+                                      mouse(WM_LBUTTONUP, b, away, below), key(VK_ESCAPE)};
+                bool ok = barRun(sz, pm, s, out) == kPopClose && out.p.listFirst == last && !out.bar.held();
+                PopupMenu end = pm;
+                end.setFirst(last);
+                const Rect te = listThumb(end.p);
+                s = {mouse(WM_LBUTTONDOWN, b, cx, te.y + 1), mouse(WM_MOUSEMOVE, b, cx, t.y - 40),
+                     mouse(WM_LBUTTONUP, b, cx, t.y - 40), key(VK_ESCAPE)};
+                ok = ok && barRun(sz, end, s, out) == kPopClose && out.p.listFirst == 0;
+                s = {mouse(WM_LBUTTONDOWN, b, cx, t.y + t.h - 1)};
+                for (int i = 0; i <= total; ++i) s.push_back(timer());
+                s.push_back(mouse(WM_LBUTTONUP, b, cx, t.y + t.h - 1));
+                s.push_back(key(VK_ESCAPE));
+                ok = ok && barRun(sz, pm, s, out) == kPopClose && out.p.listFirst == last;
+                s = {mouse(WM_LBUTTONDOWN, b, cx, t.y + t.h - 1), mouse(WM_LBUTTONUP, b, cx, t.y + t.h - 1),
+                     mouse(WM_LBUTTONDOWN, b, cx, t.y)};
+                for (int i = 0; i <= total; ++i) s.push_back(timer());
+                s.push_back(mouse(WM_LBUTTONUP, b, cx, t.y));
+                s.insert(s.end(), close.begin(), close.end());
+                PopupMenu before = pm;  // the state at the top again, before the Enter or Esc that closes it
+                std::vector<MSG> open(s.begin(), s.end() - static_cast<std::ptrdiff_t>(close.size()));
+                open.push_back(key(VK_ESCAPE));
+                ok = ok && barRun(sz, pm, open, before) == kPopClose && before.p.cursor == pm.p.cursor;
+                ok = ok && barRun(sz, pm, s, out) == expected && out.p.listFirst == 0 && out.lit == pm.lit &&
+                     out.pv.sel == pm.pv.sel && out.pv.group == pm.pv.group && out.helpSection == pm.helpSection;
+                return ok;
+            };
+            std::vector<std::string> many;
+            for (int i = 1; i <= 80; ++i) many.push_back("ROW " + std::to_string(i));
+            const Rect wa{0, 0, 1024, 728};
+            for (int z = 0; z < 3; ++z) {
+                const UseSize useZ(kZoomMetrics[z]);
+                const PopupMenu dd = PopupMenu::dropDown(many, 5, Rect{colX(2), 100, colsW(2), kCtlH}, area);
+                if (dd.p.listShown >= dd.p.listTotal || runWith(dd, {key(VK_RETURN), key(VK_ESCAPE)}) != 5 ||
+                    !barOk(kZoomMetrics[z], dd, true))
+                    return fail(14, "Q190: a long drop-down's scroll bar should drag and page with the mouse, stay open and keep its lit choice");
+                if (!barOk(kZoomMetrics[z], PopupMenu::presetPanel(pmn, area), true))
+                    return fail(14, "Q190: PRESET's scroll bar should drag and page with the mouse, stay open and keep the lit preset");
+                int helps = 0;
+                for (int s = 0; s < leiahelp::H_COUNT; ++s) {
+                    const PopupMenu hw = PopupMenu::helpWindow(s, wa);
+                    if (hw.p.listShown >= hw.p.listTotal) continue;
+                    ++helps;
+                    if (!barOk(kZoomMetrics[z], hw, false))
+                        return fail(14, "Q190: HELP's scroll bar should drag and page with the mouse, stay open and keep the part");
+                }
+                if (helps == 0) return fail(14, "Q190: no HELP part long enough to scroll");
+                // CHORDS FOR, through the main window's own mouse handlers.
+                const int n = listCount(), last = listTopFor(n, -1, n), focusWas = v.focus, curWas = v.listCursor,
+                          topWas = v.listTop;
+                if (last <= 0) return fail(14, "Q190: CHORDS FOR should be long enough to scroll here");
+                listBarSet(0);
+                const Rect t = listTrack(), th = scrollThumb(t, n, kListRows, 0);
+                const int cx = th.x + th.w / 2, gy = th.y + th.h / 2;
+                onMouseDown(cx, gy);
+                onMouseMove(cx, gy + 1);
+                bool ok = g.listBar.held();
+                onMouseMove(cx, t.y + t.h + 40);
+                onMouseMove(t.x - 200, t.y + t.h + 40);
+                ok = ok && v.listTop == last;
+                onMouseUp(t.x - 200, t.y + t.h + 40);
+                ok = ok && !g.listBar.held();
+                onMouseDown(cx, scrollThumb(t, n, kListRows, last).y + 1);
+                onMouseMove(cx, t.y - 40);
+                ok = ok && v.listTop == 0;
+                onMouseUp(cx, t.y - 40);
+                onMouseDown(cx, t.y + t.h - 1);
+                ok = ok && v.listTop == listTopFor(scrollPage(kListRows), -1, n);
+                for (int i = 0; i <= n; ++i) listBarRepeat();
+                ok = ok && v.listTop == last;
+                onMouseUp(cx, t.y + t.h - 1);
+                onMouseDown(cx, t.y);
+                for (int i = 0; i <= n; ++i) listBarRepeat();
+                ok = ok && v.listTop == 0;
+                onMouseUp(cx, t.y);
+                ok = ok && !g.listBar.held() && v.focus == focusWas && v.listCursor == curWas;
+                listBarSet(topWas);
+                if (!ok) return fail(14, "Q190: CHORDS FOR's scroll bar should drag and page with the mouse and keep the cursor row and the focus");
+            }
+            std::printf("  Q190 scroll bars: drag, clamp and paging by the mouse in a drop-down, PRESET, HELP and CHORDS FOR\n");
         }
     }
     // HELP opens from MENU (one HELP, the last group, directly above QUIT) and from the tray at Start here, even

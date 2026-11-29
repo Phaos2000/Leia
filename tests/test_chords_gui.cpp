@@ -832,9 +832,11 @@ static void testPopups() {
         m.wheel(-3);
         CHECK(m.p.listFirst == 0);
         (void)lit;
-        // A click on the scroll bar below its thumb: a page down.
+        // A press on the scroll bar below its thumb: a page down; its release and click pick nothing (Q190).
         {
             const Rect th = listThumb(m.p);
+            CHECK(m.barPress(m.p.track.x, th.y + th.h + 1) && m.p.listFirst == kPresetPanelRows - 1 && m.pv.sel == 1);
+            m.barRelease(m.p.track.x, th.y + th.h + 1);
             CHECK(m.click(m.p.track.x, th.y + th.h + 1) == kPopNone && m.p.listFirst == kPresetPanelRows - 1);
             m.wheel(-100);
         }
@@ -1274,7 +1276,7 @@ static void testPresetHeadingsAndScrollBars() {
         const Rect lth = listThumb(lp);
         CHECK(lth.h >= std::min(thumbMinH(), lt.h));
         PopupMenu dm = PopupMenu::dropDown(items, 0, anchor, Rect{0, 0, kW, anchor.y + kCtlH + 10 * kPitch});
-        CHECK(dm.click(dm.p.track.x + dm.p.track.w - 1, dm.p.track.y + dm.p.track.h - 1) == kPopNone && dm.first > 0);
+        CHECK(dm.barPress(dm.p.track.x + dm.p.track.w - 1, dm.p.track.y + dm.p.track.h - 1) && dm.first > 0);
     }
 }
 
@@ -1390,11 +1392,13 @@ static void testDropDowns() {
         CHECK(m.key(PK_PGUP) == kPopNone && m.lit == 39 - (m.p.listShown - 1) && shows());
         CHECK(m.key(PK_HOME) == kPopNone && m.lit == 0 && m.first == 0 && shows());
         CHECK(m.key(PK_LEFT) == kPopNone && m.key(PK_RIGHT) == kPopNone && m.lit == 0 && m.key(PK_ENTER) == 0);
-        // The wheel scrolls without moving the lit choice; a click on the bar pages; a click on a row picks it.
+        // The wheel scrolls without moving the lit choice; a press on the bar pages; a click on a row picks it.
         m.wheel(3);
         CHECK(m.first == 3 && m.lit == 0 && m.p.cursor == -1);
         const Rect t = m.p.track;
-        CHECK(m.click(t.x, t.y + t.h - 1) == kPopNone && m.first > 3);
+        CHECK(m.barPress(t.x, t.y + t.h - 1) && m.first > 3 && m.lit == 0);
+        m.barRelease(t.x, t.y + t.h - 1);
+        CHECK(m.click(t.x, t.y + t.h - 1) == kPopNone);
         const Rect r = m.p.cells[1].r;
         CHECK(m.click(r.x + r.w - 1, r.y + r.h - 1) == m.first + 1);
         CHECK(m.click(m.p.panels[0].x - 1, r.y) == kPopClose && m.click(r.x, m.p.panels[0].y + m.p.panels[0].h) == kPopClose);
@@ -1524,6 +1528,152 @@ static void testScrollBarCentred() {
             Canvas lc(kW, layout(v).h);
             render(v, lc);
             CHECK(gripCentredAt(lc, scrollThumb(scrollTrack(layout(v).list), n, kListRows, v.listTop)));
+        }
+    }
+}
+
+// Q190: every scroll bar takes the mouse. Only the drawn track counts, to its exact edges; a press on the
+// thumb drags it with the grab point kept, clamped at both ends; a press above or below pages (the rows
+// shown less one) towards the pointer and, held, pages again until the thumb reaches it. In the pop-ups none
+// of it changes the lit row, the chosen preset, the part shown or the keys' mode, or closes the list.
+static void testScrollBarMouse() {
+    for (int size = 0; size < kMetricsCount; ++size) {
+        const UseSize use(size);
+        const Rect t = scrollTrack(Rect{10, 10, 200, 20 * kCtlH});
+        CHECK(t.w == gM.scrollT);
+        for (const int total : {11, 25, 40, 80, 300}) {
+            const int shown = 10, span = total - shown;
+            const Rect th0 = scrollThumb(t, total, shown, 0);
+            CHECK(scrollPartAt(t, th0, t.x - 1, th0.y) == kBarOff && scrollPartAt(t, th0, t.x + t.w, th0.y) == kBarOff);
+            CHECK(scrollPartAt(t, th0, t.x, t.y - 1) == kBarOff && scrollPartAt(t, th0, t.x, t.y + t.h) == kBarOff);
+            CHECK(scrollPartAt(t, th0, t.x, th0.y) == kBarThumb && scrollPartAt(t, th0, t.x + t.w - 1, th0.y + th0.h - 1) == kBarThumb);
+            CHECK(scrollPartAt(t, th0, t.x, th0.y + th0.h) == kBarBelow && scrollPartAt(t, th0, t.x + t.w - 1, t.y + t.h - 1) == kBarBelow);
+            CHECK(scrollPartAt(t, th0, t.x, t.y) == kBarAbove);
+            // A drag from the thumb's middle: at every row's place, down and back up (also off the bar
+            // sideways), the thumb's top stays the grab above the pointer; a press that does not move changes
+            // nothing; past either end the list stops there.
+            ScrollHold h;
+            const int gx = t.x + t.w / 2, gy = th0.y + th0.h / 2;
+            int first = scrollPress(h, t, total, shown, 0, gx, gy);
+            CHECK(first == 0 && h.part == kBarThumb && h.grab == gy - th0.y && !h.paging());
+            CHECK(scrollMove(h, t, total, shown, first, gx, gy) == 0);
+            for (int f = 0; f <= span; ++f) {
+                const int y = scrollThumb(t, total, shown, f).y + h.grab;
+                first = scrollMove(h, t, total, shown, first, gx + (f % 2 ? 40 : 0), y);
+                CHECK(scrollThumb(t, total, shown, first).y == y - h.grab);
+            }
+            CHECK(first == span && scrollMove(h, t, total, shown, first, gx, t.y + t.h + 500) == span);
+            for (int f = span; f >= 0; --f) {
+                const int y = scrollThumb(t, total, shown, f).y + h.grab;
+                first = scrollMove(h, t, total, shown, first, gx, y);
+                CHECK(scrollThumb(t, total, shown, first).y == y - h.grab);
+            }
+            CHECK(first == 0 && scrollMove(h, t, total, shown, first, gx, t.y - 500) == 0);
+            // Between rows' places: the thumb as near the grab as any row's thumb can be.
+            for (int y = t.y - 5; y < t.y + t.h + 5; ++y) {
+                const int got = scrollThumb(t, total, shown, scrollMove(h, t, total, shown, span / 2, gx, y)).y;
+                int best = 1 << 20;
+                for (int f = 0; f <= span; ++f) best = std::min(best, std::abs(scrollThumb(t, total, shown, f).y - (y - h.grab)));
+                CHECK(std::abs(got - (y - h.grab)) == best);
+            }
+            // Paging down from the top with the pointer near the track's end, then up again from the end.
+            for (const bool down : {true, false}) {
+                ScrollHold pg;
+                const int py = down ? t.y + t.h - 2 : t.y + 1;
+                int f = scrollPress(pg, t, total, shown, down ? 0 : span, gx, py);
+                CHECK(pg.part == (down ? kBarBelow : kBarAbove) && pg.paging());
+                CHECK(f == (down ? std::min(span, shown - 1) : std::max(0, span - (shown - 1))));
+                scrollMove(pg, t, total, shown, f, t.x + t.w, py);  // off the bar sideways: no repeat
+                CHECK(scrollStep(pg, t, total, shown, f) == f);
+                scrollMove(pg, t, total, shown, f, t.x, py);
+                for (int n = 0; n < 1000; ++n) {
+                    const int g = scrollStep(pg, t, total, shown, f);
+                    if (g == f) break;
+                    CHECK(g == (down ? std::min(span, f + shown - 1) : std::max(0, f - (shown - 1))));
+                    f = g;
+                }
+                const Rect tf = scrollThumb(t, total, shown, f);
+                CHECK(down ? f == span && py < tf.y + tf.h : py >= tf.y || f == 0);
+            }
+            // The pointer stopping mid-way: repeats stop once the thumb has reached it.
+            {
+                ScrollHold pg;
+                const int py = t.y + t.h / 2;
+                int f = scrollPress(pg, t, total, shown, 0, gx, py);
+                for (int n = 0; n < 1000; ++n) {
+                    const int g = scrollStep(pg, t, total, shown, f);
+                    if (g == f) break;
+                    f = g;
+                }
+                const Rect tf = scrollThumb(t, total, shown, f);
+                CHECK(py < tf.y + tf.h && (f == 0 || py >= scrollThumb(t, total, shown, std::max(0, f - (shown - 1))).y));
+            }
+        }
+        // The pop-ups. press drags the thumb to the end, then pages back up; the list's own state stays.
+        const auto exercise = [](PopupMenu& m) {
+            m.setFirst(0);
+            CHECK(m.scrolls() && m.p.listTotal > m.p.listShown && m.p.listFirst == 0);
+            const Rect t = m.p.track;
+            const Rect th = scrollThumb(t, m.p.listTotal, m.p.listShown, 0);
+            const int x = t.x + t.w / 2, y = th.y + th.h / 2, end = m.p.listTotal - m.p.listShown;
+            CHECK(!m.barPress(t.x - 1, y) && !m.bar.held() && !m.onTrack(t.x - 1, y) && m.onTrack(t.x, y) && m.onTrack(t.x + t.w - 1, y));
+            CHECK(m.barPress(x, y) && m.bar.part == kBarThumb && m.p.listFirst == 0 && m.p.hot == -1);
+            m.barMove(x + 60, y + (t.h - th.h) / 2);  // halfway, off the bar sideways
+            const int mid = m.p.listFirst, want = scrollFirstAt(t, m.p.listTotal, m.p.listShown, th.y + (t.h - th.h) / 2);
+            CHECK(listThumb(m.p).y == scrollThumb(t, m.p.listTotal, m.p.listShown, want).y && (end < 2 || (mid > 0 && mid < end)));
+            m.barMove(x, t.y + t.h + 300);
+            CHECK(m.p.listFirst == end);
+            m.barRelease(x, t.y + t.h + 300);
+            CHECK(!m.bar.held() && m.click(x, t.y + t.h - 2) == kPopNone);  // the bar's click picks nothing
+            CHECK(m.barPress(x, t.y) && m.bar.paging() && m.p.listFirst == std::max(0, end - (m.p.listShown - 1)));
+            for (int n = 0; n < 1000 && m.p.listFirst > 0; ++n) m.barRepeat();
+            CHECK(m.p.listFirst == 0);
+            m.barRelease(x, t.y);
+            CHECK(m.click(x, t.y) == kPopNone && !m.bar.held());
+        };
+        std::vector<std::string> items;
+        for (int i = 0; i < 40; ++i) items.push_back("ROW " + std::to_string(i));
+        const Rect anchor{colX(2), 100, colsW(2), kCtlH};
+        for (const bool keys : {false, true}) {
+            PopupMenu d = PopupMenu::dropDown(items, 5, anchor, Rect{0, 0, kW, anchor.y + kCtlH + 10 * kPitch});
+            d.useKeys(keys);
+            exercise(d);
+            CHECK(d.lit == 5 && d.byKeys == keys && d.listing);
+            CHECK(d.key(PK_ENTER) == 5);  // still open, the same choice under the keys
+        }
+        {
+            PopupMenu m = PopupMenu::presetPanel(presetMenu({}, "Minor 9ths, open"), Rect{0, 0, kW, 4000});
+            const int sel = m.pv.sel, group = m.pv.group;
+            exercise(m);
+            CHECK(m.pv.sel == sel && m.pv.group == group && m.pv.first == m.p.listFirst && !m.byKeys);
+        }
+        {  // A drag that takes PRESET's lit row out of view, let go, then a second drag back: the keys' cursor is on it again.
+            PopupMenu m = PopupMenu::presetPanel(presetMenu({}, "Minor 9ths, open"), Rect{0, 0, kW, 4000});
+            const int cur = m.p.cursor, f0 = m.p.listFirst, end = m.p.listTotal - m.p.listShown;
+            const Rect t = m.p.track, th0 = listThumb(m.p);
+            const int x = t.x + t.w / 2, to = f0 > end / 2 ? 0 : end, away = to == 0 ? t.y - 300 : t.y + t.h + 300;
+            CHECK(cur >= 0 && m.barPress(x, th0.y + 1));
+            m.barMove(x, away);
+            m.barRelease(x, away);
+            CHECK(m.p.listFirst == to && m.p.cursor == -1);
+            const Rect th1 = listThumb(m.p);
+            CHECK(m.barPress(x, th1.y + 1));
+            m.barMove(x, th0.y + 1);
+            m.barRelease(x, th0.y + 1);
+            CHECK(m.p.listFirst == f0 && m.p.cursor == cur && m.pv.sel == m.menu.currentRow);
+        }
+        {
+            int shown = 0;
+            const Rect wa{0, 0, 1024, 500};
+            for (int s = 0; s < leiahelp::H_COUNT; ++s) {
+                PopupMenu m = PopupMenu::helpWindow(s, wa);
+                if (m.p.listTotal <= m.p.listShown) continue;
+                ++shown;
+                const int cur = m.p.cursor;
+                exercise(m);
+                CHECK(m.helpSection == s && m.helpFirst == m.p.listFirst && m.p.cursor == cur && !m.byKeys);
+            }
+            CHECK(shown > 0);
         }
     }
 }
@@ -2827,6 +2977,7 @@ int main(int argc, char** argv) {
     testHelpWindow();
     testPresetHeadingsAndScrollBars();
     testScrollBarCentred();
+    testScrollBarMouse();
     testHoverOutlineOnly();
     testFocus();
     testKnobLearn();
