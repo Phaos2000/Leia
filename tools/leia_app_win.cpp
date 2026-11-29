@@ -2750,8 +2750,7 @@ void applyTitleMenu(int pick, MenuRun* from = nullptr) {
         pickZoom(pick - MC_ZOOM0);
         saveIfChanged();
     } else switch (pick) {
-        case MC_HELP_START: openHelp(helpPartNow()); break;
-        case MC_HELP_CONNECT: openHelp(leiahelp::H_CONNECT); break;
+        case MC_HELP: openHelp(helpPartNow()); break;
         case MC_DARK: setTheme(false); break;
         case MC_LIGHT: setTheme(true); break;
         case MC_PLAY_PAD: togglePad(); break;
@@ -4731,8 +4730,13 @@ int selftest() {
             if (ok) {
                 const Rect gr2 = pz.p.cells[static_cast<size_t>(cg)].r;
                 ok = zc.at(gr2.x + 1 - zb.x, gr2.y + gr2.h / 2 - zb.y) == R_HEAD;
+                // M72: the chosen group is a tab out to the presets pane's R_HEAD edge line; the lit preset
+                // is a plain row with a light band, no frame.
+                const Rect e = pz.p.edge, lr2 = pz.p.cells[static_cast<size_t>(pz.p.cursor)].r;
+                ok = ok && gr2.x + gr2.w == e.x && e.w > 0 && zc.at(e.x - zb.x, e.y + e.h - 1 - zb.y) == R_HEAD &&
+                     pz.p.info[static_cast<size_t>(pz.p.cursor)].plain && zc.at(lr2.x + lr2.w - 1 - zb.x, lr2.y - zb.y) == R_FACE_HI;
             }
-            if (!ok) return fail(14, "PRESET: headings should be bands, the chosen group marked, the scroll bar wide with an accent thumb");
+            if (!ok) return fail(14, "PRESET: headings should be bands, the chosen group a tab joined to the presets, plain preset rows, the scroll bar wide with an accent thumb");
         }
 
         // A drop-down list (M65), here KEYBOARD CHANNEL's (1 ... 16, ANY) with 1 lit: the keys, a typed
@@ -4849,24 +4853,24 @@ int selftest() {
             if (hs.helpSection != leiahelp::H_CONNECT || hs.helpFirst != 0) return fail(14, "HELP: Down should pick the next part");
         }
     }
-    // HELP opens from MENU (HOW LEIA WORKS at the part that matters now, CONNECT TO A MUSIC PROGRAM at the
-    // cable steps), from the tray and from a click on the status line (opened on the release; a release
-    // off the line opens nothing).
+    // HELP opens from MENU (one HELP, the last group, directly above QUIT, at the part that matters now), from
+    // the tray and from a click on the status line (opened on the release; a release off the line opens nothing).
     {
         g.helpOpened = -1;
-        menuPick(MC_HELP_CONNECT);
-        const bool connect = g.helpOpened == leiahelp::H_CONNECT;
-        g.helpOpened = -1;
-        menuPick(MC_HELP_START);
+        menuPick(MC_HELP);
         const bool start = g.helpOpened == helpPartNow();
         g.helpOpened = -1;
         onTrayCommand(T_HELP);
         const bool tray = g.helpOpened == helpPartNow();
         const Popup mp = titleMenuPopup(v), tp = trayPopup(TrayState{});
-        if (!connect || !start || !tray || mp.cells[MC_HELP_START].label != "HOW LEIA WORKS" ||
-            mp.cells[MC_HELP_CONNECT].label != "CONNECT TO A MUSIC PROGRAM" || mp.cells[MC_HELP_START].r.y >= mp.cells[MC_DARK].r.y ||
+        const Rect hr = mp.cells[MC_HELP].r, qr = mp.cells[MC_QUIT].r;
+        bool last = hr.x == colX(6) && hr.w == colsW(6) && qr.x == hr.x && qr.w == hr.w && qr.y == hr.y + kPitch &&
+                    mp.texts.back().s == "HELP" && mp.texts.back().y == hr.y - kPitch;
+        for (const Control& k : mp.cells)
+            if (k.id != MC_HELP && k.id != MC_QUIT && k.r.y >= hr.y) last = false;
+        if (!start || !tray || !last || mp.cells[MC_HELP].label != "HELP" || mp.cells[MC_QUIT].label != "QUIT" ||
             tp.cells[T_HELP].label != "HELP" || tp.cells[T_SHOW].r.y != tp.cells[T_QUIT].r.y)
-            return fail(14, "MENU > HELP, its CONNECT part and the tray's HELP should open the help");
+            return fail(14, "MENU > HELP (the last group, above QUIT) and the tray's HELP should open the help");
         const int sy = layout(v).rowStatus + 1;
         g.helpOpened = -1;
         onMouseDown(kMargin + 1, sy);
@@ -4885,7 +4889,7 @@ int selftest() {
     // again after each pick (at the new scale after the size, the picked cell lit) and only Esc closes it. The
     // tray menu likewise after a MODE. PLAY PAD, PANIC, SHOW WINDOW and QUIT still close their menu.
     if (titleMenuKeeps(MC_PLAY_PAD) || !titleMenuKeeps(MC_DARK) || !titleMenuKeeps(MC_ZOOM0) || !titleMenuKeeps(MC_REMEMBER) ||
-        titleMenuKeeps(MC_HELP_START) || titleMenuKeeps(MC_HELP_CONNECT) || trayMenuKeeps(T_HELP) ||
+        titleMenuKeeps(MC_HELP) || trayMenuKeeps(T_HELP) ||
         trayMenuKeeps(T_PLAY_PAD) || trayMenuKeeps(T_PANIC) || trayMenuKeeps(T_SHOW) || trayMenuKeeps(T_QUIT) ||
         !trayMenuKeeps(T_MODE0) || !trayMenuKeeps(T_MIDDLEC0 + 2))
         return fail(14, "the setting cells should keep their menu open and the actions close it");

@@ -39,6 +39,7 @@ struct PopInfo {
     bool group = false;    // PRESET: a group row (its count shows at the right)
     bool open = false;     // PRESET: the chosen group or the lit preset (drawn pressed in)
     bool row = false;      // a list row (lamp, name) rather than a window control
+    bool plain = false;    // PRESET: a group or preset row drawn as text on the panel, no frame (M72)
 };
 struct Popup {
     std::vector<Rect> panels;     // the frame (one panel)
@@ -51,6 +52,7 @@ struct Popup {
     // (only when not all rows show).
     int listTotal = 0, listShown = 0, listFirst = 0;
     Rect track;
+    Rect edge;                    // PRESET: the presets pane's left edge, which the chosen group's tab joins
     Rect bounds() const {
         if (panels.empty()) return Rect{};
         int x0 = panels[0].x, y0 = panels[0].y, x1 = x0 + panels[0].w, y1 = y0 + panels[0].h;
@@ -78,6 +80,7 @@ inline int scrollBarRoom() { return kGap + scrollBarW(); }
 inline void movePopup(Popup& p, int dx, int dy) {
     for (Rect& r : p.panels) r.x += dx, r.y += dy;
     p.track.x += dx, p.track.y += dy;
+    p.edge.x += dx, p.edge.y += dy;
     for (Control& k : p.cells) k.r.x += dx, k.r.y += dy;
     for (PopText& t : p.texts) t.x += dx, t.y += dy;
 }
@@ -125,8 +128,6 @@ struct PopRows {
 // Under the title bar, flush with the window's right edge, six columns wide (the last six of the window),
 // so its rows and columns are the window's own. Every row is six cells, two halves or the full width, and
 // every group has a dim label and a rule. Picking closes it, except the ticks, sizes and drop-downs.
-//   HELP              HOW LEIA WORKS | CONNECT TO A MUSIC PROGRAM: both open the help window (helpPopup), the
-//                     second at the cable steps. First, because it is what a new user opens MENU for.
 //   VIEW              DARK | LIGHT, then the six sizes (every one can be picked; one too big for the screen
 //                     says by how many pixels on the status line)
 //   TOOLS             PLAY PAD (ticked while the pad is open) | SWITCH KEY: F9 / F8 / SCROLL LOCK / NONE
@@ -136,13 +137,15 @@ struct PopRows {
 //   MIDI              KEYBOARD CHANNEL: 1-16 / ANY | SEND CHANNEL: 1-16 / SAME (drop-downs)
 //   PEDALS AND KNOBS  CONTROL: the job LEARN and CLEAR act on (a drop-down) | SET TO: what it is set to (a
 //                     boxed readout), then LEARN (CANCEL while it waits) | CLEAR
-//   APP               REMEMBER SETTINGS | X HIDES TO TRAY, then START WITH WINDOWS, then QUIT on its own row
+//   APP               REMEMBER SETTINGS | X HIDES TO TRAY, then START WITH WINDOWS
+//   HELP              HELP, the full width: opens the help window (helpPopup) at the part that matters now. Always
+//                     the last group, directly above QUIT, which is alone on the very last row.
 // A drop-down opens the same Leia list as the main window's (listPopup) over the menu; MENU stays open.
 enum TitleMenuCmd : int {
-    MC_HELP_START, MC_HELP_CONNECT, MC_DARK, MC_LIGHT, MC_ZOOM0, MC_PLAY_PAD = MC_ZOOM0 + kZoomCount, MC_ANYWHERE_KEY,
+    MC_DARK, MC_LIGHT, MC_ZOOM0, MC_PLAY_PAD = MC_ZOOM0 + kZoomCount, MC_ANYWHERE_KEY,
     MC_MEM_WRAP, MC_MEM_CLEAR, MC_EXPORT_MID,
     MC_EXPORT_SHEET, MC_OPEN_EXPORTS, MC_KEYS_CH, MC_SEND_CH, MC_LEARN_FOR, MC_LEARN, MC_LEARN_CLEAR, MC_REMEMBER,
-    MC_TRAY_ON_CLOSE, MC_STARTUP, MC_QUIT, MC_COUNT
+    MC_TRAY_ON_CLOSE, MC_STARTUP, MC_HELP, MC_QUIT, MC_COUNT
 };
 inline bool titleMenuDropDown(int cmd) {
     return cmd == MC_KEYS_CH || cmd == MC_SEND_CH || cmd == MC_LEARN_FOR || cmd == MC_ANYWHERE_KEY;
@@ -173,10 +176,6 @@ inline Popup titleMenuPopup(const View& v, const bool* fits = nullptr) {
     Popup p;
     const int top = kHeadH;  // shares the title bar's bottom line
     PopRows r{p, colX(6), top + 1 + kGap, colsW(6)};
-    r.label("HELP");
-    r.cell(0, 3, Kind::Button, "HOW LEIA WORKS", MC_HELP_START, false);
-    r.cell(3, 3, Kind::Button, "CONNECT TO A MUSIC PROGRAM", MC_HELP_CONNECT, false);
-    r.next();
     r.label("VIEW");
     r.cell(0, 3, Kind::Radio, "DARK", MC_DARK, !v.light);
     r.cell(3, 3, Kind::Radio, "LIGHT", MC_LIGHT, v.light);
@@ -218,6 +217,9 @@ inline Popup titleMenuPopup(const View& v, const bool* fits = nullptr) {
     r.cell(3, 3, Kind::Toggle, "X HIDES TO TRAY", MC_TRAY_ON_CLOSE, v.trayOnClose);
     r.next();
     r.cell(0, 6, Kind::Toggle, "START WITH WINDOWS", MC_STARTUP, v.startup);
+    r.next();
+    r.label("HELP");  // always the last group
+    r.cell(0, 6, Kind::Button, "HELP", MC_HELP, false);
     r.next();
     r.cell(0, 6, Kind::Button, "QUIT", MC_QUIT, false);  // on its own last row, away from the ticks
     r.next();
@@ -378,13 +380,17 @@ inline Popup savedCellPopup(const SavedCellState& s) {
 //   NAME: <typed> (columns 0-2)        | SAVE PRESET, REPLACE PRESET or CONFIRM REPLACE (3-5)
 //   UNDO PRESET LOAD (0-2)             | DELETE PRESET or CONFIRM DELETE (3-5)
 //   GROUPS (0-1)                       PRESETS IN <GROUP> (2-5)
-//   USER              2                the chosen group's presets in one scrolling list; a group that
-//   JAZZ             85                holds more than one sub-type has a dim rule row for each (MAJOR,
-//   ...                                DORIAN, LEAD-INS...); a scroll bar in the right margin
-// The left pane lists every group (USER first) with its count at the right edge and does not scroll (on a
-// screen too short for it, it scrolls with the keys and the wheel). The right pane is always as tall as the
-// left, so the frame keeps its size whichever group is chosen. A lamp is lit on the current preset and on
-// its group; the chosen group and the lit preset are drawn pressed in.
+//   USER              2               |the chosen group's presets in one scrolling list; a group that
+//   [JAZZ            85]==============|holds more than one sub-type has a filled heading band for each
+//   ...                               |(MAJOR, DORIAN, LEAD-INS...), its presets indented under it; a
+//                                     |scroll bar in the right margin
+// M72: the rows are text on the panel, not buttons. The left pane is a column of tabs: every group (USER
+// first) with its count at the right edge, the chosen one filled in the heading colour out to the presets
+// pane's edge (a heading-colour line down its left side), so it reads as joined to its list. It does not
+// scroll (on a screen too short for it, it scrolls with the keys and the wheel). The right pane is always as
+// tall as the left, so the frame keeps its size whichever group is chosen. The lit preset has a light band
+// across its row, as has the row under the pointer or the keys; a lamp is lit on the loaded preset and on its
+// group.
 struct PresetActs {
     std::string name;  // NAME: typed so far
     bool undoLoad = false, nameOk = false, exists = false, deleteArmed = false, replaceArmed = false;
@@ -425,6 +431,8 @@ struct PresetView {
 };
 // How far a preset under a section heading is indented: one margin (8, 10 and 13 pixels).
 inline int presetIndent() { return kMargin; }
+// The presets pane's edge line: half a gap wide, at least 2 pixels (2, 2 and 3).
+inline int presetEdgeW() { return std::max(2, kGap / 2); }
 inline Popup presetPanelPopup(const PresetMenu& m, const PresetView& s, Rect area, const PresetActs& a) {
     Popup p;
     const int top = kHeadH;  // shares the title bar's bottom line, as MENU
@@ -464,7 +472,7 @@ inline Popup presetPanelPopup(const PresetMenu& m, const PresetView& s, Rect are
         Control c;
         c.id = static_cast<int>(p.cells.size());
         c.kind = Kind::Radio;
-        c.r = Rect{r.x, listTop + (i - gFirst) * kPitch, colsW(2), kCtlH};
+        c.r = Rect{r.x, listTop + (i - gFirst) * kPitch, colsW(2) + kGap, kCtlH};  // a tab out to the pane's edge
         c.label = upper(gr.label);
         c.value = std::to_string(gr.count);
         c.on = m.current >= 0 && i == m.currentGroup;
@@ -473,6 +481,7 @@ inline Popup presetPanelPopup(const PresetMenu& m, const PresetView& s, Rect are
         in.kid = i;
         in.group = true;
         in.row = true;
+        in.plain = true;
         in.open = i == gi;
         p.cells.push_back(c);
         p.info.push_back(in);
@@ -509,12 +518,15 @@ inline Popup presetPanelPopup(const PresetMenu& m, const PresetView& s, Rect are
         in.kid = i;
         in.cmd = row.leaf;
         in.row = true;
+        in.plain = true;
         in.open = i == s.sel;
         p.cells.push_back(c);
         p.info.push_back(in);
     }
     // The scroll bar: one gap right of the rows, its right edge on the pane's, as tall as the rows.
     if (n > rows) p.track = Rect{x2 + pw + kGap, listTop, scrollBarW(), rows * kPitch - kGap};
+    // The presets pane's left edge, as tall as the rows: the chosen group's tab ends on it.
+    p.edge = Rect{x2, listTop, presetEdgeW(), rows * kPitch - kGap};
     p.typing = s.editing ? 0 : -1;
     r.y = listTop + rows * kPitch;
     r.close(top);
@@ -604,7 +616,26 @@ inline Rect listThumb(const Popup& p) {
 // in dim text. A chosen group or lit preset (in.open) is drawn pressed in.
 // PRESET's chosen group is filled in the section headings' colour (R_HEAD), so it stays marked wherever
 // the cursor or the pointer is.
+// M72: PRESET's own rows (in.plain) are text on the panel with no frame: the chosen group a heading-colour
+// tab, the lit preset a light (R_FACE_HI) band across its row; a lamp only where it is lit.
+inline void drawPlainRow(Canvas& c, const Control& k, const PopInfo& in) {
+    const bool chosenGroup = in.group && in.open;
+    if (chosenGroup) c.fill(k.r, R_HEAD);
+    else if (in.open) c.fill(k.r, R_FACE_HI);
+    const uint8_t text = chosenGroup ? R_HEAD_TEXT : k.enabled ? R_TEXT : R_TEXT_DIM;
+    const Rect led{k.r.x + gM.boxTextDx, k.r.y + gM.lampDy, gM.lampS, gM.lampS};
+    if (k.on) c.fill(led, R_ACCENT);
+    const int tx = led.x + gM.lampTextDx;
+    int right = k.r.x + k.r.w - gM.boxTextDx;
+    if (!k.value.empty()) {
+        const int vw = textW(k.value);
+        (void)drawText(c, right - vw, k.r.y + kTextDy, k.value, chosenGroup ? R_HEAD_TEXT : R_TEXT_DIM);
+        right -= vw + kLabelGap;
+    }
+    (void)drawText(c, tx, k.r.y + kTextDy, k.label, text, right - tx);
+}
 inline void drawPresetRow(Canvas& c, const Control& k, const PopInfo& in) {
+    if (in.plain) return drawPlainRow(c, k, in);
     const bool chosenGroup = in.group && in.open && k.enabled;
     drawBevel(c, k.r, in.open, k.enabled);
     if (chosenGroup) c.fill(inset(k.r, 1), R_HEAD);
@@ -682,13 +713,16 @@ inline void drawPopup(Canvas& c, const Popup& p, int dx = 0, int dy = 0) {
             drawControl(c, k, t);
         } else drawControl(c, k, v);
         if (static_cast<int>(i) == p.cursor && k.enabled) {
-            const Rect lit = inset(k.r, 2);
+            const Rect lit = p.info[i].plain ? k.r : inset(k.r, 2);  // a plain row: the band across all of it
             for (int y = lit.y; y < lit.y + lit.h; ++y)
                 for (int x = lit.x; x < lit.x + lit.w; ++x)
                     if (c.at(x, y) == R_FACE) c.set(x, y, R_FACE_HI);
-            drawFocus(c, k.r);
+            // A plain row shows the cursor by its band alone, except the chosen group's tab, which is already
+            // filled: it takes the focus ring.
+            if (!p.info[i].plain || (p.info[i].group && p.info[i].open)) drawFocus(c, k.r);
         }
     }
+    if (p.edge.w > 0) c.fill(Rect{p.edge.x + dx, p.edge.y + dy, p.edge.w, p.edge.h}, R_HEAD);
 }
 
 // ---- mouse and keys --------------------------------------------------------------------------------

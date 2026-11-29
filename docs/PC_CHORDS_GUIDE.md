@@ -1,6 +1,6 @@
 # Leia: chords on the PC, for any music program
 
-The same things are in Leia itself: MENU > HELP > HOW LEIA WORKS, and MENU > HELP > CONNECT TO A MUSIC PROGRAM for the cable steps. The text of that help window lives in `include\HelpText.h`; change this guide and that file together.
+The same things are in Leia itself: MENU > HELP (the last button, above QUIT); its part CONNECT TO A MUSIC PROGRAM has the cable steps. The text of that help window lives in `include\HelpText.h`; change this guide and that file together.
 
 ![Leia window, sketch open, 1.2X](images/leia-app.png)
 
@@ -143,6 +143,7 @@ A preset keeps the key, scale and sound under a name, one per song. **PRESET: <N
 - At the top: **NAME** and **SAVE PRESET**, then **UNDO PRESET LOAD** and **DELETE PRESET**.
 - At the left, **GROUPS**: **USER** for your own presets, then the built-in groups (JAZZ, GOSPEL, SAD and others), each with its number of presets.
 - At the right, the chosen group's presets. The list scrolls with the mouse wheel, its scroll bar, Page Up, Page Down, Home and End; a typed letter goes to the next preset starting with it.
+- The chosen group is filled in the title bar's colour and joined to its list on the right, like a tab. A group with more than one kind of preset shows each kind (MAJOR, DORIAN, LEAD-INS ...) as a filled heading, its presets indented under it; the keys step over the headings. The lit preset has a light band across its row, and a lamp marks the loaded preset and its group.
 - A click on a preset loads it and the panel stays open, so you can try one after another. Enter loads it and closes the panel. Esc, or a click outside, closes it.
 
 To save: click NAME, type a name, then press SAVE PRESET or Enter. Choose **WITH KEY** (it always plays in the key it was saved in) or **WITHOUT KEY** (it plays in whatever KEY is set when you load it). When the name is already saved, the button reads REPLACE PRESET, then CONFIRM REPLACE, and only that replaces it. **DELETE PRESET** deletes the lit preset of your own once you press CONFIRM DELETE; anything else, or Esc, keeps it. **UNDO PRESET LOAD**, right after a load, puts back the chords from before it, until you change a setting.
@@ -153,13 +154,14 @@ A preset brings back the key (unless saved without), scale, SMART or FREE, colou
 
 MENU, the tray menu, the preset panel and every drop-down list are drawn by Leia itself. Inside any of them the arrow keys move, Page Up, Page Down, Home and End jump, a typed letter goes to the next row starting with it, Enter or Space picks, and Esc or a click outside closes. A setting applies at once and the menu stays open, so you can change more.
 
-- **HELP**: **HOW LEIA WORKS** and **CONNECT TO A MUSIC PROGRAM** open the help window, the second at the cable steps. Pick a part on the left with a click, Up and Down, or Enter; the text on the right scrolls with the mouse wheel, Page Up, Page Down, Home and End. Esc or CLOSE closes it.
 - **VIEW**: **DARK** or **LIGHT**, then the window sizes 1X, 1.2X, 1.5X, 2X, 3X and 4X. Every size stays sharp. A size too big for the screen still opens, and the status line says by how many pixels. Dragging the window's edge snaps it to the nearest size that fits.
 - **TOOLS**: **PLAY PAD** opens the play pad (below). **SWITCH KEY** picks the key that flips the pad's KEYS switch from any window: F9 (the default), F8, SCROLL LOCK or NONE.
 - **SKETCH**: **WRAP AT THE ENDS**, **CLEAR SKETCH**, **EXPORT SKETCH .MID**, **EXPORT SKETCH SHEET** and **OPEN EXPORTS FOLDER**. The two exports open a panel: set **TEMPO** (20 to 300), **STEP** (how long each chord lasts: 1 beat to 4 bars) and **MIDI CHANNEL**, then press **SAVE AS**. The .MID file can be dragged into your music program; the sheet is a text list of the chords.
 - **MIDI**: **KEYBOARD CHANNEL** (1 to 16, or ANY): only notes on this channel make chords; notes on other channels pass straight through, so drum pads on channel 10 keep playing drums. **SEND CHANNEL** (1 to 16, or SAME): the channel the chords go out on; SAME keeps the channel each note came in on.
 - **PEDALS AND KNOBS**: see below.
-- **APP**: **REMEMBER SETTINGS** (on at first) loads your settings at start and saves them as you go. **X HIDES TO TRAY** makes the window's X button hide Leia to the tray instead of quitting. **START WITH WINDOWS** starts Leia, hidden in the tray, when you log in. **QUIT** quits.
+- **APP**: **REMEMBER SETTINGS** (on at first) loads your settings at start and saves them as you go. **X HIDES TO TRAY** makes the window's X button hide Leia to the tray instead of quitting. **START WITH WINDOWS** starts Leia, hidden in the tray, when you log in.
+- **HELP**, always the last button, opens the help window at the part that matters now (the cable steps while the keyboard or the cable is not working). Pick a part on the left with a click, Up and Down, or Enter; the text on the right scrolls with the mouse wheel, Page Up, Page Down, Home and End. Esc or CLOSE closes it.
+- **QUIT**, alone on the last row, quits.
 
 ### Pedals and knobs
 

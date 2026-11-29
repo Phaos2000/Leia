@@ -547,21 +547,22 @@ static void testPopups() {
     }
     // MENU: VIEW (DARK, LIGHT, the six sizes), TOOLS (PLAY PAD, SWITCH KEY), SKETCH (WRAP AT THE ENDS, CLEAR SKETCH,
     // EXPORT .MID, EXPORT SHEET, OPEN EXPORTS FOLDER), MIDI (the two channel drop-downs), PEDALS AND KNOBS
-    // (CONTROL, SET TO, LEARN, CLEAR), APP (REMEMBER SETTINGS, X HIDES TO TRAY, START WITH WINDOWS, then QUIT alone).
+    // (CONTROL, SET TO, LEARN, CLEAR), APP (REMEMBER SETTINGS, X HIDES TO TRAY, START WITH WINDOWS), HELP (HELP),
+    // then QUIT alone.
     {
         const Popup p = titleMenuPopup(v);
         checkPopupCells(p, "MENU");
         CHECK(p.cells.size() == MC_COUNT && p.info.size() == MC_COUNT && p.panels.size() == 1);
-        const char* const labels[MC_COUNT] = {"HOW LEIA WORKS", "CONNECT TO A MUSIC PROGRAM", "DARK", "LIGHT", "1X", "1.2X", "1.5X", "2X", "3X", "4X",
+        const char* const labels[MC_COUNT] = {"DARK", "LIGHT", "1X", "1.2X", "1.5X", "2X", "3X", "4X",
                                               "PLAY PAD", "SWITCH KEY", "WRAP AT THE ENDS", "CLEAR SKETCH", "EXPORT SKETCH .MID",
                                               "EXPORT SKETCH SHEET", "OPEN EXPORTS FOLDER", "KEYBOARD CHANNEL", "SEND CHANNEL",
                                               "CONTROL", "LEARN", "CLEAR", "REMEMBER SETTINGS", "X HIDES TO TRAY",
-                                              "START WITH WINDOWS", "QUIT"};
+                                              "START WITH WINDOWS", "HELP", "QUIT"};
         for (int i = 0; i < MC_COUNT; ++i)
             CHECK(p.cells[static_cast<size_t>(i)].label == labels[i] && p.info[static_cast<size_t>(i)].cmd == i);
         // Every group has its dim label and rule; SET TO is the one boxed readout.
         CHECK(p.texts.size() == 8);
-        const char* const groups[] = {"HELP", "VIEW", "TOOLS", "SKETCH", "MIDI", "PEDALS AND KNOBS", "APP"};
+        const char* const groups[] = {"VIEW", "TOOLS", "SKETCH", "MIDI", "PEDALS AND KNOBS", "APP", "HELP"};
         size_t g = 0;
         for (const PopText& t : p.texts) {
             if (t.box) {
@@ -572,11 +573,14 @@ static void testPopups() {
             ++g;
         }
         CHECK(g == 7);
-        // HELP first: two halves, the first row, both buttons that close MENU; QUIT stays the last row.
-        CHECK(p.cells[MC_HELP_START].r.x == colX(6) && p.cells[MC_HELP_CONNECT].r.x == colX(9) &&
-              p.cells[MC_HELP_START].r.y == p.cells[MC_HELP_CONNECT].r.y && p.cells[MC_HELP_START].r.y < p.cells[MC_DARK].r.y &&
-              p.cells[MC_HELP_START].r.w == colsW(3) && p.cells[MC_HELP_CONNECT].kind == Kind::Button);
-        for (const Control& k : p.cells) CHECK(k.r.y <= p.cells[MC_QUIT].r.y);
+        // HELP last: one full-width button under every other group, directly above QUIT, the very last row.
+        CHECK(p.cells[MC_HELP].r.x == colX(6) && p.cells[MC_HELP].r.w == colsW(6) && p.cells[MC_HELP].kind == Kind::Button &&
+              p.cells[MC_QUIT].r.y == p.cells[MC_HELP].r.y + kPitch && p.texts.back().s == "HELP" &&
+              p.texts.back().y == p.cells[MC_HELP].r.y - kPitch);
+        for (const Control& k : p.cells) {
+            CHECK(k.r.y <= p.cells[MC_QUIT].r.y);
+            if (k.id != MC_HELP && k.id != MC_QUIT) CHECK(k.r.y < p.cells[MC_HELP].r.y);
+        }
         // MIDI and PEDALS AND KNOBS: the main window's drop-downs, LABEL: VALUE, half the row each.
         for (int c : {MC_KEYS_CH, MC_SEND_CH, MC_LEARN_FOR}) {
             const Control& k = p.cells[static_cast<size_t>(c)];
@@ -602,9 +606,9 @@ static void testPopups() {
             const Popup ap = titleMenuPopup(av);
             CHECK(ap.cells[MC_ANYWHERE_KEY].value == "SCROLL LOCK");
         }
-        // APP: START WITH WINDOWS the full width, then QUIT on its own last row.
+        // APP: START WITH WINDOWS the full width; then the HELP group, then QUIT on its own last row.
         CHECK(p.cells[MC_STARTUP].r.w == colsW(6) && p.cells[MC_QUIT].r.w == colsW(6) &&
-              p.cells[MC_QUIT].r.y == p.cells[MC_STARTUP].r.y + kPitch && p.cells[MC_QUIT].r.x == colX(6));
+              p.cells[MC_QUIT].r.y == p.cells[MC_STARTUP].r.y + 3 * kPitch && p.cells[MC_QUIT].r.x == colX(6));
         CHECK(keysChannelText(15) == "KEYBOARD CHANNEL 16" && keysChannelText(16) == "KEYBOARD CHANNEL ANY" &&
               sendChannelText(0) == "SEND CHANNEL 1");
         {
@@ -680,10 +684,9 @@ static void testPopups() {
         const bool fits[kZoomCount] = {true, false, false, false, false, false};
         PopupMenu m = PopupMenu::flat(titleMenuPopup(v, fits));
         for (int z = 0; z < kZoomCount; ++z) CHECK(m.p.cells[static_cast<size_t>(MC_ZOOM0 + z)].enabled);
-        // Keys: the first arrow lights HOW LEIA WORKS, Right the cable steps, Down LIGHT, Enter picks it; Esc closes.
-        CHECK(m.key(PK_RIGHT) == kPopNone && m.p.cursor == MC_HELP_START);
-        CHECK(m.key(PK_RIGHT) == kPopNone && m.p.cursor == MC_HELP_CONNECT);
-        CHECK(m.key(PK_DOWN) == kPopNone && m.p.cursor == MC_LIGHT && m.key(PK_ENTER) == MC_LIGHT);
+        // Keys: the first arrow lights DARK, Right LIGHT, Enter picks it; Esc closes.
+        CHECK(m.key(PK_RIGHT) == kPopNone && m.p.cursor == MC_DARK);
+        CHECK(m.key(PK_RIGHT) == kPopNone && m.p.cursor == MC_LIGHT && m.key(PK_ENTER) == MC_LIGHT);
         // Down from LIGHT: a size under it.
         {
             const Rect li = m.p.cells[MC_LIGHT].r;
@@ -774,7 +777,7 @@ static void testPopups() {
         // The groups: every one shows, counts at the right; USER is chosen and lit (the current preset is in it).
         for (int gi = 0; gi < 18; ++gi) {
             const int c = m.find(PZ_GROUPS, gi);
-            CHECK(c >= 0 && m.p.cells[static_cast<size_t>(c)].r.x == colX(6) && m.p.cells[static_cast<size_t>(c)].r.w == colsW(2));
+            CHECK(c >= 0 && m.p.cells[static_cast<size_t>(c)].r.x == colX(6) && m.p.cells[static_cast<size_t>(c)].r.w == colsW(2) + kGap);  // M72: a tab out to the pane
         }
         const int user = m.find(PZ_GROUPS, 0), jazz = m.find(PZ_GROUPS, 1);
         CHECK(m.p.cells[static_cast<size_t>(user)].label == "USER" && m.p.cells[static_cast<size_t>(user)].value == "2" &&
@@ -1071,6 +1074,25 @@ static void testPresetHeadingsAndScrollBars() {
             CHECK(c.at(jz.x + 1, jz.y + jz.h / 2) == R_HEAD);
             const Rect us = m.p.cells[static_cast<size_t>(m.find(PZ_GROUPS, 0))].r;
             CHECK(c.at(us.x + 1, us.y + us.h / 2) != R_HEAD);
+            // M72: the chosen group is a tab joined to the presets pane: filled out to the pane's edge line,
+            // which runs down the rows in R_HEAD. The other groups and the presets are text on the panel (no
+            // frame, no fill); the lit preset (here under the cursor) has a light band across its whole row.
+            CHECK(jz.x + jz.w == x2 && c.at(jz.x, jz.y) == R_HEAD && c.at(x2 - 1, jz.y + jz.h - 1) == R_HEAD);
+            CHECK(m.p.edge.x == x2 && m.p.edge.w == presetEdgeW() && m.p.edge.h == t.h && c.at(x2, t.y + t.h - 1) == R_HEAD);
+            CHECK(c.at(us.x, us.y) == R_FACE && c.at(us.x + us.w - 1, us.y + us.h - 1) == R_FACE);
+            const Rect lit = m.p.cells[static_cast<size_t>(m.p.cursor)].r;
+            CHECK(c.at(lit.x, lit.y) == R_FACE_HI && c.at(lit.x + lit.w - 1, lit.y + lit.h - 1) == R_FACE_HI);
+            CHECK(c.at(lit.x - gM.focusOut, lit.y - gM.focusOut) != R_TEXT);  // a band, no button ring
+            int plainRows = 0;
+            for (size_t i = 0; i < m.p.cells.size(); ++i) {
+                const PopInfo& in = m.p.info[i];
+                if (in.list != PZ_ROWS || static_cast<int>(i) == m.p.cursor) continue;
+                const Rect k = m.p.cells[i].r;
+                CHECK(in.plain && !in.open);
+                CHECK(c.at(k.x, k.y) == R_FACE && c.at(k.x + k.w - 1, k.y + k.h - 1) == R_FACE && c.at(k.x + 1, k.y + k.h - 1) == R_FACE);
+                ++plainRows;
+            }
+            CHECK(plainRows >= 3);
         }
         // Up and Down never stop on a heading, and step from the preset before one to the preset after it.
         int crossed = 0;
