@@ -545,33 +545,85 @@ static void testPopups() {
         CHECK(e.channel == 15 && !applyExportCmd(e, EX_SAVE));
     }
     // MENU: VIEW (DARK, LIGHT, the six sizes), TOOLS (PLAY PAD), SKETCH (WRAP AT THE ENDS, CLEAR SKETCH,
-    // EXPORT .MID, EXPORT SHEET, OPEN EXPORTS FOLDER), MIDI (the two channels), APP (REMEMBER SETTINGS,
-    // X HIDES TO TRAY, START WITH WINDOWS, QUIT).
+    // EXPORT .MID, EXPORT SHEET, OPEN EXPORTS FOLDER), MIDI (the two channel drop-downs), PEDALS AND KNOBS
+    // (CONTROL, SET TO, LEARN, CLEAR), APP (REMEMBER SETTINGS, X HIDES TO TRAY, START WITH WINDOWS, QUIT).
     {
         const Popup p = titleMenuPopup(v);
         checkPopupCells(p, "MENU");
         CHECK(p.cells.size() == MC_COUNT && p.info.size() == MC_COUNT && p.panels.size() == 1);
         const char* const labels[MC_COUNT] = {"DARK", "LIGHT", "1X", "1.2X", "1.5X", "2X", "3X", "4X",
                                               "PLAY PAD", "WRAP AT THE ENDS", "CLEAR SKETCH", "EXPORT SKETCH .MID",
-                                              "EXPORT SKETCH SHEET", "OPEN EXPORTS FOLDER", "-", "+", "-", "+", "<", ">", "LEARN", "CLEAR",
-                                              "REMEMBER SETTINGS", "X HIDES TO TRAY", "START WITH WINDOWS", "QUIT"};
+                                              "EXPORT SKETCH SHEET", "OPEN EXPORTS FOLDER", "KEYBOARD CHANNEL", "SEND CHANNEL",
+                                              "CONTROL", "LEARN", "CLEAR", "REMEMBER SETTINGS", "X HIDES TO TRAY",
+                                              "START WITH WINDOWS", "QUIT"};
         for (int i = 0; i < MC_COUNT; ++i)
             CHECK(p.cells[static_cast<size_t>(i)].label == labels[i] && p.info[static_cast<size_t>(i)].cmd == i);
-        CHECK(p.texts.size() == 10 && p.texts[0].s == "VIEW" && p.texts[1].s == "TOOLS" && p.texts[2].s == "SKETCH" &&
-              p.texts[3].s == "MIDI" && p.texts[4].s == "KEYBOARD CHANNEL 1" && p.texts[5].s == "SEND CHANNEL SAME" &&
-              p.texts[6].s == "PEDALS AND KNOBS" && p.texts[7].s == "CHORD SELECT" && p.texts[9].s == "APP");
-        // MIDI: each readout sits between its - and + on the same row; - is greyed at channel 1, + at ANY / SAME.
-        CHECK(p.texts[4].value && p.texts[4].y == p.cells[MC_KEYS_CH_DOWN].r.y && p.texts[4].x == colX(7) &&
-              p.texts[4].w == colsW(4) && p.cells[MC_KEYS_CH_UP].r.x == colX(11));
-        CHECK(!p.cells[MC_KEYS_CH_DOWN].enabled && p.cells[MC_KEYS_CH_UP].enabled);
-        CHECK(p.cells[MC_SEND_CH_DOWN].enabled && !p.cells[MC_SEND_CH_UP].enabled);
+        // Every group has its dim label and rule; SET TO is the one boxed readout.
+        CHECK(p.texts.size() == 7);
+        const char* const groups[] = {"VIEW", "TOOLS", "SKETCH", "MIDI", "PEDALS AND KNOBS", "APP"};
+        size_t g = 0;
+        for (const PopText& t : p.texts) {
+            if (t.box) {
+                CHECK(t.s == "SET TO" && t.x == colX(9) && t.w == colsW(3) && t.y == p.cells[MC_LEARN_FOR].r.y);
+                continue;
+            }
+            CHECK(t.rule && !t.value && g < 6 && t.s == groups[g] && t.x == colX(6) && t.w == colsW(6));
+            ++g;
+        }
+        CHECK(g == 6);
+        // MIDI and PEDALS AND KNOBS: the main window's drop-downs, LABEL: VALUE, half the row each.
+        for (int c : {MC_KEYS_CH, MC_SEND_CH, MC_LEARN_FOR}) {
+            const Control& k = p.cells[static_cast<size_t>(c)];
+            CHECK(k.kind == Kind::Picker && titleMenuDropDown(c) && k.r.w == colsW(3));
+        }
+        CHECK(p.cells[MC_KEYS_CH].value == "1" && p.cells[MC_SEND_CH].value == "SAME" && p.cells[MC_LEARN_FOR].value == "CHORD SELECT");
+        CHECK(p.cells[MC_KEYS_CH].r.x == colX(6) && p.cells[MC_SEND_CH].r.x == colX(9) && p.cells[MC_LEARN_FOR].r.x == colX(6));
+        CHECK(!titleMenuDropDown(MC_LEARN) && !titleMenuDropDown(MC_QUIT));
         CHECK(keysChannelText(15) == "KEYBOARD CHANNEL 16" && keysChannelText(16) == "KEYBOARD CHANNEL ANY" &&
-              sendChannelText(0) == "SEND CHANNEL 1" && stepChannel(16, 1) == 16 && stepChannel(0, -1) == 0 &&
-              stepChannel(15, 1) == 16 && stepChannel(99, 1) == 1);
+              sendChannelText(0) == "SEND CHANNEL 1");
+        {
+            const std::vector<std::string> kc = channelChoices(false), sc = channelChoices(true);
+            CHECK(kc.size() == 17 && kc[0] == "1" && kc[15] == "16" && kc[16] == "ANY" && sc[16] == "SAME" && sc[3] == "4");
+            const std::vector<std::string> lc = learnChoices();
+            CHECK(static_cast<int>(lc.size()) == kLearnTargets && lc[0] == "CHORD SELECT" && lc == choicesFor(C_LEARN_FOR));
+        }
+        // No half-empty rows: each row's cells and readouts fill the six columns (3 + 3 or 6), none overlap.
+        {
+            std::vector<int> rows;
+            for (const Control& k : p.cells)
+                if (std::find(rows.begin(), rows.end(), k.r.y) == rows.end()) rows.push_back(k.r.y);
+            for (int y : rows) {
+                int cols = 0, right = colX(6) - kGap;
+                std::vector<std::pair<int, int>> spans;
+                for (const Control& k : p.cells)
+                    if (k.r.y == y) spans.push_back({k.r.x, k.r.w});
+                for (const PopText& t : p.texts)
+                    if (t.box && t.y == y) spans.push_back({t.x, t.w});
+                std::sort(spans.begin(), spans.end());
+                for (const auto& s : spans) {
+                    CHECK(s.first == right + kGap);
+                    right = s.first + s.second;
+                    cols += (s.second + kGap) / kColPitch;
+                }
+                const bool sizes = y == p.cells[MC_ZOOM0].r.y;
+                CHECK(cols == 6 && right == colX(6) + colsW(6) && (sizes || spans.size() <= 2));
+                for (const auto& s : spans) CHECK(sizes || s.second == colsW(3) || s.second == colsW(6));
+            }
+        }
+        // LEARN reads CANCEL (pressed in) while it waits; SET TO shows the readout in capitals.
+        {
+            View w = v;
+            w.learning = true;
+            w.knobShort = "cc 64 ch 1";
+            const Popup q = titleMenuPopup(w);
+            CHECK(q.cells[MC_LEARN].label == "CANCEL" && q.cells[MC_LEARN].on && p.cells[MC_LEARN].label == "LEARN");
+            bool boxed = false;
+            for (const PopText& t : q.texts) boxed = boxed || (t.box && t.val == "CC 64 CH 1");
+            CHECK(boxed);
+        }
         // MEMORY: WRAP ticked while on; the other three greyed while the memory is empty.
         CHECK(p.cells[MC_MEM_WRAP].on == v.memWrap && p.cells[MC_MEM_WRAP].enabled);
         for (int c : {MC_MEM_CLEAR, MC_EXPORT_MID, MC_EXPORT_SHEET}) CHECK(p.cells[static_cast<size_t>(c)].enabled == v.memAny);
-        for (const PopText& t : p.texts) CHECK(t.value || ((t.rule || t.s == "PEDALS AND KNOBS") && t.w == colsW(6)));
         // The ticks: the theme and size in use, PLAY PAD while open, the two options while on.
         CHECK(!p.cells[MC_DARK].on && p.cells[MC_LIGHT].on && p.cells[MC_ZOOM0 + 1].on && !p.cells[MC_ZOOM0].on);
         CHECK(!p.cells[MC_PLAY_PAD].on && p.cells[MC_REMEMBER].on && !p.cells[MC_TRAY_ON_CLOSE].on && !p.cells[MC_STARTUP].on);
@@ -584,9 +636,10 @@ static void testPopups() {
         w.startup = true;
         w.keysChannel = 16;
         w.sendChannel = 0;
+        w.learnTarget = 2;
         const Popup q = titleMenuPopup(w);
-        CHECK(q.cells[MC_STARTUP].on && q.texts[4].s == "KEYBOARD CHANNEL ANY" && q.texts[5].s == "SEND CHANNEL 1");
-        CHECK(q.cells[MC_KEYS_CH_DOWN].enabled && !q.cells[MC_KEYS_CH_UP].enabled && !q.cells[MC_SEND_CH_DOWN].enabled);
+        CHECK(q.cells[MC_STARTUP].on && q.cells[MC_KEYS_CH].value == "ANY" && q.cells[MC_SEND_CH].value == "1");
+        CHECK(q.cells[MC_LEARN_FOR].value == learnChoices()[2]);
         CHECK(q.cells[MC_DARK].on && !q.cells[MC_LIGHT].on && q.cells[MC_ZOOM0 + kZoomDefault].on);
         CHECK(q.cells[MC_PLAY_PAD].on && !q.cells[MC_REMEMBER].on && q.cells[MC_TRAY_ON_CLOSE].on);
         // On the grid: the window's last six columns and its rows, the frame sharing the title bar's
@@ -725,7 +778,7 @@ static void testPickerFit() {
                     const int room = k.r.w - gM.pickerPad - pre;
                     for (const std::string& s : choicesFor(ctl, &r)) {
                         k.value = s;
-                        const std::string shown = boxText(k, v.labelsInside);
+                        const std::string shown = choiceCaps(ctl, boxText(k, v.labelsInside));  // as drawn (Q159)
                         if (textW(shown) > room)
                             printf("%s: %s \"%s\" does not fit %d px\n", d ? "D" : "F", k.label.c_str(), shown.c_str(), room);
                         CHECK(textW(shown) <= room);
@@ -746,6 +799,172 @@ static void testPickerFit() {
     CHECK(std::string(boxName(cs[C_VOICING])) == "VOICE" && cs[C_VOICING].label == "VOICING");
     const std::vector<std::string> ranges = choicesFor(C_RANGE);
     CHECK(std::find(ranges.begin(), ranges.end(), "In key + spice") != ranges.end());
+}
+
+// Q159 A: every drop-down value in capitals, in the box and in its list; chord and note names keep their
+// case; device names all capitals.
+static void testChoiceCaps() {
+    CHECK(choiceCaps(C_SCALE, "Major") == "MAJOR" && choiceCaps(C_RANGE, "In key + spice") == "IN KEY + SPICE");
+    CHECK(choiceCaps(C_TARGET, "Off") == "OFF" && choiceCaps(C_TARGET, "III (F#quartal)") == "III (F#quartal)");
+    CHECK(choiceCaps(C_TARGET, "vi (Am7)") == "VI (Am7)" && choiceCaps(C_KEY, "Db") == "Db");
+    CHECK(choiceCaps(C_INPUT, "MPK225 Port A") == "MPK225 PORT A" && choiceCaps(C_OUTPUT, "Am Synth") == "AM SYNTH");
+    // Every list's words are capitals; the chord inside LEAD TO's brackets is as the chord map names it.
+    for (unsigned sc = 0; sc < static_cast<unsigned>(ScaleMode::Count); ++sc)
+        for (uint8_t tonic = 0; tonic < 12; ++tonic) {
+            ChordRouter r = appRouter();
+            (void)r.map.setScale(static_cast<ScaleMode>(sc));
+            CHECK(r.map.setTonic(tonic));
+            for (int ctl : {C_KEY, C_SCALE, C_LAYOUT, C_COLOUR, C_RANGE, C_VOICING, C_FAMILY, C_TARGET, C_LEARN_FOR})
+                for (const std::string& s : choicesFor(ctl, &r)) {
+                    const std::string c = choiceCaps(ctl, s);
+                    const size_t open = s.find('(');
+                    const std::string words = open == std::string::npos ? c : c.substr(0, open);
+                    if (ctl != C_KEY) CHECK(words == upper(words));
+                    if (ctl == C_TARGET && open != std::string::npos) {
+                        if (c.substr(open) != s.substr(open)) printf("LEAD TO \"%s\" shows as \"%s\"\n", s.c_str(), c.c_str());
+                        CHECK(c.substr(open) == s.substr(open));
+                    }
+                    if (ctl == C_KEY) CHECK(c == s);  // note names as they are
+                }
+        }
+}
+
+// M65: every drop-down opens a Leia-drawn list (listPopup / PopupMenu::dropDown).
+static void testDropDowns() {
+    for (int size = 0; size < kMetricsCount; ++size) {
+        const UseSize use(size);
+        View v;
+        const std::vector<Control> cs = controls(v);
+        const Rect area{0, 0, kW, 4000};
+        // Every main-window list at every size: under its drop-down sharing its bottom line, flush with it, at
+        // least its width, inside the screen, every choice fitting its row, the current one lit.
+        for (int ctl : {C_KEY, C_SCALE, C_LAYOUT, C_COLOUR, C_RANGE, C_VOICING, C_FAMILY, C_TARGET}) {
+            ChordRouter r = appRouter();
+            std::vector<std::string> items;
+            for (const std::string& s : choicesFor(ctl, &r)) items.push_back(choiceCaps(ctl, s));
+            const Rect a = cs[static_cast<size_t>(ctl)].r;
+            const int cur = currentChoice(ctl, r);
+            const Popup p = listPopup(items, cur, {}, a, area, 0);
+            CHECK(p.panels.size() == 1 && p.listTotal == static_cast<int>(items.size()) && p.listShown == p.listTotal);
+            const Rect f = p.panels[0];
+            CHECK(f.y == a.y + kCtlH - 1 && f.x >= area.x && f.x + f.w <= area.x + area.w && f.y + f.h <= area.y + area.h);
+            if ((f.x + kMargin - a.x) % kColPitch != 0)
+                printf("size %d: control %d list at x %d w %d, drop-down x %d w %d\n", size, ctl, f.x, f.w, a.x, a.w);
+            CHECK((f.x + kMargin - a.x) % kColPitch == 0 && f.w - 2 * kMargin >= a.w);
+            CHECK((f.w - 2 * kMargin - a.w) % kColPitch == 0);
+            int lit = 0;
+            for (size_t i = 0; i < p.cells.size(); ++i) {
+                const Control& k = p.cells[i];
+                CHECK(k.r.w == f.w - 2 * kMargin && k.r.x == f.x + kMargin && p.info[i].row && k.enabled);
+                const int room = k.r.w - 2 * gM.boxTextDx - gM.lampTextDx;
+                if (textW(k.label) > room) printf("size %d: list row \"%s\" does not fit %d px\n", size, k.label.c_str(), room);
+                CHECK(textW(k.label) <= room && k.label == items[static_cast<size_t>(p.info[i].cmd)]);
+                if (k.on) { ++lit; CHECK(p.info[i].cmd == cur); }
+            }
+            CHECK(lit == 1);
+        }
+        // SET TO's longest readout fits its box at every size.
+        {
+            const int room = colsW(3) - 2 * gM.boxTextDx - textW("SET TO:") - gM.nameGap;
+            for (const char* s : {"NOTE 127 CH 16 =127", "CC 127 CH 16 =127", "OFF: PASSES", "LEARNING"}) {
+                if (textW(s) > room) printf("size %d: SET TO \"%s\" does not fit %d px\n", size, s, room);
+                CHECK(textW(s) <= room);
+            }
+        }
+        // MENU's drop-downs open the same list, flush under the cell, inside the window's right edge.
+        {
+            const Popup tm = titleMenuPopup(v);
+            for (int c : {MC_KEYS_CH, MC_SEND_CH, MC_LEARN_FOR}) {
+                const Rect a = tm.cells[static_cast<size_t>(c)].r;
+                const std::vector<std::string> items = c == MC_LEARN_FOR ? learnChoices() : channelChoices(c == MC_SEND_CH);
+                const Popup p = listPopup(items, 0, {}, a, Rect{0, 0, kW, 4000}, 0);
+                CHECK(p.panels[0].y == a.y + kCtlH - 1 && p.panels[0].x + p.panels[0].w <= kW && p.cells.size() == items.size());
+                CHECK(p.cells[0].r.w >= a.w && p.cells[0].on);
+            }
+        }
+    }
+    const Rect anchor{colX(2), 100, colsW(2), kCtlH};
+    const Rect big{0, 0, kW, 4000};
+    // Separators are thin rules (no cell); an empty list shows one greyed (NONE FOUND) row.
+    {
+        const Popup p = listPopup({"ONE", "", "TWO"}, 2, {}, anchor, big, 0);
+        CHECK(p.cells.size() == 2 && p.texts.size() == 1 && p.texts[0].rule && p.texts[0].s.empty());
+        CHECK(p.texts[0].y == p.cells[0].r.y + kPitch && p.cells[1].r.y == p.cells[0].r.y + 2 * kPitch && p.cells[1].on);
+        CHECK(p.info[1].cmd == 2);
+        const Popup e = listPopup({}, -1, {}, anchor, big, 0);
+        CHECK(e.cells.size() == 1 && e.cells[0].label == kNoneFound && !e.cells[0].enabled && e.info[0].cmd == -1);
+        PopupMenu m = PopupMenu::dropDown({}, -1, anchor, big);
+        CHECK(m.key(PK_DOWN) == kPopNone && m.key(PK_ENTER) == kPopNone && m.key(PK_ESC) == kPopClose);
+        const Rect r = m.p.cells[0].r;
+        CHECK(m.click(r.x + 1, r.y + 1) == kPopNone && m.click(r.x - kMargin - 1, r.y) == kPopClose);
+        // The keys step over a separator.
+        PopupMenu s = PopupMenu::dropDown({"ONE", "", "TWO"}, 0, anchor, big);
+        CHECK(s.lit == 0 && s.key(PK_DOWN) == kPopNone && s.lit == 2 && s.key(PK_DOWN) == kPopNone && s.lit == 2);
+        CHECK(s.key(PK_UP) == kPopNone && s.lit == 0 && s.key(PK_ENTER) == 0);
+    }
+    // Ticks light more lamps; a wide choice widens the list by whole columns.
+    {
+        const Popup p = listPopup({"A", "B", "C"}, 0, {false, false, true}, anchor, big, 0);
+        CHECK(p.cells[0].on && !p.cells[1].on && p.cells[2].on);
+        const std::string wide = "A CHOICE MUCH WIDER THAN TWO COLUMNS OF THE WINDOW";
+        const Popup w = listPopup({wide}, 0, {}, anchor, big, 0);
+        CHECK(w.cells[0].r.w > anchor.w && (w.cells[0].r.w - anchor.w) % kColPitch == 0);
+        CHECK(textW(wide) <= w.cells[0].r.w - 2 * gM.boxTextDx - gM.lampTextDx);
+        // At the screen's right edge it moves left by whole columns and stays on the screen.
+        const Rect edge{kW - kMargin - colsW(2), 100, colsW(2), kCtlH};
+        const Popup e = listPopup({wide}, 0, {}, edge, big, 0);
+        CHECK(e.panels[0].x + e.panels[0].w <= kW && e.panels[0].x >= 0);
+    }
+    // A long list scrolls inside the screen: under the drop-down when there is more room there, else above it
+    // sharing its top line; a bar shows where the shown rows are.
+    {
+        std::vector<std::string> items;
+        for (int i = 0; i < 40; ++i) items.push_back("ROW " + std::to_string(i));
+        const Rect small{0, 0, kW, anchor.y + kCtlH + 10 * kPitch};
+        const Popup p = listPopup(items, 0, {}, anchor, small, 0);
+        CHECK(p.listTotal == 40 && p.listShown < 40 && p.listShown > 1 && p.track.h > 0);
+        CHECK(p.panels[0].y + p.panels[0].h <= small.y + small.h && static_cast<int>(p.cells.size()) == p.listShown);
+        const Rect high{0, 0, kW, anchor.y + kCtlH + 2 * kPitch};
+        const Popup u = listPopup(items, 0, {}, anchor, high, 0);
+        CHECK(u.panels[0].y + u.panels[0].h - 1 == anchor.y && u.panels[0].y >= 0);
+        const Rect th = listThumb(p);
+        CHECK(th.y == p.track.y && th.h > 0 && th.h < p.track.h);
+        // Keys: Down and Up step, PgDn / PgUp a page, End the last, Home the first; the lit row always shows.
+        PopupMenu m = PopupMenu::dropDown(items, 5, anchor, small);
+        const auto shows = [&m]() { return m.lit >= m.first && m.lit < m.first + m.p.listShown && m.p.cursor >= 0; };
+        CHECK(m.lit == 5 && shows());
+        CHECK(m.key(PK_DOWN) == kPopNone && m.lit == 6 && m.key(PK_UP) == kPopNone && m.lit == 5);
+        CHECK(m.key(PK_PGDN) == kPopNone && m.lit == 5 + m.p.listShown - 1 && shows());
+        CHECK(m.key(PK_END) == kPopNone && m.lit == 39 && shows() && m.first == 40 - m.p.listShown);
+        CHECK(m.key(PK_PGUP) == kPopNone && m.lit == 39 - (m.p.listShown - 1) && shows());
+        CHECK(m.key(PK_HOME) == kPopNone && m.lit == 0 && m.first == 0 && shows());
+        CHECK(m.key(PK_LEFT) == kPopNone && m.key(PK_RIGHT) == kPopNone && m.lit == 0 && m.key(PK_ENTER) == 0);
+        // The wheel scrolls without moving the lit choice; a click on the bar pages; a click on a row picks it.
+        m.wheel(3);
+        CHECK(m.first == 3 && m.lit == 0 && m.p.cursor == -1);
+        const Rect t = m.p.track;
+        CHECK(m.click(t.x, t.y + t.h - 1) == kPopNone && m.first > 3);
+        const Rect r = m.p.cells[1].r;
+        CHECK(m.click(r.x + r.w - 1, r.y + r.h - 1) == m.first + 1);
+        CHECK(m.click(m.p.panels[0].x - 1, r.y) == kPopClose && m.click(r.x, m.p.panels[0].y + m.p.panels[0].h) == kPopClose);
+        // Hover lights the row under the mouse; Enter then picks it.
+        m.hover(r.x + 1, r.y + 1);
+        CHECK(m.lit == m.first + 1 && m.key(PK_ENTER) == m.first + 1);
+    }
+    // A letter jumps to the next choice that starts with it, round to the start; other keys do nothing.
+    {
+        PopupMenu m = PopupMenu::dropDown({"MAJOR", "MINOR", "DORIAN", "MIXOLYDIAN"}, 0, anchor, big);
+        m.letter('m');
+        CHECK(m.lit == 1);
+        m.letter('M');
+        CHECK(m.lit == 3);
+        m.letter('m');
+        CHECK(m.lit == 0);
+        m.letter('d');
+        CHECK(m.lit == 2);
+        m.letter('z');
+        CHECK(m.lit == 2 && m.key(PK_ENTER) == 2);
+    }
 }
 
 static void testFocus() {
@@ -1961,6 +2180,8 @@ int main(int argc, char** argv) {
         testPopups();
         if (failures != before) printf("... at the %s size\n", gM.name);
     }
+    testChoiceCaps();
+    testDropDowns();
     testFocus();
     testKnobLearn();
     testIni();

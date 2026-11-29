@@ -26,6 +26,8 @@ struct PopText {
     std::string s;
     bool rule = false;        // a group label (dim text and a rule); false: a caption
     bool value = false;       // a readout between [-] and [+]: bright text, centred in the slot
+    bool box = false;         // a boxed readout: a picker's field without the arrow, dim "S:" then val
+    std::string val;          // the boxed readout's value
 };
 struct PopInfo {
     int cmd = -1;          // what picking the cell does (a menu's command, or a preset's place in PresetMenu::order)
@@ -41,6 +43,10 @@ struct Popup {
     std::vector<PopInfo> info;    // one per cell
     std::vector<PopText> texts;
     int cursor = -1;              // the lit cell (mouse or keys), or -1
+    // A drop-down list: how many rows it has, how many show and the first shown; the scroll bar's track
+    // (only when not all rows show).
+    int listTotal = 0, listShown = 0, listFirst = 0;
+    Rect track;
     Rect bounds() const {
         if (panels.empty()) return Rect{};
         int x0 = panels[0].x, y0 = panels[0].y, x1 = x0 + panels[0].w, y1 = y0 + panels[0].h;
@@ -62,6 +68,7 @@ inline int colsW(int n) { return n > 0 ? n * kColPitch - kGap : 0; }
 
 inline void movePopup(Popup& p, int dx, int dy) {
     for (Rect& r : p.panels) r.x += dx, r.y += dy;
+    p.track.x += dx, p.track.y += dy;
     for (Control& k : p.cells) k.r.x += dx, k.r.y += dy;
     for (PopText& t : p.texts) t.x += dx, t.y += dy;
 }
@@ -75,6 +82,16 @@ struct PopRows {
     // A readout from column col, cols columns wide, on the current row (the row does not advance).
     void readout(int col, int cols, const std::string& s) {
         p.texts.push_back(PopText{x + col * kColPitch, y, colsW(cols), upper(s), false, true});
+    }
+    // A boxed readout "LABEL: value" from column col, cols columns wide: a drop-down's field without the
+    // arrow (it shows, it does not open).
+    void boxed(int col, int cols, const std::string& label, const std::string& val) {
+        p.texts.push_back(PopText{x + col * kColPitch, y, colsW(cols), upper(label), false, false, true, upper(val)});
+    }
+    // A drop-down "LABEL: value" from column col, cols columns wide, the main window's widget.
+    void picker(int col, int cols, const std::string& label, const std::string& value, int cmd) {
+        cell(col, cols, Kind::Picker, label, cmd, false);
+        p.cells.back().value = value;
     }
     // A cell from column col, cols columns wide, on the current row.
     void cell(int col, int cols, Kind kind, const std::string& label, int cmd, bool on, bool enabled = true) {
@@ -97,27 +114,39 @@ struct PopRows {
 
 // ---- MENU ------------------------------------------------------------------------------------------
 // Under the title bar, flush with the window's right edge, six columns wide (the last six of the window),
-// so its rows and columns are the window's own. Picking closes it, except the ticks, sizes and channels.
-//   VIEW       DARK | LIGHT, then the six sizes (every one can be picked; one too big for the screen says by
-//              how many pixels on the status line)
-//   TOOLS      PLAY PAD (ticked while the pad is open)
-//   SKETCH     WRAP AT THE ENDS (ticked while on) | CLEAR SKETCH, then EXPORT SKETCH .MID | EXPORT SKETCH SHEET
-//              (greyed while the sketch is empty), then OPEN EXPORTS FOLDER
-//   MIDI       [-] KEYBOARD CHANNEL 1-16 / ANY [+], then [-] SEND CHANNEL 1-16 / SAME [+], then PEDALS AND
-//              KNOBS: [<] the job [>], then what it is set to | LEARN | CLEAR
-//   APP        REMEMBER SETTINGS | X HIDES TO TRAY, then START WITH WINDOWS | QUIT
+// so its rows and columns are the window's own. Every row is six cells, two halves or the full width, and
+// every group has a dim label and a rule. Picking closes it, except the ticks, sizes and drop-downs.
+//   VIEW              DARK | LIGHT, then the six sizes (every one can be picked; one too big for the screen
+//                     says by how many pixels on the status line)
+//   TOOLS             PLAY PAD (ticked while the pad is open)
+//   SKETCH            WRAP AT THE ENDS (ticked while on) | CLEAR SKETCH, then EXPORT SKETCH .MID | EXPORT SKETCH
+//                     SHEET (greyed while the sketch is empty), then OPEN EXPORTS FOLDER
+//   MIDI              KEYBOARD CHANNEL: 1-16 / ANY | SEND CHANNEL: 1-16 / SAME (drop-downs)
+//   PEDALS AND KNOBS  CONTROL: the job LEARN and CLEAR act on (a drop-down) | SET TO: what it is set to (a
+//                     boxed readout), then LEARN (CANCEL while it waits) | CLEAR
+//   APP               REMEMBER SETTINGS | X HIDES TO TRAY, then START WITH WINDOWS | QUIT
+// A drop-down opens the same Leia list as the main window's (listPopup) over the menu; MENU stays open.
 enum TitleMenuCmd : int {
     MC_DARK, MC_LIGHT, MC_ZOOM0, MC_PLAY_PAD = MC_ZOOM0 + kZoomCount, MC_MEM_WRAP, MC_MEM_CLEAR, MC_EXPORT_MID,
-    MC_EXPORT_SHEET, MC_OPEN_EXPORTS, MC_KEYS_CH_DOWN, MC_KEYS_CH_UP, MC_SEND_CH_DOWN, MC_SEND_CH_UP, MC_LEARN_PREV,
-    MC_LEARN_NEXT, MC_LEARN, MC_LEARN_CLEAR, MC_REMEMBER, MC_TRAY_ON_CLOSE, MC_STARTUP, MC_QUIT, MC_COUNT
+    MC_EXPORT_SHEET, MC_OPEN_EXPORTS, MC_KEYS_CH, MC_SEND_CH, MC_LEARN_FOR, MC_LEARN, MC_LEARN_CLEAR, MC_REMEMBER,
+    MC_TRAY_ON_CLOSE, MC_STARTUP, MC_QUIT, MC_COUNT
 };
-// The readouts: channel 0-15 as 1-16, 16 as ANY (keyboard) or SAME (send).
-inline std::string keysChannelText(int ch) { return "KEYBOARD CHANNEL " + (ch >= 0 && ch < 16 ? std::to_string(ch + 1) : std::string("ANY")); }
-inline std::string sendChannelText(int ch) { return "SEND CHANNEL " + (ch >= 0 && ch < 16 ? std::to_string(ch + 1) : std::string("SAME")); }
-// [-] and [+] step through 1 ... 16 and then ANY / SAME, and stop at the ends.
-inline int stepChannel(int ch, int dir) {
-    ch = ch < 0 || ch > 16 ? 0 : ch;
-    return std::clamp(ch + dir, 0, 16);
+inline bool titleMenuDropDown(int cmd) { return cmd == MC_KEYS_CH || cmd == MC_SEND_CH || cmd == MC_LEARN_FOR; }
+// The values: channel 0-15 as 1-16, 16 as ANY (keyboard) or SAME (send).
+inline std::string keysChannelValue(int ch) { return ch >= 0 && ch < 16 ? std::to_string(ch + 1) : std::string("ANY"); }
+inline std::string sendChannelValue(int ch) { return ch >= 0 && ch < 16 ? std::to_string(ch + 1) : std::string("SAME"); }
+inline std::string keysChannelText(int ch) { return "KEYBOARD CHANNEL " + keysChannelValue(ch); }
+inline std::string sendChannelText(int ch) { return "SEND CHANNEL " + sendChannelValue(ch); }
+// A channel drop-down's list: 1 ... 16, then ANY / SAME; the index is the channel (16 = ANY / SAME).
+inline std::vector<std::string> channelChoices(bool send) {
+    std::vector<std::string> out;
+    for (int ch = 0; ch <= 16; ++ch) out.push_back(send ? sendChannelValue(ch) : keysChannelValue(ch));
+    return out;
+}
+inline std::vector<std::string> learnChoices() {
+    std::vector<std::string> out;
+    for (int t = 0; t < kLearnTargets; ++t) out.push_back(learnTargetName(static_cast<LearnTarget>(t)));
+    return out;
 }
 inline Popup titleMenuPopup(const View& v, const bool* fits = nullptr) {
     Popup p;
@@ -133,7 +162,7 @@ inline Popup titleMenuPopup(const View& v, const bool* fits = nullptr) {
     (void)fits;  // kept for callers; a size too big says so on the status line instead
     r.next();
     r.label("TOOLS");
-    r.cell(0, 3, Kind::Toggle, "PLAY PAD", MC_PLAY_PAD, v.playPad);
+    r.cell(0, 6, Kind::Toggle, "PLAY PAD", MC_PLAY_PAD, v.playPad);
     r.next();
     r.label("SKETCH");
     r.cell(0, 3, Kind::Toggle, "WRAP AT THE ENDS", MC_MEM_WRAP, v.memWrap);
@@ -142,27 +171,20 @@ inline Popup titleMenuPopup(const View& v, const bool* fits = nullptr) {
     r.cell(0, 3, Kind::Button, "EXPORT SKETCH .MID", MC_EXPORT_MID, false, v.memAny);
     r.cell(3, 3, Kind::Button, "EXPORT SKETCH SHEET", MC_EXPORT_SHEET, false, v.memAny);
     r.next();
-    r.cell(0, 3, Kind::Button, "OPEN EXPORTS FOLDER", MC_OPEN_EXPORTS, false);
+    r.cell(0, 6, Kind::Button, "OPEN EXPORTS FOLDER", MC_OPEN_EXPORTS, false);
     r.next();
     r.label("MIDI");
-    r.cell(0, 1, Kind::Button, "-", MC_KEYS_CH_DOWN, false, v.keysChannel > 0);
-    r.readout(1, 4, keysChannelText(v.keysChannel));
-    r.cell(5, 1, Kind::Button, "+", MC_KEYS_CH_UP, false, v.keysChannel < 16);
-    r.next();
-    r.cell(0, 1, Kind::Button, "-", MC_SEND_CH_DOWN, false, v.sendChannel > 0);
-    r.readout(1, 4, sendChannelText(v.sendChannel));
-    r.cell(5, 1, Kind::Button, "+", MC_SEND_CH_UP, false, v.sendChannel < 16);
+    r.picker(0, 3, "KEYBOARD CHANNEL", keysChannelValue(v.keysChannel), MC_KEYS_CH);
+    r.picker(3, 3, "SEND CHANNEL", sendChannelValue(v.sendChannel), MC_SEND_CH);
     r.next();
     // PEDALS AND KNOBS (was the main window's pedal-or-knob row): the job LEARN and CLEAR act on, what it is
     // set to, and the two buttons. LEARN reads CANCEL while it waits for a control to move.
-    r.caption("PEDALS AND KNOBS");
-    r.cell(0, 1, Kind::Button, "<", MC_LEARN_PREV, false, v.learnTarget > 0);
-    r.readout(1, 4, learnTargetName(static_cast<LearnTarget>(v.learnTarget)));
-    r.cell(5, 1, Kind::Button, ">", MC_LEARN_NEXT, false, v.learnTarget + 1 < kLearnTargets);
+    r.label("PEDALS AND KNOBS");
+    r.picker(0, 3, "CONTROL", learnTargetName(static_cast<LearnTarget>(v.learnTarget)), MC_LEARN_FOR);
+    r.boxed(3, 3, "SET TO", v.knobShort);
     r.next();
-    r.readout(0, 4, v.knobShort);
-    r.cell(4, 1, Kind::Button, v.learning ? "CANCEL" : "LEARN", MC_LEARN, v.learning);
-    r.cell(5, 1, Kind::Button, "CLEAR", MC_LEARN_CLEAR, false);
+    r.cell(0, 3, Kind::Button, v.learning ? "CANCEL" : "LEARN", MC_LEARN, v.learning);
+    r.cell(3, 3, Kind::Button, "CLEAR", MC_LEARN_CLEAR, false);
     r.next();
     r.label("APP");
     r.cell(0, 3, Kind::Toggle, "REMEMBER SETTINGS", MC_REMEMBER, v.remember);
@@ -448,6 +470,76 @@ inline Popup presetPopup(const PresetMenu& m, const std::vector<int>& path, Rect
     return p;
 }
 
+// ---- drop-down lists -------------------------------------------------------------------------------
+// Every drop-down (KEY, SCALE, VOICE, KEYS, COLOUR, RANGE, LEAD TO, FAMILY, KEYBOARD IN, SEND TO, SAVE and
+// MENU's KEYBOARD CHANNEL, SEND CHANNEL and CONTROL) opens this list, drawn like PRESET's: one row per
+// choice (a lamp lit on the current one, the text), at least as wide as the drop-down and wider by whole
+// columns when a choice needs it, flush with it (moved left by whole columns where the screen ends). It
+// opens under the drop-down, sharing its bottom line, when every row fits there or there is more room
+// there than above, else above it sharing its top line. Rows that do not fit scroll: a thin bar in the
+// right margin shows where the shown rows are. An empty choice is a separator (a thin rule the row's
+// width); no choices at all shows one greyed (NONE FOUND) row.
+// items: the choices as shown; current: the picked one (-1 none); ticks: more lit lamps (may be empty);
+// anchor: the drop-down; area: the screen's work area, both in window canvas pixels; first: the first row
+// shown (clamped).
+inline constexpr const char* kNoneFound = "(NONE FOUND)";
+inline Popup listPopup(const std::vector<std::string>& items, int current, const std::vector<bool>& ticks, Rect anchor,
+                       Rect area, int first) {
+    Popup p;
+    const bool none = items.empty();
+    const int n = none ? 1 : static_cast<int>(items.size());
+    int widest = none ? textW(kNoneFound) : 0;
+    for (const std::string& s : items) widest = std::max(widest, textW(s));
+    const int need = 2 * gM.boxTextDx + gM.lampTextDx + widest;
+    int w = anchor.w;
+    while (w < need && w + kColPitch + 2 * kMargin <= area.w) w += kColPitch;
+    const int fw = w + 2 * kMargin, areaRight = area.x + area.w, areaBottom = area.y + area.h;
+    int fx = anchor.x - kMargin;
+    while (fx + fw > areaRight && fx - kColPitch >= area.x) fx -= kColPitch;
+    if (fx + fw > areaRight) fx = areaRight - fw;
+    if (fx < area.x) fx = area.x;
+    const int yBelow = anchor.y + kCtlH - 1;
+    const int fitBelow = (areaBottom - yBelow - 1 - kMargin) / kPitch, fitAbove = (anchor.y - area.y - kMargin) / kPitch;
+    const bool below = n <= fitBelow || fitBelow >= fitAbove;
+    const int shown = std::max(1, std::min(n, below ? fitBelow : fitAbove));
+    first = std::clamp(first, 0, n - shown);
+    const int h = below ? 1 + kGap + shown * kPitch - kGap + kMargin : kMargin + shown * kPitch + 1;
+    const int fy = below ? yBelow : anchor.y - h + 1, top = below ? fy + 1 + kGap : fy + kMargin;
+    p.panels.push_back(Rect{fx, fy, fw, h});
+    p.listTotal = n, p.listShown = shown, p.listFirst = first;
+    for (int i = first; i < first + shown; ++i) {
+        const int y = top + (i - first) * kPitch;
+        if (!none && items[static_cast<size_t>(i)].empty()) {
+            p.texts.push_back(PopText{fx + kMargin, y, w, "", true});
+            continue;
+        }
+        Control c;
+        c.id = static_cast<int>(p.cells.size());
+        c.kind = Kind::Radio;
+        c.r = Rect{fx + kMargin, y, w, kCtlH};
+        c.label = none ? std::string(kNoneFound) : items[static_cast<size_t>(i)];
+        c.on = !none && (i == current || (static_cast<size_t>(i) < ticks.size() && ticks[static_cast<size_t>(i)]));
+        c.enabled = !none;
+        PopInfo in;
+        in.cmd = none ? -1 : i;
+        in.kid = i;
+        in.row = true;
+        p.cells.push_back(c);
+        p.info.push_back(in);
+    }
+    // The scroll bar: half a gap from the rows, half a gap wide, as tall as the shown rows.
+    if (shown < n) p.track = Rect{fx + kMargin + w + kGap / 2, top, std::max(1, kGap / 2), shown * kPitch - kGap};
+    return p;
+}
+// The scroll bar's thumb inside the track.
+inline Rect listThumb(const Popup& p) {
+    const Rect t = p.track;
+    if (p.listShown >= p.listTotal || t.h <= 0) return Rect{};
+    const int th = std::max(std::min(kCtlH, t.h), t.h * p.listShown / p.listTotal);
+    const int ty = t.y + (t.h - th) * p.listFirst / (p.listTotal - p.listShown);
+    return Rect{t.x, ty, t.w, th};
+}
+
 // ---- drawing ---------------------------------------------------------------------------------------
 // The group arrow: the font's down arrow turned to point right, so it is drawn afresh at every size.
 inline Rect rightArrowBox() {
@@ -491,11 +583,30 @@ inline void drawPopup(Canvas& c, const Popup& p, int dx = 0, int dy = 0) {
             (void)drawText(c, x + (t.w - tw) / 2, y + kTextDy, t.s, R_TEXT, t.w);
             continue;
         }
+        if (t.box) {
+            // A drop-down's field (ChordsGui.h drawControl, Kind::Picker) without the arrow button.
+            const Rect r{x, y, t.w, kCtlH};
+            c.frame(r, R_LINE);
+            const Rect in = inset(r, 1);
+            c.fill(in, R_FACE_HI);
+            c.hline(in.x, in.y, in.w, R_FACE_LO);
+            const int pre = drawText(c, x + gM.boxTextDx, y + kTextDy, t.s + ":", R_TEXT_DIM) + gM.nameGap;
+            (void)drawText(c, x + gM.boxTextDx + pre, y + kTextDy, t.val, R_TEXT, t.w - 2 * gM.boxTextDx - pre);
+            continue;
+        }
+        // A separator (no text) is a rule the slot's width; a group label's rule starts after the text.
         const int end = x + drawText(c, x, y + kTextDy, t.s, R_TEXT_DIM, t.w);
-        if (t.rule && end + kLabelGap < x + t.w) c.hline(end + kLabelGap, y + kCtlH / 2, x + t.w - end - kLabelGap, R_FACE_LO);
+        const int from = t.s.empty() ? x : end + kLabelGap;
+        if (t.rule && from < x + t.w) c.hline(from, y + kCtlH / 2, x + t.w - from, R_FACE_LO);
+    }
+    if (p.listShown < p.listTotal && p.track.h > 0) {
+        c.fill(Rect{p.track.x + dx, p.track.y + dy, p.track.w, p.track.h}, R_FACE_LO);
+        const Rect th = listThumb(p);
+        c.fill(Rect{th.x + dx, th.y + dy, th.w, th.h}, R_TEXT);
     }
     for (size_t i = 0; i < p.cells.size(); ++i) {
         Control k = p.cells[i];
+        k.id = -100;  // a popup cell's id is its place in the popup, not a window control's (C_VOICING, C_DRAWER)
         k.r.x += dx, k.r.y += dy;
         if (p.info[i].row) drawPresetRow(c, k, p.info[i]);
         else drawControl(c, k, v);
@@ -511,7 +622,7 @@ inline void drawPopup(Canvas& c, const Popup& p, int dx = 0, int dy = 0) {
 
 // ---- mouse and keys --------------------------------------------------------------------------------
 inline constexpr int kPopNone = -2, kPopClose = -1;  // what an input did, else the command picked
-enum PopKey { PK_UP, PK_DOWN, PK_LEFT, PK_RIGHT, PK_ENTER, PK_ESC };
+enum PopKey { PK_UP, PK_DOWN, PK_LEFT, PK_RIGHT, PK_ENTER, PK_ESC, PK_PGUP, PK_PGDN, PK_HOME, PK_END };
 
 // The open menu and what the mouse and keys do to it. For PRESET it keeps the tree and the open path and
 // rebuilds the lists when the path changes.
@@ -522,6 +633,70 @@ struct PopupMenu {
     std::vector<int> path;
     Rect anchor, area;
     PresetActs acts;
+    // A drop-down list (listPopup): its choices, lamps, the picked one, the first row shown and the lit
+    // choice (an index into items, kept while the list scrolls; -1 none).
+    bool listing = false;
+    std::vector<std::string> items;
+    std::vector<bool> ticks;
+    int current = -1, first = 0, lit = -1;
+
+    static PopupMenu dropDown(std::vector<std::string> items, int current, Rect anchor, Rect area,
+                          std::vector<bool> ticks = {}) {
+        PopupMenu m;
+        m.listing = true;
+        m.items = std::move(items);
+        m.ticks = std::move(ticks);
+        m.current = current;
+        m.anchor = anchor;
+        m.area = area;
+        m.lit = m.usable(current) ? current : m.step(-1, 1);
+        m.relist();
+        // The lit row in the middle where the list scrolls.
+        m.first = m.lit < 0 ? 0 : m.lit - m.p.listShown / 2;
+        m.relist();
+        return m;
+    }
+    bool usable(int i) const { return i >= 0 && i < static_cast<int>(items.size()) && !items[static_cast<size_t>(i)].empty(); }
+    // The next usable choice from i in direction dir (not wrapping), or i when there is none.
+    int step(int i, int dir) const {
+        for (int j = i + dir; j >= 0 && j < static_cast<int>(items.size()); j += dir)
+            if (usable(j)) return j;
+        return usable(i) ? i : -1;
+    }
+    void relist() {
+        p = listPopup(items, current, ticks, anchor, area, first);
+        first = p.listFirst;
+        p.cursor = -1;
+        for (size_t i = 0; i < p.info.size(); ++i)
+            if (p.info[i].cmd == lit && lit >= 0) p.cursor = static_cast<int>(i);
+    }
+    // Light choice i and scroll so it shows.
+    void light(int i) {
+        if (!usable(i)) return;
+        lit = i;
+        if (lit < first) first = lit;
+        if (lit >= first + p.listShown) first = lit - p.listShown + 1;
+        relist();
+    }
+    // A letter typed: the next choice (after the lit one, round to the start) that starts with it.
+    void letter(int ch) {
+        if (!listing || items.empty()) return;
+        if (ch >= 'a' && ch <= 'z') ch = ch - 'a' + 'A';
+        const int n = static_cast<int>(items.size());
+        for (int k = 1; k <= n; ++k) {
+            const int i = ((lit < 0 ? -1 : lit) + k + n) % n;
+            if (!usable(i)) continue;
+            int c0 = static_cast<unsigned char>(items[static_cast<size_t>(i)][0]);
+            if (c0 >= 'a' && c0 <= 'z') c0 = c0 - 'a' + 'A';
+            if (c0 == ch) { light(i); return; }
+        }
+    }
+    // The mouse wheel: scroll by rows (the lit choice stays lit; it shows again when scrolled back).
+    void wheel(int rows) {
+        if (!listing) return;
+        first += rows;
+        relist();
+    }
     // The action rows changed (a letter typed, DELETE armed): rebuild with the cursor kept.
     void setActs(PresetActs a) {
         acts = std::move(a);
@@ -564,20 +739,33 @@ struct PopupMenu {
     // closes the lists opened further along.
     void hover(int x, int y) {
         const int h = hit(x, y);
-        const bool usable = h >= 0 && p.cells[static_cast<size_t>(h)].enabled;
+        const bool ok = h >= 0 && p.cells[static_cast<size_t>(h)].enabled;
+        if (listing) {
+            // Off the rows the lit choice stays lit, so Enter still picks what is shown lit.
+            if (ok) lit = p.info[static_cast<size_t>(h)].cmd, p.cursor = h;
+            return;
+        }
         if (cascade && h >= 0) {
             const PopInfo in = p.info[static_cast<size_t>(h)];
             std::vector<int> np(path.begin(), path.begin() + std::min<std::ptrdiff_t>(in.list, static_cast<std::ptrdiff_t>(path.size())));
-            if (in.group && usable) np.push_back(in.kid);
+            if (in.group && ok) np.push_back(in.kid);
             p.cursor = h;
             setPath(np);
-            p.cursor = usable ? find(in.list, in.kid) : -1;
+            p.cursor = ok ? find(in.list, in.kid) : -1;
             return;
         }
-        p.cursor = usable ? h : -1;
+        p.cursor = ok ? h : -1;
     }
     int click(int x, int y) {
         const int h = hit(x, y);
+        if (listing && h < 0 && p.listShown < p.listTotal && x >= p.track.x - kGap / 2 && x < p.track.x + p.track.w + kGap / 2 &&
+            y >= p.track.y && y < p.track.y + p.track.h) {
+            // On the scroll bar: a page towards the click.
+            const Rect th = listThumb(p);
+            if (y < th.y) wheel(-(p.listShown - 1 > 0 ? p.listShown - 1 : 1));
+            else if (y >= th.y + th.h) wheel(p.listShown - 1 > 0 ? p.listShown - 1 : 1);
+            return kPopNone;
+        }
         if (h < 0) return p.inside(x, y) ? kPopNone : kPopClose;
         if (!p.cells[static_cast<size_t>(h)].enabled) return kPopNone;
         hover(x, y);
@@ -592,6 +780,31 @@ struct PopupMenu {
         return -1;
     }
     int key(PopKey k) {
+        if (listing) {
+            const int n = static_cast<int>(items.size()), page = std::max(1, p.listShown - 1);
+            switch (k) {
+                case PK_UP: light(lit < 0 ? step(n, -1) : step(lit, -1)); return kPopNone;
+                case PK_DOWN: light(step(lit, 1)); return kPopNone;
+                case PK_PGUP: {
+                    // A page up, onto the nearest choice at or after that row (a separator is skipped).
+                    const int to = std::max(0, (lit < 0 ? 0 : lit) - page);
+                    light(usable(to) ? to : step(to, 1));
+                    return kPopNone;
+                }
+                case PK_PGDN: {
+                    const int to = std::min(n - 1, (lit < 0 ? 0 : lit) + page);
+                    light(usable(to) ? to : step(to, -1));
+                    return kPopNone;
+                }
+                case PK_HOME: light(step(-1, 1)); return kPopNone;
+                case PK_END: light(step(n, -1)); return kPopNone;
+                case PK_ENTER: return usable(lit) ? lit : kPopNone;
+                case PK_ESC: return kPopClose;
+                case PK_LEFT:
+                case PK_RIGHT: return kPopNone;
+            }
+            return kPopNone;
+        }
         if (!cascade) {
             switch (k) {
                 case PK_UP: p.cursor = arrowNext(p.cells, p.cursor, 0, -1); return kPopNone;
@@ -601,8 +814,8 @@ struct PopupMenu {
                 case PK_ENTER:
                     return p.cursor >= 0 && p.cells[static_cast<size_t>(p.cursor)].enabled ? p.info[static_cast<size_t>(p.cursor)].cmd : kPopNone;
                 case PK_ESC: return kPopClose;
+                default: return kPopNone;
             }
-            return kPopNone;
         }
         if (p.cursor < 0) {
             if (k == PK_ESC && path.empty()) return kPopClose;

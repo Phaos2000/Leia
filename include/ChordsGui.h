@@ -562,7 +562,7 @@ inline bool chordWord(const std::string& w) {
     if (w.empty() || w[0] < 'A' || w[0] > 'G') return false;
     size_t i = 1;
     if (i < w.size() && (w[i] == '#' || w[i] == 'b')) ++i;
-    static const char* const kMarks[] = {"maj", "min", "dim", "aug", "sus", "add", "alt", "m"};
+    static const char* const kMarks[] = {"maj", "min", "dim", "aug", "sus", "add", "alt", "quartal", "m"};
     while (i < w.size()) {
         const char ch = w[i];
         if ((ch >= '0' && ch <= '9') || ch == '#' || ch == 'b' || ch == '+' || ch == '-' || ch == '(' || ch == ')' ||
@@ -1192,6 +1192,11 @@ inline std::string boxText(const Control& k, bool inside) {
     }
     return k.value;
 }
+// Q159: every drop-down value is in capitals, in its box and in the list it opens. Device names are wholly in
+// capitals; everything else keeps chord names in their own case (Am7, Cmaj7; Q154).
+inline std::string choiceCaps(int id, const std::string& s) {
+    return id == C_INPUT || id == C_OUTPUT ? upper(s) : capsKeepChords(s);
+}
 
 // ---- drawing -------------------------------------------------------------------------------------
 inline void drawBevel(Canvas& c, Rect r, bool pressed, bool enabled) {
@@ -1273,7 +1278,8 @@ inline void drawControl(Canvas& c, const Control& k, const View& v) {
             const int pre = v.labelsInside
                                 ? drawText(c, k.r.x + gM.boxTextDx, k.r.y + kTextDy, std::string(boxName(k)) + ":", R_TEXT_DIM) + gM.nameGap
                                 : 0;
-            drawText(c, k.r.x + gM.boxTextDx + pre, k.r.y + kTextDy, boxText(k, v.labelsInside), text, k.r.w - gM.pickerPad - pre);
+            drawText(c, k.r.x + gM.boxTextDx + pre, k.r.y + kTextDy, choiceCaps(k.id, boxText(k, v.labelsInside)), text,
+                     k.r.w - gM.pickerPad - pre);
             break;
         }
         case Kind::Edit: {
