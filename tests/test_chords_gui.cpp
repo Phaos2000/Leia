@@ -787,8 +787,8 @@ static void testPopups() {
         // It opens with the loaded preset lit and the cursor on it; the HINT line names it in full.
         const int verse = m.find(PZ_ROWS, 1);
         CHECK(verse >= 0 && m.p.cursor == verse && m.p.cells[static_cast<size_t>(verse)].label == "VERSE IDEAS" &&
-              m.p.cells[static_cast<size_t>(verse)].on && m.p.cells[static_cast<size_t>(verse)].r.x == colX(8) &&
-              m.p.cells[static_cast<size_t>(verse)].r.w == colsW(4) - scrollBarRoom());  // USER has no headings: no indent
+              m.p.cells[static_cast<size_t>(verse)].on && m.p.cells[static_cast<size_t>(verse)].r.x == colX(8) + kGap &&
+              m.p.cells[static_cast<size_t>(verse)].r.w == presetRowW());  // one gap inside the screen, as every row
         CHECK(m.panelHint().rfind("Verse ideas: ", 0) == 0);
         const int frameW = m.p.panels[0].w, frameH = m.p.panels[0].h;
         // Hover only lights a group; a click chooses it, picks nothing and keeps the frame's size.
@@ -952,19 +952,27 @@ static void testHelpWindow() {
             const int dx = f.x - (colX(0) - kMargin);
             for (size_t i = 0; i < p.cells.size(); ++i) {
                 const Control& k = p.cells[i];
-                CHECK(onColumnLeft(k.r.x - dx) && onColumnRight(k.r.x - dx + k.r.w) && k.r.y + k.r.h <= f.y + f.h);
+                // CLOSE on the columns; the parts one gap inside their screen, which is on the columns (Q175).
+                const int kx = i > 0 ? k.r.x - kGap : k.r.x, kr = i > 0 ? k.r.x + k.r.w + kGap : k.r.x + k.r.w;
+                CHECK(onColumnLeft(kx - dx) && onColumnRight(kr - dx) && k.r.y + k.r.h <= f.y + f.h);
+                if (i > 0) CHECK(p.info[i].plain && p.info[i].open == (static_cast<int>(i) - 1 == s));
                 if (i > 0) CHECK(k.label == leiahelp::kHelpSections[i - 1].title && k.on == (static_cast<int>(i) - 1 == s) &&
                                  textW(k.label) + 2 * gM.boxTextDx <= k.r.w);
             }
-            // Every row fits its slot and lies in the frame; the text column starts on a column.
+            // Every row fits its slot and lies in the frame; the text starts the text inset in from a column.
             const int tx = colX(helpPartCols(helpCols(wa))) + dx, tw = helpTextW(wa);
             for (const PopText& t : p.texts) {
                 CHECK(popTextW(t) <= t.w && t.y >= f.y && t.y + kCtlH <= f.y + f.h);
-                if (t.body) CHECK(t.x >= tx && t.x + t.w == tx + tw);
+                if (t.body) CHECK(t.x >= tx + kPanelTextDx && t.x + t.w == tx + kPanelTextDx + tw);
             }
-            if (p.listTotal > p.listShown)
-                CHECK(p.track.w == scrollBarW() && p.track.x == tx + tw + kGap &&
-                      p.track.x + p.track.w == tx + colsW(helpCols(wa) - helpPartCols(helpCols(wa))));  // right edge on the last column
+            // The one scroll bar, always there, down the text box's right side (sunk in the face), past the
+            // text by a gap; the text box as tall as the parts' screen, its right edge on the last column.
+            const int ncols = helpCols(wa), nparts = helpPartCols(ncols);
+            CHECK(p.screens.size() == 1 && !p.trackOnScreen);
+            const Rect hb = helpTextBox(tx, p.screens[0].y + kGap, ncols, nparts, helpRows(wa)), ht = scrollTrack(hb);
+            CHECK(p.track.x == ht.x && p.track.y == ht.y && p.track.w == ht.w && p.track.h == ht.h && hb.h == p.screens[0].h);
+            CHECK(p.track.w == scrollBarW() && p.track.x + p.track.w + gM.scrollIn == tx + colsW(ncols - nparts) &&
+                  p.track.x >= tx + kPanelTextDx + tw + kGap);
         }
         // Too small a screen: the fewest rows, still on it.
         {
@@ -1065,31 +1073,37 @@ static void testHelpWindow() {
     }
 }
 
-// PRESET's sub-type headings are bands (R_HEAD) the rows' width, never cells, their presets indented one step;
-// the chosen group stays marked while the cursor is in the presets; the scroll bars of PRESET, drop-down
-// lists and HELP are at least twice the old half-gap width, framed, with an accent thumb of a minimum length.
+// Q175: PRESET is a list you pick from, drawn as CHORDS FOR: the presets on a screen, the sub-type headings
+// CHORDS FOR's bands (never cells) at the rows' one left edge, the chosen group a tab in the screen's colour
+// opening into it, the lit preset a bright band; Leia's one scroll bar (scrollW less scrollIn wide, inside
+// the screen's right frame line, a raised thumb of the face's colour at least two controls long) on PRESET,
+// the drop-down lists and HELP.
 static void testPresetHeadingsAndScrollBars() {
     for (int size = 0; size < kMetricsCount; ++size) {
         const UseSize use(size);
-        const int oldW = std::max(1, kGap / 2);
-        CHECK(scrollBarW() >= 2 * oldW && thumbMinH() == 2 * kCtlH);
+        CHECK(scrollBarW() == gM.scrollW - gM.scrollIn && scrollBarRoom() == gM.scrollW && thumbMinH() == 2 * kCtlH);
         const Rect area{0, 0, kW, 4000};
         PopupMenu m = PopupMenu::presetPanel(presetMenu({}, "Minor 9ths, open"), area);
         CHECK(m.pv.group == 1 && m.leafRow(m.pv.sel));
         const PresetGroup& g = m.menu.groups[1];
         const int n = static_cast<int>(g.rows.size());
-        const int x2 = colX(8), pw = colsW(4) - scrollBarRoom();
-        // The bar: framed track one gap right of the rows, right edge on the pane's column.
-        const Rect t = m.p.track;
-        CHECK(t.w == scrollBarW() && t.x == x2 + pw + kGap && t.x + t.w == x2 + colsW(4) && t.h == m.p.listShown * kPitch - kGap);
+        const int x2 = colX(8), px = x2 + kGap, pw = presetRowW();
+        // The screen: four columns from the pane's column, one gap outside the rows.
+        CHECK(m.p.screens.size() == 1);
+        const Rect sc = m.p.screens[0];
+        CHECK(sc.x == x2 && sc.w == colsW(4) && sc.h == m.p.listShown * kPitch + kGap);
+        // The bar: inside the screen's right frame line, one gap right of the rows.
+        const Rect t = m.p.track, st = scrollTrack(sc);
+        CHECK(t.x == st.x && t.y == st.y && t.w == st.w && t.h == st.h && m.p.trackOnScreen);
+        CHECK(t.w == scrollBarW() && t.x + t.w + gM.scrollIn == sc.x + sc.w && t.x == px + pw + kGap);
         const Rect th = listThumb(m.p);
-        CHECK(th.x == t.x && th.w == t.w && th.h >= std::min(thumbMinH(), t.h) && th.y >= t.y && th.y + th.h <= t.y + t.h);
-        // Headings: bands, not cells; presets under them indented, right edges on the rows' edge.
+        CHECK(th.x == t.x + 1 && th.w == t.w - 2 && th.h >= std::min(thumbMinH(), t.h) && th.y >= t.y && th.y + th.h <= t.y + t.h);
+        // Headings: bands, not cells, at the one left edge the rows' width; the rows the same.
         int bands = 0;
         for (const PopText& pt : m.p.texts)
             if (pt.band) {
                 ++bands;
-                CHECK(pt.x == x2 && pt.w == pw && !pt.rule && !pt.body && textW(pt.s) + 2 * gM.boxTextDx <= pt.w);
+                CHECK(pt.screen && pt.x == px && pt.w == pw && !pt.rule && !pt.body && textW(pt.s) + kPanelTextDx + gM.boxTextDx <= pt.w);
                 CHECK(hitTest(m.p.cells, pt.x + 1, pt.y + 1) < 0 && hitTest(m.p.cells, pt.x + pt.w - 1, pt.y + kCtlH - 1) < 0);
             }
         CHECK(bands >= 1);
@@ -1097,47 +1111,51 @@ static void testPresetHeadingsAndScrollBars() {
             const PopInfo& in = m.p.info[i];
             if (in.list != PZ_ROWS) continue;
             const Control& k = m.p.cells[i];
-            CHECK(!g.rows[static_cast<size_t>(in.kid)].heading);
-            CHECK(k.r.x == x2 + presetIndent() && k.r.x + k.r.w == x2 + pw);  // JAZZ starts with a heading
+            CHECK(!g.rows[static_cast<size_t>(in.kid)].heading && in.plain);
+            CHECK(k.r.x == px && k.r.w == pw);  // no indent under a heading: one left edge
         }
-        // Drawn: band in R_HEAD, thumb in R_ACCENT on a framed R_FACE_LO track, the chosen group (JAZZ) in R_HEAD
-        // while the cursor is on a preset.
+        // Drawn: the screen, the bands in R_DISP_OFF, the track on the screen in R_DISP_OFF with a raised
+        // R_FACE thumb; the chosen group (JAZZ) a tab in the screen's colour joined to it; the other groups
+        // text on the panel; the lit preset (under the keys' cursor) a bright band with the focus ring; the
+        // other presets screen text.
         {
-            CHECK(m.p.cursor >= 0 && m.p.info[static_cast<size_t>(m.p.cursor)].list == PZ_ROWS);
+            CHECK(m.p.cursor >= 0 && m.p.info[static_cast<size_t>(m.p.cursor)].list == PZ_ROWS && m.p.keys);
             const Rect f = m.p.bounds();
             Canvas c(kW, f.y + f.h + 4, R_BG);
             drawPopup(c, m.p);
+            CHECK(c.at(sc.x, sc.y + sc.h - 1) == R_LINE && c.at(sc.x + sc.w - 1, sc.y) == R_LINE);
             for (const PopText& pt : m.p.texts)
-                if (pt.band) CHECK(c.at(pt.x + 1, pt.y + kCtlH / 2) == R_HEAD && c.at(pt.x + pt.w - 1, pt.y) == R_HEAD);
+                if (pt.band) CHECK(c.at(pt.x + 1, pt.y + kCtlH / 2) == R_DISP_OFF && c.at(pt.x + pt.w - 1, pt.y) == R_DISP_OFF);
             const Rect tb = listThumb(m.p);
-            CHECK(c.at(tb.x + tb.w / 2, tb.y + tb.h / 2) == R_ACCENT && c.at(tb.x, tb.y + tb.h / 2) == R_LINE);
+            CHECK(c.at(tb.x + tb.w / 2, tb.y + 3) == R_FACE && c.at(tb.x + tb.w / 2, tb.y + 3) != R_ACCENT);
+            CHECK(c.at(t.x, tb.y + tb.h / 2) == R_DISP_OFF);
             const int below = tb.y + tb.h + 2, above = tb.y - 2;
-            if (below < t.y + t.h - 1) CHECK(c.at(t.x + t.w / 2, below) == R_FACE_LO);
-            else if (above > t.y) CHECK(c.at(t.x + t.w / 2, above) == R_FACE_LO);
-            CHECK(c.at(t.x, t.y + 1) == R_LINE);
+            if (below < t.y + t.h - 1) CHECK(c.at(t.x + t.w / 2, below) == R_DISP_OFF);
+            else if (above > t.y) CHECK(c.at(t.x + t.w / 2, above) == R_DISP_OFF);
             const Rect jz = m.p.cells[static_cast<size_t>(m.find(PZ_GROUPS, 1))].r;
-            CHECK(c.at(jz.x + 1, jz.y + jz.h / 2) == R_HEAD);
             const Rect us = m.p.cells[static_cast<size_t>(m.find(PZ_GROUPS, 0))].r;
-            CHECK(c.at(us.x + 1, us.y + us.h / 2) != R_HEAD);
-            // M72: the chosen group is a tab joined to the presets pane: filled out to the pane's edge line,
-            // which runs down the rows in R_HEAD. The other groups and the presets are text on the panel (no
-            // frame, no fill); the lit preset (here under the cursor) has a light band across its whole row.
-            CHECK(jz.x + jz.w == x2 && c.at(jz.x, jz.y) == R_HEAD && c.at(x2 - 1, jz.y + jz.h - 1) == R_HEAD);
-            CHECK(m.p.edge.x == x2 && m.p.edge.w == presetEdgeW() && m.p.edge.h == t.h && c.at(x2, t.y + t.h - 1) == R_HEAD);
+            CHECK(jz.x + jz.w == x2 && c.at(jz.x, jz.y) == R_LINE && c.at(jz.x + 2, jz.y + 2) == R_DISP_BG);
+            CHECK(c.at(x2, jz.y + jz.h / 2) == R_DISP_BG);  // the tab opens into the screen: no frame line there
             CHECK(c.at(us.x, us.y) == R_FACE && c.at(us.x + us.w - 1, us.y + us.h - 1) == R_FACE);
             const Rect lit = m.p.cells[static_cast<size_t>(m.p.cursor)].r;
-            CHECK(c.at(lit.x, lit.y) == R_FACE_HI && c.at(lit.x + lit.w - 1, lit.y + lit.h - 1) == R_FACE_HI);
-            CHECK(c.at(lit.x - gM.focusOut, lit.y - gM.focusOut) != R_TEXT);  // a band, no button ring
+            CHECK(c.at(lit.x + 1, lit.y + 1) == R_DISP_MID && c.at(lit.x + lit.w - 2, lit.y + lit.h - 2) == R_DISP_MID);
+            CHECK(c.at(lit.x - gM.focusOut, lit.y - gM.focusOut) == R_TEXT);  // the keys' cursor: the focus ring
             int plainRows = 0;
             for (size_t i = 0; i < m.p.cells.size(); ++i) {
                 const PopInfo& in = m.p.info[i];
                 if (in.list != PZ_ROWS || static_cast<int>(i) == m.p.cursor) continue;
                 const Rect k = m.p.cells[i].r;
                 CHECK(in.plain && !in.open);
-                CHECK(c.at(k.x, k.y) == R_FACE && c.at(k.x + k.w - 1, k.y + k.h - 1) == R_FACE && c.at(k.x + 1, k.y + k.h - 1) == R_FACE);
+                CHECK(c.at(k.x, k.y) == R_DISP_BG && c.at(k.x + k.w - 1, k.y + k.h - 1) == R_DISP_BG && c.at(k.x + 1, k.y + k.h - 1) == R_DISP_BG);
                 ++plainRows;
             }
             CHECK(plainRows >= 3);
+            // The pointer's cursor looks different: no ring, a one-pixel outline in the band's ground.
+            Popup hp = m.p;
+            hp.keys = false;
+            Canvas hc(kW, f.y + f.h + 4, R_BG);
+            drawPopup(hc, hp);
+            CHECK(hc.at(lit.x - gM.focusOut, lit.y - gM.focusOut) != R_TEXT && hc.at(lit.x + 1, lit.y + lit.h / 2) == R_DISP_BG);
         }
         // Up and Down never stop on a heading, and step from the preset before one to the preset after it.
         int crossed = 0;
@@ -1146,7 +1164,7 @@ static void testPresetHeadingsAndScrollBars() {
         for (int k = 0; k < n; ++k) {
             const int prev = m.pv.sel;
             m.key(PK_DOWN);
-            CHECK(m.leafRow(m.pv.sel));
+            CHECK(m.leafRow(m.pv.sel) && m.p.cursor >= 0 && m.p.cursor == m.find(PZ_ROWS, m.pv.sel));  // never under the sticky heading
             if (m.pv.sel == prev + 2) {
                 CHECK(g.rows[static_cast<size_t>(prev + 1)].heading);
                 ++crossed;
@@ -1155,7 +1173,7 @@ static void testPresetHeadingsAndScrollBars() {
         CHECK(crossed >= 1 && m.pv.sel == n - 1);
         for (int k = 0; k < n; ++k) {
             m.key(PK_UP);
-            CHECK(m.leafRow(m.pv.sel));
+            CHECK(m.leafRow(m.pv.sel) && (m.pv.sel == 1 || m.p.cursor == m.find(PZ_ROWS, m.pv.sel)));  // never under the sticky heading (Up from the first goes to the actions)
         }
         CHECK(m.pv.sel == 1);
         // A click on a heading picks nothing.
@@ -1171,7 +1189,7 @@ static void testPresetHeadingsAndScrollBars() {
         const Rect anchor{colX(2), 100, colsW(2), kCtlH};
         const Popup lp = listPopup(items, 0, {}, anchor, Rect{0, 0, kW, anchor.y + kCtlH + 10 * kPitch}, 0);
         const Rect f = lp.panels[0], lt = lp.track;
-        CHECK(lp.listShown < lp.listTotal && lt.w == scrollBarW() && lt.x + lt.w == f.x + f.w - kGap);
+        CHECK(lp.listShown < lp.listTotal && lt.w == scrollBarW() && lt.x + lt.w == f.x + f.w - gM.scrollIn);
         for (const Control& k : lp.cells) CHECK(k.r.x + k.r.w + kGap == lt.x);
         const Rect lth = listThumb(lp);
         CHECK(lth.h >= std::min(thumbMinH(), lt.h));
@@ -1242,7 +1260,7 @@ static void testDropDowns() {
     // Separators are thin rules (no cell); an empty list shows one greyed (NONE FOUND) row.
     {
         const Popup p = listPopup({"ONE", "", "TWO"}, 2, {}, anchor, big, 0);
-        CHECK(p.cells.size() == 2 && p.texts.size() == 1 && p.texts[0].rule && p.texts[0].s.empty());
+        CHECK(p.cells.size() == 2 && p.texts.size() == 1 && p.texts[0].screen && !p.texts[0].rule && p.texts[0].s.empty());
         CHECK(p.texts[0].y == p.cells[0].r.y + kPitch && p.cells[1].r.y == p.cells[0].r.y + 2 * kPitch && p.cells[1].on);
         CHECK(p.info[1].cmd == 2);
         const Popup e = listPopup({}, -1, {}, anchor, big, 0);

@@ -9,8 +9,15 @@
 // column pitch, counted from the panel's content corner. The free sides of a panel have the window's
 // margin inside (the frame line counts in it). The side that meets what opened it (the title bar for
 // MENU and PRESET, a drop-down's box) shares that line, and the first row then sits one gap inside it, so the rows
-// land on the window's own rows. A group label is dim text with a thin dark rule to the right edge; a
-// caption is dim text alone. Everything reads in capitals (note names keep their flat: "Eb").
+// land on the window's own rows. A group label is dim text with an etched rule (a dark line over a light
+// one) to the right edge; a caption is dim text alone. Everything reads in capitals (note names keep their
+// flat: "Eb").
+//
+// One rule by what a thing does (Q175): what you PRESS (MENU, the tray menu, the sketch cell's menu) is
+// framed buttons; what you PICK from a list (PRESET's presets, every drop-down list, HELP's parts) is the
+// CHORDS FOR list's look: plain rows on the green screen (R_DISP_*), headings as its bands, ">" on the
+// current one, the lit one a bright band, the keys' cursor the window's focus ring, the pointer a thin
+// outline, and the one scroll bar (ChordsGui.h scrollTrack, scrollThumb, drawScrollBar).
 #pragma once
 
 #include "ChordsGui.h"
@@ -32,6 +39,8 @@ struct PopText {
     bool body = false;        // a line of HELP's text: bright, left-aligned, no rule
     bool band = false;        // a section heading: a title-bar band (R_HEAD) one row high, its text R_HEAD_TEXT
     bool bold = false;        // HELP: a heading or the part's title, bright and bold (drawBold) rather than dim
+    bool screen = false;      // on a list's screen: a band is a heading band (R_DISP_OFF, CHORDS FOR's), an
+                              // empty text a separator line, other text dim screen text
 };
 struct PopInfo {
     int cmd = -1;          // what picking the cell does (a menu's command, or a preset's place in PresetMenu::order)
@@ -40,7 +49,8 @@ struct PopInfo {
     bool group = false;    // PRESET: a group row (its count shows at the right)
     bool open = false;     // PRESET: the chosen group or the lit preset (drawn pressed in)
     bool row = false;      // a list row (lamp, name) rather than a window control
-    bool plain = false;    // PRESET: a group or preset row drawn as text on the panel, no frame (M72)
+    bool plain = false;    // a row you pick from a list, no frame (Q175): a preset, a drop-down choice or a
+                           // HELP part as a row on its screen; a PRESET group as a tab beside the screen
 };
 struct Popup {
     std::vector<Rect> panels;     // the frame (one panel)
@@ -53,7 +63,11 @@ struct Popup {
     // (only when not all rows show).
     int listTotal = 0, listShown = 0, listFirst = 0;
     Rect track;
-    Rect edge;                    // PRESET: the presets pane's left edge, which the chosen group's tab joins
+    // The lists' screens (framed in the line colour, R_DISP_BG inside), drawn over the panels.
+    std::vector<Rect> screens;
+    bool trackOnScreen = true;    // the track on a screen (R_DISP_OFF), else sunk in the face (HELP's text)
+    // Who moves the cursor: the keys (it shows as the focus ring) or the pointer (a thin outline).
+    bool keys = true;
     Rect bounds() const {
         if (panels.empty()) return Rect{};
         int x0 = panels[0].x, y0 = panels[0].y, x1 = x0 + panels[0].w, y1 = y0 + panels[0].h;
@@ -72,16 +86,16 @@ struct Popup {
 
 // The width of n columns (one column is a note tile, two a cell).
 inline int colsW(int n) { return n > 0 ? n * kColPitch - kGap : 0; }
-// A popup's scroll bar (PRESET, drop-down lists, HELP): half a row high wide (8, 9 and 12 pixels at 1X, 1.2X
-// and 1.5X), one gap right of its rows, its right edge where the rows' column ends.
-inline int scrollBarW() { return (kCtlH + 1) / 2; }
-// Room the scroll bar takes from its rows: the gap and the bar.
-inline int scrollBarRoom() { return kGap + scrollBarW(); }
+// A popup's scroll bar is CHORDS FOR's (ChordsGui.h scrollTrack): 8, 10 and 12 pixels wide at 1X, 1.2X and
+// 1.5X, scrollIn inside its screen's right frame line.
+inline int scrollBarW() { return gM.scrollW - gM.scrollIn; }
+// Room the scroll bar takes from a screen's rows: the bar and its inset.
+inline int scrollBarRoom() { return gM.scrollW; }
 
 inline void movePopup(Popup& p, int dx, int dy) {
     for (Rect& r : p.panels) r.x += dx, r.y += dy;
+    for (Rect& r : p.screens) r.x += dx, r.y += dy;
     p.track.x += dx, p.track.y += dy;
-    p.edge.x += dx, p.edge.y += dy;
     for (Control& k : p.cells) k.r.x += dx, k.r.y += dy;
     for (PopText& t : p.texts) t.x += dx, t.y += dy;
 }
@@ -415,8 +429,8 @@ enum PresetZone : int { PZ_ACTS = 0, PZ_GROUPS = 1, PZ_ROWS = 2 };
 inline constexpr int kPresetPanelRows = 18;     // list rows: USER and the 17 built-in groups
 inline constexpr int kPresetPanelMinRows = 6;   // fewest list rows on a short screen
 // The panel's height with `rows` list rows: the frame line, a gap, three rows (actions, actions, labels),
-// the list rows, the margin.
-inline int presetPanelHeight(int rows) { return 1 + (3 + rows) * kPitch + kMargin; }
+// the list rows, the screen's last gap, the margin.
+inline int presetPanelHeight(int rows) { return 1 + (3 + rows) * kPitch + kGap + kMargin; }
 // How many list rows fit under the title bar in the work area (canvas pixels).
 inline int presetPanelRows(Rect area) {
     const int avail = area.y + area.h - std::max(kHeadH, area.y);
@@ -430,10 +444,13 @@ struct PresetView {
     int group = 0, first = 0, groupFirst = 0, sel = -1;
     bool editing = false;
 };
-// How far a preset under a section heading is indented: one margin (8, 10 and 13 pixels).
-inline int presetIndent() { return kMargin; }
-// The presets pane's edge line: half a gap wide, at least 2 pixels (2, 2 and 3).
-inline int presetEdgeW() { return std::max(2, kGap / 2); }
+// The presets' screen (Q175, as CHORDS FOR and a Triton's list): four columns from the third, its frame
+// one gap outside the rows (above the first row, below the last, at both sides), the scroll bar inside its
+// right frame line. The groups are tabs beside it; the chosen one opens into the screen.
+inline Rect presetScreen(int x2, int listTop, int rows) { return Rect{x2, listTop - kGap, colsW(4), rows * kPitch + kGap}; }
+// The rows' width on that screen: a gap each side, the scroll bar's room always kept, so rows and headings
+// line up from group to group.
+inline int presetRowW() { return colsW(4) - 2 * kGap - scrollBarRoom(); }
 inline Popup presetPanelPopup(const PresetMenu& m, const PresetView& s, Rect area, const PresetActs& a) {
     Popup p;
     const int top = kHeadH;  // shares the title bar's bottom line, as MENU
@@ -489,29 +506,42 @@ inline Popup presetPanelPopup(const PresetMenu& m, const PresetView& s, Rect are
     }
     const int first = std::clamp(s.first, 0, std::max(0, n - rows));
     p.listTotal = n, p.listShown = rows, p.listFirst = first;
-    // The rows' width: the pane less the scroll bar's room, kept in every group so rows and headings line
-    // up from group to group. A preset under a section heading is indented one step (presetIndent).
-    const int pw = colsW(4) - scrollBarRoom();
-    if (n == 0) p.texts.push_back(PopText{x2, listTop, pw, "NO SAVED PRESETS YET", false});
-    bool underHead = false;
-    for (int i = 0; i < first && i < n; ++i) underHead = underHead || g.rows[static_cast<size_t>(i)].heading;
+    const Rect screen = presetScreen(x2, listTop, rows);
+    p.screens.push_back(screen);
+    const int px = x2 + kGap, pw = presetRowW();  // every row and heading: one left edge, no indent
+    auto heading = [&](int y, const std::string& label) {
+        // A section heading (MAJOR, DORIAN, LEAD-INS ...): CHORDS FOR's band the rows' width, not a cell, so
+        // it is never lit or chosen and Up/Down pass over it.
+        PopText t{px, y, pw, upper(label)};
+        t.band = t.screen = true;
+        p.texts.push_back(t);
+    };
+    if (n == 0) {
+        PopText t{px, listTop, pw, "NO SAVED PRESETS YET"};
+        t.screen = true;
+        p.texts.push_back(t);
+    }
+    // Scrolled into a section, its heading stays in the top row (over the row it covers there), so the
+    // presets shown always say what they are.
+    int sticky = -1;
+    if (first > 0 && first < n && !g.rows[static_cast<size_t>(first)].heading)
+        for (int i = 0; i < first; ++i)
+            if (g.rows[static_cast<size_t>(i)].heading) sticky = i;
     for (int i = first; i < std::min(n, first + rows); ++i) {
         const PresetRow& row = g.rows[static_cast<size_t>(i)];
         const int y = listTop + (i - first) * kPitch;
-        if (row.heading) {
-            // A section heading (MAJOR, DORIAN, LEAD-INS ...): a band the rows' width, not a cell, so it is
-            // never lit or chosen and Up/Down pass over it.
-            PopText t{x2, y, pw, upper(row.label)};
-            t.band = true;
-            p.texts.push_back(t);
-            underHead = true;
+        if (i == first && sticky >= 0) {
+            heading(y, g.rows[static_cast<size_t>(sticky)].label);
             continue;
         }
-        const int ind = underHead ? presetIndent() : 0;
+        if (row.heading) {
+            heading(y, row.label);
+            continue;
+        }
         Control c;
         c.id = static_cast<int>(p.cells.size());
         c.kind = Kind::Radio;
-        c.r = Rect{x2 + ind, y, pw - ind, kCtlH};
+        c.r = Rect{px, y, pw, kCtlH};
         c.label = upper(row.label);
         c.on = row.leaf == m.current;
         PopInfo in;
@@ -524,12 +554,11 @@ inline Popup presetPanelPopup(const PresetMenu& m, const PresetView& s, Rect are
         p.cells.push_back(c);
         p.info.push_back(in);
     }
-    // The scroll bar: one gap right of the rows, its right edge on the pane's, as tall as the rows.
-    if (n > rows) p.track = Rect{x2 + pw + kGap, listTop, scrollBarW(), rows * kPitch - kGap};
-    // The presets pane's left edge, as tall as the rows: the chosen group's tab ends on it.
-    p.edge = Rect{x2, listTop, presetEdgeW(), rows * kPitch - kGap};
+    // The scroll bar, as CHORDS FOR's: inside the screen's right frame line, always there (the whole track
+    // its thumb when every row shows).
+    p.track = scrollTrack(screen);
     p.typing = s.editing ? 0 : -1;
-    r.y = listTop + rows * kPitch;
+    r.y = screen.y + screen.h + kGap;  // the margin below the screen, as at its sides
     r.close(top);
     // Kept on the screen: moved up only when even the fewest rows do not fit, and sideways at the edges.
     const Rect f = p.panels[0];
@@ -544,13 +573,13 @@ inline Popup presetPanelPopup(const PresetMenu& m, const PresetView& s, Rect are
 
 // ---- drop-down lists -------------------------------------------------------------------------------
 // Every drop-down (KEY, SCALE, VOICE, KEYS, COLOUR, RANGE, LEAD TO, FAMILY, KEYBOARD IN, SEND TO, SAVE and
-// MENU's KEYBOARD CHANNEL, SEND CHANNEL and CONTROL) opens this list, drawn like PRESET's rows: one row per
-// choice (a lamp lit on the current one, the text), exactly as wide as the drop-down box (Q161), moved
-// sideways only where the screen ends. It
+// MENU's KEYBOARD CHANNEL, SEND CHANNEL and CONTROL) opens this list, a list you pick from (Q175): a screen
+// with CHORDS FOR's plain rows (the current choice bright with ">", the lit one a bright band), exactly as
+// wide as the drop-down box (Q161), moved sideways only where the screen ends. It
 // opens under the drop-down, sharing its bottom line, when every row fits there or there is more room
-// there than above, else above it sharing its top line. Rows that do not fit scroll: a thin bar in the
-// right margin shows where the shown rows are. An empty choice is a separator (a thin rule the row's
-// width); no choices at all shows one greyed (NONE FOUND) row.
+// there than above, else above it sharing its top line. Rows that do not fit scroll: Leia's one scroll bar
+// down the screen's right side shows where the shown rows are. An empty choice is a separator (a thin rule
+// the row's width); no choices at all shows one greyed (NONE FOUND) row.
 // items: the choices as shown; current: the picked one (-1 none); ticks: more lit lamps (may be empty);
 // anchor: the drop-down; area: the screen's work area, both in window canvas pixels; first: the first row
 // shown (clamped).
@@ -577,11 +606,14 @@ inline Popup listPopup(const std::vector<std::string>& items, int current, const
     const int h = below ? 1 + kGap + shown * kPitch : kGap + shown * kPitch + 1;
     const int fy = below ? yBelow : anchor.y - h + 1, top = below ? fy + 1 + kGap : fy + kGap;
     p.panels.push_back(Rect{fx, fy, fw, h});
+    p.screens.push_back(Rect{fx, fy, fw, h});  // the whole list is a screen, as CHORDS FOR (Q175)
     p.listTotal = n, p.listShown = shown, p.listFirst = first;
     for (int i = first; i < first + shown; ++i) {
         const int y = top + (i - first) * kPitch;
         if (!none && items[static_cast<size_t>(i)].empty()) {
-            p.texts.push_back(PopText{fx + kGap, y, w, "", true});
+            PopText t{fx + kGap, y, w, ""};
+            t.screen = true;
+            p.texts.push_back(t);
             continue;
         }
         Control c;
@@ -595,45 +627,74 @@ inline Popup listPopup(const std::vector<std::string>& items, int current, const
         in.cmd = none ? -1 : i;
         in.kid = i;
         in.row = true;
+        in.plain = true;
         p.cells.push_back(c);
         p.info.push_back(in);
     }
-    // The scroll bar: one gap right of the rows, one gap from the frame, as tall as the rows.
-    if (shown < n) p.track = Rect{fx + kGap + w + kGap, top, scrollBarW(), shown * kPitch - kGap};
+    // The scroll bar, as CHORDS FOR's: inside the frame's right line, one gap right of the rows.
+    if (shown < n) p.track = scrollTrack(p.panels[0]);
     return p;
 }
 // The scroll bar's thumb inside the track: never shorter than two controls' height (or the track).
-inline int thumbMinH() { return 2 * kCtlH; }
+inline int thumbMinH() { return gM.thumbMin; }
+// The thumb where the list scrolls (ChordsGui.h scrollThumb), else nothing.
 inline Rect listThumb(const Popup& p) {
-    const Rect t = p.track;
-    if (p.listShown >= p.listTotal || t.h <= 0) return Rect{};
-    const int th = std::max(std::min(thumbMinH(), t.h), t.h * p.listShown / p.listTotal);
-    const int ty = t.y + (t.h - th) * p.listFirst / (p.listTotal - p.listShown);
-    return Rect{t.x, ty, t.w, th};
+    if (p.listShown >= p.listTotal || p.track.h <= 0) return Rect{};
+    return scrollThumb(p.track, p.listTotal, p.listShown, p.listFirst);
+}
+// The lit choice of a drop-down: its row drawn as the lit band (PopInfo::open).
+inline void markLit(Popup& p, int lit) {
+    for (PopInfo& in : p.info) in.open = lit >= 0 && in.cmd == lit;
 }
 
 // ---- drawing ---------------------------------------------------------------------------------------
 // A list row: a lamp, the name (ending in "..." when cut) and, for a PRESET group, its count right-aligned
 // in dim text. A chosen group or lit preset (in.open) is drawn pressed in.
-// PRESET's chosen group is filled in the section headings' colour (R_HEAD), so it stays marked wherever
-// the cursor or the pointer is.
-// M72: PRESET's own rows (in.plain) are text on the panel with no frame: the chosen group a heading-colour
-// tab, the lit preset a light (R_FACE_HI) band across its row; a lamp only where it is lit.
+// Q175: a row you pick from a list (in.plain) has no frame and no lamp. On its screen (a preset, a
+// drop-down choice, a HELP part) it is CHORDS FOR's row: dim screen text, the current one bright with ">"
+// before it, the lit one (in.open) a bright band with the text in the screen's colour.
+// A PRESET group is a tab on the panel beside the screen: text in the panel's colours, its count at the
+// right, ">" on the current preset's group; the chosen group's tab is the screen's colour and opens into
+// it (the screen's frame line is gone where they meet), as a Triton's list.
+// The width a group tab is drawn: its two columns (its hit rect reaches on across the gap to the screen).
+inline Rect groupTabRect(const Rect& hit) { return Rect{hit.x, hit.y, colsW(2), hit.h}; }
 inline void drawPlainRow(Canvas& c, const Control& k, const PopInfo& in) {
-    const bool chosenGroup = in.group && in.open;
-    if (chosenGroup) c.fill(k.r, R_HEAD);
-    else if (in.open) c.fill(k.r, R_FACE_HI);
-    const uint8_t text = chosenGroup ? R_HEAD_TEXT : k.enabled ? R_TEXT : R_TEXT_DIM;
-    const Rect led{k.r.x + gM.boxTextDx, k.r.y + gM.lampDy, gM.lampS, gM.lampS};
-    if (k.on) c.fill(led, R_ACCENT);
-    const int tx = led.x + gM.lampTextDx;
-    int right = k.r.x + k.r.w - gM.boxTextDx;
-    if (!k.value.empty()) {
-        const int vw = textW(k.value);
-        (void)drawText(c, right - vw, k.r.y + kTextDy, k.value, chosenGroup ? R_HEAD_TEXT : R_TEXT_DIM);
-        right -= vw + kLabelGap;
+    const int ty = k.r.y + kTextDy;
+    if (in.group) {
+        const Rect r = groupTabRect(k.r);
+        if (in.open) {
+            const int w = k.r.w + 1;  // over the screen's frame line: the tab opens into the screen
+            c.fill(Rect{r.x, r.y, w, r.h}, R_DISP_BG);
+            c.hline(r.x, r.y, w, R_LINE);
+            c.hline(r.x, r.y + r.h - 1, w, R_LINE);
+            c.vline(r.x, r.y, r.h, R_LINE);
+        }
+        const uint8_t text = in.open ? R_DISP_ON : R_TEXT, count = in.open ? R_DISP_MID : R_TEXT_DIM;
+        if (k.on) (void)drawText(c, r.x + gM.listMarkDx, ty, ">", text);
+        const int tx = r.x + kPanelTextDx;
+        int right = r.x + r.w - gM.boxTextDx;
+        if (!k.value.empty()) {
+            const int vw = textW(k.value);
+            (void)drawText(c, right - vw, ty, k.value, count);
+            right -= vw + kLabelGap;
+        }
+        (void)drawText(c, tx, ty, k.label, text, right - tx);
+        return;
     }
-    (void)drawText(c, tx, k.r.y + kTextDy, k.label, text, right - tx);
+    if (in.open) c.fill(k.r, R_DISP_MID);
+    const uint8_t text = in.open ? R_DISP_BG : k.on && k.enabled ? R_DISP_ON : R_DISP_MID;
+    if (k.on) (void)drawText(c, k.r.x + gM.listMarkDx, ty, ">", text);
+    const int tx = k.r.x + kPanelTextDx;
+    (void)drawText(c, tx, ty, k.label, text, k.r.x + k.r.w - gM.boxTextDx - tx);
+}
+// Where the cursor is on a plain row. The keys' cursor is the window's focus ring; the pointer's is a
+// one-pixel outline (bright on the screen, dim on the panel; inside a filled band, in the band's ground).
+inline void drawPlainCursor(Canvas& c, const Control& k, const PopInfo& in, bool keys) {
+    const Rect r = in.group ? groupTabRect(k.r) : k.r;
+    if (keys) return drawFocus(c, r);
+    if (in.group) c.frame(in.open ? inset(r, 1) : r, in.open ? R_DISP_MID : R_TEXT_DIM);
+    else if (in.open) c.frame(inset(r, 1), R_DISP_BG);
+    else c.frame(r, R_DISP_MID);
 }
 inline void drawPresetRow(Canvas& c, const Control& k, const PopInfo& in) {
     if (in.plain) return drawPlainRow(c, k, in);
@@ -676,18 +737,29 @@ inline void drawPopup(Canvas& c, const Popup& p, int dx = 0, int dy = 0) {
     View v;
     v.focus = v.pressed = -1;
     for (Rect f : p.panels) drawBevel(c, Rect{f.x + dx, f.y + dy, f.w, f.h}, false, true);
+    for (Rect s : p.screens) {
+        const Rect r{s.x + dx, s.y + dy, s.w, s.h};
+        c.frame(r, R_LINE);
+        c.fill(inset(r, 1), R_DISP_BG);
+    }
     for (const PopText& t : p.texts) {
         const int x = t.x + dx, y = t.y + dy;
+        if (t.band) {
+            // A section heading on a list's screen: CHORDS FOR's band, one row high, its text where a row's
+            // starts.
+            c.fill(Rect{x, y, t.w, kCtlH}, R_DISP_OFF);
+            (void)drawText(c, x + kPanelTextDx, y + kTextDy, t.s, R_DISP_ON, t.w - kPanelTextDx - gM.boxTextDx);
+            continue;
+        }
+        if (t.screen) {
+            // On a screen: a separator line the row's width, or dim screen text where a row's starts.
+            if (t.s.empty()) c.hline(x, y + kCtlH / 2, t.w, R_DISP_OFF);
+            else (void)drawText(c, x + kPanelTextDx, y + kTextDy, t.s, R_DISP_MID, t.w - kPanelTextDx);
+            continue;
+        }
         if (t.body) {
             if (t.bold) (void)drawBold(c, x, y + kTextDy, t.s, R_TEXT, t.w);
             else (void)drawText(c, x, y + kTextDy, t.s, R_TEXT, t.w);
-            continue;
-        }
-        if (t.band) {
-            // A section heading: the title bar's colours, one row high, the text where a row's name starts.
-            const Rect r{x, y, t.w, kCtlH};
-            c.fill(r, R_HEAD);
-            (void)drawText(c, x + gM.boxTextDx, y + kTextDy, t.s, R_HEAD_TEXT, t.w - 2 * gM.boxTextDx);
             continue;
         }
         if (t.value) {
@@ -706,20 +778,20 @@ inline void drawPopup(Canvas& c, const Popup& p, int dx = 0, int dy = 0) {
             (void)drawText(c, x + gM.boxTextDx + pre, y + kTextDy, t.val, R_TEXT, t.w - 2 * gM.boxTextDx - pre);
             continue;
         }
-        // A separator (no text) is a rule the slot's width; a group label's rule starts after the text.
+        // A separator (no text) is a rule the slot's width; a group label's rule starts after the text. The
+        // rule is etched (a dark line over a light one), so it shows on both themes' faces.
         const int end = x + (t.bold ? drawBold(c, x, y + kTextDy, t.s, R_TEXT, t.w) : drawText(c, x, y + kTextDy, t.s, R_TEXT_DIM, t.w));
         const int from = t.s.empty() ? x : end + kLabelGap;
-        if (t.rule && from < x + t.w) c.hline(from, y + kCtlH / 2, x + t.w - from, R_FACE_LO);
+        if (t.rule && from < x + t.w) {
+            c.hline(from, y + kCtlH / 2, x + t.w - from, R_FACE_LO);
+            c.hline(from, y + kCtlH / 2 + 1, x + t.w - from, R_FACE_HI);
+        }
     }
-    if (p.listShown < p.listTotal && p.track.h > 0) {
-        // A sunk track framed in the line colour, the thumb in the accent colour, framed too.
+    if (p.track.w > 0 && p.track.h > 0) {
+        // The one scroll bar (ChordsGui.h drawScrollBar): the whole track its thumb when every row shows.
         const Rect tr{p.track.x + dx, p.track.y + dy, p.track.w, p.track.h};
-        c.fill(tr, R_FACE_LO);
-        c.frame(tr, R_LINE);
-        const Rect th = listThumb(p);
-        const Rect tb{th.x + dx, th.y + dy, th.w, th.h};
-        c.fill(tb, R_ACCENT);
-        c.frame(tb, R_LINE);
+        const Rect th = scrollThumb(tr, p.listTotal, p.listShown, p.listFirst);
+        drawScrollBar(c, tr, th, p.trackOnScreen);
     }
     for (size_t i = 0; i < p.cells.size(); ++i) {
         Control k = p.cells[i];
@@ -731,17 +803,18 @@ inline void drawPopup(Canvas& c, const Popup& p, int dx = 0, int dy = 0) {
             k.id = t.focus = -101;  // the field taking typing shows its caret
             drawControl(c, k, t);
         } else drawControl(c, k, v);
-        if (static_cast<int>(i) == p.cursor && k.enabled) {
-            const Rect lit = p.info[i].plain ? k.r : inset(k.r, 2);  // a plain row: the band across all of it
-            for (int y = lit.y; y < lit.y + lit.h; ++y)
-                for (int x = lit.x; x < lit.x + lit.w; ++x)
-                    if (c.at(x, y) == R_FACE) c.set(x, y, R_FACE_HI);
-            // A plain row shows the cursor by its band alone, except the chosen group's tab, which is already
-            // filled: it takes the focus ring.
-            if (!p.info[i].plain || (p.info[i].group && p.info[i].open)) drawFocus(c, k.r);
+        if (static_cast<int>(i) != p.cursor || !k.enabled) continue;
+        if (p.info[i].plain) {
+            drawPlainCursor(c, k, p.info[i], p.keys);
+            continue;
         }
+        // A button (what you press): lit lighter, with the focus ring.
+        const Rect lit = inset(k.r, 2);
+        for (int y = lit.y; y < lit.y + lit.h; ++y)
+            for (int x = lit.x; x < lit.x + lit.w; ++x)
+                if (c.at(x, y) == R_FACE) c.set(x, y, R_FACE_HI);
+        drawFocus(c, k.r);
     }
-    if (p.edge.w > 0) c.fill(Rect{p.edge.x + dx, p.edge.y + dy, p.edge.w, p.edge.h}, R_HEAD);
 }
 
 // ---- mouse and keys --------------------------------------------------------------------------------
@@ -834,18 +907,23 @@ inline int helpCols(Rect area) { return std::clamp((area.w - 2 * kMargin + kGap)
 // columns, four for the parts).
 inline int helpPartCols(int cols) { return std::clamp(cols - 7, 3, 5); }
 // The frame's height with `rows` text rows: the line it shares, a gap, the title row, the rows, the margin.
-inline int helpHeight(int rows) { return 1 + (1 + rows) * kPitch + kMargin; }
+inline int helpHeight(int rows) { return 1 + (1 + rows) * kPitch + kGap + kMargin; }
 inline int helpRows(Rect area) {
     const int avail = area.y + area.h - std::max(kHeadH, area.y);
     int rows = kHelpRows;
     while (rows > kHelpMinRows && helpHeight(rows) > avail) --rows;
     return rows;
 }
-// The text's slot: from the column after the parts to the panel's last column.
-// The scroll bar's room is always kept, so the text wraps the same whether it scrolls or not.
+// The text's box: from the column after the parts to the panel's last column, as tall as the parts' screen
+// (the scroll bar runs down its right side, as on a list's screen).
+inline Rect helpTextBox(int tx, int y0, int cols, int parts, int rows) {
+    return Rect{tx, y0 - kGap, colsW(cols - parts), rows * kPitch + kGap};
+}
+// The text's width: in from the box's left by the text inset (as a list row's text, Q175), one gap short of
+// the scroll bar, whose room is always kept, so the text wraps the same whether it scrolls or not.
 inline int helpTextW(Rect area) {
     const int cols = helpCols(area);
-    return colsW(cols - helpPartCols(cols)) - scrollBarRoom();
+    return colsW(cols - helpPartCols(cols)) - kPanelTextDx - kGap - scrollBarRoom();
 }
 // The text's first line that may show: from `first` on, the lines that fit in the viewport's `h` pixels.
 // helpMaxFirst: the smallest first line from which the part's last line still fits (0 when all fit).
@@ -873,11 +951,13 @@ inline Popup helpPopup(int section, int first, Rect area) {
     p.info.back().kid = 0;
     r.next();
     const int y0 = r.y;
+    // The parts are a list you pick from (Q175): plain rows on a screen, as the drop-down lists.
+    p.screens.push_back(Rect{r.x, y0 - kGap, colsW(parts), rows * kPitch + kGap});
     for (int i = 0; i < leiahelp::H_COUNT; ++i) {
         Control c;
         c.id = static_cast<int>(p.cells.size());
         c.kind = Kind::Radio;
-        c.r = Rect{r.x, y0 + i * kPitch, colsW(parts), kCtlH};
+        c.r = Rect{r.x + kGap, y0 + i * kPitch, colsW(parts) - 2 * kGap, kCtlH};
         c.label = leiahelp::kHelpSections[i].title;
         c.on = i == section;
         PopInfo in;
@@ -885,6 +965,7 @@ inline Popup helpPopup(int section, int first, Rect area) {
         in.kid = i;
         in.cmd = i;
         in.row = true;
+        in.plain = true;
         in.open = i == section;
         p.cells.push_back(c);
         p.info.push_back(in);
@@ -898,15 +979,18 @@ inline Popup helpPopup(int section, int first, Rect area) {
     p.listTotal = n, p.listShown = n - maxFirst, p.listFirst = first;
     for (int i = first; i < n && helpFits(lines, first, i, h); ++i) {
         const HelpLine& l = lines[static_cast<size_t>(i)];
-        const int dx = l.indent * kFontAdvance;
-        PopText t{tx + dx, y0 + l.y - lines[static_cast<size_t>(first)].y, tw - dx, l.s};
+        const int dx = kPanelTextDx + l.indent * kFontAdvance;
+        PopText t{tx + dx, y0 + l.y - lines[static_cast<size_t>(first)].y, tw - l.indent * kFontAdvance, l.s};
         t.body = true;
         t.bold = l.head;
         p.texts.push_back(t);
     }
-    // The scroll bar, as PRESET's: one gap right of the text, its right edge on the panel's last column.
-    if (maxFirst > 0) p.track = Rect{tx + tw + kGap, y0, scrollBarW(), h};
-    r.y = y0 + rows * kPitch;
+    // The one scroll bar down the text box's right side (sunk in the face: the text is not on a screen),
+    // always there, as on PRESET's screen.
+    const Rect box = helpTextBox(tx, y0, cols, parts, rows);
+    p.track = scrollTrack(box);
+    p.trackOnScreen = false;
+    r.y = box.y + box.h + kGap;
     r.close(top);
     const Rect f = p.panels[0];
     int dx = 0, dy = 0;
@@ -941,6 +1025,15 @@ struct PopupMenu {
     // The help window (helpPopup): the part shown and its first text row.
     bool help = false;
     int helpSection = 0, helpFirst = 0;
+    // The last thing that moved the cursor was a key (drawn as the focus ring) or the pointer (a thin outline,
+    // so hover looks different from the keys' cursor, Q175).
+    bool byKeys = true;
+    void useKeys(bool k) {
+        if (byKeys == k) return;
+        byKeys = k;
+        p.keys = k;
+        ++rev;
+    }
 
     static PopupMenu helpWindow(int section, Rect area) {
         PopupMenu m;
@@ -955,6 +1048,7 @@ struct PopupMenu {
         const bool had = p.cursor >= 0 && p.cursor < static_cast<int>(p.info.size());
         const int list = had ? p.info[static_cast<size_t>(p.cursor)].list : -1, kid = had ? p.info[static_cast<size_t>(p.cursor)].kid : -1;
         p = helpPopup(helpSection, helpFirst, area);
+        p.keys = byKeys;
         helpFirst = p.listFirst;
         p.cursor = had ? find(list, kid) : -1;
         ++rev;
@@ -1015,6 +1109,8 @@ struct PopupMenu {
     }
     void relist() {
         p = listPopup(items, current, ticks, anchor, area, first);
+        p.keys = byKeys;
+        markLit(p, lit);
         first = p.listFirst;
         p.cursor = -1;
         for (size_t i = 0; i < p.info.size(); ++i)
@@ -1032,6 +1128,7 @@ struct PopupMenu {
     static int upperOf(int c) { return c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c; }
     // A letter typed: the next choice (after the lit one, round to the start) that starts with it.
     void letter(int ch) {
+        useKeys(true);
         ch = upperOf(ch);
         if (panel) {
             const PresetGroup& g = chosen();
@@ -1131,6 +1228,7 @@ struct PopupMenu {
         pv.groupFirst = std::clamp(pv.groupFirst, 0, std::max(0, groupCount() - rows));
         pv.first = std::clamp(pv.first, 0, std::max(0, rowCount() - rows));
         p = presetPanelPopup(menu, pv, area, acts);
+        p.keys = byKeys;
         p.cursor = list >= 0 ? find(list, kid) : -1;
         ++rev;
     }
@@ -1141,6 +1239,14 @@ struct PopupMenu {
         const int from = i > 0 && chosen().rows[static_cast<size_t>(i - 1)].heading ? i - 1 : i;
         if (from < pv.first) pv.first = from;
         if (i >= pv.first + rows) pv.first = i - rows + 1;
+        // The top row is under the sticky heading when it is a preset with a heading above it (Q175 fix 8):
+        // never row i, so scroll one more row.
+        if (i == pv.first && i > 0 && !chosen().rows[static_cast<size_t>(i)].heading)
+            for (int k = 0; k < i; ++k)
+                if (chosen().rows[static_cast<size_t>(k)].heading) {
+                    pv.first = i - 1;
+                    break;
+                }
     }
     void revealGroup(int gi) {
         const int rows = panelRows();
@@ -1328,9 +1434,16 @@ struct PopupMenu {
     void hover(int x, int y) {
         const int h = hit(x, y);
         const bool ok = h >= 0 && p.cells[static_cast<size_t>(h)].enabled;
+        // The pointer onto another cell: the cursor is the pointer's from now (a still pointer, or one
+        // moving over the cell already lit, leaves the keys' ring).
+        if (h >= 0 && h != p.cursor) useKeys(false);
         if (listing) {
             // Off the rows the lit choice stays lit, so Enter still picks what is shown lit.
-            if (ok) lit = p.info[static_cast<size_t>(h)].cmd, p.cursor = h;
+            if (ok && p.info[static_cast<size_t>(h)].cmd != lit) {
+                lit = p.info[static_cast<size_t>(h)].cmd, p.cursor = h;
+                markLit(p, lit);
+                ++rev;
+            }
             return;
         }
         if (panel || help) {
@@ -1345,6 +1458,7 @@ struct PopupMenu {
     }
     int click(int x, int y) {
         pickedByKey = false;
+        useKeys(false);
         const int h = hit(x, y);
         if ((listing || panel || help) && h < 0 && onTrack(x, y)) {
             // On the scroll bar: a page towards the click.
@@ -1381,6 +1495,7 @@ struct PopupMenu {
         return in.cmd;
     }
     int key(PopKey k) {
+        useKeys(true);
         if (help) return helpKey(k);
         if (panel) return panelKey(k);
         if (listing) {
@@ -1422,8 +1537,9 @@ struct PopupMenu {
 };
 
 // ---- mockups ---------------------------------------------------------------------------------------
-// chords-menu, chords-preset-menu (the window with that menu open, as on a 1080p screen) and
-// chords-tray-menu (the tray menu alone), dark and light, at one native size (sizeTag as writeMockups).
+// chords-menu, chords-preset-menu, chords-preset-loaded (the window with that menu open, as on a 1080p
+// screen), chords-dropdown (SCALE's list), chords-help and chords-tray-menu and chords-saved-cell-menu (the
+// menu alone), dark and light, at one native size (sizeTag as writeMockups).
 inline bool writeMenuMockups(const std::string& dir, std::string& error, int size = 0) {
     const UseSize use(size);
     for (int t = 0; t < 2; ++t) {
@@ -1459,6 +1575,36 @@ inline bool writeMenuMockups(const std::string& dir, std::string& error, int siz
             render(w, c);
             drawPopup(c, m.p);
             const std::string path = dir + "/chords-preset-menu" + sizeTag(size) + theme;
+            if (!writeFile(path, encodePng(c, palette(w.light), 16))) { error = "could not write " + path; return false; }
+        }
+        {
+            // PRESET with a preset loaded (Q175): its group and row marked ">", the panel scrolled to it.
+            View w = v;
+            w.pressed = C_PRESET;
+            w.preset = kBuiltinPresets[0].name;
+            PopupMenu m = PopupMenu::presetPanel(presetMenu({"My song", "Verse ideas"}, w.preset),
+                                                 Rect{0, 0, kW, 1040}, presetActs(w));
+            const Rect b = m.p.bounds();
+            Canvas c(kW, std::max(h, b.y + b.h));
+            render(w, c);
+            drawPopup(c, m.p);
+            const std::string path = dir + "/chords-preset-loaded" + sizeTag(size) + theme;
+            if (!writeFile(path, encodePng(c, palette(w.light), 16))) { error = "could not write " + path; return false; }
+        }
+        {
+            // A drop-down list (Q175): SCALE's, opened on a screen no taller than the window, so it scrolls.
+            View w = v;
+            w.pressed = C_SCALE;
+            std::vector<std::string> items(std::begin(kScaleLongNames), std::end(kScaleLongNames));
+            int cur = 0;
+            for (size_t i = 0; i < items.size(); ++i)
+                if (items[i] == v.scale) cur = static_cast<int>(i);
+            const Layout g = layout(w);
+            const PopupMenu m = PopupMenu::dropDown(items, cur, g.r[C_SCALE], Rect{0, 0, kW, h});
+            Canvas c(kW, h);
+            render(w, c);
+            drawPopup(c, m.p);
+            const std::string path = dir + "/chords-dropdown" + sizeTag(size) + theme;
             if (!writeFile(path, encodePng(c, palette(w.light), 16))) { error = "could not write " + path; return false; }
         }
         {

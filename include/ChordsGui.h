@@ -184,7 +184,7 @@ inline constexpr Metrics metrics1x() {
     m.editPad = 8, m.editRoomPad = 10, m.caretDy = 2, m.caretH = 11;
     m.tileY0 = 5, m.tileLinePitch = 13, m.cornerIn = 2, m.cornerLen = 4, m.tLampW = 13, m.tLampH = 3, m.tLampUp = 8;
     m.pinGap = 3, m.pinS = 3, m.tileDither = 2;
-    m.listIn = 2, m.listRowPad = 12, m.listTextDy = 1, m.listMarkDx = 3, m.scrollW = 10, m.scrollIn = 2, m.thumbMin = 8;
+    m.listIn = 2, m.listRowPad = 12, m.listTextDy = 1, m.listMarkDx = 3, m.scrollW = 10, m.scrollIn = 2, m.thumbMin = 30;
     m.vfdIn = 3, m.vfdTop = 6, m.vfdDots = 18, m.vfdBottom = 58, m.readPitch = 13, m.modeLamp = 5, m.modeLampDy = 1;
     m.modeTextDx = 9, m.inCheckDx = 18, m.outCheckDx = 24, m.sentGap = 7;
     m.dotFont = &kFont5x9, m.dotW = 2, m.dotH = 3, m.dotPX = 3, m.dotPY = 4, m.dotCell = 18, m.dotCells = 22;
@@ -210,7 +210,7 @@ inline constexpr Metrics metrics12x() {
     m.editPad = 10, m.editRoomPad = 12, m.caretDy = 2, m.caretH = 14;
     m.tileY0 = 6, m.tileLinePitch = 15, m.cornerIn = 2, m.cornerLen = 5, m.tLampW = 15, m.tLampH = 4, m.tLampUp = 10;
     m.pinGap = 4, m.pinS = 4, m.tileDither = 2, m.ditherOwn = true;
-    m.listIn = 2, m.listRowPad = 14, m.listTextDy = 1, m.listMarkDx = 4, m.scrollW = 12, m.scrollIn = 2, m.thumbMin = 10;
+    m.listIn = 2, m.listRowPad = 14, m.listTextDy = 1, m.listMarkDx = 4, m.scrollW = 12, m.scrollIn = 2, m.thumbMin = 36;
     m.vfdIn = 3, m.vfdTop = 8, m.vfdDots = 20, m.vfdBottom = 68, m.readPitch = 15, m.modeLamp = 6, m.modeLampDy = 1;
     m.modeTextDx = 11, m.inCheckDx = 21, m.outCheckDx = 28, m.sentGap = 8;
     m.dotFont = &kFont5x9, m.dotW = 3, m.dotH = 4, m.dotPX = 4, m.dotPY = 5, m.dotCell = 22, m.dotCells = 22;
@@ -235,7 +235,7 @@ inline constexpr Metrics metrics15x() {
     m.editPad = 12, m.editRoomPad = 15, m.caretDy = 3, m.caretH = 17;
     m.tileY0 = 7, m.tileLinePitch = 20, m.cornerIn = 3, m.cornerLen = 6, m.tLampW = 19, m.tLampH = 5, m.tLampUp = 12;
     m.pinGap = 5, m.pinS = 5, m.tileDither = 3, m.ditherOwn = true;
-    m.listIn = 3, m.listRowPad = 18, m.listTextDy = 2, m.listMarkDx = 5, m.scrollW = 15, m.scrollIn = 3, m.thumbMin = 12;
+    m.listIn = 3, m.listRowPad = 18, m.listTextDy = 2, m.listMarkDx = 5, m.scrollW = 15, m.scrollIn = 3, m.thumbMin = 46;
     m.vfdIn = 4, m.vfdTop = 10, m.vfdDots = 28, m.vfdBottom = 90, m.readPitch = 20, m.modeLamp = 8, m.modeLampDy = 1;
     m.modeTextDx = 14, m.inCheckDx = 27, m.outCheckDx = 36, m.sentGap = 11;
     m.dotFont = &kFont5x9, m.dotW = 4, m.dotH = 5, m.dotPX = 5, m.dotPY = 6, m.dotCell = 27, m.dotCells = 22;
@@ -270,6 +270,7 @@ inline constexpr bool gridOk(const Metrics& m) {
                                + (m.vfdBottom - m.vfdTop - m.font->cap - ((m.dotFont->h - 1) * m.dotPY + m.dotH)) / 2
            && m.padDispH == m.vfdH && m.padContentW - 2 * m.panelTextDx >= kPadDotCells * m.dotCell  // the pad's display
            && m.tileLinePitch == m.readPitch                                          // one line pitch for stacked text
+           && m.thumbMin == 2 * m.ctlH                                                 // a scroll bar's thumb: two controls at least
            && m.lampTextDx - m.lampS == m.tickTextDx - m.tickS                        // lamp and tick box: one gap to the text
            && m.lampTextDx + m.centrePad == m.radioPad && m.tickTextDx + m.centrePad == m.togglePad
            && m.arrowDx == 2 + (m.arrowW - 4 - m.font->w) / 2;                        // the arrow, centred on its button
@@ -1351,6 +1352,29 @@ inline void drawTile(Canvas& c, const Control& k, const View& v) {
     if (v.tilePinned[pc]) c.fill(Rect{led.x + led.w + gM.pinGap, led.y, gM.pinS, gM.pinS}, R_ACCENT);
 }
 
+// One scroll bar for every list (CHORDS FOR, the PRESET panel, the drop-down lists, HELP): the track down
+// the box's right edge, scrollW less scrollIn wide (8, 10 and 12 pixels), scrollIn from the frame's outer
+// edge; the thumb a raised cap like a fader (a bevel and a grip line, never the accent, which means "on"),
+// at least thumbMin (two controls) long, the whole track when every row shows.
+inline Rect scrollTrack(Rect box) {
+    return Rect{box.x + box.w - gM.scrollW, box.y + gM.scrollIn, gM.scrollW - gM.scrollIn, box.h - 2 * gM.scrollIn};
+}
+inline Rect scrollThumb(Rect t, int total, int shown, int first) {
+    if (total <= shown || t.h <= 0) return Rect{t.x + 1, t.y, t.w - 2, t.h};
+    const int th = std::max(std::min(gM.thumbMin, t.h), t.h * shown / total);
+    const int ty = t.y + (t.h - th) * std::clamp(first, 0, total - shown) / (total - shown);
+    return Rect{t.x + 1, ty, t.w - 2, th};
+}
+// screen: the track on a list's green screen (R_DISP_OFF); false: sunk in the panel face (HELP's text).
+inline void drawScrollBar(Canvas& c, Rect track, Rect thumb, bool screen = true) {
+    c.fill(track, screen ? R_DISP_OFF : R_FACE_LO);
+    if (thumb.w <= 0 || thumb.h <= 0) return;
+    drawBevel(c, thumb, false, true);
+    const int gy = thumb.y + (thumb.h - 2) / 2;  // the grip: a groove across the middle
+    c.hline(thumb.x + 2, gy, thumb.w - 4, R_FACE_LO);
+    c.hline(thumb.x + 2, gy + 1, thumb.w - 4, R_FACE_HI);
+}
+
 inline void drawList(Canvas& c, const View& v, const Layout& lay) {
     const Rect r = lay.list;
     c.frame(r, R_LINE);
@@ -1384,16 +1408,8 @@ inline void drawList(Canvas& c, const View& v, const Layout& lay) {
         drawText(c, xTag, y + td, row.tag, col, r.x + rowW - xTag);
     }
     if (n == 0) drawText(c, xName, lay.listRow0 + td, "(NOTHING TO CHOOSE HERE)", R_DISP_MID);
-    // Scroll bar.
-    const Rect track{r.x + r.w - gM.scrollW, r.y + gM.scrollIn, gM.scrollW - gM.scrollIn, r.h - 2 * gM.scrollIn};
-    c.fill(track, R_DISP_OFF);
-    if (n > kListRows) {
-        const int th = std::max(gM.thumbMin, track.h * kListRows / n);
-        const int ty = track.y + (track.h - th) * v.listTop / std::max(1, n - kListRows);
-        c.fill(Rect{track.x + 1, ty, track.w - 2, th}, R_DISP_MID);
-    } else {
-        c.fill(Rect{track.x + 1, track.y, track.w - 2, track.h}, R_DISP_MID);
-    }
+    const Rect track = scrollTrack(r);
+    drawScrollBar(c, track, scrollThumb(track, n, kListRows, v.listTop));
 }
 
 inline void drawVfd(Canvas& c, const View& v, const Layout& lay) {

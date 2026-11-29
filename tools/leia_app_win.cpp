@@ -2203,9 +2203,11 @@ LRESULT CALLBACK menuWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_MOUSEACTIVATE: return m->activate ? MA_ACTIVATE : MA_NOACTIVATE;
         case WM_MOUSEMOVE: {
             const UseSize use(m->size);
-            const int cursorWas = m->menu.p.cursor;
+            const int cursorWas = m->menu.p.cursor, revWas = m->menu.rev;
             if (m->menu.p.inside(p.x, p.y)) m->menu.hover(p.x, p.y);
             menuDid(*m, kPopNone, cursorWas);
+            // The pointer took over from the keys (the focus ring becomes an outline), or a list's lit row moved.
+            if (!m->done && m->menu.rev != revWas) InvalidateRect(m->hwnd, nullptr, FALSE);
             return 0;
         }
         case WM_LBUTTONDOWN:
@@ -4707,9 +4709,11 @@ int selftest() {
             w.wheel(3, lr.x + 1);
             if (w.pv.first == was && w.rowCount() > w.panelRows()) return fail(14, "PRESET: the wheel should scroll the list");
         }
-        // PRESET drawn at 1X, 1.2X and 1.5X: the sub-type headings are R_HEAD bands and not cells, the chosen
-        // group stays R_HEAD while the cursor is on a preset, the scroll bar is at least twice the old half-gap
-        // width with an R_ACCENT thumb of at least two controls' height.
+        // PRESET drawn at 1X, 1.2X and 1.5X (Q175): the presets are on a screen, the sub-type headings are
+        // CHORDS FOR bands (R_DISP_OFF) that are not cells, every row and heading starts at one left edge, the
+        // chosen group is a tab in the screen's colour, the lit preset a bright band, and the scroll bar is
+        // Leia's one bar (its width per size, its right edge on the screen's, a raised thumb of the face's
+        // colour, at least two controls tall).
         for (int z = 0; z < 3; ++z) {
             const UseSize useZ(kZoomMetrics[z]);
             const PopupMenu pz = PopupMenu::presetPanel(pmn, area);
@@ -4717,26 +4721,30 @@ int selftest() {
             Canvas zc(zb.w, zb.h, R_BG);
             drawPopup(zc, pz.p, -zb.x, -zb.y);
             const Rect t = pz.p.track, th = listThumb(pz.p);
-            bool ok = pz.p.listShown < pz.p.listTotal && t.w == scrollBarW() && t.w >= 2 * std::max(1, kGap / 2) &&
-                      th.h >= std::min(thumbMinH(), t.h) && zc.at(th.x + th.w / 2 - zb.x, th.y + th.h / 2 - zb.y) == R_ACCENT;
-            int bands = 0;
+            const Rect sc = pz.p.screens.empty() ? Rect{} : pz.p.screens[0];
+            bool ok = pz.p.listShown < pz.p.listTotal && t.w == gM.scrollW - gM.scrollIn && t.x + t.w + gM.scrollIn == sc.x + sc.w &&
+                      th.h >= std::min(thumbMinH(), t.h) && zc.at(th.x + th.w / 2 - zb.x, th.y + 3 - zb.y) == R_FACE;
+            int bands = 0, left = -1;
             for (const PopText& pt : pz.p.texts)
                 if (pt.band) {
                     ++bands;
-                    ok = ok && hitTest(pz.p.cells, pt.x + 1, pt.y + 1) < 0 && zc.at(pt.x + 1 - zb.x, pt.y + kCtlH / 2 - zb.y) == R_HEAD;
+                    if (left < 0) left = pt.x;
+                    ok = ok && pt.x == left && hitTest(pz.p.cells, pt.x + 1, pt.y + 1) < 0 &&
+                         zc.at(pt.x + 1 - zb.x, pt.y + kCtlH / 2 - zb.y) == R_DISP_OFF;
                 }
+            for (size_t i = 0; i < pz.p.info.size(); ++i)
+                if (pz.p.info[i].list == PZ_ROWS) ok = ok && pz.p.cells[i].r.x == left && pz.p.info[i].plain;
             const int cg = pz.find(PZ_GROUPS, pz.pv.group);
             ok = ok && bands > 0 && cg >= 0 && pz.p.cursor >= 0 && pz.p.info[static_cast<size_t>(pz.p.cursor)].list == PZ_ROWS;
+            // The loaded preset and its group are marked (">", Q175).
+            const int lp = pz.find(PZ_ROWS, pz.menu.currentRow), lg = pz.find(PZ_GROUPS, pz.menu.currentGroup);
+            ok = ok && pz.menu.current >= 0 && lp >= 0 && lg >= 0 && pz.p.cells[static_cast<size_t>(lp)].on &&
+                 pz.p.cells[static_cast<size_t>(lg)].on;
             if (ok) {
-                const Rect gr2 = pz.p.cells[static_cast<size_t>(cg)].r;
-                ok = zc.at(gr2.x + 1 - zb.x, gr2.y + gr2.h / 2 - zb.y) == R_HEAD;
-                // M72: the chosen group is a tab out to the presets pane's R_HEAD edge line; the lit preset
-                // is a plain row with a light band, no frame.
-                const Rect e = pz.p.edge, lr2 = pz.p.cells[static_cast<size_t>(pz.p.cursor)].r;
-                ok = ok && gr2.x + gr2.w == e.x && e.w > 0 && zc.at(e.x - zb.x, e.y + e.h - 1 - zb.y) == R_HEAD &&
-                     pz.p.info[static_cast<size_t>(pz.p.cursor)].plain && zc.at(lr2.x + lr2.w - 1 - zb.x, lr2.y - zb.y) == R_FACE_HI;
+                const Rect gr2 = pz.p.cells[static_cast<size_t>(cg)].r, lr2 = pz.p.cells[static_cast<size_t>(pz.p.cursor)].r;
+                ok = zc.at(gr2.x + 2 - zb.x, gr2.y + 2 - zb.y) == R_DISP_BG && zc.at(lr2.x + 1 - zb.x, lr2.y + 1 - zb.y) == R_DISP_MID;
             }
-            if (!ok) return fail(14, "PRESET: headings should be bands, the chosen group a tab joined to the presets, plain preset rows, the scroll bar wide with an accent thumb");
+            if (!ok) return fail(14, "PRESET: a screen with band headings at one left edge, the chosen group a screen-coloured tab, the lit preset a band, Leia's one scroll bar");
         }
 
         // A drop-down list (M65), here KEYBOARD CHANNEL's (1 ... 16, ANY) with 1 lit: the keys, a typed
@@ -4827,7 +4835,10 @@ int selftest() {
                     for (const PopText& t : hw.p.texts) ok = ok && popTextW(t) <= t.w;
                     for (const HelpLine& l : helpLines(s, helpTextW(wa))) ok = ok && !l.cut;
                     ok = ok && hw.p.texts.size() > 1 && hw.p.texts[1].bold;
-                    for (const Control& c : hw.p.cells) ok = ok && (c.r.x - hb.x - kMargin) % kColPitch == 0;
+                    // The parts' rows sit one gap inside their screen (Q175), which is on the grid.
+                    for (size_t i = 0; i < hw.p.cells.size(); ++i)
+                        ok = ok && (hw.p.cells[i].r.x - (hw.p.info[i].list == HZ_PARTS ? kGap : 0) - hb.x - kMargin) % kColPitch == 0;
+                    for (const Rect& sr : hw.p.screens) ok = ok && (sr.x - hb.x - kMargin) % kColPitch == 0;
                     if (!ok) return fail(14, "HELP should fit a 1024 x 768 screen at 1X, 1.2X and 1.5X, on its grid, every line in its slot, no word cut, the title bold");
                 }
             }
