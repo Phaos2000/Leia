@@ -1,4 +1,4 @@
-// Leia window, drawn pixel by pixel on a 720x542 canvas of 16 palette colours (no Windows code).
+// Leia window, drawn pixel by pixel on a 720 x 640 canvas (602 with the saved list shut) of 16 palette colours (no Windows code).
 // The Windows app (tools/leia_app_win.cpp) fills a View from the router, renders it here and
 // copies the canvas to the window pixel for pixel at the ZOOM size (kZoomNames: 1X to 4X). tests/test_chords_gui.cpp renders the same View on the host and
 // writes the PNG mockups. Design notes: design/chords-gui/DESIGN.md.
@@ -106,6 +106,9 @@ struct Metrics {
         tileY = 0, rowListTitle = 0, listY = 0, listH = 0, rowActions = 0, rowTrailCaption = 0, rowTrail = 0,
         rowMidi = 0, rowPresets = 0, rowMemActions = 0, rowMem = 0, rowFit = 0, footY = 0, footValueX = 0, H = 0, HAbove = 0, listRow0 = 0, titleBtnY = 0,
         titleX = 0;
+    // The saved list closed (the drawer shut): its two rows (the cells, WHAT FITS NEXT) are gone and the
+    // foot moves up two row pitches. H and HAbove are the open heights.
+    int footYClosed = 0, HClosed = 0, HAboveClosed = 0;
     int padKeyPitch = 0, padW = 0, padContentW = 0, padColW = 0, padDispY = 0, padDispH = 0, padFootY = 0, padH = 0,
         padHelpWhatW = 0;
     Rect vfdRect, listRect;
@@ -147,6 +150,9 @@ inline constexpr Metrics finishMetrics(Metrics m) {
     m.footValueX = m.margin + m.colPitch;
     m.H = m.footY + (kFootLines - 1) * m.footPitch + m.fontH + m.margin;
     m.HAbove = m.H + 5 * m.pitch;
+    m.footYClosed = row(28);
+    m.HClosed = m.H - 2 * m.pitch;
+    m.HAboveClosed = m.HAbove - 2 * m.pitch;
     m.listRow0 = m.listY + m.listPadTop;
     m.titleBtnY = (m.headH - m.ctlH) / 2;
     m.titleX = m.margin + m.titleIcon + m.labelGap;
@@ -164,7 +170,7 @@ inline constexpr Metrics finishMetrics(Metrics m) {
     return m;
 }
 
-// 1X: the original grid. Column k starts at x 8 + 59k, rows at 29 + 19k; canvas 720 x 583.
+// 1X: the original grid. Column k starts at x 8 + 59k, rows at 29 + 19k; canvas 720 x 640 (602 with the saved list shut).
 inline constexpr Metrics metrics1x() {
     Metrics m;
     m.id = 0, m.name = "1X", m.font = &kFont5x9;
@@ -278,6 +284,9 @@ static_assert(kMetrics[1].H == 741 && kMetrics[1].padW == 448 && kMetrics[1].pad
 static_assert(kMetrics[2].H == 975 && kMetrics[2].padW == 548 && kMetrics[2].padH == 396, "1.5X: fits a 1920 x 1080 screen");
 static_assert(kMetrics[0].H == 640 && kMetrics[0].HAbove == 735 && kMetrics[0].padW == 372 && kMetrics[0].padH == 260,
               "1X window heights of layout D and variant F, and the play pad");
+static_assert(kMetrics[0].HClosed == 602 && kMetrics[1].HClosed == 697 && kMetrics[2].HClosed == 917 &&
+                  kMetrics[0].HAboveClosed == 697,
+              "the saved list closed: two row pitches shorter at every size");
 // Exception 5: one- and two-cell boxes are 114 and 232 px, even widths, while text is always odd, so
 // centred text cannot be exactly centred. The rule: the spare pixel goes to the right of the text
 // (drawCentred rounds the left gap down); tests/test_chords_gui.cpp checks right gap = left gap + 1.
@@ -591,6 +600,7 @@ enum Ctl : int {
     C_TRAIL0, C_LT_SELECT = C_TRAIL0 + 6, C_LT_KEEP, C_LT_UNDO,  // Trail; what LEARN / CLEAR act on
     C_LEARN, C_CLEAR,                                            // MIDI learn
     C_PRESET, C_PRESET_NAME, C_SAVE, C_DELETE,                   // presets
+    C_DRAWER,                                                    // SAVED LIST: opens and closes the drawer
     C_MEM_PREV, C_MEM_NEXT, C_MEM_UNDO, C_MEM_REDO,              // chord memory: its actions
     C_MEM_LEFT, C_MEM0, C_MEM_RIGHT = C_MEM0 + 8, C_STORE,       // page, eight cells, page, STORE
     C_FIT0, C_COUNT = C_FIT0 + 6                                 // WHAT FITS NEXT
@@ -606,7 +616,10 @@ struct Control {
     Rect r;
     std::string label, value;
     bool enabled = true, on = false, focusable = true;
+    bool visible = true;  // false: in the closed saved-list drawer; never drawn, hit or focused
 };
+// The controls inside the saved-list drawer: shown only while it is open.
+inline constexpr bool inDrawer(int id) { return id >= C_DRAWER + 1 && id < C_COUNT; }
 
 // ZOOM sizes, smallest first. Every size shows the picture pixel for pixel, never smoothed or stretched.
 // 1X, 1.2X and 1.5X are each drawn in their own numbers (kZoomMetrics: which of kMetrics), one canvas pixel
@@ -626,6 +639,11 @@ inline constexpr int zoomIndex(int z) { return z < 0 || z >= kZoomCount ? kZoomD
 // The window's picture at a ZOOM size, in screen pixels: the main window and the play pad.
 inline constexpr int zoomW(int z) { return kMetrics[kZoomMetrics[zoomIndex(z)]].W * kZoomMult[zoomIndex(z)]; }
 inline constexpr int zoomH(int z) { return kMetrics[kZoomMetrics[zoomIndex(z)]].H * kZoomMult[zoomIndex(z)]; }
+// The main window's height with the saved list open or shut. Whether a size fits is always judged open.
+inline constexpr int zoomH(int z, bool open) {
+    return (open ? kMetrics[kZoomMetrics[zoomIndex(z)]].H : kMetrics[kZoomMetrics[zoomIndex(z)]].HClosed) *
+           kZoomMult[zoomIndex(z)];
+}
 inline constexpr int zoomPadW(int z) { return kMetrics[kZoomMetrics[zoomIndex(z)]].padW * kZoomMult[zoomIndex(z)]; }
 inline constexpr int zoomPadH(int z) { return kMetrics[kZoomMetrics[zoomIndex(z)]].padH * kZoomMult[zoomIndex(z)]; }
 // Each size is bigger than the one before in every direction, so "the biggest that fits" is one walk down.
@@ -726,6 +744,10 @@ struct View {
     bool fitFromItem = false;
     int fitSeenCursor = -1;
     unsigned fitSeenPlayed = 0;
+    // The saved-list drawer: open shows the actions row's buttons, the cells and WHAT FITS NEXT; closed
+    // leaves only its header (C_DRAWER), the full width. drawerFlash: the header text in the accent for a
+    // moment after a store.
+    bool drawerOpen = false, drawerFlash = false;
     int focus = C_SMART, pressed = -1;
 };
 
@@ -749,14 +771,13 @@ struct LayoutLabel {
     const char* text = nullptr;
 };
 struct Layout {
-    bool inside = false;
+    bool inside = false, open = true;
     Rect r[C_COUNT];
     Rect knob, vfd, list;
     int rowPorts = 0, rowStatus = 0, rowKey = 0, rowPlay = 0, rowMode = 0, rowCaption = 0, rowTiles = 0;
     int rowListTitle = 0, rowActions = 0, rowTrailCaption = 0, rowTrail = 0, rowMidi = 0, rowPresets = 0, foot = 0,
         h = 0, listRow0 = 0;
-    int rowMemActions = 0, rowMem = 0, rowFit = 0;
-    Rect memState;  // the sunken readout of where the memory list stands
+    int rowMemActions = 0, rowMem = 0, rowFit = 0;  // rowMem and rowFit: 0 while the drawer is closed
     std::vector<int> rows;             // the top of every row used (label rows too), for the test and the overlay
     std::vector<LayoutLabel> labels;   // names above their boxes (none in variant D)
 };
@@ -764,9 +785,10 @@ inline Rect cellRect(int cell, int cells, int y) { return Rect{cellX(cell), y, c
 
 // Exception 7: pickers are one or two cells wide (KEY one, SCALE two), not one size per kind; the wider
 // ones hold the long values.
-inline Layout buildLayout(bool inside) {
+inline Layout buildLayout(bool inside, bool open = true) {
     Layout g{};
     g.inside = inside;
+    g.open = open;
     int k = 0;
     auto labelRow = [&] {
         if (inside) return;
@@ -864,39 +886,48 @@ inline Layout buildLayout(bool inside) {
     g.r[C_PRESET_NAME] = cellRect(2, 2, g.rowPresets);
     g.r[C_SAVE] = cellRect(4, 1, g.rowPresets);
     g.r[C_DELETE] = cellRect(5, 1, g.rowPresets);
-    // Chord memory. A sunken two-cell readout (like the MIDI one, Exception 10) of where the list stands,
-    // then its four actions. Exception 15: the page buttons and the eight memory cells are one column (a
-    // tile) wide, so ten of them and the one-cell STORE fill the twelve columns.
+    // The saved list, a drawer. Its header (SAVED LIST, a raised two-cell button that says where the list
+    // stands) opens and closes it; open, its four actions fill the rest of the header's row. Closed, the
+    // header is the full width and the two rows below are gone. Exception 15: the page buttons and the eight
+    // cells are one column (a tile) wide, so ten of them and the one-cell STORE fill the twelve columns.
     row(g.rowMemActions);
-    g.memState = cellRect(0, 2, g.rowMemActions);
-    g.r[C_MEM_PREV] = cellRect(2, 1, g.rowMemActions);
-    g.r[C_MEM_NEXT] = cellRect(3, 1, g.rowMemActions);
-    g.r[C_MEM_UNDO] = cellRect(4, 1, g.rowMemActions);
-    g.r[C_MEM_REDO] = cellRect(5, 1, g.rowMemActions);
-    row(g.rowMem);
-    g.r[C_MEM_LEFT] = Rect{colX(0), g.rowMem, kTileW, kCtlH};
-    for (int i = 0; i < kMemCells; ++i) g.r[C_MEM0 + i] = Rect{colX(1 + i), g.rowMem, kTileW, kCtlH};
-    g.r[C_MEM_RIGHT] = Rect{colX(1 + kMemCells), g.rowMem, kTileW, kCtlH};
-    g.r[C_STORE] = cellRect(5, 1, g.rowMem);
-    row(g.rowFit);
-    for (int i = 0; i < kFitCells; ++i) g.r[C_FIT0 + i] = cellRect(i, 1, g.rowFit);
+    if (open) {
+        g.r[C_DRAWER] = cellRect(0, 2, g.rowMemActions);
+        g.r[C_MEM_PREV] = cellRect(2, 1, g.rowMemActions);
+        g.r[C_MEM_NEXT] = cellRect(3, 1, g.rowMemActions);
+        g.r[C_MEM_UNDO] = cellRect(4, 1, g.rowMemActions);
+        g.r[C_MEM_REDO] = cellRect(5, 1, g.rowMemActions);
+        row(g.rowMem);
+        g.r[C_MEM_LEFT] = Rect{colX(0), g.rowMem, kTileW, kCtlH};
+        for (int i = 0; i < kMemCells; ++i) g.r[C_MEM0 + i] = Rect{colX(1 + i), g.rowMem, kTileW, kCtlH};
+        g.r[C_MEM_RIGHT] = Rect{colX(1 + kMemCells), g.rowMem, kTileW, kCtlH};
+        g.r[C_STORE] = cellRect(5, 1, g.rowMem);
+        row(g.rowFit);
+        for (int i = 0; i < kFitCells; ++i) g.r[C_FIT0 + i] = cellRect(i, 1, g.rowFit);
+    } else {
+        g.r[C_DRAWER] = cellRect(0, 6, g.rowMemActions);
+    }
     row(g.foot);
     g.h = g.foot + 2 * kFootPitch + kFontH + kMargin;
     return g;
 }
 // The app's layout D (names inside, the default) or variant F (names above, mockups only).
-// Built once per size (gM.id) and kept.
-inline const Layout& layout(bool inside = true) {
-    static Layout cache[kMetricsCount][2];
-    static bool built[kMetricsCount][2] = {};
-    Layout& l = cache[gM.id][inside ? 1 : 0];
-    if (!built[gM.id][inside ? 1 : 0]) l = buildLayout(inside), built[gM.id][inside ? 1 : 0] = true;
+// Built once per size (gM.id), variant and drawer state, and kept.
+inline const Layout& layout(bool inside = true, bool open = true) {
+    static Layout cache[kMetricsCount][2][2];
+    static bool built[kMetricsCount][2][2] = {};
+    const int a = inside ? 1 : 0, b = open ? 1 : 0;
+    Layout& l = cache[gM.id][a][b];
+    if (!built[gM.id][a][b]) l = buildLayout(inside, open), built[gM.id][a][b] = true;
     return l;
 }
+inline const Layout& layout(const View& v) { return layout(v.labelsInside, v.drawerOpen); }
+// The window height for a view: the drawer open or closed.
+inline int viewH(const View& v) { return layout(v).h; }
 
 inline std::vector<Control> controls(const View& v) {
     std::vector<Control> cs(C_COUNT);
-    const Layout& lay = layout(v.labelsInside);
+    const Layout& lay = layout(v);
     auto put = [&](int id, Kind k, const std::string& label) -> Control& {
         Control& c = cs[static_cast<size_t>(id)];
         c.id = id;
@@ -976,6 +1007,10 @@ inline std::vector<Control> controls(const View& v) {
     put(C_MEM_NEXT, Kind::Button, "NEXT").enabled = v.memCanStep;
     put(C_MEM_UNDO, Kind::Button, "UNDO LIST").enabled = v.memCanUndo;
     put(C_MEM_REDO, Kind::Button, "REDO LIST").enabled = v.memCanRedo;
+    Control& drawer = put(C_DRAWER, Kind::Button, v.memState);
+    drawer.on = v.drawerOpen;
+    if (!v.drawerOpen)
+        for (int id = C_DRAWER + 1; id < C_COUNT; ++id) cs[static_cast<size_t>(id)].visible = false;
     return cs;
 }
 
@@ -986,11 +1021,24 @@ inline const char* controlHelp(int id) {
     if (id >= C_TILE0 && id < C_TILE0 + 12) return "Note tile: shows its chord; click or Enter to list its chords below";
     if (id >= C_TRAIL0 && id < C_TRAIL0 + kTrailCells)
         return "Click to pin this chord to its key; click a pinned one to unpin it";
-    if (id >= C_MEM0 && id < C_MEM0 + kMemCells)
-        return "Hold to play it, or press its key 1-8. Right-click to insert, replace, move or delete";
+    if (id >= C_MEM0 && id < C_MEM0 + kMemCells) {
+        static const char* const kCell[kMemCells] = {
+            "Hold to play it, or press key 1. Right-click to insert, replace, move or delete",
+            "Hold to play it, or press key 2. Right-click to insert, replace, move or delete",
+            "Hold to play it, or press key 3. Right-click to insert, replace, move or delete",
+            "Hold to play it, or press key 4. Right-click to insert, replace, move or delete",
+            "Hold to play it, or press key 5. Right-click to insert, replace, move or delete",
+            "Hold to play it, or press key 6. Right-click to insert, replace, move or delete",
+            "Hold to play it, or press key 7. Right-click to insert, replace, move or delete",
+            "Hold to play it, or press key 8. Right-click to insert, replace, move or delete"};
+        return kCell[id - C_MEM0];
+    }
     if (id >= C_FIT0 && id < C_FIT0 + kFitCells)
         return "Hold to hear this chord; it fits after the current one. STORE then saves it";
     switch (id) {
+        case C_DRAWER:
+            return "Show or hide the saved list: stored chords, STORE and what fits next. Keys 1-8 work either way. "
+                   "Enter or Space opens and closes";
         case C_MEM_LEFT: return "Show the eight saved chords before these";
         case C_MEM_RIGHT: return "Show the eight saved chords after these";
         case C_STORE: return "Save what you played last, exactly (a chord or one note), at the end of the saved list (also Insert)";
@@ -1069,6 +1117,18 @@ inline void drawBevel(Canvas& c, Rect r, bool pressed, bool enabled) {
 }
 
 inline void drawControl(Canvas& c, const Control& k, const View& v) {
+    if (k.id == C_DRAWER) {
+        // The saved-list header: always raised (open or closed), a triangle (right closed, down open) where
+        // a picker's text starts, then where the list stands one letter step after it, left-aligned.
+        const bool down = v.pressed == k.id;
+        const int d = down ? 1 : 0;
+        drawBevel(c, k.r, down, true);
+        const int gx = k.r.x + gM.boxTextDx + d;
+        drawGlyph(c, gx, k.r.y + kTextDy + d, v.drawerOpen ? kGlyphDown : kGlyphRight, R_TEXT);
+        const int tx = gx + 2 * kFontAdvance;
+        drawText(c, tx, k.r.y + kTextDy + d, k.label, v.drawerFlash ? R_ACCENT : R_TEXT, k.r.x + k.r.w - gM.centrePad - tx);
+        return;
+    }
     const bool pressed = v.pressed == k.id || (k.kind == Kind::Button && k.on);
     const uint8_t text = k.enabled ? R_TEXT : R_TEXT_DIM;
     const int dy = pressed ? 1 : 0;
@@ -1294,7 +1354,7 @@ inline void drawFocus(Canvas& c, Rect r) {
 
 inline void render(const View& v, Canvas& c) {
     c.fill(Rect{0, 0, c.w, c.h}, R_FACE);
-    const Layout& lay = layout(v.labelsInside);
+    const Layout& lay = layout(v);
     // Title bar: the 16 px icon has 4 px above and below; the 14 px tall title capitals have 5.
     c.fill(Rect{0, 0, kW, kHeadH}, R_HEAD);
     c.hline(0, kHeadH, kW, R_LINE);
@@ -1312,6 +1372,7 @@ inline void render(const View& v, Canvas& c) {
              kContentW - led.w - kLabelGap);
     drawVfd(c, v, lay);
     for (const Control& k : cs) {
+        if (!k.visible) continue;
         if (k.kind == Kind::Tile) drawTile(c, k, v);
         else if (k.kind != Kind::List && k.kind != Kind::Logo) drawControl(c, k, v);
     }
@@ -1324,10 +1385,13 @@ inline void render(const View& v, Canvas& c) {
     drawText(c, kMargin, lay.rowTrailCaption + kTextDy, "LAST CHORDS, NEWEST LEFT: CLICK TO PIN OR UNPIN",
              R_TEXT_DIM, cellsW(3));
     drawText(c, cellX(3), lay.rowTrailCaption + kTextDy, v.pinned, v.anyPinned ? R_TEXT : R_TEXT_DIM, cellsW(3));
-    // The memory readout: where the saved list stands (Exception 10's sunken readout, two cells).
-    drawBevel(c, lay.memState, true, true);
-    drawText(c, lay.memState.x + gM.boxTextDx, lay.memState.y + kTextDy, v.memState, v.memAny ? R_TEXT : R_TEXT_DIM,
-             lay.memState.w - 2 * gM.boxTextDx);
+    // Exception 16: 1 px rules in the gap between two rows, the content width, set the groups apart: above
+    // the MIDI row (the keyboard's controls), above the saved list's header, and, open, between the saved
+    // cells and WHAT FITS NEXT. Each sits gap / 2 above the row below it (rounded down).
+    auto rule = [&](int rowTop) { c.hline(kMargin, rowTop - (kGap + 1) / 2, kContentW, R_FACE_LO); };
+    rule(lay.rowMidi);
+    rule(lay.rowMemActions);
+    if (lay.open) rule(lay.rowFit);
     // Exception 10: the MIDI learn readout is one sunken cell with short text ("MIDI  K5") for the
     // control chosen by the three radios; the long description moves to the FOCUS line when LEARN, CLEAR
     // or one of the radios has the focus.
@@ -1353,26 +1417,27 @@ inline void render(const View& v, Canvas& c) {
     drawText(c, kFootValueX, lay.foot + 2 * kFootPitch,
              "Tray icon = mode: chord + sparkle SMART, chord FREE, one note OFF.  Tab/arrows move, Enter/Space press.",
              R_TEXT_DIM, kW - kMargin - kFootValueX);
-    if (v.focus >= 0 && v.focus < C_COUNT && cs[static_cast<size_t>(v.focus)].focusable)
+    if (v.focus >= 0 && v.focus < C_COUNT && cs[static_cast<size_t>(v.focus)].focusable &&
+        cs[static_cast<size_t>(v.focus)].visible)
         drawFocus(c, cs[static_cast<size_t>(v.focus)].r);
 }
 
 // ---- hit testing and keyboard focus ---------------------------------------------------------------
 inline int hitTest(const std::vector<Control>& cs, int x, int y) {
     for (size_t i = cs.size(); i-- > 0;)
-        if (cs[i].r.contains(x, y)) return cs[i].id;
+        if (cs[i].visible && cs[i].r.contains(x, y)) return cs[i].id;
     return -1;
 }
 // Row index under (x, y) in the list, or -1 (also -1 on the scroll bar).
 inline int listRowAt(const View& v, int x, int y) {
-    const Layout& lay = layout(v.labelsInside);
+    const Layout& lay = layout(v);
     if (!lay.list.contains(x, y) || x >= lay.list.x + lay.list.w - gM.scrollW || y < lay.listRow0) return -1;
     const int i = (y - lay.listRow0) / kListRowH;
     if (i >= kListRows) return -1;
     const int idx = v.listTop + i;
     return idx < static_cast<int>(v.rows.size()) ? idx : -1;
 }
-inline bool canFocus(const Control& c) { return c.focusable && c.enabled; }
+inline bool canFocus(const Control& c) { return c.focusable && c.enabled && c.visible; }
 
 inline int tabNext(const std::vector<Control>& cs, int cur, bool back) {
     const int n = static_cast<int>(cs.size());
@@ -1593,11 +1658,15 @@ inline void fillMemory(View& v, const ChordMemory& m, const ChordRouter& r) {
     v.memWrap = m.wrap();
     const std::string pages =
         m.pageCount() > 1 ? ", PAGE " + std::to_string(m.page() + 1) + " OF " + std::to_string(m.pageCount()) : "";
-    if (m.empty()) v.memState = "SAVED LIST EMPTY: PLAY A CHORD, THEN PRESS STORE";
-    else if (m.cursor() < 0) v.memState = "SAVED LIST: " + std::to_string(m.size()) + " SAVED" + pages;
+    // While the drawer is shut, more than one page also says which keys reach the second page.
+    const std::string keys = !v.drawerOpen && m.pageCount() > 1 ? ", KEYS 1-8 = 9-16" : "";
+    if (m.empty())
+        v.memState = v.drawerOpen ? "SAVED LIST EMPTY: PLAY A CHORD, THEN PRESS STORE"
+                                  : "SAVED LIST EMPTY: PLAY A CHORD, CLICK HERE, PRESS STORE";
+    else if (m.cursor() < 0) v.memState = "SAVED LIST: " + std::to_string(m.size()) + " SAVED" + pages + keys;
     else
         v.memState = "SAVED LIST " + std::to_string(m.cursor() + 1) + " OF " + std::to_string(m.size()) + ": " +
-                     itemLabel(*m.at(m.cursor()), middleC) + pages;
+                     itemLabel(*m.at(m.cursor()), middleC) + pages + keys;
     v.memCanLeft = m.page() > 0;
     v.memCanRight = m.page() + 1 < m.pageCount();
     v.memCanStore = r.lastPlayedCount > 0 && r.lastPlayed.valid() && m.size() < ChordMemory::kMaxItems;
@@ -1722,6 +1791,7 @@ inline std::string keysIni(const KeysPrefs& k) {
 struct GuiPrefs {
     bool light = false, themeSet = false;
     int zoom = kZoomDefault;
+    bool drawerOpen = false;  // drawer=open|closed; missing or anything else: closed
     bool knobWaitSet = false;
     bool remember = true, trayOnClose = false;
     std::string preset;  // last preset loaded or saved (shown in the PRESET picker on start)
@@ -1757,6 +1827,8 @@ inline std::string splitGuiIni(const std::string& text, GuiPrefs& p, KnobLearn& 
             p.themeSet = value == "light" || value == "dark";
         } else if (key == "zoom") {
             p.zoom = zoomFromWord(value, p.zoom);
+        } else if (key == "drawer") {
+            p.drawerOpen = value == "open";
         } else if (key == "knobname") {
             k.name = value.substr(0, 16);
         } else if (key == "knobwait") {
@@ -1779,10 +1851,13 @@ inline void finishKnobLoad(const ChordRouter& r, KnobLearn& k, const GuiPrefs& p
     if (r.controls.knobs[0] < 0) k.name.clear();
     k.learning = false;
 }
-inline std::string guiIni(bool light, int zoom, const KnobLearn& k, const std::string& preset = std::string()) {
-    std::string o = std::string("# Window: theme=dark|light, zoom=") + kZoomWordList + "; CHORD SELECT name, whether it still waits for K5; last preset\n";
+inline std::string guiIni(bool light, int zoom, const KnobLearn& k, const std::string& preset = std::string(),
+                          bool drawerOpen = false) {
+    std::string o = std::string("# Window: theme=dark|light, zoom=") + kZoomWordList +
+                    ", drawer=open|closed (the saved list); CHORD SELECT name, whether it still waits for K5; last preset\n";
     o += std::string("theme=") + (light ? "light" : "dark") + "\n";
     o += std::string("zoom=") + kZoomWords[zoomIndex(zoom)] + "\n";
+    o += std::string("drawer=") + (drawerOpen ? "open" : "closed") + "\n";
     o += "knobname=" + k.name + "\n";
     o += std::string("knobwait=") + (k.awaitK5 ? "1" : "0") + "\n";
     o += "preset=" + preset + "\n";
@@ -1951,7 +2026,7 @@ inline bool writeFile(const std::string& path, const std::vector<uint8_t>& bytes
     return ::writeFile(path, std::string(bytes.begin(), bytes.end()));
 }
 inline bool writeViewPng(const std::string& path, const View& v) {
-    Canvas c(kW, layout(v.labelsInside).h);
+    Canvas c(kW, layout(v).h);
     render(v, c);
     return writeFile(path, encodePng(c, palette(v.light), 16));
 }
@@ -1969,7 +2044,7 @@ inline constexpr const char* kDemoTitles[kDemoCount] = {
     "Preset name typed that is already saved: OVERWRITE", "Last chords, two keys pinned, KEEP LAST on CC 64",
     "Eleven saved items on two pages, item 3 held, what fits next"};
 
-inline void buildDemo(int state, bool light, View& v) {
+inline void buildDemo(int state, bool light, View& v, bool drawerOpen = true) {
     ChordRouter r;
     applyAppDefaults(r);
     KnobLearn k;
@@ -1977,6 +2052,7 @@ inline void buildDemo(int state, bool light, View& v) {
     NullSend ns;
     v = View{};
     v.light = light;
+    v.drawerOpen = drawerOpen;  // the pictures show the saved list; writeMockups adds -closed ones
     v.input = "USB MIDI Keyboard";
     v.output = "loopMIDI Port";
     v.status = "Running: IN  ->  chords  ->  OUT.  In your music program, use OUT as the MIDI input.";
@@ -2118,6 +2194,16 @@ inline bool writeMockups(const std::string& dir, std::string& error, int size = 
             const std::string path = dir + "/chords-" + kDemoStates[s] + sizeTag(size) + (t ? "-light.png" : "-dark.png");
             if (!writeViewPng(path, v)) { error = "could not write " + path; return false; }
         }
+    // The saved list shut: the first state and the memory state, as chords-<state>[-size]-closed-<theme>.png.
+    for (int s : {0, 9})
+        for (int t = 0; t < 2; ++t) {
+            View v;
+            buildDemo(s, t == 1, v, false);
+            if (inDrawer(v.focus)) v.focus = C_DRAWER;
+            const std::string path =
+                dir + "/chords-" + kDemoStates[s] + sizeTag(size) + (t ? "-closed-light.png" : "-closed-dark.png");
+            if (!writeViewPng(path, v)) { error = "could not write " + path; return false; }
+        }
     if (size) return true;
     const std::vector<uint32_t> pal = contactPalette();
     const std::string path = dir + "/chords-contact-sheet.png";
@@ -2148,7 +2234,7 @@ inline bool writeReviewImages(const std::string& dir, std::string& error) {
             View v;
             buildDemo(0, t == 1, v);
             v.labelsInside = d == 1;
-            const Layout& lay = layout(v.labelsInside);
+            const Layout& lay = layout(v);
             Canvas c(kW, lay.h);
             render(v, c);
             drawGridOverlay(c, lay);

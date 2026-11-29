@@ -104,7 +104,7 @@ constexpr char kNoInputItem[] = "NONE (PLAY PAD ONLY)";  // KEYBOARD IN for a PC
 constexpr UINT WM_APP_TICK = WM_APP + 1;
 constexpr UINT WM_APP_TRAY = WM_APP + 2;
 constexpr UINT WM_APP_SHOW = WM_APP + 3;
-constexpr UINT_PTR TIMER_REFRESH = 1, TIMER_RESCAN = 2, TIMER_RESCAN_SOON = 3, TIMER_SAVE = 4;
+constexpr UINT_PTR TIMER_REFRESH = 1, TIMER_RESCAN = 2, TIMER_RESCAN_SOON = 3, TIMER_SAVE = 4, TIMER_FLASH = 5;
 constexpr unsigned kInBufs = 4, kInBufSize = 4096, kOutBufs = 8;
 constexpr DWORD kStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
 // The play pad: a small tool window over every other window (no taskbar button), owned by the main one.
@@ -236,6 +236,13 @@ struct App {
     ChordMemory memory;
     int holdId = -1;
     WPARAM holdKey = 0;
+    // The saved list's drawer (Q136, View::drawerOpen). chosenTop: the window top the player last put the
+    // window at, kept while opening the drawer pushes the window up to stay on the screen, so shutting it
+    // again puts the window back (cleared when the player moves the window). drawerToggledAt: when the
+    // drawer last opened or shut, so the second click of a double click does not shut it again.
+    bool hasChosenTop = false;
+    int chosenTop = 0;
+    DWORD drawerToggledAt = 0;
     std::string exportDir;  // self-test: a temporary exports folder instead of the one next to the settings file
 
     // MENU > APP > START WITH WINDOWS: whether the Run value names this exe (read at start and after a change).
@@ -546,7 +553,7 @@ KeysPrefs currentKeysPrefs() {
 }
 
 std::string settingsText() {
-    return saveIni(g.router) + guiIni(g.light, g.zoom, g.knob, g.view.preset) + keysIni(currentKeysPrefs()) +
+    return saveIni(g.router) + guiIni(g.light, g.zoom, g.knob, g.view.preset, g.view.drawerOpen) + keysIni(currentKeysPrefs()) +
            optionsIni(g.remember, g.trayOnClose) + g.memory.saveLines();
 }
 
@@ -599,6 +606,7 @@ bool loadSettings(const std::string& ini, const std::string& oldIni) {
     finishKnobLoad(g.router, g.knob, p);
     if (p.themeSet) g.light = p.light;
     g.zoom = p.zoom;
+    g.view.drawerOpen = p.drawerOpen;
     if (presetNameOk(p.preset)) g.view.preset = g.view.presetName = p.preset;
     if (fromOld) {
         const std::string now = settingsText();
@@ -912,8 +920,9 @@ int zoomMult() { return kZoomMult[zoomIndex(g.zoom)]; }
 // Called before anything is laid out or drawn, so a change of g.zoom can never leave the two apart.
 void syncSize() { useMetrics(kZoomMetrics[zoomIndex(g.zoom)]); }
 
-RECT frameFor(int zoom) {
-    RECT rc{0, 0, zoomW(zoom), zoomH(zoom)};
+// The window's outer size at a ZOOM size, with the saved list as it is now (open = 1: open, 0: shut).
+RECT frameFor(int zoom, int open = -1) {
+    RECT rc{0, 0, zoomW(zoom), zoomH(zoom, open < 0 ? g.view.drawerOpen : open == 1)};
     AdjustWindowRect(&rc, kStyle, FALSE);
     return rc;
 }
@@ -927,9 +936,10 @@ RECT workArea() {
     return mi.rcWork;
 }
 
+// Judged with the saved list open, so opening it never needs a smaller size and shutting it never a bigger one.
 bool zoomFits(int zoom) {
     if (zoom == 0) return true;
-    const RECT f = frameFor(zoom), w = workArea();
+    const RECT f = frameFor(zoom, 1), w = workArea();
     return f.right - f.left <= w.right - w.left && f.bottom - f.top <= w.bottom - w.top;
 }
 
@@ -1084,7 +1094,7 @@ void refreshAll() {
     if (v.focus < 0 || v.focus >= C_COUNT || !canFocus(cs[static_cast<size_t>(v.focus)]))
         v.focus = tabNext(cs, v.focus < 0 || v.focus >= C_COUNT ? 0 : v.focus, false);
 
-    Canvas next;
+    Canvas next(kW, layout(v).h);  // shorter with the saved list shut
     render(v, next);
     const bool all = !g.painted || g.drawnLight != v.light || next.w != g.canvas.w || next.h != g.canvas.h;
     int x0 = next.w, y0 = next.h, x1 = -1, y1 = -1;
@@ -1414,7 +1424,8 @@ bool edgeDragStart(HWND h, int hit) {
 int zoomNearest(double scale, bool pad, bool wide) {
     auto of = [&](int z) {
         return pad ? (wide ? static_cast<double>(zoomPadW(z)) / zoomPadW(0) : static_cast<double>(zoomPadH(z)) / zoomPadH(0))
-                   : (wide ? static_cast<double>(zoomW(z)) / zoomW(0) : static_cast<double>(zoomH(z)) / zoomH(0));
+                   : (wide ? static_cast<double>(zoomW(z)) / zoomW(0)
+                           : static_cast<double>(zoomH(z, g.view.drawerOpen)) / zoomH(0, g.view.drawerOpen));
     };
     int best = 0;
     for (int z = 1; z < kZoomCount; ++z)
@@ -1430,7 +1441,8 @@ void edgeDragMove() {
     const bool fromLeft = e == HTLEFT || e == HTBOTTOMLEFT, sideways = e != HTBOTTOM, down = e == HTBOTTOM || e == HTBOTTOMLEFT || e == HTBOTTOMRIGHT;
     const LONG dx = fromLeft ? g.dragStart.x - p.x : p.x - g.dragStart.x, dy = p.y - g.dragStart.y;
     const bool pad = g.dragWnd == g.padHwnd;
-    const double baseW = pad ? zoomPadW(0) : zoomW(0), baseH = pad ? zoomPadH(0) : zoomH(0);
+    // The 1X height of the main window as it is now (saved list open or shut), so a drag means the same either way.
+    const double baseW = pad ? zoomPadW(0) : zoomW(0), baseH = pad ? zoomPadH(0) : zoomH(0, g.view.drawerOpen);
     const double sw = (g.dragClient.cx + dx) / baseW, sh = (g.dragClient.cy + dy) / baseH;
     const double s = sideways && down ? std::max(sw, sh) : sideways ? sw : sh;
     const int z = zoomNearest(s, pad, sideways);
@@ -1453,6 +1465,7 @@ bool edgeDragEnd() {
     const HWND h = g.dragWnd;
     g.dragWnd = nullptr;
     if (GetCapture() == h) ReleaseCapture();
+    if (h == g.hwnd) g.hasChosenTop = false;  // the player placed the window: its top now is the one to keep
     saveIfChanged();
     return true;
 }
@@ -1833,9 +1846,9 @@ std::string exportMemory(bool sheet) {
     char stamp[32];
     std::snprintf(stamp, sizeof(stamp), "%04u%02u%02u-%02u%02u%02u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute,
                   t.wSecond);
-    std::string path = folder + "\\chord-memory-" + stamp + (sheet ? ".txt" : ".mid");
+    std::string path = folder + "\\saved-list-" + stamp + (sheet ? ".txt" : ".mid");
     for (int n = 2; std::filesystem::exists(u8p(path), ec) && n < 100; ++n)  // two exports in one second
-        path = folder + "\\chord-memory-" + stamp + "-" + std::to_string(n) + (sheet ? ".txt" : ".mid");
+        path = folder + "\\saved-list-" + stamp + "-" + std::to_string(n) + (sheet ? ".txt" : ".mid");
     MidiExportOptions opt;
     opt.middleC = r.middleC;
     const bool ok = sheet ? writeFile(path, chordSheet(g.memory.items(), opt))
@@ -2171,11 +2184,51 @@ void applyCursorRow() {
     applyRow(g.router, static_cast<uint8_t>(v.selKey), v.rows[static_cast<size_t>(v.listCursor)]);
 }
 
+// Opens or shuts the saved list's drawer (SAVED LIST at the bottom; Q136). A saved chord held by the mouse
+// stops, the focus leaves the hidden part, the window grows or shrinks at the bottom with its top where
+// the player put it (moved up only as far as the screen needs), a play pad hanging under it follows, and
+// the state is saved. The zoom never changes: a size is offered only if it fits with the drawer open.
+// Not during an edge drag (the size is the drag's then). Keys 1-8, number pad 1-8, Insert (STORE),
+// Ctrl+Z / Ctrl+Y and the pedals keep working while it is shut; the mouse cannot reach hidden cells.
+void setDrawer(bool open) {
+    View& v = g.view;
+    if (open == v.drawerOpen || g.dragWnd) return;
+    memoryHoldEnd();
+    if (g.pressed >= 0) {
+        g.pressed = -1;
+        if (GetCapture() == g.hwnd) ReleaseCapture();
+    }
+    RECT before{};
+    const bool placed = g.hwnd && !IsIconic(g.hwnd) && GetWindowRect(g.hwnd, &before);
+    v.drawerOpen = open;
+    v.drawerFlash = false;
+    if (!open && inDrawer(v.focus)) v.focus = C_DRAWER;
+    g.drawerToggledAt = GetTickCount();
+    if (placed) {
+        if (!g.hasChosenTop) { g.chosenTop = before.top; g.hasChosenTop = true; }
+        sizeWindowAt(before.left, g.chosenTop);
+        RECT after{}, pad{};
+        if (g.padHwnd && GetWindowRect(g.hwnd, &after) && GetWindowRect(g.padHwnd, &pad) && std::abs(pad.top - before.bottom) <= 2) {
+            const RECT w = workArea();
+            const int ph = static_cast<int>(pad.bottom - pad.top);
+            const int y = std::max(static_cast<int>(w.top), std::min(static_cast<int>(after.bottom), static_cast<int>(w.bottom) - ph));
+            SetWindowPos(g.padHwnd, nullptr, pad.left, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
+    g.router.note(open ? "Saved list shown: click SAVED LIST to hide it"
+                       : "Saved list hidden: keys 1-8, Insert (STORE) and Ctrl+Z still work; click SAVED LIST to show it");
+    g.router.dirty = true;
+    refreshAll();
+    if (g.hwnd) UpdateWindow(g.hwnd);
+    saveIfChanged();
+}
+
 void act(int id) {
     ChordRouter& r = g.router;
     ShortSender send;
     const std::vector<Control> cs = controls(g.view);
     if (id < 0 || id >= C_COUNT || !cs[static_cast<size_t>(id)].enabled) return;
+    if (id == C_DRAWER) { setDrawer(!g.view.drawerOpen); return; }
     if (id != C_DELETE) g.view.deleteArmed = false;  // CONFIRM must be the very next press
     if (id != C_CLEAR_PINS) g.view.clearPinsArmed = false;
     const Control& c = cs[static_cast<size_t>(id)];
@@ -2262,16 +2315,26 @@ void act(int id) {
             const int i = g.memory.store(r.lastPlayed);
             if (i < 0) r.note("Nothing stored: play a chord or a note first");
             else r.note("Stored as " + std::to_string(i + 1) + " of " + std::to_string(g.memory.size()) + ": " + itemLabel(r.lastPlayed, r.middleC));
+            if (i >= 0 && !g.view.drawerOpen && g.hwnd) {  // shut: SAVED LIST lights for a second to show it went in
+                g.view.drawerFlash = true;
+                SetTimer(g.hwnd, TIMER_FLASH, 1000, nullptr);
+            }
             saveIfChanged();
             break;
         }
         case C_MEM_UNDO:
             memoryHoldEnd();
-            if (g.memory.undo()) { r.note("Memory: change undone (REDO or Ctrl+Y puts it back)"); saveIfChanged(); }
+            if (g.memory.undo()) {
+                r.note("Saved list: change undone, " + std::to_string(g.memory.size()) + " saved (REDO LIST or Ctrl+Y puts it back)");
+                saveIfChanged();
+            } else {
+                r.note("Saved list: nothing to undo");
+            }
             break;
         case C_MEM_REDO:
             memoryHoldEnd();
-            if (g.memory.redo()) { r.note("Memory: change redone"); saveIfChanged(); }
+            if (g.memory.redo()) { r.note("Saved list: change redone, " + std::to_string(g.memory.size()) + " saved"); saveIfChanged(); }
+            else r.note("Saved list: nothing to redo");
             break;
         default:
             // A memory or WHAT FITS NEXT cell, PREVIOUS or NEXT pressed and let go (the self-test, a click
@@ -2361,6 +2424,9 @@ void onMouseDown(int x, int y) {
     const std::vector<Control> cs = controls(g.view);
     const int id = hitTest(cs, x, y);
     if (id < 0 || !cs[static_cast<size_t>(id)].enabled) return;
+    // Just after SAVED LIST opened or shut, the window has changed under the pointer: the second click of a
+    // double click would land on whatever is there now (or shut the drawer again), so it is ignored.
+    if (!g.selftest && GetTickCount() - g.drawerToggledAt < GetDoubleClickTime()) return;
     View& v = g.view;
     if (canFocus(cs[static_cast<size_t>(id)])) v.focus = id;
     if (id == C_LIST) {
@@ -2610,7 +2676,18 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             else if (wp == TIMER_RESCAN_SOON) { KillTimer(h, TIMER_RESCAN_SOON); rescan(); }
             else if (wp == TIMER_RESCAN) rescan();
             else if (wp == TIMER_SAVE) saveIfChanged();
+            else if (wp == TIMER_FLASH) { KillTimer(h, TIMER_FLASH); g.view.drawerFlash = false; g.router.dirty = true; refreshAll(); }
             return 0;
+        case WM_EXITSIZEMOVE:  // moved by its title bar: that top is the one to keep; still on a screen?
+            g.hasChosenTop = false;
+            if (!zoomFits(g.zoom)) { while (g.zoom > 0 && !zoomFits(g.zoom)) --g.zoom; }
+            sizeWindow();
+            return 0;
+        case WM_DISPLAYCHANGE: case WM_SETTINGCHANGE:  // a screen or the taskbar changed: keep a size that fits
+            if (msg == WM_SETTINGCHANGE && wp != SPI_SETWORKAREA) break;
+            while (g.zoom > 0 && !zoomFits(g.zoom)) --g.zoom;
+            sizeWindow();
+            break;
         case WM_SIZE:
             if (wp == SIZE_MINIMIZED && g.trayAdded) ShowWindow(h, SW_HIDE);  // keep running in the tray
             return 0;
@@ -3617,16 +3694,21 @@ int selftest() {
         uint32_t* pb = static_cast<uint32_t*>(bitsB);
         const size_t count = static_cast<size_t>(bw) * static_cast<size_t>(bh);
         const int savedZoom = g.zoom;
+        const bool savedOpen = g.view.drawerOpen;
         const char* bad = nullptr;
-        for (int z = 0; z < kZoomCount && !bad; ++z) {
+        for (int run = 0; run < 2 * kZoomCount && !bad; ++run) {  // every size with the saved list open, then shut
+            const int z = run % kZoomCount;
+            const bool open = run < kZoomCount;
             g.zoom = z;
+            g.view.drawerOpen = open;
             refreshAll();  // drawn in that size's own numbers
             const int k = zoomMult();
             const LONG ww = g.canvas.w * k, wh = g.canvas.h * k;
             const RECT fr = frameFor(z);
             RECT cl{0, 0, ww, wh};
             AdjustWindowRect(&cl, kStyle, FALSE);
-            if (gM.id != kZoomMetrics[z] || g.canvas.w != kW || g.canvas.h != kH || ww != zoomW(z) || wh != zoomH(z) ||
+            if (gM.id != kZoomMetrics[z] || g.canvas.w != kW || g.canvas.h != (open ? gM.H : gM.HClosed) ||
+                ww != zoomW(z) || wh != zoomH(z, open) ||
                 fr.right - fr.left != cl.right - cl.left || fr.bottom - fr.top != cl.bottom - cl.top) {
                 bad = "a ZOOM size is not drawn at its own size";
                 break;
@@ -3662,6 +3744,7 @@ int selftest() {
             }
         }
         g.zoom = savedZoom;
+        g.view.drawerOpen = savedOpen;
         refreshAll();
         SelectObject(dcA, oldA);
         SelectObject(dcB, oldB);
@@ -4249,7 +4332,13 @@ int selftest() {
         r.latch = false;
         r.pins.clearAll();
         g.memory = ChordMemory{};  // an empty list with no history
+        setDrawer(false);
         refreshAll();
+        if (v.memState != "SAVED LIST EMPTY: PLAY A CHORD, CLICK HERE, PRESS STORE" || controls(v)[C_STORE].visible)
+            return fail(34, "SAVED LIST shut and empty: its own text, STORE hidden");
+        setDrawer(true);
+        refreshAll();
+        if (!v.drawerOpen || !controls(v)[C_STORE].visible) return fail(34, "SAVED LIST should open");
         if (v.memAny || v.memState != "SAVED LIST EMPTY: PLAY A CHORD, THEN PRESS STORE" || controls(v)[C_MEM0].enabled ||
             controls(v)[C_MEM_NEXT].enabled || controls(v)[C_MEM_UNDO].enabled || menuEnabled(MC_MEM_CLEAR) ||
             menuEnabled(MC_EXPORT_MID) || !menuOn(MC_MEM_WRAP))
@@ -4320,6 +4409,48 @@ int selftest() {
         if (g.memory.cursor() != 0) return fail(34, "with WRAP off PREVIOUS should stay on item 1");
         menuPick(MC_MEM_WRAP);
         if (!g.memory.wrap()) return fail(34, "WRAP should turn back on");
+        // SAVED LIST shut (Q136): shutting it while a cell sounds ends the notes; the cells are hidden and
+        // cannot be clicked; keys 1-8, number pad 1-8, STORE (Insert) and UNDO LIST (Ctrl+Z) still work;
+        // a click on SAVED LIST opens it again.
+        {
+            g.memory.setPage(0);
+            refreshAll();
+            if (!centre(C_MEM0, x, y)) return fail(34, "cell 1 should be on");
+            sent.clear();
+            onMouseDown(x, y);
+            const unsigned held = noteOns();
+            setDrawer(false);
+            refreshAll();
+            if (!held || noteOffs() != held || g.pressed >= 0 || g.holdId >= 0)
+                return fail(34, "shutting SAVED LIST while a cell sounds should end its notes");
+            onMouseUp(x, y);
+            if (v.drawerOpen || controls(v)[C_MEM0].visible || hitTest(controls(v), x, y) == C_MEM0 ||
+                v.memState.find(", KEYS 1-8 = 9-16") == std::string::npos)
+                return fail(34, "SAVED LIST shut: cells hidden, the KEYS hint shown");
+            g.view.focus = C_DRAWER;
+            sent.clear();
+            mainKey(WM_KEYDOWN, '2');
+            const unsigned on2 = noteOns();
+            mainKey(WM_KEYUP, '2');
+            if (!on2 || noteOffs() != on2 || g.memory.cursor() != 1) return fail(34, "key 2 should hold item 2 with SAVED LIST shut");
+            sent.clear();
+            SendMessageW(g.hwnd, WM_KEYDOWN, VK_NUMPAD4, static_cast<LPARAM>(1 | (0x4B << 16)));
+            const unsigned on4 = noteOns();
+            SendMessageW(g.hwnd, WM_KEYUP, VK_NUMPAD4, static_cast<LPARAM>(1 | (0x4B << 16) | (1u << 30) | (1u << 31)));
+            if (!on4 || noteOffs() != on4 || g.memory.cursor() != 3) return fail(34, "number pad 4 should hold item 4 with SAVED LIST shut");
+            const size_t listWas = g.memory.size();
+            onShortIn(pack(0x90, 72, 100));
+            onShortIn(pack(0x80, 72, 0));
+            act(C_STORE);
+            if (g.memory.size() != listWas + 1 || !v.drawerFlash) return fail(34, "STORE with SAVED LIST shut should store and light SAVED LIST");
+            act(C_MEM_UNDO);
+            if (g.memory.size() != listWas) return fail(34, "UNDO LIST with SAVED LIST shut");
+            if (!centre(C_DRAWER, x, y)) return fail(34, "SAVED LIST should be on");
+            onMouseDown(x, y);
+            onMouseUp(x, y);
+            refreshAll();
+            if (!v.drawerOpen || !controls(v)[C_MEM0].visible || v.drawerFlash) return fail(34, "a click on SAVED LIST should open it");
+        }
         // Delete on a focused cell, then UNDO and REDO.
         g.memory.setPage(0);
         refreshAll();

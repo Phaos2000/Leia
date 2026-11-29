@@ -121,15 +121,17 @@ static void testPalettes() {
 }
 
 static void testLayout() {
-    for (int d = 0; d < 2; ++d) {
+    for (int d = 0; d < 4; ++d) {
         View v;
-        v.labelsInside = d == 1;
-        const int H = layout(v.labelsInside).h;
+        v.labelsInside = (d & 1) != 0;
+        v.drawerOpen = (d & 2) != 0;
+        const int H = layout(v).h;
         const std::vector<Control> cs = controls(v);
         CHECK(static_cast<int>(cs.size()) == C_COUNT);
         for (int i = 0; i < C_COUNT; ++i) {
             const Control& c = cs[static_cast<size_t>(i)];
             CHECK(c.id == i);
+            if (!c.visible) continue;
             CHECK(c.r.w > 0 && c.r.h > 0);
             CHECK(c.r.x >= 0 && c.r.y >= 0 && c.r.x + c.r.w <= kW && c.r.y + c.r.h <= H);
             if (c.kind != Kind::Tile && c.kind != Kind::List && c.kind != Kind::Logo)
@@ -138,6 +140,7 @@ static void testLayout() {
         // No two controls overlap (the focus ring needs 2 px around each, so check with a 1 px margin).
         for (int i = 0; i < C_COUNT; ++i)
             for (int j = i + 1; j < C_COUNT; ++j) {
+                if (!cs[static_cast<size_t>(i)].visible || !cs[static_cast<size_t>(j)].visible) continue;
                 const Rect a = cs[static_cast<size_t>(i)].r, b = cs[static_cast<size_t>(j)].r;
                 const bool overlap = a.x < b.x + b.w + 1 && b.x < a.x + a.w + 1 && a.y < b.y + b.h + 1 && b.y < a.y + a.h + 1;
                 if (overlap) printf("overlap %d %d\n", i, j);
@@ -179,18 +182,22 @@ static bool onColumnLeft(int x) { return x >= kMargin && (x - kMargin) % kColPit
 static bool onColumnRight(int x) { return onColumnLeft(x - kColW); }
 static bool onRow(int y) { return y >= rowY(0) && (y - rowY(0)) % kPitch == 0; }
 
-static void checkGrid(bool inside, int t) {
+static void checkGrid(bool inside, int t, bool open) {
     auto sc = [t](int v) { return v * t / 10; };
-    const Layout& lay = layout(inside);
+    const Layout& lay = layout(inside, open);
     View v;
     v.labelsInside = inside;
+    v.drawerOpen = open;
     v.protectInput = true;
     const std::vector<Control> cs = controls(v);
     // Every box starts on a column's left edge and ends on a column's right edge (scaled, the same
-    // scaled edges), and every box below the title bar starts on a row.
+    // scaled edges), and every box below the title bar starts on a row. Hidden (the drawer shut) boxes
+    // are not drawn and take no room.
     std::vector<Rect> boxes;
-    for (const Control& c : cs)
-        if (c.kind != Kind::Logo) boxes.push_back(c.r);
+    for (const Control& c : cs) {
+        CHECK(c.visible == (open || !inDrawer(c.id)));
+        if (c.kind != Kind::Logo && c.visible) boxes.push_back(c.r);
+    }
     boxes.push_back(lay.knob);
     boxes.push_back(lay.vfd);
     for (const Rect& r : boxes) {
@@ -205,9 +212,15 @@ static void checkGrid(bool inside, int t) {
     // tick box is two cells (exception 6).
     for (const Control& c : cs) {
         CHECK(c.r.x == lay.r[c.id].x && c.r.y == lay.r[c.id].y && c.r.w == lay.r[c.id].w && c.r.h == lay.r[c.id].h);
+        if (!c.visible) continue;
         switch (c.kind) {
             case Kind::Button:
             case Kind::Toggle:
+                // Exception 16: the saved list's header is two cells open, the full width shut.
+                if (c.id == C_DRAWER) {
+                    CHECK(c.r.w == cellsW(open ? 2 : 6) && c.r.h == kCtlH && c.r.x == kMargin && c.r.y == lay.rowMemActions);
+                    break;
+                }
                 if (c.id == C_NEVER_SEND) {
                     CHECK(c.r.w == cellsW(2) && c.r.h == kCtlH && c.r.x == cellX(4));
                     break;
@@ -234,15 +247,17 @@ static void checkGrid(bool inside, int t) {
     if (gM.id == 0) CHECK(lay.r[C_MENU].y == 4 && kHeadH == 24);
     CHECK(lay.r[C_MENU].x == cellX(5) && lay.r[C_MENU].w == cellsW(1) && lay.r[C_MENU].x + lay.r[C_MENU].w == kMargin + kContentW);
     for (int c = 0; c < C_COUNT; ++c)
-        if (c != C_LOGO && c != C_MENU) CHECK(lay.r[c].y >= kHeadH);
+        if (c != C_LOGO && c != C_MENU && (open || !inDrawer(c))) CHECK(lay.r[c].y >= kHeadH);
     CHECK(lay.r[C_LOGO].x + lay.r[C_LOGO].w <= cellX(2));
     // Every row of boxes fills all six cells, from the left margin to the right margin, with kGap between.
-    for (int y : {lay.rowPorts, lay.rowKey, lay.rowPlay, lay.rowMode, lay.rowActions, lay.rowTrail, lay.rowMidi,
-                  lay.rowPresets, lay.rowMemActions, lay.rowMem, lay.rowFit}) {
+    std::vector<int> rowTops = {lay.rowPorts, lay.rowKey,  lay.rowPlay,    lay.rowMode,
+                                lay.rowActions, lay.rowTrail, lay.rowMidi, lay.rowPresets, lay.rowMemActions};
+    if (open) rowTops.insert(rowTops.end(), {lay.rowMem, lay.rowFit});
+    else CHECK(lay.rowMem == 0 && lay.rowFit == 0);
+    for (int y : rowTops) {
         std::vector<Rect> row;
         for (const Rect& r : boxes)
             if (r.y == y && r.h == kCtlH) row.push_back(r);
-        if (y == lay.rowMemActions) row.push_back(lay.memState);  // the sunken readout counts as two cells
         std::sort(row.begin(), row.end(), [](const Rect& a, const Rect& b) { return a.x < b.x; });
         CHECK(!row.empty() && row.front().x == kMargin && row.back().x + row.back().w == kW - kMargin);
         int cells = 0;
@@ -250,8 +265,8 @@ static void checkGrid(bool inside, int t) {
             cells += row[i].w == kTileW ? 0 : (row[i].w + kGap) / (cellsW(1) + kGap);
             if (i) CHECK(row[i].x - (row[i - 1].x + row[i - 1].w) == kGap);
         }
-        const int want = y == lay.rowMem ? 1 : 6;  // the memory row: ten one-column boxes and STORE
-        if (y == lay.rowMem) CHECK(row.size() == 11);
+        const int want = open && y == lay.rowMem ? 1 : 6;  // the memory row: ten one-column boxes and STORE
+        if (open && y == lay.rowMem) CHECK(row.size() == 11);
         if (cells != want) printf("row y=%d fills %d cells\n", y, cells);
         CHECK(cells == want);
     }
@@ -274,9 +289,15 @@ static void checkGrid(bool inside, int t) {
     CHECK(lay.list.y == lay.rowListTitle + kPitch && lay.rowActions == lay.list.y + kListH + kGap);
     CHECK(lay.rowTrailCaption == lay.rowActions + kPitch && lay.rowTrail == lay.rowTrailCaption + kPitch);
     CHECK(lay.rowMidi == lay.rowTrail + kPitch && lay.rowPresets == lay.rowMidi + (inside ? 1 : 2) * kPitch);
-    CHECK(lay.rowMemActions == lay.rowPresets + kPitch && lay.rowMem == lay.rowMemActions + kPitch);
-    CHECK(lay.rowFit == lay.rowMem + kPitch && lay.foot == lay.rowFit + kPitch);
-    CHECK(lay.memState.x == kMargin && lay.memState.w == cellsW(2) && lay.memState.y == lay.rowMemActions);
+    CHECK(lay.rowMemActions == lay.rowPresets + kPitch);
+    if (open) {
+        CHECK(lay.rowMem == lay.rowMemActions + kPitch);
+        CHECK(lay.rowFit == lay.rowMem + kPitch && lay.foot == lay.rowFit + kPitch);
+    } else {
+        // Shut, the drawer's two rows are gone: the footer and the window come up two pitches.
+        CHECK(lay.foot == lay.rowMemActions + kPitch && lay.h == layout(inside, true).h - 2 * kPitch);
+        CHECK(layout(inside, true).foot - lay.foot == 2 * kPitch);
+    }
     // Labels sit flush with the left edge of the box one row below them, and fit inside it.
     CHECK(inside ? lay.labels.empty() : lay.labels.size() == 14);
     for (const LayoutLabel& l : lay.labels) {
@@ -288,7 +309,11 @@ static void checkGrid(bool inside, int t) {
     }
     // Row tops match the named constants (the app's layout D, names inside) or the review's figures
     // (variant F, names above).
-    if (inside) {
+    if (!open) {
+        CHECK(lay.h == (inside ? gM.HClosed : gM.HAboveClosed));
+        if (inside) CHECK(lay.foot == gM.footYClosed && lay.rowMemActions == kRowMemActions);
+        if (gM.id == 0) CHECK(lay.h == (inside ? 602 : 697));
+    } else if (inside) {
         CHECK(lay.rowPorts == kRowPorts && lay.rowStatus == kRowStatus && lay.vfd.y == kVfdY && lay.rowKey == kRowKey);
         CHECK(lay.rowPlay == kRowPlay && lay.rowMode == kRowMode && lay.rowCaption == kRowCaption && lay.rowTiles == kTileY);
         CHECK(lay.rowListTitle == kRowListTitle && lay.list.y == kListY && lay.rowActions == kRowActions);
@@ -315,6 +340,57 @@ static void checkGrid(bool inside, int t) {
     CHECK(kListRows == 13 && kListPadTop + kListRows * kListRowH + gM.listPadBottom == lay.list.h);
 }
 
+// The saved-list drawer (Q136): shut, everything inside it is hidden: never hit, never focused (Tab and
+// the arrows pass it by), never given room; the header stays, the full width, and says what to do. Open,
+// every control is there again. The header text names the keys for page 2 only while shut.
+static void testDrawer() {
+    for (bool inside : {false, true}) {
+        View v;
+        v.labelsInside = inside;
+        v.drawerOpen = false;
+        const std::vector<Control> cs = controls(v);
+        const Layout& open = layout(inside, true);
+        CHECK(cs[C_DRAWER].visible && canFocus(cs[C_DRAWER]) && !cs[C_DRAWER].on);
+        for (int id = C_DRAWER + 1; id < C_COUNT; ++id) {
+            CHECK(inDrawer(id) && !cs[static_cast<size_t>(id)].visible && !canFocus(cs[static_cast<size_t>(id)]));
+            // Where the control is when the drawer is open does nothing while it is shut.
+            const Rect& r = open.r[id];
+            CHECK(hitTest(cs, r.x + r.w / 2, r.y + r.h / 2) != id);
+        }
+        for (int id = 0; id <= C_DRAWER; ++id) CHECK(!inDrawer(id));
+        int f = C_DRAWER;
+        for (int step = 0; step < C_COUNT * 2; ++step) {
+            f = tabNext(cs, f, step % 3 == 0);
+            CHECK(!inDrawer(f));
+        }
+        for (int dy : {1, -1}) CHECK(!inDrawer(arrowNext(cs, C_DRAWER, 0, dy)));
+        // A focus left inside the drawer draws no ring and no box (render skips hidden controls).
+        v.focus = C_MEM0;
+        Canvas c(kW, layout(v).h);
+        render(v, c);
+        CHECK(c.h == open.h - 2 * kPitch);
+        v.drawerOpen = true;
+        const std::vector<Control> os = controls(v);
+        for (const Control& k : os) CHECK(k.visible);
+        CHECK(os[C_DRAWER].on);
+    }
+    View shut, opened;
+    buildDemo(9, false, shut, false);
+    buildDemo(9, false, opened, true);
+    CHECK(shut.memState.find("KEYS 1-8 = 9-16") != std::string::npos);
+    CHECK(opened.memState.find("KEYS 1-8") == std::string::npos);
+    CHECK(controls(shut)[C_DRAWER].label == shut.memState);
+    ChordRouter r;
+    applyAppDefaults(r);
+    ChordMemory m;
+    View e;
+    fillMemory(e, m, r);
+    CHECK(e.memState == "SAVED LIST EMPTY: PLAY A CHORD, CLICK HERE, PRESS STORE");
+    e.drawerOpen = true;
+    fillMemory(e, m, r);
+    CHECK(e.memState == "SAVED LIST EMPTY: PLAY A CHORD, THEN PRESS STORE");
+}
+
 // Every piece of left-aligned text starts on the text grid: a column edge, the box text inset (4 px at 1X)
 // into a box, or kPanelTextDx into a display panel, or a whole number of characters after one of those (a
 // name and its value, "MIDI  K5"), or the lamp-to-word step (9 px at 1X) after a lamp that sits there. The
@@ -326,7 +402,7 @@ static void testTextGrid() {
             buildDemo(s, false, v);
             v.labelsInside = d == 1;
             std::vector<TextMark> marks;
-            Canvas c(kW, layout(v.labelsInside).h);
+            Canvas c(kW, layout(v).h);
             c.marks = &marks;
             render(v, c);
             const std::vector<Control> cs = controls(v);
@@ -364,10 +440,11 @@ static void testCentred() {
             v.labelsInside = d == 1;
             v.presetNameOk = v.presetExists = true;
             v.focus = C_LIST;
-            Canvas c(kW, layout(v.labelsInside).h);
+            v.drawerOpen = true;
+            Canvas c(kW, layout(v).h);
             render(v, c);
             for (const Control& k : controls(v)) {
-                if (!k.enabled || (k.kind == Kind::Button && k.on)) continue;
+                if (!k.enabled || (k.kind == Kind::Button && k.on) || k.id == C_DRAWER) continue;  // the header is left-aligned
                 Rect in;
                 if (k.kind == Kind::Button || k.kind == Kind::Toggle || k.kind == Kind::Radio) in = inset(k.r, 2);
                 else if (k.kind == Kind::Picker) in = inset(Rect{k.r.x + k.r.w - gM.arrowW, k.r.y, gM.arrowW, k.r.h}, 2);
@@ -640,7 +717,8 @@ static void testFocus() {
     CHECK(seen.count(C_LOGO) == 0 && seen.count(C_MENU) == 1);
     CHECK(seen.count(C_FAMILY) == 0);  // disabled in SMART
     CHECK(seen.count(C_LIST) == 1 && seen.count(C_LEARN) == 1 && seen.count(C_TILE0 + 11) == 1);
-    CHECK(tabNext(cs, C_MENU, true) == C_PRESET_NAME);  // SAVE and DELETE are off until a name is typed
+    // The saved list starts shut: SAVED LIST is the last stop; SAVE and DELETE are off until a name is typed.
+    CHECK(tabNext(cs, C_MENU, true) == C_DRAWER && tabNext(cs, C_DRAWER, true) == C_PRESET_NAME);
     CHECK(tabNext(cs, tabNext(cs, C_SCALE, false), true) == C_SCALE);
     // Exception 13: Tab runs row by row, left to right, in the new rows: MENU first, then the ports.
     CHECK(tabNext(cs, C_MENU, false) == C_INPUT && tabNext(cs, C_OUTPUT, false) == C_NEVER_SEND &&
@@ -1068,7 +1146,22 @@ static void testIni() {
     GuiPrefs p6;
     KnobLearn k6;
     splitGuiIni("zoom=97\ntheme=purple\n", p6, k6);
-    CHECK(p6.zoom == kZoomDefault && !p6.themeSet);
+    CHECK(p6.zoom == kZoomDefault && !p6.themeSet && !p6.drawerOpen);  // no drawer line: the saved list shut
+    // drawer=open|closed round trip; anything else is shut. A preset never carries it.
+    for (bool open : {false, true}) {
+        GuiPrefs pd;
+        KnobLearn kd;
+        const std::string t = guiIni(false, 0, kd, "", open);
+        CHECK(t.find(open ? "\ndrawer=open\n" : "\ndrawer=closed\n") != std::string::npos);
+        CHECK(splitGuiIni(t, pd, kd).find("drawer") == std::string::npos && pd.drawerOpen == open);
+    }
+    for (const char* w : {"OPEN", "1", "yes", ""}) {
+        GuiPrefs pd;
+        KnobLearn kd;
+        splitGuiIni(std::string("drawer=") + w + "\n", pd, kd);
+        CHECK(!pd.drawerOpen);
+    }
+    CHECK(presetSkipsKey("drawer"));
     for (const char* bad : {"", "x", "1.", ".5", "1.55", "0.5", "-1", "1,5", "2X"}) {
         GuiPrefs pb;
         KnobLearn kb;
@@ -1702,7 +1795,9 @@ int main(int argc, char** argv) {
         const int before = failures;
         testLayout();
         for (bool inside : {false, true})
-            for (int mult = 1; mult <= 4; ++mult) checkGrid(inside, 10 * mult);
+            for (bool open : {false, true})
+                for (int mult = 1; mult <= 4; ++mult) checkGrid(inside, 10 * mult, open);
+        testDrawer();
         testTextGrid();
         testCentred();
         testPickerFit();

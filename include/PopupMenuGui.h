@@ -508,7 +508,7 @@ inline bool writeMenuMockups(const std::string& dir, std::string& error, int siz
         const std::string theme = t ? "-light.png" : "-dark.png";
         View v;
         buildDemo(0, t == 1, v);
-        const int h = layout(v.labelsInside).h;
+        const int h = layout(v).h;
         {
             View w = v;
             w.pressed = C_MENU;

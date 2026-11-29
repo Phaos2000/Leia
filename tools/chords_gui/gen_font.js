@@ -11,7 +11,7 @@ const fonts = [
   { name: "kFont6x10", file: "font-6x10.txt", w: 6, h: 10, advance: 7, cap: 8 },
   { name: "kFont7x13", file: "font-7x13.txt", w: 7, h: 13, advance: 9, cap: 10 },
 ];
-const first = 32, last = 131;
+const first = 32, last = 132;
 function read(f) {
   const src = fs.readFileSync(path.join(root, "design/chords-gui/font", f.file), "utf8").split(/\r?\n/);
   const glyphs = new Map();
@@ -40,7 +40,7 @@ out += "// Bitmap fonts drawn for Leia, one per native size; in each row the lef
 out += "// (bit w-1).\n#pragma once\n#include <stdint.h>\n\n";
 out += "namespace chordsgui {\n";
 out += `inline constexpr int kFontFirst = ${first}, kFontLast = ${last};\n`;
-out += "inline constexpr int kGlyphDegree = 127, kGlyphHalfDim = 128, kGlyphDown = 129, kGlyphUp = 130, kGlyphCheck = 131;\n";
+out += "inline constexpr int kGlyphDegree = 127, kGlyphHalfDim = 128, kGlyphDown = 129, kGlyphUp = 130, kGlyphCheck = 131, kGlyphRight = 132;\n";
 out += "// One font: w x h glyphs on an advance of `advance` px; capitals are `cap` rows tall from row 0.\n";
 out += "struct FontData {\n    int w, h, advance, cap;\n    const uint8_t* rows;  // glyph (code - kFontFirst) starts at rows[(code - kFontFirst) * h]\n};\n";
 for (const f of fonts) {
