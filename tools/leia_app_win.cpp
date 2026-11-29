@@ -3485,7 +3485,7 @@ void onMouseDown(int x, int y, bool second = false) {
     if (canFocus(cs[static_cast<size_t>(id)])) v.focus = id;
     if (id == C_LIST) {
         const int n = static_cast<int>(v.rows.size());
-        if (x >= kListRect.x + kListRect.w - gM.scrollW) {  // scroll bar (its width at this ZOOM): a page up or down
+        if (x >= kListRect.x + kListRect.w - scrollRoom()) {  // scroll bar (its room at this ZOOM): a page up or down
             const int page = y < kListRect.y + kListRect.h / 2 ? -(kListRows - 1) : kListRows - 1;
             v.listTop = listTopFor(v.listTop + page, -1, n);
         } else {
@@ -4724,8 +4724,8 @@ int selftest() {
         // PRESET drawn at 1X, 1.2X and 1.5X (Q175): the presets are on a screen, the sub-type headings are
         // CHORDS FOR bands (R_DISP_OFF) that are not cells, every row and heading starts at one left edge, the
         // chosen group is a tab in the screen's colour, the lit preset a bright band, and the scroll bar is
-        // Leia's one bar (its width per size, its right edge on the screen's, a raised thumb of the face's
-        // colour, at least two controls tall).
+        // Leia's one bar (its width per size, centred between the rows and the screen's frame line, a raised
+        // thumb of the face's colour one pixel inside the track, at least two controls tall; M78).
         for (int z = 0; z < 3; ++z) {
             const UseSize useZ(kZoomMetrics[z]);
             const PopupMenu pz = PopupMenu::presetPanel(pmn, area);
@@ -4734,7 +4734,8 @@ int selftest() {
             drawPopup(zc, pz.p, -zb.x, -zb.y);
             const Rect t = pz.p.track, th = listThumb(pz.p);
             const Rect sc = pz.p.screens.empty() ? Rect{} : pz.p.screens[0];
-            bool ok = pz.p.listShown < pz.p.listTotal && t.w == gM.scrollW - gM.scrollIn && t.x + t.w + gM.scrollIn == sc.x + sc.w &&
+            bool ok = pz.p.listShown < pz.p.listTotal && t.w == gM.scrollT && t.x + t.w + scrollGap() + 1 == sc.x + sc.w &&
+                      th.x - t.x == 1 && t.x + t.w - (th.x + th.w) == 1 &&
                       th.h >= std::min(thumbMinH(), t.h) && zc.at(th.x + th.w / 2 - zb.x, th.y + 3 - zb.y) == R_FACE;
             int bands = 0, left = -1;
             for (const PopText& pt : pz.p.texts)
@@ -4789,6 +4790,37 @@ int selftest() {
                 return fail(14, "a drop-down list: a click on a row should pick it");
             if (runWith(dd(), {mouse(WM_LBUTTONDOWN, db, db.x - 1, db.y + 2)}) != kPopClose)
                 return fail(14, "a drop-down list: a click outside should close it");
+            // M79 at 1X, 1.2X and 1.5X: hovering a row draws a thin outline round it and nothing else; the lit
+            // choice, its row and the hovered row's inside and text are as they were; no band without the keys.
+            for (int z = 0; z < 3; ++z) {
+                const UseSize useZ(kZoomMetrics[z]);
+                PopupMenu hz = PopupMenu::dropDown(chs, 0, Rect{colX(2), 100, colsW(2), kCtlH}, area);
+                const Rect hb = hz.p.bounds();
+                auto drawZ = [&] {
+                    Canvas c(hb.w, hb.h, R_BG);
+                    drawPopup(c, hz.p, -hb.x, -hb.y);
+                    return c;
+                };
+                int r0 = -1, r2 = -1;
+                bool band = false;
+                for (size_t i = 0; i < hz.p.info.size(); ++i) {
+                    if (hz.p.info[i].cmd == 0) r0 = static_cast<int>(i);
+                    if (hz.p.info[i].cmd == 2) r2 = static_cast<int>(i);
+                    band = band || hz.p.info[i].open;
+                }
+                if (r0 < 0 || r2 < 0 || band) return fail(14, "M79: a drop-down opened by the mouse shows its first rows and no band");
+                const Canvas h0 = drawZ();
+                const Rect a = hz.p.cells[static_cast<size_t>(r2)].r, litR = hz.p.cells[static_cast<size_t>(r0)].r, ai = inset(a, 2);
+                hz.hover(a.x + a.w / 2, a.y + kCtlH / 2);
+                const Canvas h1 = drawZ();
+                bool ok = hz.lit == 0 && hz.p.hot == r2 && h1.at(a.x - hb.x, a.y - hb.y) == R_DISP_MID;
+                for (int y = litR.y; ok && y < litR.y + litR.h; ++y)
+                    for (int x = litR.x; ok && x < litR.x + litR.w; ++x) ok = h0.at(x - hb.x, y - hb.y) == h1.at(x - hb.x, y - hb.y);
+                for (int y = ai.y; ok && y < ai.y + ai.h; ++y)
+                    for (int x = ai.x; ok && x < ai.x + ai.w; ++x) ok = h0.at(x - hb.x, y - hb.y) == h1.at(x - hb.x, y - hb.y);
+                for (const PopInfo& in : hz.p.info) ok = ok && !in.open;
+                if (!ok) return fail(14, "M79: hovering a drop-down row should draw only its outline, the lit row and its fill unchanged");
+            }
             // Over MENU: a drop-down picked in the open MENU opens its list on top; MENU keeps the mouse and keys
             // after the list closes and stays open until Esc.
             int inner = -2;

@@ -983,8 +983,8 @@ static void testHelpWindow() {
             CHECK(p.screens.size() == 1 && !p.trackOnScreen);
             const Rect hb = helpTextBox(tx, p.screens[0].y + kGap, ncols, helpRows(wa)), ht = scrollTrack(hb);
             CHECK(p.track.x == ht.x && p.track.y == ht.y && p.track.w == ht.w && p.track.h == ht.h && hb.h == p.screens[0].h);
-            CHECK(p.track.w == scrollBarW() && p.track.x + p.track.w + gM.scrollIn == tx + colsW(ncols - helpTextCol()) &&
-                  p.track.x >= tx + kPanelTextDx + tw + kGap);
+            CHECK(p.track.w == scrollBarW() && p.track.x + p.track.w + scrollGap() + 1 == tx + colsW(ncols - helpTextCol()) &&
+                  p.track.x == tx + kPanelTextDx + tw + scrollGap());
             // Q176: the parts' screen is the fewest columns that hold the longest name (three at every size),
             // one empty column after it, then the text's seven columns: 3 | 1 | 7.
             const Rect ps = p.screens[0];
@@ -1105,13 +1105,13 @@ static void testHelpWindow() {
 
 // Q175: PRESET is a list you pick from, drawn as CHORDS FOR: the presets on a screen, the sub-type headings
 // CHORDS FOR's bands (never cells) at the rows' one left edge, the chosen group a tab in the screen's colour
-// opening into it, the lit preset a bright band; Leia's one scroll bar (scrollW less scrollIn wide, inside
-// the screen's right frame line, a raised thumb of the face's colour at least two controls long) on PRESET,
-// the drop-down lists and HELP.
+// opening into it, the lit preset a bright band; Leia's one scroll bar (scrollT wide, centred between the
+// rows and the screen's right frame line, a raised thumb of the face's colour at least two controls long,
+// one pixel inside the track) on PRESET, the drop-down lists and HELP.
 static void testPresetHeadingsAndScrollBars() {
     for (int size = 0; size < kMetricsCount; ++size) {
         const UseSize use(size);
-        CHECK(scrollBarW() == gM.scrollW - gM.scrollIn && scrollBarRoom() == gM.scrollW && thumbMinH() == 2 * kCtlH);
+        CHECK(scrollBarW() == gM.scrollT && kGap + scrollBarRoom() == scrollRoom() && thumbMinH() == 2 * kCtlH);
         const Rect area{0, 0, kW, 4000};
         PopupMenu m = PopupMenu::presetPanel(presetMenu({}, "Minor 9ths, open"), area);
         CHECK(m.pv.group == 1 && m.leafRow(m.pv.sel));
@@ -1122,12 +1122,13 @@ static void testPresetHeadingsAndScrollBars() {
         CHECK(m.p.screens.size() == 1);
         const Rect sc = m.p.screens[0];
         CHECK(sc.x == x2 && sc.w == colsW(4) && sc.h == m.p.listShown * kPitch + kGap);
-        // The bar: inside the screen's right frame line, one gap right of the rows.
+        // The bar: centred between the rows and the screen's right frame line (M78).
         const Rect t = m.p.track, st = scrollTrack(sc);
         CHECK(t.x == st.x && t.y == st.y && t.w == st.w && t.h == st.h && m.p.trackOnScreen);
-        CHECK(t.w == scrollBarW() && t.x + t.w + gM.scrollIn == sc.x + sc.w && t.x == px + pw + kGap);
+        CHECK(t.w == scrollBarW() && t.x + t.w + scrollGap() + 1 == sc.x + sc.w && t.x == px + pw + scrollGap());
         const Rect th = listThumb(m.p);
-        CHECK(th.x == t.x + 1 && th.w == t.w - 2 && th.h >= std::min(thumbMinH(), t.h) && th.y >= t.y && th.y + th.h <= t.y + t.h);
+        CHECK(th.x == t.x + 1 && th.w == t.w - 2 && th.h >= std::min(thumbMinH(), t.h) && th.y >= t.y + 1 &&
+              th.y + th.h <= t.y + t.h - 1);
         // Headings: bands, not cells, at the one left edge the rows' width; the rows the same.
         int bands = 0;
         for (const PopText& pt : m.p.texts)
@@ -1244,14 +1245,14 @@ static void testPresetHeadingsAndScrollBars() {
                 CHECK(m.click(pt.x + 1, pt.y + 1) == kPopNone && m.pv.sel == sel);
                 break;
             }
-        // A long drop-down list: the bar one gap right of the rows and one gap from the frame.
+        // A long drop-down list: the bar centred between the rows and the frame's right line (M78).
         std::vector<std::string> items;
         for (int i = 0; i < 40; ++i) items.push_back("ROW " + std::to_string(i));
         const Rect anchor{colX(2), 100, colsW(2), kCtlH};
         const Popup lp = listPopup(items, 0, {}, anchor, Rect{0, 0, kW, anchor.y + kCtlH + 10 * kPitch}, 0);
         const Rect f = lp.panels[0], lt = lp.track;
-        CHECK(lp.listShown < lp.listTotal && lt.w == scrollBarW() && lt.x + lt.w == f.x + f.w - gM.scrollIn);
-        for (const Control& k : lp.cells) CHECK(k.r.x + k.r.w + kGap == lt.x);
+        CHECK(lp.listShown < lp.listTotal && lt.w == scrollBarW() && lt.x + lt.w + scrollGap() + 1 == f.x + f.w);
+        for (const Control& k : lp.cells) CHECK(k.r.x + k.r.w + scrollGap() == lt.x);
         const Rect lth = listThumb(lp);
         CHECK(lth.h >= std::min(thumbMinH(), lt.h));
         PopupMenu dm = PopupMenu::dropDown(items, 0, anchor, Rect{0, 0, kW, anchor.y + kCtlH + 10 * kPitch});
@@ -1360,7 +1361,7 @@ static void testDropDowns() {
         const Popup u = listPopup(items, 0, {}, anchor, high, 0);
         CHECK(u.panels[0].y + u.panels[0].h - 1 == anchor.y && u.panels[0].y >= 0);
         const Rect th = listThumb(p);
-        CHECK(th.y == p.track.y && th.h > 0 && th.h < p.track.h);
+        CHECK(th.y == p.track.y + 1 && th.h > 0 && th.h < p.track.h - 2);
         // Keys: Down and Up step, PgDn / PgUp a page, End the last, Home the first; the lit row always shows.
         PopupMenu m = PopupMenu::dropDown(items, 5, anchor, small);
         const auto shows = [&m]() { return m.lit >= m.first && m.lit < m.first + m.p.listShown && m.p.cursor >= 0; };
@@ -1403,6 +1404,144 @@ static void testDropDowns() {
         CHECK(m.lit == 2);
         m.letter('z');
         CHECK(m.lit == 2 && m.key(PK_ENTER) == 2);
+    }
+}
+
+// M78: the scroll bar sits centred in the room right of a list's rows: the same background gap left of the
+// track (from the rows' end) as right of it (to the frame's line), and above and below it; the thumb one
+// pixel inside the track on every side; the grip's two lines centred in the thumb both ways, at every size
+// and every thumb length.
+static void testScrollBarCentred() {
+    for (int size = 0; size < kMetricsCount; ++size) {
+        const UseSize use(size);
+        const int g = scrollGap();
+        CHECK(g >= 1 && 2 * g + gM.scrollT + 1 == scrollRoom() && kGap + scrollBarRoom() == scrollRoom());
+        const Rect box{10, 10, 200, 20 * kCtlH};
+        const int right = box.x + box.w - 1, rowsEnd = box.x + box.w - scrollRoom();
+        const Rect t = scrollTrack(box);
+        CHECK(t.x - rowsEnd == g && right - (t.x + t.w) == g && t.y - (box.y + 1) == g && box.y + box.h - 1 - (t.y + t.h) == g);
+        // Drawn: a row's band ending where the rows end, then count the background each side of the bar.
+        Canvas c(box.x + box.w + 10, box.y + box.h + 10, R_FACE);
+        c.fill(box, R_DISP_BG);
+        c.frame(box, R_LINE);
+        c.fill(Rect{box.x + 1, box.y + 1, rowsEnd - box.x - 1, kCtlH}, R_DISP_OFF);
+        drawScrollBar(c, t, scrollThumb(t, 40, 10, 0));
+        const int my = box.y + 1 + kCtlH / 2, mx = t.x + t.w / 2;
+        int left = 0, rgt = 0, top = 0, bot = 0;
+        while (c.at(rowsEnd + left, my) == R_DISP_BG) ++left;
+        while (c.at(right - 1 - rgt, my) == R_DISP_BG) ++rgt;
+        while (c.at(mx, box.y + 1 + top) == R_DISP_BG) ++top;
+        while (c.at(mx, box.y + box.h - 2 - bot) == R_DISP_BG) ++bot;
+        CHECK(c.at(rowsEnd - 1, my) == R_DISP_OFF && c.at(right, my) == R_LINE);
+        CHECK(left == g && rgt == g && top == g && bot == g);
+        // The thumb: one pixel inside the track left and right, at the top and at the bottom.
+        for (const int first : {0, 30}) {
+            const Rect th = scrollThumb(t, 40, 10, first);
+            CHECK(th.x - t.x == 1 && t.x + t.w - (th.x + th.w) == 1);
+            CHECK(first == 0 ? th.y == t.y + 1 : th.y + th.h == t.y + t.h - 1);
+        }
+        // The grip, odd and even thumb lengths: as much thumb above it as below, two pixels each side.
+        for (int total = 11; total <= 80; ++total) {
+            const Rect th = scrollThumb(t, total, 10, 0);
+            const int gy = scrollGripLo(th), st = scrollGripStep(th);
+            CHECK(gy - th.y == th.y + th.h - 1 - (gy + st) && th.w - 4 > 0);
+            Canvas gc(box.x + box.w + 10, box.y + box.h + 10, R_DISP_BG);
+            drawScrollBar(gc, t, th);
+            CHECK(gc.at(th.x + 2, gy) == R_FACE_LO && gc.at(th.x + th.w - 3, gy) == R_FACE_LO &&
+                  gc.at(th.x + 2, gy + st) == R_FACE_HI && gc.at(th.x + th.w - 3, gy + st) == R_FACE_HI);
+            if (st == 2) CHECK(gc.at(th.x + th.w / 2, gy + 1) == R_FACE);
+        }
+    }
+}
+
+// M79: in every list you pick from, the mouse draws a thin outline round the row under it and nothing else:
+// the row's inside and text and every other row (the lit one's band too) stay as they were; the band marks
+// only the row the keys are on. M76: when the mouse leaves, nothing stays lit and the choice is unchanged;
+// the same in the sketch cell's menu (a plain panel, PopupMenu::flat).
+static void testHoverOutlineOnly() {
+    std::vector<std::string> items;
+    for (int i = 0; i < 40; ++i) items.push_back("ROW " + std::to_string(i));
+    const auto inRect = [](Rect r, int x, int y) { return x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h; };
+    const auto ring = [&](Rect r, int x, int y) { return inRect(r, x, y) && !inRect(inset(r, 1), x, y); };
+    // a and b differ only on the row's outline (its edge, or one pixel in inside a band).
+    const auto onlyOutline = [&](const Canvas& a, const Canvas& b, Rect r) {
+        for (int y = 0; y < a.h; ++y)
+            for (int x = 0; x < a.w; ++x)
+                if (a.at(x, y) != b.at(x, y) && !ring(r, x, y) && !ring(inset(r, 1), x, y)) return false;
+        return true;
+    };
+    const auto same = [](const Canvas& a, const Canvas& b) { return a.px == b.px; };
+    for (int size = 0; size < kMetricsCount; ++size) {
+        const UseSize use(size);
+        const Rect anchor{colX(2), 100, colsW(2), kCtlH}, area{0, 0, kW, anchor.y + kCtlH + 10 * kPitch};
+        PopupMenu d = PopupMenu::dropDown(items, 5, anchor, area);
+        const Rect b = d.p.bounds();
+        const auto draw = [&] {
+            Canvas c(b.w, b.h, R_BG);
+            drawPopup(c, d.p, -b.x, -b.y);
+            return c;
+        };
+        const auto cellOf = [&](int cmd) {
+            for (size_t i = 0; i < d.p.info.size(); ++i)
+                if (d.p.info[i].cmd == cmd) return static_cast<int>(i);
+            return -1;
+        };
+        const auto local = [&](int i) {
+            Rect r = d.p.cells[static_cast<size_t>(i)].r;
+            r.x -= b.x, r.y -= b.y;
+            return r;
+        };
+        // Opened by the mouse: no band; the hovered row gets its outline, nothing else changes.
+        bool band = false;
+        for (const PopInfo& in : d.p.info) band = band || in.open;
+        CHECK(!band);
+        const Canvas c0 = draw();
+        const int j = cellOf(7), cur = d.p.cursor;
+        CHECK(j >= 0 && cellOf(5) >= 0);
+        const Rect rj = d.p.cells[static_cast<size_t>(j)].r;
+        d.hover(rj.x + rj.w / 2, rj.y + kCtlH / 2);
+        const Canvas c1 = draw();
+        CHECK(d.p.hot == j && d.lit == 5 && d.p.cursor == cur && !same(c0, c1) && onlyOutline(c0, c1, local(j)));
+        CHECK(c1.at(local(j).x, local(j).y) == R_DISP_MID);
+        // M76: the mouse leaves; the list is drawn as it was opened, the choice unchanged.
+        d.leave();
+        CHECK(d.p.hot == -1 && d.lit == 5 && d.p.cursor == cur && same(c0, draw()));
+        // By the keys: the band on the keys' row only; hovering another row, or the band's row, changes only
+        // that row's outline.
+        CHECK(d.key(PK_DOWN) == kPopNone && d.lit == 6);
+        int bands = 0;
+        for (const PopInfo& in : d.p.info) bands += in.open ? 1 : 0;
+        const int kr = cellOf(6);
+        CHECK(bands == 1 && kr >= 0 && d.p.info[static_cast<size_t>(kr)].open);
+        const Canvas k0 = draw();
+        for (const int cmd : {8, 6}) {
+            const int h = cellOf(cmd);
+            const Rect rh = d.p.cells[static_cast<size_t>(h)].r;
+            d.hover(rh.x + rh.w / 2, rh.y + kCtlH / 2);
+            const Canvas k1 = draw();
+            CHECK(d.p.hot == h && d.lit == 6 && onlyOutline(k0, k1, local(h)) && !same(k0, k1));
+            d.leave();
+            CHECK(same(k0, draw()));
+        }
+        // The sketch cell's menu: the pointer lights a button while over it; once it leaves, nothing stays lit
+        // and the keys' place is where it was.
+        PopupMenu s = PopupMenu::flat(savedCellPopup(SavedCellState{1, 3, "Am7", true, false}));
+        const Rect sb = s.p.bounds();
+        const auto drawS = [&] {
+            Canvas c(sb.w, sb.h, R_BG);
+            drawPopup(c, s.p, -sb.x, -sb.y);
+            return c;
+        };
+        const Canvas s0 = drawS();
+        const int scur = s.p.cursor;
+        const Rect sr = s.p.cells[SC_REPLACE].r;
+        s.hover(sr.x + sr.w / 2, sr.y + kCtlH / 2);
+        CHECK(s.p.hot == SC_REPLACE && !same(s0, drawS()));
+        s.hover(sb.x - 5, sb.y - 5);
+        CHECK(s.p.hot == -1 && s.p.cursor == scur && same(s0, drawS()));
+        s.hover(sr.x + sr.w / 2, sr.y + kCtlH / 2);
+        s.leave();
+        CHECK(s.p.hot == -1 && s.p.cursor == scur && same(s0, drawS()));
     }
 }
 
@@ -2613,6 +2752,8 @@ int main(int argc, char** argv) {
     testDropDowns();
     testHelpWindow();
     testPresetHeadingsAndScrollBars();
+    testScrollBarCentred();
+    testHoverOutlineOnly();
     testFocus();
     testKnobLearn();
     testIni();

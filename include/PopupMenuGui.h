@@ -89,10 +89,11 @@ struct Popup {
 
 // The width of n columns (one column is a note tile, two a cell).
 inline int colsW(int n) { return n > 0 ? n * kColPitch - kGap : 0; }
-// A popup's scroll bar is CHORDS FOR's (ChordsGui.h scrollTrack): 8, 10 and 12 pixels wide at 1X, 1.2X and
-// 1.5X, scrollIn inside its screen's right frame line.
-inline int scrollBarW() { return gM.scrollW - gM.scrollIn; }
-// Room the scroll bar takes from a screen's rows: the bar and its inset.
+// A popup's scroll bar is CHORDS FOR's (ChordsGui.h scrollTrack): 9, 11 and 12 pixels wide at 1X, 1.2X and
+// 1.5X, centred between the rows and the screen's right frame line (M78).
+inline int scrollBarW() { return gM.scrollT; }
+// Room the scroll bar takes from a screen's rows, besides the gap every row keeps from the frame
+// (kGap + scrollBarRoom() == scrollRoom()).
 inline int scrollBarRoom() { return gM.scrollW; }
 
 inline void movePopup(Popup& p, int dx, int dy) {
@@ -634,7 +635,7 @@ inline Popup listPopup(const std::vector<std::string>& items, int current, const
         p.cells.push_back(c);
         p.info.push_back(in);
     }
-    // The scroll bar, as CHORDS FOR's: inside the frame's right line, one gap right of the rows.
+    // The scroll bar, as CHORDS FOR's: centred between the rows and the frame's right line.
     if (shown < n) p.track = scrollTrack(p.panels[0]);
     return p;
 }
