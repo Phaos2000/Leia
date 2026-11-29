@@ -1376,16 +1376,18 @@ inline Rect scrollThumb(Rect t, int total, int shown, int first) {
     const int ty = in.y + (in.h - th) * std::clamp(first, 0, total - shown) / (total - shown);
     return Rect{in.x, ty, in.w, th};
 }
-// The grip: a groove across the thumb's middle, its dark line on top and its light line below. M84: both
-// lines span the same x range, the face less one face pixel at each end (thumb.w - 6 wide, from thumb.x + 3:
-// 1, 3 and 4 px at 1X, 1.2X and 1.5X), so neither line touches the bevel's highlight or shadow column and
-// seems to run on into it. Its two lines are adjacent when the thumb's height is even and one pixel apart
-// when it is odd, so the groove is exactly centred top to bottom at every height. Returns the dark line's y;
-// the light one is at scrollGripLo(thumb) + scrollGripStep(thumb).
-inline int scrollGripLo(Rect thumb) { return thumb.y + (thumb.h - 2) / 2; }
-inline int scrollGripStep(Rect thumb) { return 1 + (thumb.h & 1); }
-inline int scrollGripX(Rect thumb) { return thumb.x + 3; }
-inline int scrollGripW(Rect thumb) { return thumb.w - 6; }
+// The grip: a groove across the thumb's middle, its dark line on top and its light line below. M86: it is
+// centred on the thumb's light area, the bevel's highlight column plus the face (thumb.x + 1 .. thumb.x +
+// thumb.w - 3, which the eye reads as one light patch), not on the face alone. Both lines span the same x
+// range, one light pixel in from each end of that area (thumb.w - 5 wide, from thumb.x + 2: 2, 4 and 5 px at
+// 1X, 1.2X and 1.5X), so the dark line has as many light pixels on its left as on its right. Top to bottom
+// the same: the light rows above the dark line (the highlight row counted) equal those below the light line
+// (down to the bottom shadow row), so the two lines are adjacent when the thumb's height is odd and one face
+// row apart when it is even. Returns the dark line's y; the light one is at scrollGripLo + scrollGripStep.
+inline int scrollGripStep(Rect thumb) { return 2 - (thumb.h & 1); }
+inline int scrollGripLo(Rect thumb) { return thumb.y + (thumb.h - 2 - scrollGripStep(thumb)) / 2; }
+inline int scrollGripX(Rect thumb) { return thumb.x + 2; }
+inline int scrollGripW(Rect thumb) { return thumb.w - 5; }
 // screen: the track on a list's green screen (R_DISP_OFF); false: sunk in the panel face (HELP's text).
 inline void drawScrollBar(Canvas& c, Rect track, Rect thumb, bool screen = true) {
     c.fill(track, screen ? R_DISP_OFF : R_FACE_LO);

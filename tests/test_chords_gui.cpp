@@ -1429,24 +1429,46 @@ static void testDropDowns() {
 // track (from the rows' end) as right of it (to the frame's line), and above and below it; the thumb one
 // pixel inside the track on every side; the grip's two lines centred in the thumb both ways, at every size
 // and every thumb length.
-// M84: the grip's dark and light lines, drawn, span the same x range with the same gap (at least one pixel)
-// of face colour between each end and the bevel's highlight and shadow columns.
+// M86: the grip as drawn, found from the pixels alone, centred on the thumb's light area (the highlight
+// column and row plus the face; the shadow column and row count as dark). Across: the dark line has as many
+// light pixels left of it as right of it, at least one each side, and the light line under it spans the same
+// x range. Down: as many light rows above the dark line as below the light line, at least one each.
 static bool gripCentredAt(const Canvas& c, Rect th) {
-    const int hiX = th.x + 1, loX = th.x + th.w - 2, gy = scrollGripLo(th);
-    int first[2] = {0, 0}, last[2] = {0, 0};
-    for (int k = 0; k < 2; ++k) {
-        const int y = gy + k * scrollGripStep(th);
-        const uint8_t col = k == 0 ? R_FACE_LO : R_FACE_HI;
-        if (c.at(hiX, y) != R_FACE_HI || c.at(loX, y) != R_FACE_LO) return false;
-        int a = hiX + 1, b = loX - 1;
-        while (a <= b && c.at(a, y) == R_FACE) ++a;
-        while (b >= a && c.at(b, y) == R_FACE) --b;
-        if (a > b || a - (hiX + 1) < 1 || a - (hiX + 1) != (loX - 1) - b) return false;
-        for (int x = a; x <= b; ++x)
-            if (c.at(x, y) != col) return false;
-        first[k] = a, last[k] = b;
+    const int hiX = th.x + 1, loX = th.x + th.w - 2, topY = th.y + 1, botY = th.y + th.h - 2, mx = th.x + th.w / 2;
+    if (th.w < 7 || th.h < 7) return false;
+    int gy = topY + 1;
+    while (gy < botY && c.at(mx, gy) != R_FACE_LO) ++gy;
+    if (gy >= botY) return false;
+    int ly = gy + 1;
+    while (ly < botY && c.at(mx, ly) == R_FACE) ++ly;
+    if (ly >= botY || c.at(mx, ly) != R_FACE_HI || ly - gy > 2) return false;
+    if (c.at(hiX, gy) != R_FACE_HI || c.at(loX, gy) != R_FACE_LO) return false;
+    int a = hiX + 1, b = loX - 1;
+    while (a <= b && c.at(a, gy) == R_FACE) ++a;
+    while (b >= a && c.at(b, gy) == R_FACE) --b;
+    if (a > b || a - hiX < 1 || a - hiX != (loX - 1) - b) return false;
+    for (int x = a; x <= b; ++x)
+        if (c.at(x, gy) != R_FACE_LO) return false;
+    if (c.at(hiX, ly) != R_FACE_HI || c.at(loX, ly) != R_FACE_LO) return false;
+    for (int x = hiX + 1; x < loX; ++x)
+        if (c.at(x, ly) != (x >= a && x <= b ? R_FACE_HI : R_FACE)) return false;
+    if (c.at(a, topY) != R_FACE_HI || c.at(a, botY) != R_FACE_LO) return false;
+    for (int y = topY + 1; y < gy; ++y)
+        if (c.at(a, y) != R_FACE) return false;
+    for (int y = ly + 1; y < botY; ++y)
+        if (c.at(a, y) != R_FACE) return false;
+    const int up = gy - topY, down = botY - 1 - ly;
+    return up >= 1 && up == down;
+}
+// M86 in both themes: the highlight and the face are lighter than the shadow colour, so the light area and
+// the dark line read the same way in dark and in light.
+static bool gripThemesRead() {
+    auto lum = [](uint32_t c) { return 299 * ((c >> 16) & 255) + 587 * ((c >> 8) & 255) + 114 * (c & 255); };
+    for (const bool light : {false, true}) {
+        const uint32_t* p = palette(light);
+        if (lum(p[R_FACE_HI]) <= lum(p[R_FACE_LO]) || lum(p[R_FACE]) <= lum(p[R_FACE_LO])) return false;
     }
-    return first[0] == first[1] && last[0] == last[1];
+    return true;
 }
 
 static void testScrollBarCentred() {
@@ -1479,14 +1501,17 @@ static void testScrollBarCentred() {
             CHECK(top0.x - t.x == 1 && t.x + t.w - (top0.x + top0.w) == 1 && end.x == top0.x && end.w == top0.w);
             CHECK(top0.y - t.y == 1 && t.y + t.h - (end.y + end.h) == 1 && end.h == top0.h);
         }
-        // M84, the grip, odd and even thumb lengths, on a screen and sunk in the face: as much thumb above it
-        // as below; each line drawn, and both lines over the same x range with the same gap of face colour
-        // (at least one pixel) between each end and the bevel's highlight and shadow columns.
+        // M86, the grip, odd and even thumb lengths, on a screen and sunk in the face, in both themes: centred
+        // on the light area (highlight plus face) across and down, as found from the drawn pixels; by the
+        // numbers, as many light rows above the dark line as below the light line, and the lines' x range one
+        // light pixel in from each end of the light area.
+        CHECK(gripThemesRead());
         for (const bool screen : {true, false})
             for (int total = 11; total <= 80; ++total) {
                 const Rect th = scrollThumb(t, total, 10, 0);
                 const int gy = scrollGripLo(th), st = scrollGripStep(th);
-                CHECK(gy - th.y == th.y + th.h - 1 - (gy + st));
+                CHECK(gy - (th.y + 1) == (th.y + th.h - 3) - (gy + st) && st == 2 - (th.h & 1));
+                CHECK(scrollGripX(th) - (th.x + 1) == 1 && (th.x + th.w - 3) - (scrollGripX(th) + scrollGripW(th) - 1) == 1);
                 Canvas gc(box.x + box.w + 10, box.y + box.h + 10, R_DISP_BG);
                 drawScrollBar(gc, t, th, screen);
                 CHECK(gripCentredAt(gc, th));
