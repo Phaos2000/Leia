@@ -910,8 +910,8 @@ inline std::vector<HelpLine> helpLines(int section, int w) {
 }
 // Q176: the parts' screen is the fewest columns that hold the longest part name as a list row draws it (the
 // text inset, the name, the box inset, one gap each side inside the screen): three at every size. One empty
-// column follows, the gap before the text, and then the text's seven columns (about 64 letters to a line):
-// 3 | 1 | 7 at 1X, 1.2X and 1.5X, fewer text columns only where the screen is narrower.
+// The text follows one gutter after it (Q182, as PRESET's presets after its groups), on eight columns:
+// 3 | 8 at 1X, 1.2X and 1.5X, fewer text columns only where the screen is narrower.
 inline int helpPartCols() {
     int need = 0;
     for (int i = 0; i < leiahelp::H_COUNT; ++i) need = std::max(need, textW(leiahelp::kHelpSections[i].title));
@@ -920,8 +920,8 @@ inline int helpPartCols() {
     while (colsW(n) < need) ++n;
     return n;
 }
-inline int helpTextCol() { return helpPartCols() + 1; }  // the text's first column
-inline constexpr int kHelpTextCols = 7;
+inline int helpTextCol() { return helpPartCols(); }  // the text's first column, one gutter after the parts
+inline constexpr int kHelpTextCols = 8;
 inline int helpCols(Rect area) {
     return std::min(std::clamp((area.w - 2 * kMargin + kGap) / kColPitch, 8, 12), helpTextCol() + kHelpTextCols);
 }
@@ -938,10 +938,13 @@ inline int helpRows(Rect area) {
 inline Rect helpTextBox(int tx, int y0, int cols, int rows) {
     return Rect{tx, y0 - kGap, colsW(cols - helpTextCol()), rows * kPitch + kGap};
 }
-// The text's width: in from the box's left by the text inset (as a list row's text, Q175), one gap short of
-// the scroll bar, whose room is always kept, so the text wraps the same whether it scrolls or not.
+// The text's width: from the box's left edge, where the part's title starts too (Q182), one gap short of
+// the scroll bar, whose room is always kept, so the text wraps the same whether it scrolls or not; never
+// more than 75 letters to a line (M74), so at 1.2X and 1.5X a line may end up to a letter short of that.
+inline constexpr int kHelpMaxLetters = 75;
 inline int helpTextW(Rect area) {
-    return colsW(helpCols(area) - helpTextCol()) - kPanelTextDx - kGap - scrollBarRoom();
+    return std::min(colsW(helpCols(area) - helpTextCol()) - kGap - scrollBarRoom(),
+                    kHelpMaxLetters * kFontAdvance - kFontSpace());
 }
 // The text's first line that may show: from `first` on, the lines that fit in the viewport's `h` pixels.
 // helpMaxFirst: the smallest first line from which the part's last line still fits (0 when all fit).
@@ -997,7 +1000,7 @@ inline Popup helpPopup(int section, int first, Rect area) {
     p.listTotal = n, p.listShown = n - maxFirst, p.listFirst = first;
     for (int i = first; i < n && helpFits(lines, first, i, h); ++i) {
         const HelpLine& l = lines[static_cast<size_t>(i)];
-        const int dx = kPanelTextDx + l.indent * kFontAdvance;
+        const int dx = l.indent * kFontAdvance;
         PopText t{tx + dx, y0 + l.y - lines[static_cast<size_t>(first)].y, tw - l.indent * kFontAdvance, l.s};
         t.body = true;
         t.bold = l.head;

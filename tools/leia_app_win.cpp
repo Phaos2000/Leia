@@ -4884,6 +4884,18 @@ int selftest() {
                         ok = ok && (hw.p.cells[i].r.x - (hw.p.info[i].list == HZ_PARTS ? kGap : 0) - hb.x - kMargin) % kColPitch == 0;
                     for (const Rect& sr : hw.p.screens) ok = ok && (sr.x - hb.x - kMargin) % kColPitch == 0;
                     if (!ok) return fail(14, "HELP should fit a 1024 x 768 screen at 1X, 1.2X and 1.5X, on its grid, every line in its slot, no word cut, the title bold");
+                    // Q182: one gutter (kGap) from the parts' screen to the text, as PRESET's groups to its
+                    // presets; the part's title and the text's lines start on that one left edge.
+                    const Rect ps = hw.p.screens[0];
+                    const int tx0 = ps.x + ps.w + kGap;
+                    bool q182 = hw.p.texts[1].x == tx0;
+                    int flush = 0;
+                    for (const PopText& t : hw.p.texts)
+                        if (t.body) {
+                            q182 = q182 && t.x >= tx0 && (t.x - tx0) % kFontAdvance == 0;
+                            flush += t.x == tx0;
+                        }
+                    if (!q182 || flush == 0) return fail(14, "Q182: HELP's title and text should start one gutter after the parts' list, on one left edge");
                 }
             }
             auto hwin = [&] { return PopupMenu::helpWindow(leiahelp::H_CONNECT, wa); };

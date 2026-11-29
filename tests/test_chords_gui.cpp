@@ -971,12 +971,17 @@ static void testHelpWindow() {
                 if (i > 0) CHECK(k.label == leiahelp::kHelpSections[i - 1].title && k.on == (static_cast<int>(i) - 1 == s) &&
                                  textW(k.label) + 2 * gM.boxTextDx <= k.r.w);
             }
-            // Every row fits its slot and lies in the frame; the text starts the text inset in from a column.
+            // Every row fits its slot and lies in the frame; the part's title and its text start on one left
+            // edge, the text's column (Q182).
             const int tx = colX(helpTextCol()) + dx, tw = helpTextW(wa);
+            int titles = 0, flush = 0;
             for (const PopText& t : p.texts) {
                 CHECK(popTextW(t) <= t.w && t.y >= f.y && t.y + kCtlH <= f.y + f.h);
-                if (t.body) CHECK(t.x >= tx + kPanelTextDx && t.x + t.w == tx + kPanelTextDx + tw);
+                if (t.body) CHECK(t.x >= tx && t.x + t.w == tx + tw && (t.x - tx) % kFontAdvance == 0);
+                if (t.body && t.x == tx) ++flush;
+                if (!t.body && t.s == leiahelp::kHelpSections[s].title) titles += t.x == tx;
             }
+            CHECK(titles == 1 && flush > 0);
             // The one scroll bar, always there, down the text box's right side (sunk in the face), past the
             // text by a gap; the text box as tall as the parts' screen, its right edge on the last column.
             const int ncols = helpCols(wa), nparts = helpPartCols();
@@ -984,16 +989,17 @@ static void testHelpWindow() {
             const Rect hb = helpTextBox(tx, p.screens[0].y + kGap, ncols, helpRows(wa)), ht = scrollTrack(hb);
             CHECK(p.track.x == ht.x && p.track.y == ht.y && p.track.w == ht.w && p.track.h == ht.h && hb.h == p.screens[0].h);
             CHECK(p.track.w == scrollBarW() && p.track.x + p.track.w + scrollGap() + 1 == tx + colsW(ncols - helpTextCol()) &&
-                  p.track.x == tx + kPanelTextDx + tw + scrollGap());
-            // Q176: the parts' screen is the fewest columns that hold the longest name (three at every size),
-            // one empty column after it, then the text's seven columns: 3 | 1 | 7.
+                  (p.track.x == tx + tw + scrollGap() ||
+                   (p.track.x > tx + tw + scrollGap() && (tw + kFontSpace()) / kFontAdvance == kHelpMaxLetters)));
+            // Q176: the parts' screen is the fewest columns that hold the longest name (three at every size);
+            // Q182: one gutter after it, as PRESET's presets after its groups, then the text's eight columns.
             const Rect ps = p.screens[0];
             int longest = 0;
             for (int i = 0; i < leiahelp::H_COUNT; ++i) longest = std::max(longest, textW(leiahelp::kHelpSections[i].title));
-            CHECK(nparts == 3 && helpTextCol() == 4 && ncols == 11 && ps.w == colsW(nparts));
+            CHECK(nparts == 3 && helpTextCol() == 3 && ncols == 11 && ps.w == colsW(nparts));
             CHECK(kPanelTextDx + longest + gM.boxTextDx <= ps.w - 2 * kGap);
             CHECK(kPanelTextDx + longest + gM.boxTextDx > colsW(nparts - 1) - 2 * kGap);
-            CHECK(onColumnLeft(ps.x - dx) && onColumnRight(ps.x + ps.w - dx) && hb.x - (ps.x + ps.w) == kColPitch + kGap);
+            CHECK(onColumnLeft(ps.x - dx) && onColumnRight(ps.x + ps.w - dx) && hb.x - (ps.x + ps.w) == kGap);
             for (size_t i = 1; i < p.cells.size(); ++i)
                 CHECK(p.cells[i].r.x + p.cells[i].r.w == ps.x + ps.w - kGap &&
                       kPanelTextDx + textW(p.cells[i].label) + gM.boxTextDx <= p.cells[i].r.w);
