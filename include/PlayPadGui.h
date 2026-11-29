@@ -197,9 +197,8 @@ inline void renderPad(const PadView& v, Canvas& c) {
     for (const PadCap& k : padCaps()) {
         const bool on = live && v.down[k.scan & 0x7Fu];
         drawBevel(c, k.r, on, live);
-        const int dy = on ? 1 : 0;
-        drawCentred(c, Rect{k.r.x + dy, k.r.y, k.r.w, k.r.h}, k.r.y + kTextDy + dy,
-                    std::string(1, padLabel(v, k.scan, k.label)), on ? R_ACCENT : (live ? R_TEXT : R_TEXT_DIM));
+        // A held key is sunken with an ACCENT lamp before its letter, like an "on" button.
+        drawButtonLabel(c, k.r, on ? 1 : 0, std::string(1, padLabel(v, k.scan, k.label)), live ? R_TEXT : R_TEXT_DIM, on, false);
     }
 
     for (const PadHelp& h : padHelp(v)) {

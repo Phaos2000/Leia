@@ -1513,6 +1513,26 @@ static void testRender() {
             render(v, d);
             const Control kd = controls(v)[static_cast<size_t>(v.focus)];
             CHECK(d.at(kd.r.x - 2, kd.r.y - 2) == R_ACCENT);
+            // C32: an "on" button shows "on" with one ACCENT lamp (or none, when lamp and label do not fit);
+            // its letters keep the normal text colour. Working pickers and name fields are FACE_HI inside.
+            for (const Control& b : controls(v)) {
+                if (!b.visible) continue;
+                const Rect in = inset(b.r, 1);
+                if (b.kind == Kind::Button && b.id != C_DRAWER) {
+                    int acc = 0;
+                    for (int y = in.y; y < in.y + in.h; ++y)
+                        for (int x = in.x; x < in.x + in.w; ++x) acc += d.at(x, y) == R_ACCENT;
+                    if (!(acc == (b.on ? gM.lampS * gM.lampS : 0) || (b.on && acc == 0)))
+                        printf("button %d (%s) accent px %d\n", b.id, b.label.c_str(), acc);
+                    CHECK(acc == (b.on ? gM.lampS * gM.lampS : 0) || (b.on && acc == 0));
+                }
+                if ((b.kind == Kind::Picker || b.kind == Kind::Edit) && b.enabled) {
+                    if (d.at(in.x, in.y + in.h - 1) != R_FACE_HI)
+                        printf("field %d (%s) r %d %d %d %d px %d on %d\n", b.id, b.label.c_str(), b.r.x, b.r.y, b.r.w, b.r.h,
+                               d.at(in.x, in.y + in.h - 1), b.on ? 1 : 0);
+                    CHECK(d.at(in.x, in.y + in.h - 1) == R_FACE_HI);
+                }
+            }
         }
     View v;
     buildDemo(4, false, v);  // a note playing

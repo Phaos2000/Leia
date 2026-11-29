@@ -361,13 +361,13 @@ inline constexpr const char* kRoleNames[16] = {"LINE",      "BG",      "FACE",  
 
 // Dark: graphite panel, oxblood title bar, teal vacuum-fluorescent display, amber accent.
 inline constexpr uint32_t kPaletteDark[16] = {
-    0x000000, 0x101215, 0x1f2227, 0x3a3f47, 0x0a0b0d, 0xc4c8ce, 0x6e747c, 0x5c1812,
+    0x000000, 0x101215, 0x1f2227, 0x3a3f47, 0x0a0b0d, 0xd8dce0, 0xa8acb0, 0x5c1812,
     0xf0ece4, 0x050807, 0x102620, 0x2f9c84, 0x72f2d2, 0xf0a032, 0x58d068, 0xff4a36,
 };
 // Light: warm grey panel, navy title bar, green reflective LCD, orange accent.
 inline constexpr uint32_t kPaletteLight[16] = {
-    0x141414, 0x9c988c, 0xc9c4b6, 0xeae6da, 0x7a766a, 0x18181a, 0x5e5a50, 0x24306a,
-    0xf2eee2, 0xa8b86a, 0x98a85e, 0x4a5628, 0x1c2410, 0xc8501a, 0x2e8a3a, 0xb82418,
+    0x141414, 0xb4b0a4, 0xc9c4b6, 0xeae6da, 0x7a766a, 0x18181a, 0x45423b, 0x24306a,
+    0xf2eee2, 0xa8b86a, 0x98a85e, 0x3c4621, 0x1c2410, 0xb44817, 0x287933, 0xb82418,
 };
 inline const uint32_t* palette(bool light) { return light ? kPaletteLight : kPaletteDark; }
 
@@ -520,23 +520,41 @@ inline int labelW(const std::string& s) {
 }
 
 // Exception 5: in an even-width box the spare pixel goes to the right of the text (the left gap rounds down).
-inline void drawCentred(Canvas& c, Rect r, int y, const std::string& s, uint8_t col) {
+// Returns the x of the first letter.
+inline int drawCentred(Canvas& c, Rect r, int y, const std::string& s, uint8_t col) {
     const std::vector<int> g = fitGlyphs(glyphs(s), r.w - gM.centrePad);
     const int x = r.x + (r.w - (glyphsW(g.size()) - spareColumn(g))) / 2;
     c.mark(x, y, s, true);
     for (size_t i = 0; i < g.size(); ++i) drawGlyph(c, x + static_cast<int>(i) * kFontAdvance, y, g[i], col);
+    return x;
 }
 
 // Like drawCentred, but text one glyph too long for the box is drawn with the letters 1 px closer
 // (tile chord names such as "C#maj9#11" fit a 55 px tile that way). Still too long: cut with "...".
 inline int squeezedW(size_t n) { return n ? static_cast<int>(n) * (kFontAdvance - gM.squeeze) - kFontSpace() : 0; }
-inline void drawCentredSqueezed(Canvas& c, Rect r, int y, const std::string& s, uint8_t col) {
+inline int drawCentredSqueezed(Canvas& c, Rect r, int y, const std::string& s, uint8_t col) {
     const std::vector<int> all = glyphs(s);
     if (glyphsW(all.size()) <= r.w - gM.centrePad || squeezedW(all.size()) > r.w - gM.centrePad)
         return drawCentred(c, r, y, s, col);
     const int x = r.x + (r.w - (squeezedW(all.size()) - spareColumn(all))) / 2;
     c.mark(x, y, s, true);
     for (size_t i = 0; i < all.size(); ++i) drawGlyph(c, x + static_cast<int>(i) * (kFontAdvance - gM.squeeze), y, all[i], col);
+    return x;
+}
+
+// A button's label. An "on" button (sunken) also shows an ACCENT lamp, the lamp, a gap and the label
+// centred together like a radio's; the label keeps the normal text colour (orange letters on the face
+// were too faint in the light theme). When the label and the lamp do not fit side by side, the lamp is
+// left out and the sunken face alone shows "on" (a chord name is never cut to make room for the lamp).
+// dy is the 1 px press offset of the label; the lamp stays put, as on a radio.
+inline void drawButtonLabel(Canvas& c, Rect r, int dy, const std::string& s, uint8_t col, bool on, bool squeeze) {
+    const int y = r.y + kTextDy + dy;
+    const std::vector<int> g = glyphs(s);
+    const int w = squeeze && glyphsW(g.size()) > r.w - gM.lampTextDx - gM.centrePad ? squeezedW(g.size()) : glyphsW(g.size());
+    const bool lamp = on && w <= r.w - gM.lampTextDx - gM.centrePad;
+    const Rect t = lamp ? Rect{r.x + gM.lampTextDx + dy, r.y, r.w - gM.lampTextDx, r.h} : Rect{r.x + dy, r.y, r.w, r.h};
+    const int x = squeeze ? drawCentredSqueezed(c, t, y, s, col) : drawCentred(c, t, y, s, col);
+    if (lamp) c.fill(Rect{x - dy - gM.lampTextDx, r.y + gM.lampDy, gM.lampS, gM.lampS}, R_ACCENT);
 }
 
 inline std::string upper(std::string s) {
@@ -1125,9 +1143,10 @@ inline void drawControl(Canvas& c, const Control& k, const View& v) {
         const int d = down ? 1 : 0;
         drawBevel(c, k.r, down, true);
         const int gx = k.r.x + gM.boxTextDx + d;
-        drawGlyph(c, gx, k.r.y + kTextDy + d, v.drawerOpen ? kGlyphDown : kGlyphRight, R_TEXT);
+        // A flash (a chord saved while the list is closed) turns the triangle orange; the text stays normal.
+        drawGlyph(c, gx, k.r.y + kTextDy + d, v.drawerOpen ? kGlyphDown : kGlyphRight, v.drawerFlash ? R_ACCENT : R_TEXT);
         const int tx = gx + 2 * kFontAdvance;
-        drawText(c, tx, k.r.y + kTextDy + d, k.label, v.drawerFlash ? R_ACCENT : R_TEXT, k.r.x + k.r.w - gM.centrePad - tx);
+        drawText(c, tx, k.r.y + kTextDy + d, k.label, R_TEXT, k.r.x + k.r.w - gM.centrePad - tx);
         return;
     }
     const bool pressed = v.pressed == k.id || (k.kind == Kind::Button && k.on);
@@ -1138,11 +1157,8 @@ inline void drawControl(Canvas& c, const Control& k, const View& v) {
             drawBevel(c, k.r, pressed, k.enabled);
             // Saved and WHAT FITS NEXT cells hold chord names: one letter too many is squeezed, more is
             // cut with "...", so a cell never shows a shorter name that means another chord.
-            if ((k.id >= C_MEM0 && k.id < C_MEM0 + kMemCells) || (k.id >= C_FIT0 && k.id < C_FIT0 + kFitCells))
-                drawCentredSqueezed(c, Rect{k.r.x + dy, k.r.y, k.r.w, k.r.h}, k.r.y + kTextDy + dy, k.label,
-                                    k.on ? R_ACCENT : text);
-            else
-                drawCentred(c, Rect{k.r.x + dy, k.r.y, k.r.w, k.r.h}, k.r.y + kTextDy + dy, k.label, k.on ? R_ACCENT : text);
+            drawButtonLabel(c, k.r, dy, k.label, text, k.on,
+                            (k.id >= C_MEM0 && k.id < C_MEM0 + kMemCells) || (k.id >= C_FIT0 && k.id < C_FIT0 + kFitCells));
             break;
         case Kind::Radio: {
             drawBevel(c, k.r, pressed || k.on, k.enabled);
@@ -1169,7 +1185,8 @@ inline void drawControl(Canvas& c, const Control& k, const View& v) {
         case Kind::Picker: {
             c.frame(k.r, R_LINE);
             const Rect in = inset(k.r, 1);
-            if (k.enabled) c.fill(in, R_BG);
+            // A working field is the lightest face (FACE_HI); a switched-off one is dithered.
+            if (k.enabled) c.fill(in, R_FACE_HI);
             else c.dither(in, R_FACE, R_BG);
             c.hline(in.x, in.y, in.w, R_FACE_LO);
             // A 13 x 15 arrow button: the 5 x 3 arrow has 2 px of face each side and 6 px above and below.
@@ -1186,7 +1203,7 @@ inline void drawControl(Canvas& c, const Control& k, const View& v) {
         case Kind::Edit: {
             c.frame(k.r, R_LINE);
             const Rect in = inset(k.r, 1);
-            c.fill(in, R_BG);
+            c.fill(in, R_FACE_HI);
             c.hline(in.x, in.y, in.w, R_FACE_LO);
             const bool typing = v.focus == k.id;
             const int pre = v.labelsInside ? drawText(c, k.r.x + gM.boxTextDx, k.r.y + kTextDy, k.label + ":", R_TEXT_DIM) + gM.nameGap : 0;
@@ -1398,7 +1415,10 @@ inline void render(const View& v, Canvas& c) {
     // or one of the radios has the focus.
     const Rect kb = lay.knob;
     drawBevel(c, kb, true, true);
-    drawText(c, kb.x + gM.boxTextDx, kb.y + kTextDy, v.knobShort, v.learning ? R_ACCENT : R_TEXT, kb.w - 2 * gM.boxTextDx);
+    // While learning, an ACCENT lamp stands where the text starts and the text moves one lamp step right.
+    const int kdx = v.learning ? gM.lampTextDx : 0;
+    if (v.learning) c.fill(Rect{kb.x + gM.boxTextDx, kb.y + gM.lampDy, gM.lampS, gM.lampS}, R_ACCENT);
+    drawText(c, kb.x + gM.boxTextDx + kdx, kb.y + kTextDy, v.knobShort, R_TEXT, kb.w - 2 * gM.boxTextDx - kdx);
     // Exception 4: last event, focus and help on a 12 px pitch, the last line kMargin from the bottom edge.
     // Names on column 0, values on column 1.
     drawText(c, kMargin, lay.foot, "LAST", R_TEXT_DIM);

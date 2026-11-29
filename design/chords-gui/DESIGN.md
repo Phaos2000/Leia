@@ -215,21 +215,26 @@ Each theme has exactly 16 colours; every pixel of a theme uses only that theme's
 | # | Role | Dark | Light | Used for |
 |---|------|------|-------|----------|
 | 0 | LINE | `#000000` | `#141414` | outlines |
-| 1 | BG | `#101215` | `#9c988c` | window background |
+| 1 | BG | `#101215` | `#b4b0a4` | window background |
 | 2 | FACE | `#1f2227` | `#c9c4b6` | button faces, panels |
-| 3 | FACE_HI | `#3a3f47` | `#eae6da` | bevel light edge |
+| 3 | FACE_HI | `#3a3f47` | `#eae6da` | bevel light edge, inside of working pickers and fields |
 | 4 | FACE_LO | `#0a0b0d` | `#7a766a` | bevel dark edge |
-| 5 | TEXT | `#c4c8ce` | `#18181a` | labels |
-| 6 | TEXT_DIM | `#6e747c` | `#5e5a50` | hints, disabled text |
+| 5 | TEXT | `#d8dce0` | `#18181a` | labels |
+| 6 | TEXT_DIM | `#a8acb0` | `#45423b` | hints, disabled text |
 | 7 | HEAD | `#5c1812` | `#24306a` | title bar, list group headers |
 | 8 | HEAD_TEXT | `#f0ece4` | `#f2eee2` | text on HEAD |
 | 9 | DISP_BG | `#050807` | `#a8b86a` | display background |
 | 10 | DISP_OFF | `#102620` | `#98a85e` | unlit display dots |
-| 11 | DISP_MID | `#2f9c84` | `#4a5628` | dim display text |
+| 11 | DISP_MID | `#2f9c84` | `#3c4621` | dim display text |
 | 12 | DISP_ON | `#72f2d2` | `#1c2410` | lit display text |
-| 13 | ACCENT | `#f0a032` | `#c8501a` | focus, selection, current chord |
-| 14 | OK | `#58d068` | `#2e8a3a` | status LED: running |
+| 13 | ACCENT | `#f0a032` | `#b44817` | focus ring, lamps ("on"), caret, selected key |
+| 14 | OK | `#58d068` | `#287933` | status LED: running |
 | 15 | ERR | `#ff4a36` | `#b82418` | status LED: problem |
+
+Contrast (`check_palette.js` checks it too, sRGB relative luminance as in WCAG 2): text at least 4.5 to 1 on
+BG, FACE and FACE_HI (TEXT, TEXT_DIM), on HEAD (HEAD_TEXT) and on the display (DISP_ON, DISP_MID); lamps
+(ACCENT, OK, ERR) at least 3 to 1 on FACE. ACCENT is never used for letters: an "on" button is sunken
+with an ACCENT lamp before its label (left out when lamp and label do not fit), and the label stays TEXT.
 
 Dark is a graphite panel with an oxblood title bar and a teal vacuum-fluorescent display. Light is a
 warm grey panel with a navy title bar and a green reflective LCD. The Windows title bar follows the theme

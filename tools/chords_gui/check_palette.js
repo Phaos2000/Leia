@@ -2,15 +2,20 @@
 //   node tools/chords_gui/check_palette.js [folder or file ...]   (default: design/chords-gui/mockups)
 // Files with "-dark" in the name may use only kPaletteDark, "-light" only kPaletteLight (both read from
 // include/ChordsGui.h). Any other PNG (the contact sheet, icon previews) may use both palettes and nothing else.
-// Fully transparent pixels are ignored. Exit code 1 on any stray colour.
+// Fully transparent pixels are ignored. Exit code 1 on any stray colour, or when a palette fails the
+// contrast check (palettes.js kContrastPairs: text 4.5, lamps 3).
 // The pop-up menus (MENU, PRESET, tray) are drawn by Leia itself, so their pictures are checked like the rest.
 "use strict";
 const fs = require("fs");
 const path = require("path");
 const { readPng } = require("./pngio");
-const { palettes } = require("./palettes");
+const { palettes, contrastFailures } = require("./palettes");
 
 const pal = palettes();
+// First the palettes themselves: text and lamps must stand out from what they are drawn on.
+const weak = [...contrastFailures(pal.dark, "dark"), ...contrastFailures(pal.light, "light")];
+for (const line of weak) console.log(`FAIL contrast ${line}`);
+if (!weak.length) console.log("contrast check passed: both palettes");
 const hex = (v) => "#" + v.toString(16).padStart(6, "0");
 const root = path.resolve(__dirname, "..", "..");
 const args = process.argv.slice(2);
@@ -48,4 +53,4 @@ for (const f of files) {
   }
 }
 console.log(bad ? `${bad} file(s) use colours outside their palette` : `palette check passed: ${files.length} file(s)`);
-process.exit(bad ? 1 : 0);
+process.exit(bad || weak.length ? 1 : 0);
