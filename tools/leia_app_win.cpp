@@ -183,6 +183,11 @@ struct App {
     UINT tickTimer = 0;
     std::atomic<bool> tickPosted{false};
 
+    struct LoadUndo {  // the chord setup from before the newest preset load (C27)
+        bool valid = false;
+        std::string before, after, preset, presetName;
+    } loadUndo;
+
     NOTIFYICONDATAW nid{};
     bool trayAdded = false;
     unsigned trayCalls = 0;  // shell tray updates made (self-test checks this stays small)
@@ -669,10 +674,11 @@ void updateTray() {
 // yet at sign-in, or adding the icon failed) minimise to the taskbar so the window stays reachable.
 int hideCommand() { return g.trayAdded ? SW_HIDE : SW_MINIMIZE; }
 
-// The close button. With Stay in tray when closed on it hides the window (to the tray, or minimised when there
-// is no tray icon) and returns true; otherwise it returns false and the window closes: Leia saves and quits.
+// The close button. With Stay in tray when closed on and a tray icon to come back from, it hides the window
+// and returns true; otherwise (setting off, or no tray icon) it returns false and the window closes: Leia
+// saves and quits.
 bool closeToTray() {
-    if (!g.trayOnClose) return false;
+    if (!g.trayOnClose || !g.trayAdded) return false;
     ++g.hides;
     if (!g.selftest && g.hwnd) ShowWindow(g.hwnd, hideCommand());
     return true;
@@ -831,6 +837,34 @@ std::vector<std::string> saveChoices() {
     return {"With KEY " + key + ": always plays in " + key, "Without KEY: plays in the KEY that is set when loaded"};
 }
 
+// A preset load can be undone (C27): the chord setup from before it is kept, and UNDO PIN reads UNDO LOAD
+// until anything else changes (refreshAll compares the settings text with the one right after the load).
+void keepBeforeLoad() {
+    g.loadUndo.before = presetText(g.router, true);
+    g.loadUndo.preset = g.view.preset;
+    g.loadUndo.presetName = g.view.presetName;
+}
+void loadDone() {
+    g.loadUndo.after = saveIni(g.router);
+    g.loadUndo.valid = true;
+}
+
+void undoPresetLoad() {
+    ChordRouter& r = g.router;
+    if (!g.loadUndo.valid) return;
+    g.loadUndo.valid = false;
+    g.view.undoLoad = false;
+    ShortSender send;
+    r.stop(send);
+    applyPresetText(g.loadUndo.before, r);
+    g.view.preset = g.loadUndo.preset;
+    g.view.presetName = g.loadUndo.presetName;
+    presetNameChanged();
+    r.note(g.loadUndo.preset.empty() ? std::string("Preset load undone: the chords from before it are back")
+                                     : "Preset load undone: back to " + g.loadUndo.preset);
+    saveIfChanged();
+}
+
 // Loads a preset. Sounding notes (held and latched) are released first, here on the window thread
 // that sends all MIDI; keys still held then send nothing when let go.
 bool loadPresetNamed(const std::string& name) {
@@ -842,7 +876,9 @@ bool loadPresetNamed(const std::string& name) {
     }
     ShortSender send;
     r.stop(send);
+    keepBeforeLoad();
     const unsigned bad = applyPresetText(text, r);
+    loadDone();
     g.view.preset = g.view.presetName = name;
     presetNameChanged();
     r.note("Preset loaded: " + name +
@@ -858,7 +894,9 @@ void loadBuiltin(const BuiltinPreset& b) {
     ChordRouter& r = g.router;
     ShortSender send;
     r.stop(send);
+    keepBeforeLoad();
     const unsigned bad = applyPresetText(b.text, r);
+    loadDone();
     g.view.preset = g.view.presetName = b.name;
     presetNameChanged();
     r.note("Built-in preset loaded: " + builtinLabel(b) +
@@ -1058,6 +1096,8 @@ void refreshAll() {
     const int oldCurrent = currentRow(v.rows);
     fillFromRouter(v, r, g.selKey, g.knob);
     fillMemory(v, g.memory, r);
+    if (g.loadUndo.valid && saveIni(r) != g.loadUndo.after) g.loadUndo.valid = false;  // something changed since
+    v.undoLoad = g.loadUndo.valid;
     const int n = static_cast<int>(v.rows.size());
     const int current = currentRow(v.rows);
     if (first || v.selKey != oldSel || v.listTitle != oldTitle) {  // a new list: start at the playing chord
@@ -2266,7 +2306,10 @@ void act(int id) {
         case C_RESET_ALL: r.resetAll(); break;
         case C_PANIC: r.panic(send); break;
         case C_KEEP: r.pinNewest(); break;
-        case C_UNDO: r.undoNewest(); break;
+        case C_UNDO:
+            if (g.view.undoLoad) undoPresetLoad();
+            else r.undoNewest();
+            break;
         case C_CLEAR_PINS:
             if (!g.view.clearPinsArmed) {
                 g.view.clearPinsArmed = true;
@@ -2489,6 +2532,7 @@ void onWheel(int x, int y, int notches) {
     if (id == C_LIST) {
         v.listTop = listTopFor(v.listTop - 3 * notches, -1, static_cast<int>(v.rows.size()));
     } else if (id == C_PRESET) {
+        if (v.focus != C_PRESET) return;  // a stray wheel tick while passing over must not load a preset
         v.deleteArmed = false;
         wheelPreset(notches);
         g.router.dirty = true;
@@ -2656,7 +2700,9 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             g.router.dirty = true;
             return 0;
         case WM_APP_TRAY:
-            if (LOWORD(lp) == WM_LBUTTONUP || LOWORD(lp) == WM_LBUTTONDBLCLK) {
+            // One click toggles. A double-click also sends two button-ups, so its own message is ignored
+            // (taking it too toggled the window three times).
+            if (LOWORD(lp) == WM_LBUTTONUP) {
                 if (IsWindowVisible(h) && !IsIconic(h)) ShowWindow(h, hideCommand());
                 else showWindow();
             } else if (LOWORD(lp) == WM_RBUTTONUP || LOWORD(lp) == WM_CONTEXTMENU) {
@@ -2742,9 +2788,23 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_CLOSE:  // the close button (the tray menu's Quit destroys the window directly)
             if (closeToTray()) return 0;
             break;
-        case WM_ENDSESSION:  // shutdown or sign-out: WM_DESTROY may never arrive, so save now
-            if (wp) saveIfChanged();
+        case WM_ENDSESSION:  // shutdown or sign-out: WM_DESTROY may never arrive, so end the notes, close and save now
+            if (wp) {
+                stopTick();
+                closeInput();
+                closeOutput();  // note-offs for everything still sounding go out first
+                saveIfChanged();
+            }
             return 0;
+        case WM_POWERBROADCAST:  // after sleep the ports are often dead though still open: reopen both
+            if (wp == PBT_APMRESUMEAUTOMATIC || wp == PBT_APMRESUMESUSPEND) {
+                closeInput();
+                closeOutput();
+                rescan();
+                g.router.note("Back from sleep: ports reopened");
+                refreshAll();
+            }
+            return TRUE;
         case WM_DESTROY:
             stopTick();
             KillTimer(h, TIMER_REFRESH);
@@ -3178,6 +3238,10 @@ int selftest() {
             const PresetMenu pm = presetMenu(listPresets(g.presetDir), "Song1");
             const BuiltinPreset& first = kBuiltinPresets[pm.order[1].index];
             const BuiltinPreset& last = kBuiltinPresets[pm.order.back().index];
+            g.view.focus = C_SMART;
+            onWheel(cx, cy, -1);
+            if (v.preset != "Song1") return failP("a wheel tick over PRESET without focus loaded a preset");
+            g.view.focus = C_PRESET;
             onWheel(cx, cy, -1);
             if (v.preset != first.name || v.lastLine.find("Built-in preset loaded: " + builtinLabel(first)) == std::string::npos ||
                 controls(v)[C_PRESET].value != first.name)
@@ -3189,6 +3253,21 @@ int selftest() {
             if (v.preset != last.name) return failP("wheel up from the first preset did not wrap to the last");
             onWheel(cx, cy, -1);
             if (v.preset != "Song1") return failP("wheel down from the last preset did not wrap to the first");
+            // UNDO covers a preset load (C27): UNDO PIN reads UNDO LOAD and puts the previous preset back.
+            const std::string song1 = presetText(r);
+            onWheel(cx, cy, -1);
+            refreshAll();
+            if (!v.undoLoad || controls(v)[C_UNDO].label != "UNDO LOAD" || !controls(v)[C_UNDO].enabled)
+                return failP("after a preset load UNDO should read UNDO LOAD");
+            act(C_UNDO);
+            refreshAll();
+            if (v.preset != "Song1" || presetText(r) != song1 || v.undoLoad || v.lastLine.find("Preset load undone") == std::string::npos)
+                return failP("UNDO LOAD did not put the previous preset back");
+            onWheel(cx, cy, -1);
+            setTonic((r.map.settings().tonic + 1) % 12);
+            refreshAll();
+            if (v.undoLoad) return failP("a change after a preset load should end UNDO LOAD");
+            g.view.focus = C_SMART;
             sent.clear();
             applyPresetText(setup, r);
         }
@@ -3347,7 +3426,13 @@ int selftest() {
         menuPick(MC_TRAY_ON_CLOSE);
         if (!g.trayOnClose || !v.trayOnClose || !menuOn(MC_TRAY_ON_CLOSE))
             return fail(14, "MENU > STAY IN TRAY should tick it");
-        if (!closeToTray() || g.hides != hidesWas + 1) return fail(14, "the close button should hide while Stay in tray is on");
+        const bool trayWas = g.trayAdded;
+        g.trayAdded = false;
+        if (closeToTray() || g.hides != hidesWas) return fail(14, "the close button should quit when there is no tray icon");
+        g.trayAdded = true;
+        const bool hid = closeToTray();
+        g.trayAdded = trayWas;
+        if (!hid || g.hides != hidesWas + 1) return fail(14, "the close button should hide while Stay in tray is on");
         menuPick(MC_TRAY_ON_CLOSE);
         if (g.trayOnClose || menuOn(MC_TRAY_ON_CLOSE)) return fail(14, "a second pick should untick it");
         const bool lightNow = g.light;
@@ -4573,8 +4658,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     // One copy only: the keyboard input can be opened by one program at a time.
     HANDLE once = CreateMutexW(nullptr, TRUE, L"Local\\LeiaApp");
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
-        if (HWND other = waitForWindow([] { return FindWindowW(kClassName, nullptr); }, 20, 50))  // up to 1 s
+        if (HWND other = waitForWindow([] { return FindWindowW(kClassName, nullptr); }, 20, 50)) {  // up to 1 s
+            // This copy was just started by the user, so it may hand the foreground to the first copy;
+            // without this Windows may only flash its taskbar button.
+            DWORD pid = 0;
+            GetWindowThreadProcessId(other, &pid);
+            if (pid) AllowSetForegroundWindow(pid);
             PostMessageW(other, WM_APP_SHOW, 0, 0);
+        }
         return 0;
     }
     SetProcessDPIAware();

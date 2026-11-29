@@ -722,6 +722,9 @@ struct View {
     std::string pinned;      // "PINNED: C4 Am7, G3 Em" or "NO KEY IS PINNED"
     bool tilePinned[12]{};   // a key that plays this tile's note is pinned
     bool canKeep = false, canUndo = false, anyPinned = false, clearPinsArmed = false;
+    // undoLoad: the newest change is a preset load, so UNDO PIN reads UNDO LOAD and puts back the chords
+    // from before it (the app sets it; nothing else changed since the load).
+    bool undoLoad = false;
     // protectInput: the NEVER SEND TO THE INPUT KEYBOARD tick box. labelsInside is the app's
     // layout D of design/chords-gui/DESIGN.md, names inside the pickers ("KEY: C"), 583 px tall; false
     // draws variant F (names above the boxes, 678 px tall), kept for comparison images only.
@@ -971,7 +974,7 @@ inline std::vector<Control> controls(const View& v) {
     target.value = v.target;
     target.enabled = !free;
     put(C_KEEP, Kind::Button, "PIN LAST").enabled = v.canKeep;
-    put(C_UNDO, Kind::Button, "UNDO PIN").enabled = v.canUndo;
+    put(C_UNDO, Kind::Button, v.undoLoad ? "UNDO LOAD" : "UNDO PIN").enabled = v.canUndo || v.undoLoad;
     Control& clearPins = put(C_CLEAR_PINS, Kind::Button, v.clearPinsArmed ? "CONFIRM" : "CLEAR PINS");
     clearPins.enabled = v.anyPinned;
     clearPins.on = v.clearPinsArmed && v.anyPinned;
@@ -1067,7 +1070,7 @@ inline const char* controlHelp(int id) {
         case C_PANIC: return "Stop every sounding note";
         case C_TARGET: return "SMART: add chords that lead into this chord of the key to each note's list";
         case C_KEEP: return "Pin the newest chord to its key: that key then always plays exactly it";
-        case C_UNDO: return "Undo the last pin change on the newest chord's key";
+        case C_UNDO: return "Undo the last pin change on the newest chord's key; UNDO LOAD: the chords from before the preset";
         case C_CLEAR_PINS: return "Unpin every key: press once, then CONFIRM";
         case C_LT_SELECT: return "LEARN and CLEAR set CHORD SELECT: the control that steps the last note's chord";
         case C_LT_KEEP: return "LEARN and CLEAR set the control that does PIN LAST";
