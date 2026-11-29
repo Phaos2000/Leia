@@ -676,8 +676,10 @@ struct View {
     bool light = false;
     int zoom = kZoomDefault;  // index into kZoomNames
     bool remember = true;      // MENU > Remember settings: load the settings file at start, save it on close
-    bool trayOnClose = false;  // MENU > Stay in tray when closed: the close button hides to the tray
+    bool trayOnClose = false;  // MENU > X HIDES TO TRAY: the close button hides to the tray
     bool playPad = false;      // MENU > PLAY PAD: the play pad window is open
+    bool startup = false;      // MENU > START WITH WINDOWS: Leia starts in the tray when Windows starts
+    int keysChannel = 0, sendChannel = 16;  // MENU > MIDI: 0-15 = channel 1-16; 16 = ANY / SAME
     int mode = 1;  // 0 OFF, 1 SMART, 2 FREE
     std::string input, output, status;
     bool statusOk = true, inOk = true, outOk = true;
@@ -937,7 +939,7 @@ inline std::vector<Control> controls(const View& v) {
     Control& target = put(C_TARGET, Kind::Picker, "LEAD TO");
     target.value = v.target;
     target.enabled = !free;
-    put(C_KEEP, Kind::Button, "KEEP LAST").enabled = v.canKeep;
+    put(C_KEEP, Kind::Button, "PIN LAST").enabled = v.canKeep;
     put(C_UNDO, Kind::Button, "UNDO PIN").enabled = v.canUndo;
     Control& clearPins = put(C_CLEAR_PINS, Kind::Button, v.clearPinsArmed ? "CONFIRM" : "CLEAR PINS");
     clearPins.enabled = v.anyPinned;
@@ -948,7 +950,7 @@ inline std::vector<Control> controls(const View& v) {
         t.on = v.trailOn[i];
     }
     put(C_LT_SELECT, Kind::Radio, "CHORD SELECT").on = v.learnTarget == 0;
-    put(C_LT_KEEP, Kind::Radio, "KEEP LAST").on = v.learnTarget == 1;
+    put(C_LT_KEEP, Kind::Radio, "PIN LAST").on = v.learnTarget == 1;
     put(C_LT_UNDO, Kind::Radio, "UNDO PIN").on = v.learnTarget == 2;
     put(C_LEARN, Kind::Button, "LEARN").on = v.learning;
     put(C_CLEAR, Kind::Button, "CLEAR");
@@ -972,8 +974,8 @@ inline std::vector<Control> controls(const View& v) {
     for (int i = 0; i < kFitCells; ++i) put(C_FIT0 + i, Kind::Button, v.fit[i]).enabled = v.fitSet[i];
     put(C_MEM_PREV, Kind::Button, "PREVIOUS").enabled = v.memCanStep;
     put(C_MEM_NEXT, Kind::Button, "NEXT").enabled = v.memCanStep;
-    put(C_MEM_UNDO, Kind::Button, "UNDO").enabled = v.memCanUndo;
-    put(C_MEM_REDO, Kind::Button, "REDO").enabled = v.memCanRedo;
+    put(C_MEM_UNDO, Kind::Button, "UNDO LIST").enabled = v.memCanUndo;
+    put(C_MEM_REDO, Kind::Button, "REDO LIST").enabled = v.memCanRedo;
     return cs;
 }
 
@@ -985,18 +987,18 @@ inline const char* controlHelp(int id) {
     if (id >= C_TRAIL0 && id < C_TRAIL0 + kTrailCells)
         return "Click to pin this chord to its key; click a pinned one to unpin it";
     if (id >= C_MEM0 && id < C_MEM0 + kMemCells)
-        return "Hold to play this saved item (or its key 1-8). Delete removes it, Ctrl+Left or Right moves it";
+        return "Hold to play it, or press its key 1-8. Right-click to insert, replace, move or delete";
     if (id >= C_FIT0 && id < C_FIT0 + kFitCells)
-        return "Hold to play this chord; it fits after the current item. STORE then saves it";
+        return "Hold to hear this chord; it fits after the current one. STORE then saves it";
     switch (id) {
-        case C_MEM_LEFT: return "Show the eight saved items before these";
-        case C_MEM_RIGHT: return "Show the eight saved items after these";
-        case C_STORE: return "Save what you played last, exactly (a chord or one note), at the end of the list";
-        case C_MEM_PREV: return "Play the saved item before the current one (MENU > MEMORY: WRAP at the ends)";
-        case C_MEM_NEXT: return "Play the saved item after the current one (MENU > MEMORY: WRAP at the ends)";
+        case C_MEM_LEFT: return "Show the eight saved chords before these";
+        case C_MEM_RIGHT: return "Show the eight saved chords after these";
+        case C_STORE: return "Save what you played last, exactly (a chord or one note), at the end of the saved list (also Insert)";
+        case C_MEM_PREV: return "Play the saved chord before the current one (MENU > SAVED LIST: WRAP AT THE ENDS)";
+        case C_MEM_NEXT: return "Play the saved chord after the current one (MENU > SAVED LIST: WRAP AT THE ENDS)";
         case C_MEM_UNDO: return "Undo the last change to the saved list (also Ctrl+Z)";
         case C_MEM_REDO: return "Redo the change undone (also Ctrl+Y)";
-        case C_MENU: return "VIEW: dark or light, size; TOOLS: play pad; APP: remember settings, stay in tray when closed";
+        case C_MENU: return "VIEW: dark or light, size; TOOLS: play pad; SAVED LIST: wrap, clear, export; MIDI: channels; APP: settings, tray, start with Windows, quit";
         case C_INPUT: return "The keyboard to read (MIDI input)";
         case C_OUTPUT: return "Where chords go: the Leia port when installed, else loopMIDI";
         case C_NEVER_SEND: return "Refuse any output named like the keyboard in, so chords never go back into it";
@@ -1020,7 +1022,7 @@ inline const char* controlHelp(int id) {
         case C_UNDO: return "Undo the last pin change on the newest chord's key";
         case C_CLEAR_PINS: return "Unpin every key: press once, then CONFIRM";
         case C_LT_SELECT: return "LEARN and CLEAR set CHORD SELECT: the control that steps the last note's chord";
-        case C_LT_KEEP: return "LEARN and CLEAR set the control that does KEEP LAST";
+        case C_LT_KEEP: return "LEARN and CLEAR set the control that does PIN LAST";
         case C_LT_UNDO: return "LEARN and CLEAR set the control that does UNDO PIN";
         case C_LEARN: return "Press, then move any knob, slider, lever or pedal; Esc or LEARN again cancels";
         case C_CLEAR: return "Forget the control: it goes to your music program again";
@@ -1584,15 +1586,18 @@ inline void fillMemory(View& v, const ChordMemory& m, const ChordRouter& r) {
         if (!it) continue;
         const std::string label = itemLabel(*it, middleC);
         v.mem[c] = label;  // drawn squeezed, then cut with "..." (never a shorter, different name)
-        v.memFull[c] = "ITEM " + std::to_string(i + 1) + ", " + label + ": " +
+        v.memFull[c] = std::to_string(i + 1) + " OF " + std::to_string(m.size()) + ", " + label + ": " +
                        noteNamesText(it->notes, it->count, middleC);
     }
     v.memAny = !m.empty();
     v.memWrap = m.wrap();
-    const std::string pages = "PAGE " + std::to_string(m.page() + 1) + " OF " + std::to_string(m.pageCount());
-    if (m.empty()) v.memState = "MEMORY EMPTY: PLAY, THEN STORE";
-    else if (m.cursor() < 0) v.memState = std::to_string(m.size()) + (m.size() == 1 ? " ITEM, " : " ITEMS, ") + pages;
-    else v.memState = "ITEM " + std::to_string(m.cursor() + 1) + " OF " + std::to_string(m.size()) + ", " + pages;
+    const std::string pages =
+        m.pageCount() > 1 ? ", PAGE " + std::to_string(m.page() + 1) + " OF " + std::to_string(m.pageCount()) : "";
+    if (m.empty()) v.memState = "SAVED LIST EMPTY: PLAY A CHORD, THEN PRESS STORE";
+    else if (m.cursor() < 0) v.memState = "SAVED LIST: " + std::to_string(m.size()) + " SAVED" + pages;
+    else
+        v.memState = "SAVED LIST " + std::to_string(m.cursor() + 1) + " OF " + std::to_string(m.size()) + ": " +
+                     itemLabel(*m.at(m.cursor()), middleC) + pages;
     v.memCanLeft = m.page() > 0;
     v.memCanRight = m.page() + 1 < m.pageCount();
     v.memCanStore = r.lastPlayedCount > 0 && r.lastPlayed.valid() && m.size() < ChordMemory::kMaxItems;

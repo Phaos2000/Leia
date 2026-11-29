@@ -25,6 +25,7 @@ struct PopText {
     int x = 0, y = 0, w = 0;  // the slot: x, row top, content width (where a rule ends)
     std::string s;
     bool rule = false;        // a group label (dim text and a rule); false: a caption
+    bool value = false;       // a readout between [-] and [+]: bright text, centred in the slot
 };
 struct PopInfo {
     int cmd = -1;          // what picking the cell does (a menu's command, or a preset's place in PresetMenu::order)
@@ -71,6 +72,10 @@ struct PopRows {
     int x, y, w;
     void label(const std::string& s) { p.texts.push_back(PopText{x, y, w, upper(s), true}); y += kPitch; }
     void caption(const std::string& s) { p.texts.push_back(PopText{x, y, w, upper(s), false}); y += kPitch; }
+    // A readout from column col, cols columns wide, on the current row (the row does not advance).
+    void readout(int col, int cols, const std::string& s) {
+        p.texts.push_back(PopText{x + col * kColPitch, y, colsW(cols), upper(s), false, true});
+    }
     // A cell from column col, cols columns wide, on the current row.
     void cell(int col, int cols, Kind kind, const std::string& label, int cmd, bool on, bool enabled = true) {
         Control k;
@@ -92,16 +97,26 @@ struct PopRows {
 
 // ---- MENU ------------------------------------------------------------------------------------------
 // Under the title bar, flush with the window's right edge, six columns wide (the last six of the window),
-// so its rows and columns are the window's own. Picking closes it.
-//   VIEW   DARK | LIGHT, then the six sizes (those too big for the screen greyed)
-//   TOOLS  PLAY PAD (ticked while the pad is open)
-//   MEMORY WRAP AT THE ENDS (ticked while on) | CLEAR LIST, then EXPORT .MID | EXPORT SHEET (greyed while the
-//          chord memory is empty)
-//   APP    REMEMBER SETTINGS | STAY IN TRAY (ticked while on)
+// so its rows and columns are the window's own. Picking closes it, except the ticks, sizes and channels.
+//   VIEW       DARK | LIGHT, then the six sizes (those too big for the screen greyed)
+//   TOOLS      PLAY PAD (ticked while the pad is open)
+//   SAVED LIST WRAP AT THE ENDS (ticked while on) | CLEAR LIST, then EXPORT .MID | EXPORT SHEET (greyed while
+//              the saved list is empty), then OPEN EXPORTS FOLDER
+//   MIDI       [-] KEYBOARD CHANNEL 1-16 / ANY [+], then [-] SEND CHANNEL 1-16 / SAME [+]
+//   APP        REMEMBER SETTINGS | X HIDES TO TRAY, then START WITH WINDOWS | QUIT
 enum TitleMenuCmd : int {
     MC_DARK, MC_LIGHT, MC_ZOOM0, MC_PLAY_PAD = MC_ZOOM0 + kZoomCount, MC_MEM_WRAP, MC_MEM_CLEAR, MC_EXPORT_MID,
-    MC_EXPORT_SHEET, MC_REMEMBER, MC_TRAY_ON_CLOSE, MC_COUNT
+    MC_EXPORT_SHEET, MC_OPEN_EXPORTS, MC_KEYS_CH_DOWN, MC_KEYS_CH_UP, MC_SEND_CH_DOWN, MC_SEND_CH_UP, MC_REMEMBER,
+    MC_TRAY_ON_CLOSE, MC_STARTUP, MC_QUIT, MC_COUNT
 };
+// The readouts: channel 0-15 as 1-16, 16 as ANY (keyboard) or SAME (send).
+inline std::string keysChannelText(int ch) { return "KEYBOARD CHANNEL " + (ch >= 0 && ch < 16 ? std::to_string(ch + 1) : std::string("ANY")); }
+inline std::string sendChannelText(int ch) { return "SEND CHANNEL " + (ch >= 0 && ch < 16 ? std::to_string(ch + 1) : std::string("SAME")); }
+// [-] and [+] step through 1 ... 16 and then ANY / SAME, and stop at the ends.
+inline int stepChannel(int ch, int dir) {
+    ch = ch < 0 || ch > 16 ? 0 : ch;
+    return std::clamp(ch + dir, 0, 16);
+}
 inline Popup titleMenuPopup(const View& v, const bool* fits = nullptr) {
     Popup p;
     const int top = kHeadH;  // shares the title bar's bottom line
@@ -117,16 +132,30 @@ inline Popup titleMenuPopup(const View& v, const bool* fits = nullptr) {
     r.label("TOOLS");
     r.cell(0, 3, Kind::Toggle, "PLAY PAD", MC_PLAY_PAD, v.playPad);
     r.next();
-    r.label("MEMORY");
+    r.label("SAVED LIST");
     r.cell(0, 3, Kind::Toggle, "WRAP AT THE ENDS", MC_MEM_WRAP, v.memWrap);
     r.cell(3, 3, Kind::Button, "CLEAR LIST", MC_MEM_CLEAR, false, v.memAny);
     r.next();
     r.cell(0, 3, Kind::Button, "EXPORT .MID", MC_EXPORT_MID, false, v.memAny);
     r.cell(3, 3, Kind::Button, "EXPORT SHEET", MC_EXPORT_SHEET, false, v.memAny);
     r.next();
+    r.cell(0, 3, Kind::Button, "OPEN EXPORTS FOLDER", MC_OPEN_EXPORTS, false);
+    r.next();
+    r.label("MIDI");
+    r.cell(0, 1, Kind::Button, "-", MC_KEYS_CH_DOWN, false, v.keysChannel > 0);
+    r.readout(1, 4, keysChannelText(v.keysChannel));
+    r.cell(5, 1, Kind::Button, "+", MC_KEYS_CH_UP, false, v.keysChannel < 16);
+    r.next();
+    r.cell(0, 1, Kind::Button, "-", MC_SEND_CH_DOWN, false, v.sendChannel > 0);
+    r.readout(1, 4, sendChannelText(v.sendChannel));
+    r.cell(5, 1, Kind::Button, "+", MC_SEND_CH_UP, false, v.sendChannel < 16);
+    r.next();
     r.label("APP");
     r.cell(0, 3, Kind::Toggle, "REMEMBER SETTINGS", MC_REMEMBER, v.remember);
-    r.cell(3, 3, Kind::Toggle, "STAY IN TRAY", MC_TRAY_ON_CLOSE, v.trayOnClose);
+    r.cell(3, 3, Kind::Toggle, "X HIDES TO TRAY", MC_TRAY_ON_CLOSE, v.trayOnClose);
+    r.next();
+    r.cell(0, 3, Kind::Toggle, "START WITH WINDOWS", MC_STARTUP, v.startup);
+    r.cell(3, 3, Kind::Button, "QUIT", MC_QUIT, false);
     r.next();
     r.close(top);
     return p;
@@ -309,6 +338,11 @@ inline void drawPopup(Canvas& c, const Popup& p, int dx = 0, int dy = 0) {
     for (Rect f : p.panels) drawBevel(c, Rect{f.x + dx, f.y + dy, f.w, f.h}, false, true);
     for (const PopText& t : p.texts) {
         const int x = t.x + dx, y = t.y + dy;
+        if (t.value) {
+            const int tw = std::min(textW(t.s), t.w);
+            (void)drawText(c, x + (t.w - tw) / 2, y + kTextDy, t.s, R_TEXT, t.w);
+            continue;
+        }
         const int end = x + drawText(c, x, y + kTextDy, t.s, R_TEXT_DIM, t.w);
         if (t.rule && end + kLabelGap < x + t.w) c.hline(end + kLabelGap, y + kCtlH / 2, x + t.w - end - kLabelGap, R_FACE_LO);
     }

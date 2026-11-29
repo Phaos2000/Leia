@@ -422,33 +422,49 @@ static void testPopups() {
     View v;
     v.light = true;
     v.zoom = 1;
-    // MENU: VIEW (DARK, LIGHT, the six sizes), TOOLS (PLAY PAD), MEMORY (WRAP AT THE ENDS, CLEAR LIST,
-    // EXPORT .MID, EXPORT SHEET), APP (REMEMBER SETTINGS, STAY IN TRAY).
+    // MENU: VIEW (DARK, LIGHT, the six sizes), TOOLS (PLAY PAD), SAVED LIST (WRAP AT THE ENDS, CLEAR LIST,
+    // EXPORT .MID, EXPORT SHEET, OPEN EXPORTS FOLDER), MIDI (the two channels), APP (REMEMBER SETTINGS,
+    // X HIDES TO TRAY, START WITH WINDOWS, QUIT).
     {
         const Popup p = titleMenuPopup(v);
         checkPopupCells(p, "MENU");
         CHECK(p.cells.size() == MC_COUNT && p.info.size() == MC_COUNT && p.panels.size() == 1);
         const char* const labels[MC_COUNT] = {"DARK", "LIGHT", "1X", "1.2X", "1.5X", "2X", "3X", "4X",
                                               "PLAY PAD", "WRAP AT THE ENDS", "CLEAR LIST", "EXPORT .MID",
-                                              "EXPORT SHEET", "REMEMBER SETTINGS", "STAY IN TRAY"};
+                                              "EXPORT SHEET", "OPEN EXPORTS FOLDER", "-", "+", "-", "+",
+                                              "REMEMBER SETTINGS", "X HIDES TO TRAY", "START WITH WINDOWS", "QUIT"};
         for (int i = 0; i < MC_COUNT; ++i)
             CHECK(p.cells[static_cast<size_t>(i)].label == labels[i] && p.info[static_cast<size_t>(i)].cmd == i);
-        CHECK(p.texts.size() == 4 && p.texts[0].s == "VIEW" && p.texts[1].s == "TOOLS" && p.texts[2].s == "MEMORY" &&
-              p.texts[3].s == "APP");
+        CHECK(p.texts.size() == 7 && p.texts[0].s == "VIEW" && p.texts[1].s == "TOOLS" && p.texts[2].s == "SAVED LIST" &&
+              p.texts[3].s == "MIDI" && p.texts[4].s == "KEYBOARD CHANNEL 1" && p.texts[5].s == "SEND CHANNEL SAME" &&
+              p.texts[6].s == "APP");
+        // MIDI: each readout sits between its - and + on the same row; - is greyed at channel 1, + at ANY / SAME.
+        CHECK(p.texts[4].value && p.texts[4].y == p.cells[MC_KEYS_CH_DOWN].r.y && p.texts[4].x == colX(7) &&
+              p.texts[4].w == colsW(4) && p.cells[MC_KEYS_CH_UP].r.x == colX(11));
+        CHECK(!p.cells[MC_KEYS_CH_DOWN].enabled && p.cells[MC_KEYS_CH_UP].enabled);
+        CHECK(p.cells[MC_SEND_CH_DOWN].enabled && !p.cells[MC_SEND_CH_UP].enabled);
+        CHECK(keysChannelText(15) == "KEYBOARD CHANNEL 16" && keysChannelText(16) == "KEYBOARD CHANNEL ANY" &&
+              sendChannelText(0) == "SEND CHANNEL 1" && stepChannel(16, 1) == 16 && stepChannel(0, -1) == 0 &&
+              stepChannel(15, 1) == 16 && stepChannel(99, 1) == 1);
         // MEMORY: WRAP ticked while on; the other three greyed while the memory is empty.
         CHECK(p.cells[MC_MEM_WRAP].on == v.memWrap && p.cells[MC_MEM_WRAP].enabled);
         for (int c : {MC_MEM_CLEAR, MC_EXPORT_MID, MC_EXPORT_SHEET}) CHECK(p.cells[static_cast<size_t>(c)].enabled == v.memAny);
-        for (const PopText& t : p.texts) CHECK(t.rule && t.w == colsW(6));
+        for (const PopText& t : p.texts) CHECK(t.value || (t.rule && t.w == colsW(6)));
         // The ticks: the theme and size in use, PLAY PAD while open, the two options while on.
         CHECK(!p.cells[MC_DARK].on && p.cells[MC_LIGHT].on && p.cells[MC_ZOOM0 + 1].on && !p.cells[MC_ZOOM0].on);
-        CHECK(!p.cells[MC_PLAY_PAD].on && p.cells[MC_REMEMBER].on && !p.cells[MC_TRAY_ON_CLOSE].on);
+        CHECK(!p.cells[MC_PLAY_PAD].on && p.cells[MC_REMEMBER].on && !p.cells[MC_TRAY_ON_CLOSE].on && !p.cells[MC_STARTUP].on);
         View w = v;
         w.light = false;
         w.zoom = -1;  // unset: the default size
         w.playPad = true;
         w.remember = false;
         w.trayOnClose = true;
+        w.startup = true;
+        w.keysChannel = 16;
+        w.sendChannel = 0;
         const Popup q = titleMenuPopup(w);
+        CHECK(q.cells[MC_STARTUP].on && q.texts[4].s == "KEYBOARD CHANNEL ANY" && q.texts[5].s == "SEND CHANNEL 1");
+        CHECK(q.cells[MC_KEYS_CH_DOWN].enabled && !q.cells[MC_KEYS_CH_UP].enabled && !q.cells[MC_SEND_CH_DOWN].enabled);
         CHECK(q.cells[MC_DARK].on && !q.cells[MC_LIGHT].on && q.cells[MC_ZOOM0 + kZoomDefault].on);
         CHECK(q.cells[MC_PLAY_PAD].on && !q.cells[MC_REMEMBER].on && q.cells[MC_TRAY_ON_CLOSE].on);
         // On the grid: the window's last six columns and its rows, the frame sharing the title bar's
@@ -457,7 +473,8 @@ static void testPopups() {
         for (const PopText& t : p.texts) CHECK(onColumnLeft(t.x) && onRow(t.y));
         CHECK(p.cells[MC_DARK].r.x == colX(6) && p.cells[MC_LIGHT].r.x == colX(9) && p.cells[MC_ZOOM0 + 5].r.x == colX(11));
         CHECK(p.panels[0].y == kHeadH && p.panels[0].x + p.panels[0].w == kW && p.panels[0].x == colX(6) - kMargin);
-        CHECK(p.panels[0].y + p.panels[0].h == p.cells[MC_TRAY_ON_CLOSE].r.y + kCtlH + kMargin);
+        CHECK(p.panels[0].y + p.panels[0].h == p.cells[MC_QUIT].r.y + kCtlH + kMargin);
+        CHECK(p.cells[MC_STARTUP].r.y == p.cells[MC_QUIT].r.y && p.cells[MC_QUIT].r.y > p.cells[MC_TRAY_ON_CLOSE].r.y);
         // A size too big for the screen is greyed (the one in use never is) and the keys skip it.
         const bool fits[kZoomCount] = {true, false, false, false, false, false};
         PopupMenu m = PopupMenu::flat(titleMenuPopup(v, fits));
@@ -466,7 +483,13 @@ static void testPopups() {
         CHECK(m.key(PK_RIGHT) == kPopNone && m.p.cursor == MC_DARK);
         CHECK(m.key(PK_RIGHT) == kPopNone && m.p.cursor == MC_LIGHT && m.key(PK_ENTER) == MC_LIGHT);
         // Down from LIGHT: the sizes under it are greyed, so it goes on to the next cell in its columns.
-        CHECK(m.key(PK_DOWN) == kPopNone && m.p.cursor == MC_TRAY_ON_CLOSE && m.key(PK_UP) == kPopNone && m.p.cursor == MC_LIGHT);
+        {
+            const Rect li = m.p.cells[MC_LIGHT].r;
+            CHECK(m.key(PK_DOWN) == kPopNone && m.p.cursor > MC_LIGHT);
+            const Control& d = m.p.cells[static_cast<size_t>(m.p.cursor)];
+            CHECK(d.enabled && d.r.y > li.y && d.r.x < li.x + li.w && d.r.x + d.r.w > li.x);
+            CHECK(m.key(PK_UP) == kPopNone && m.p.cursor == MC_LIGHT);
+        }
         CHECK(m.key(PK_LEFT) == kPopNone && m.key(PK_DOWN) == kPopNone && m.p.cursor == MC_ZOOM0 + 1);  // under DARK's centre
         for (int step = 0; step < 6; ++step) {
             m.key(PK_RIGHT);

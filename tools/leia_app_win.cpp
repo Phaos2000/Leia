@@ -237,6 +237,12 @@ struct App {
     int holdId = -1;
     WPARAM holdKey = 0;
     std::string exportDir;  // self-test: a temporary exports folder instead of the one next to the settings file
+
+    // MENU > APP > START WITH WINDOWS: whether the Run value names this exe (read at start and after a change).
+    // The self-test never touches the registry: fakeStartup stands in for it and startupWrites counts changes.
+    bool startup = false;
+    bool fakeStartup = false;
+    int startupWrites = 0;
 };
 
 App g;
@@ -1070,6 +1076,9 @@ void refreshAll() {
     v.remember = g.remember;
     v.trayOnClose = g.trayOnClose;
     v.playPad = g.padHwnd != nullptr;
+    v.startup = g.startup;
+    v.keysChannel = r.inputChannel;
+    v.sendChannel = r.sendChannel;
     v.pressed = g.pressed;
     const std::vector<Control> cs = controls(v);
     if (v.focus < 0 || v.focus >= C_COUNT || !canFocus(cs[static_cast<size_t>(v.focus)]))
@@ -1814,7 +1823,7 @@ std::string exportMemory(bool sheet) {
     ChordRouter& r = g.router;
     const std::string folder = exportsFolder();
     if (g.memory.empty() || folder.empty()) {
-        r.note(folder.empty() ? "No settings file, so nowhere to export to" : "The memory is empty: nothing to export");
+        r.note(folder.empty() ? "No settings file, so nowhere to export to" : "The saved list is empty: nothing to export");
         return std::string();
     }
     std::error_code ec;
@@ -1836,7 +1845,7 @@ std::string exportMemory(bool sheet) {
         return std::string();
     }
     r.note(std::string(sheet ? "Chord sheet" : "MIDI file") + " of " + std::to_string(g.memory.size()) +
-           " items written to " + path);
+           " saved chords written to " + path);
     return path;
 }
 
@@ -1909,6 +1918,82 @@ bool memoryKey(WPARAM key, LPARAM lp, bool repeat, bool digits = true) {
     return true;
 }
 
+// ---- MENU > APP > START WITH WINDOWS ----------------------------------------------------------------
+// HKCU\Software\Microsoft\Windows\CurrentVersion\Run, value "Leia" = "<this exe>" --tray. Written only
+// when the user ticks it; unticking removes it. The self-test uses g.fakeStartup and never the registry.
+constexpr wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+constexpr wchar_t kRunValue[] = L"Leia";
+
+std::wstring startupCommand() {
+    wchar_t exe[MAX_PATH] = {};
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    return L"\"" + std::wstring(exe) + L"\" --tray";
+}
+
+bool readStartup() {
+    if (g.selftest) return g.fakeStartup;
+    HKEY k = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, kRunKey, 0, KEY_QUERY_VALUE, &k) != ERROR_SUCCESS) return false;
+    wchar_t buf[MAX_PATH + 32] = {};
+    DWORD type = 0, size = sizeof(buf) - sizeof(wchar_t);
+    const LONG e = RegQueryValueExW(k, kRunValue, nullptr, &type, reinterpret_cast<BYTE*>(buf), &size);
+    RegCloseKey(k);
+    return e == ERROR_SUCCESS && type == REG_SZ && _wcsicmp(buf, startupCommand().c_str()) == 0;
+}
+
+bool writeStartup(bool on) {
+    if (g.selftest) {
+        g.fakeStartup = on;
+        ++g.startupWrites;
+        return true;
+    }
+    HKEY k = nullptr;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, kRunKey, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &k, nullptr) !=
+        ERROR_SUCCESS)
+        return false;
+    LONG e;
+    if (on) {
+        const std::wstring cmd = startupCommand();
+        e = RegSetValueExW(k, kRunValue, 0, REG_SZ, reinterpret_cast<const BYTE*>(cmd.c_str()),
+                           static_cast<DWORD>((cmd.size() + 1) * sizeof(wchar_t)));
+    } else {
+        e = RegDeleteValueW(k, kRunValue);
+        if (e == ERROR_FILE_NOT_FOUND) e = ERROR_SUCCESS;
+    }
+    RegCloseKey(k);
+    return e == ERROR_SUCCESS;
+}
+
+// MENU > SAVED LIST > OPEN EXPORTS FOLDER: makes the folder when needed and opens it in Explorer (not in
+// the self-test, which only checks the folder is made).
+void openExportsFolder() {
+    const std::string folder = exportsFolder();
+    if (folder.empty()) {
+        g.router.note("No settings file, so there is no exports folder");
+        return;
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(u8p(folder), ec);
+    if (!std::filesystem::is_directory(u8p(folder), ec)) {
+        g.router.note("Could not make " + folder);
+        return;
+    }
+    if (!g.selftest) ShellExecuteW(g.hwnd, L"open", u8p(folder).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    g.router.note("Exports folder: " + folder);
+}
+
+void stepMidiChannel(bool keyboard, int dir) {
+    ChordRouter& r = g.router;
+    const uint8_t keys = keyboard ? static_cast<uint8_t>(stepChannel(r.inputChannel, dir)) : r.inputChannel;
+    const uint8_t send = keyboard ? r.sendChannel : static_cast<uint8_t>(stepChannel(r.sendChannel, dir));
+    memoryHoldEnd();
+    ShortSender s;
+    r.setChannels(keys, send, s);
+    r.note(keysChannelText(r.inputChannel) + ", " + sendChannelText(r.sendChannel));
+    r.dirty = true;
+    saveIfChanged();
+}
+
 // A MENU command (TitleMenuCmd, include\PopupMenuGui.h).
 void applyTitleMenu(int pick) {
     if (pick >= MC_ZOOM0 && pick < MC_ZOOM0 + kZoomCount) {
@@ -1920,17 +2005,32 @@ void applyTitleMenu(int pick) {
         case MC_PLAY_PAD: togglePad(); break;
         case MC_MEM_WRAP:
             g.memory.setWrap(!g.memory.wrap());
-            g.router.note(g.memory.wrap() ? "Memory wraps: NEXT after the last item plays the first again"
-                                          : "Memory stops at the ends: NEXT after the last item does nothing");
+            g.router.note(g.memory.wrap() ? "Saved list wraps: NEXT after the last chord plays the first again"
+                                          : "Saved list stops at the ends: NEXT after the last chord does nothing");
             saveIfChanged();
             break;
         case MC_MEM_CLEAR:
             memoryHoldEnd();
-            if (g.memory.clear()) g.router.note("Memory cleared: UNDO (Ctrl+Z) brings the list back");
+            if (g.memory.clear()) g.router.note("List cleared - Ctrl+Z or UNDO LIST brings it back");
             saveIfChanged();
             break;
         case MC_EXPORT_MID: exportMemory(false); break;
         case MC_EXPORT_SHEET: exportMemory(true); break;
+        case MC_OPEN_EXPORTS: openExportsFolder(); break;
+        case MC_KEYS_CH_DOWN: stepMidiChannel(true, -1); break;
+        case MC_KEYS_CH_UP: stepMidiChannel(true, 1); break;
+        case MC_SEND_CH_DOWN: stepMidiChannel(false, -1); break;
+        case MC_SEND_CH_UP: stepMidiChannel(false, 1); break;
+        case MC_STARTUP:
+            if (writeStartup(!g.startup)) {
+                g.startup = readStartup();
+                g.router.note(g.startup ? "Start with Windows on: Leia starts in the tray when you sign in"
+                                        : "Start with Windows off");
+            } else {
+                g.router.note("Could not change Start with Windows");
+            }
+            break;
+        case MC_QUIT: DestroyWindow(g.hwnd); break;
         case MC_REMEMBER:
             if (g.remember) {  // save the settings as they are now; from here on only the options are written
                 saveIfChanged();
@@ -1943,8 +2043,8 @@ void applyTitleMenu(int pick) {
             break;
         case MC_TRAY_ON_CLOSE:
             g.trayOnClose = !g.trayOnClose;
-            g.router.note(g.trayOnClose ? "Stay in tray when closed on: the close button hides to the tray"
-                                        : "Stay in tray when closed off: the close button quits");
+            g.router.note(g.trayOnClose ? "X hides to tray on: the close button hides to the tray"
+                                        : "X hides to tray off: the close button quits");
             saveIfChanged();
             break;
         default: break;
@@ -1954,7 +2054,8 @@ void applyTitleMenu(int pick) {
 // The MENU cells that stay open when picked: the theme, the sizes and the two options. PLAY PAD closes it.
 bool titleMenuKeeps(int pick) {
     return pick == MC_DARK || pick == MC_LIGHT || (pick >= MC_ZOOM0 && pick < MC_ZOOM0 + kZoomCount) ||
-           pick == MC_REMEMBER || pick == MC_TRAY_ON_CLOSE || pick == MC_MEM_WRAP;
+           pick == MC_REMEMBER || pick == MC_TRAY_ON_CLOSE || pick == MC_MEM_WRAP || pick == MC_STARTUP ||
+           pick == MC_KEYS_CH_DOWN || pick == MC_KEYS_CH_UP || pick == MC_SEND_CH_DOWN || pick == MC_SEND_CH_UP;
 }
 
 // The MENU pop-up at the window's size now, canvas (0, 0) at its client corner, the sizes too big greyed.
@@ -2160,7 +2261,7 @@ void act(int id) {
         case C_STORE: {
             const int i = g.memory.store(r.lastPlayed);
             if (i < 0) r.note("Nothing stored: play a chord or a note first");
-            else r.note("Stored as item " + std::to_string(i + 1) + ": " + itemLabel(r.lastPlayed, r.middleC));
+            else r.note("Stored as " + std::to_string(i + 1) + " of " + std::to_string(g.memory.size()) + ": " + itemLabel(r.lastPlayed, r.middleC));
             saveIfChanged();
             break;
         }
@@ -2352,11 +2453,11 @@ void onKey(WPARAM key, LPARAM lp) {
     }
     const bool onMemCell = v.focus >= C_MEM0 && v.focus < C_MEM0 + kMemCells;
     const int memIndex = onMemCell ? g.memory.cellIndex(v.focus - C_MEM0) : -1;
-    if (memIndex >= 0 && !repeat && key == VK_DELETE) {  // Delete: removes the focused saved item
+    if (memIndex >= 0 && !repeat && key == VK_DELETE) {  // Delete: removes the focused saved chord
         memoryHoldEnd();
         const std::string label = itemLabel(*g.memory.at(memIndex), g.router.middleC);
-        if (g.memory.remove(memIndex)) g.router.note("Removed item " + std::to_string(memIndex + 1) + " (" + label +
-                                                     "): UNDO (Ctrl+Z) brings it back");
+        if (g.memory.remove(memIndex)) g.router.note(std::to_string(memIndex + 1) + " of " + std::to_string(g.memory.size() + 1) + " (" + label +
+                                                     ") removed, " + std::to_string(g.memory.size()) + " left: Ctrl+Z or UNDO LIST brings it back");
         saveIfChanged();
         if (g.memory.cellIndex(v.focus - C_MEM0) < 0) v.focus = C_STORE;  // the last one went: focus stays near
         g.router.dirty = true;
@@ -3142,8 +3243,10 @@ int selftest() {
         const Popup pm = titleMenuPopup(v);
         if (pm.cells.size() != MC_COUNT || pm.cells[MC_DARK].label != "DARK" || pm.cells[MC_LIGHT].label != "LIGHT" ||
             pm.cells[MC_ZOOM0].label != "1X" || pm.cells[MC_PLAY_PAD].label != "PLAY PAD" ||
-            pm.cells[MC_REMEMBER].label != "REMEMBER SETTINGS" || pm.cells[MC_TRAY_ON_CLOSE].label != "STAY IN TRAY")
-            return fail(14, "MENU should hold DARK, LIGHT, the sizes, PLAY PAD and the two options");
+            pm.cells[MC_REMEMBER].label != "REMEMBER SETTINGS" || pm.cells[MC_TRAY_ON_CLOSE].label != "X HIDES TO TRAY" ||
+            pm.cells[MC_STARTUP].label != "START WITH WINDOWS" || pm.cells[MC_QUIT].label != "QUIT" ||
+            pm.cells[MC_OPEN_EXPORTS].label != "OPEN EXPORTS FOLDER")
+            return fail(14, "MENU should hold DARK, LIGHT, the sizes, PLAY PAD, the SAVED LIST, MIDI and APP groups");
         if (!g.remember || g.trayOnClose || !menuOn(MC_REMEMBER) || menuOn(MC_TRAY_ON_CLOSE))
             return fail(14, "Remember settings should start on and Stay in tray when closed off");
     }
@@ -3174,6 +3277,28 @@ int selftest() {
         menuPick(-1);
         if (g.light != lightNow || g.zoom != zoomWas || g.trayOnClose || !g.remember)
             return fail(14, "MENU closed without a choice should change nothing");
+        // MENU > MIDI: KEYBOARD CHANNEL 1 by default, - stops at 1 (then ANY), + steps; SEND CHANNEL SAME.
+        if (r.inputChannel != 0 || r.sendChannel != ChordRouter::kSameChannel || menuOn(MC_KEYS_CH_DOWN) ||
+            titleMenuPopup(v).cells[MC_KEYS_CH_DOWN].enabled || titleMenuPopup(v).cells[MC_SEND_CH_UP].enabled)
+            return fail(14, "MENU > MIDI should start at KEYBOARD CHANNEL 1 and SEND CHANNEL SAME");
+        menuPick(MC_KEYS_CH_UP);
+        menuPick(MC_SEND_CH_DOWN);
+        if (r.inputChannel != 1 || r.sendChannel != 15 || settingsText().find("keyboardchannel=2\n") == std::string::npos ||
+            settingsText().find("sendchannel=16\n") == std::string::npos)
+            return fail(14, "MENU > MIDI + and - should step the channels and save them");
+        menuPick(MC_KEYS_CH_DOWN);
+        menuPick(MC_SEND_CH_UP);
+        if (r.inputChannel != 0 || r.sendChannel != ChordRouter::kSameChannel) return fail(14, "MENU > MIDI should step back");
+        // MENU > APP > START WITH WINDOWS: off by default; ticking writes (here the stand-in, never the
+        // registry), unticking removes it.
+        if (g.startup || menuOn(MC_STARTUP)) return fail(14, "START WITH WINDOWS should start off");
+        menuPick(MC_STARTUP);
+        if (!g.startup || !g.fakeStartup || !menuOn(MC_STARTUP) || g.startupWrites != 1)
+            return fail(14, "MENU > START WITH WINDOWS should tick it");
+        menuPick(MC_STARTUP);
+        if (g.startup || g.fakeStartup || g.startupWrites != 2) return fail(14, "a second pick should untick it");
+        if (!titleMenuKeeps(MC_STARTUP) || !titleMenuKeeps(MC_KEYS_CH_UP) || titleMenuKeeps(MC_QUIT))
+            return fail(14, "the options and channel steps should keep MENU open; QUIT should not");
     }
     // The tray icon follows the theme: the light icons in the light theme, the dark ones in the dark.
     for (int pass = 0; pass < 2; ++pass) {
@@ -4125,7 +4250,7 @@ int selftest() {
         r.pins.clearAll();
         g.memory = ChordMemory{};  // an empty list with no history
         refreshAll();
-        if (v.memAny || v.memState != "MEMORY EMPTY: PLAY, THEN STORE" || controls(v)[C_MEM0].enabled ||
+        if (v.memAny || v.memState != "SAVED LIST EMPTY: PLAY A CHORD, THEN PRESS STORE" || controls(v)[C_MEM0].enabled ||
             controls(v)[C_MEM_NEXT].enabled || controls(v)[C_MEM_UNDO].enabled || menuEnabled(MC_MEM_CLEAR) ||
             menuEnabled(MC_EXPORT_MID) || !menuOn(MC_MEM_WRAP))
             return fail(34, "the empty list: cells, NEXT, UNDO, CLEAR LIST and EXPORT off, WRAP on");
@@ -4164,7 +4289,7 @@ int selftest() {
         sent.clear();
         onMouseDown(x, y);
         if (noteOns() != firstCount || noteOffs() || g.memory.cursor() != 0 || !v.memOn[0] ||
-            v.memState != "ITEM 1 OF 9, PAGE 1 OF 2")
+            v.memState != "SAVED LIST 1 OF 9: " + v.mem[0] + ", PAGE 1 OF 2")
             return fail(34, "pressing cell 1 should select and sound item 1");
         onMouseUp(x, y);
         if (noteOffs() != firstCount) return fail(34, "letting go of cell 1 should end its notes");
@@ -4326,6 +4451,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     applyAppDefaults(g.router);
     g.light = systemPrefersLight();
     if (useIni) loadSettings(ini, oldIni);
+    g.startup = readStartup();
     if (g.router.mode == ChordPlayMode::Fixed) g.router.mode = ChordPlayMode::Smart;
     if (outputRefused(g.router.outputPort)) {  // back to the default: Leia when installed, else loopMIDI
         g.router.outputPort = kLoopMidiPort;
