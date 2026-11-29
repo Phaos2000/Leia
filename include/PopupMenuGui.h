@@ -938,13 +938,15 @@ inline int helpRows(Rect area) {
 inline Rect helpTextBox(int tx, int y0, int cols, int rows) {
     return Rect{tx, y0 - kGap, colsW(cols - helpTextCol()), rows * kPitch + kGap};
 }
-// The text's width: from the box's left edge, where the part's title starts too (Q182), one gap short of
-// the scroll bar, whose room is always kept, so the text wraps the same whether it scrolls or not; never
-// more than 75 letters to a line (M74), so at 1.2X and 1.5X a line may end up to a letter short of that.
+// M85: the part's title and its text start one panel text inset (kPanelTextDx, as a panel's labels from
+// their column edge) inside the box's left edge, which is one gutter after the parts' screen (Q182), and
+// stop at least that inset short of the scroll bar, whose room is always kept, so the text wraps the same
+// whether it scrolls or not; never more than 75 letters to a line (M74).
+inline int helpTextDx() { return kPanelTextDx; }
 inline constexpr int kHelpMaxLetters = 75;
 inline int helpTextW(Rect area) {
-    return std::min(colsW(helpCols(area) - helpTextCol()) - kGap - scrollBarRoom(),
-                    kHelpMaxLetters * kFontAdvance - kFontSpace());
+    const Rect track = scrollTrack(helpTextBox(0, 0, helpCols(area), kHelpRows));
+    return std::min(track.x - 2 * helpTextDx(), kHelpMaxLetters * kFontAdvance - kFontSpace());
 }
 // The text's first line that may show: from `first` on, the lines that fit in the viewport's `h` pixels.
 // helpMaxFirst: the smallest first line from which the part's last line still fits (0 when all fit).
@@ -962,9 +964,9 @@ inline Popup helpPopup(int section, int first, Rect area) {
     section = std::clamp(section, 0, leiahelp::H_COUNT - 1);
     const int top = kHeadH, cols = helpCols(area), rows = helpRows(area), parts = helpPartCols();
     PopRows r{p, colX(0), top + 1 + kGap, colsW(cols)};
-    const int tx = r.x + helpTextCol() * kColPitch, tw = helpTextW(area);
+    const int bx = r.x + helpTextCol() * kColPitch, tx = bx + helpTextDx(), tw = helpTextW(area);
     p.texts.push_back(PopText{r.x, r.y, colsW(parts), "HELP", true});
-    PopText title{tx, r.y, colsW(cols - helpTextCol() - 1), leiahelp::kHelpSections[section].title, true};
+    PopText title{tx, r.y, colsW(cols - helpTextCol() - 1) - helpTextDx(), leiahelp::kHelpSections[section].title, true};
     title.bold = true;
     p.texts.push_back(title);
     r.cell(cols - 1, 1, Kind::Button, "CLOSE", kPopClose, false);
@@ -1008,7 +1010,7 @@ inline Popup helpPopup(int section, int first, Rect area) {
     }
     // The one scroll bar down the text box's right side (sunk in the face: the text is not on a screen),
     // always there, as on PRESET's screen.
-    const Rect box = helpTextBox(tx, y0, cols, rows);
+    const Rect box = helpTextBox(bx, y0, cols, rows);
     p.track = scrollTrack(box);
     p.trackOnScreen = false;
     r.y = box.y + box.h + kGap;

@@ -4908,18 +4908,26 @@ int selftest() {
                         ok = ok && (hw.p.cells[i].r.x - (hw.p.info[i].list == HZ_PARTS ? kGap : 0) - hb.x - kMargin) % kColPitch == 0;
                     for (const Rect& sr : hw.p.screens) ok = ok && (sr.x - hb.x - kMargin) % kColPitch == 0;
                     if (!ok) return fail(14, "HELP should fit a 1024 x 768 screen at 1X, 1.2X and 1.5X, on its grid, every line in its slot, no word cut, the title bold");
-                    // Q182: one gutter (kGap) from the parts' screen to the text, as PRESET's groups to its
-                    // presets; the part's title and the text's lines start on that one left edge.
+                    // Q182: the text box one gutter (kGap) after the parts' screen, as PRESET's groups to its
+                    // presets; M85: the part's title and the text's lines start on one left edge, the panel
+                    // text inset inside that box, and in pixels their ink starts there and ends at least that
+                    // inset before the scroll bar.
                     const Rect ps = hw.p.screens[0];
-                    const int tx0 = ps.x + ps.w + kGap;
-                    bool q182 = hw.p.texts[1].x == tx0;
+                    const int bx0 = ps.x + ps.w + kGap, tx0 = bx0 + helpTextDx();
+                    bool q182 = hw.p.texts[1].x == tx0 && helpTextDx() == kPanelTextDx;
                     int flush = 0;
                     for (const PopText& t : hw.p.texts)
                         if (t.body) {
                             q182 = q182 && t.x >= tx0 && (t.x - tx0) % kFontAdvance == 0;
                             flush += t.x == tx0;
                         }
-                    if (!q182 || flush == 0) return fail(14, "Q182: HELP's title and text should start one gutter after the parts' list, on one left edge");
+                    int inkLo = hb.x + hb.w, inkHi = -1;
+                    for (int y = ps.y - kCtlH; y < ps.y + ps.h; ++y)
+                        for (int x = bx0; x < hw.p.track.x; ++x)
+                            if (!hw.p.cells[0].r.contains(x, y) && hc.at(x - hb.x, y - hb.y) == R_TEXT)
+                                inkLo = std::min(inkLo, x), inkHi = std::max(inkHi, x);
+                    if (!q182 || flush == 0 || inkLo != tx0 || inkHi < inkLo || hw.p.track.x - 1 - inkHi < helpTextDx())
+                        return fail(14, "M85: HELP's title and text should start the panel text inset inside the text box, one gutter after the parts' list, on one left edge, and stop that inset before the scroll bar");
                     if (hw.p.listShown < hw.p.listTotal && !gripCentred(hc, listThumb(hw.p), hb.x, hb.y))
                         return fail(14, "M84: HELP's scroll grip lines should share one x range, the same face gap at each end");
                 }

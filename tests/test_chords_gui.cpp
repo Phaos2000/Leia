@@ -972,8 +972,8 @@ static void testHelpWindow() {
                                  textW(k.label) + 2 * gM.boxTextDx <= k.r.w);
             }
             // Every row fits its slot and lies in the frame; the part's title and its text start on one left
-            // edge, the text's column (Q182).
-            const int tx = colX(helpTextCol()) + dx, tw = helpTextW(wa);
+            // edge, one panel text inset inside the text's column (Q182, M85).
+            const int bx = colX(helpTextCol()) + dx, tx = bx + helpTextDx(), tw = helpTextW(wa);
             int titles = 0, flush = 0;
             for (const PopText& t : p.texts) {
                 CHECK(popTextW(t) <= t.w && t.y >= f.y && t.y + kCtlH <= f.y + f.h);
@@ -981,16 +981,28 @@ static void testHelpWindow() {
                 if (t.body && t.x == tx) ++flush;
                 if (!t.body && t.s == leiahelp::kHelpSections[s].title) titles += t.x == tx;
             }
-            CHECK(titles == 1 && flush > 0);
+            CHECK(titles == 1 && flush > 0 && helpTextDx() == kPanelTextDx);
+            // M85, in pixels: the title's and the text's ink starts exactly the inset after the text box's
+            // left edge (a gutter after the parts' screen) and ends at least the inset before the scroll bar.
+            {
+                Canvas hc(wa.w, wa.h, R_BG);
+                drawPopup(hc, p);
+                const Rect hb0 = helpTextBox(bx, p.screens[0].y + kGap, helpCols(wa), helpRows(wa));
+                int lo = hc.w, hi = -1;
+                for (int y = f.y; y < hb0.y + hb0.h; ++y)
+                    for (int x = hb0.x; x < p.track.x; ++x)
+                        if (hc.at(x, y) == R_TEXT && !p.cells[0].r.contains(x, y)) lo = std::min(lo, x), hi = std::max(hi, x);
+                CHECK(lo == hb0.x + helpTextDx() && hi >= lo && p.track.x - 1 - hi >= helpTextDx());
+            }
             // The one scroll bar, always there, down the text box's right side (sunk in the face), past the
             // text by a gap; the text box as tall as the parts' screen, its right edge on the last column.
             const int ncols = helpCols(wa), nparts = helpPartCols();
             CHECK(p.screens.size() == 1 && !p.trackOnScreen);
-            const Rect hb = helpTextBox(tx, p.screens[0].y + kGap, ncols, helpRows(wa)), ht = scrollTrack(hb);
+            const Rect hb = helpTextBox(bx, p.screens[0].y + kGap, ncols, helpRows(wa)), ht = scrollTrack(hb);
             CHECK(p.track.x == ht.x && p.track.y == ht.y && p.track.w == ht.w && p.track.h == ht.h && hb.h == p.screens[0].h);
-            CHECK(p.track.w == scrollBarW() && p.track.x + p.track.w + scrollGap() + 1 == tx + colsW(ncols - helpTextCol()) &&
-                  (p.track.x == tx + tw + scrollGap() ||
-                   (p.track.x > tx + tw + scrollGap() && (tw + kFontSpace()) / kFontAdvance == kHelpMaxLetters)));
+            CHECK(p.track.w == scrollBarW() && p.track.x + p.track.w + scrollGap() + 1 == bx + colsW(ncols - helpTextCol()) &&
+                  (p.track.x == tx + tw + helpTextDx() ||
+                   (p.track.x > tx + tw + helpTextDx() && (tw + kFontSpace()) / kFontAdvance == kHelpMaxLetters)));
             // Q176: the parts' screen is the fewest columns that hold the longest name (three at every size);
             // Q182: one gutter after it, as PRESET's presets after its groups, then the text's eight columns.
             const Rect ps = p.screens[0];
