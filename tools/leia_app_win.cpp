@@ -4031,43 +4031,41 @@ bool snapshot(const std::wstring& dir) {
     return writeViewPng(d + "/chords-live-light.png", v);
 }
 
-// M86: on a drawn scroll bar (canvas c, the thumb at th less the offset ox, oy), the grip found from the
-// pixels alone is centred on the thumb's light area (the highlight column and row plus the face; the shadow
-// column and row count as dark): as many light pixels left of the dark line as right of it, at least one
-// each, the light line under it over the same x range, and as many light rows above the dark line as below
-// the light line. Pixels are theme roles, so this holds for dark and light alike; the palettes are checked
-// to keep the highlight and face lighter than the shadow in both.
+// Q189 A: on a drawn scroll bar (canvas c, the thumb at th less the offset ox, oy), found from the pixels
+// alone: a flat thumb, a one-pixel R_LINE outline round one face colour with no bevel, and a grip of a dark
+// line over a light line on the same x range, with as many face pixels left of it as right (at least one
+// each) and as many face rows above the pair as below (at least one each); every other inside pixel is face.
+// Pixels are theme roles, so this holds for dark and light alike; the palettes are checked to keep the light
+// line lighter than the face and the dark line darker in both.
 static bool gripCentred(const Canvas& c, Rect th, int ox, int oy) {
-    if (th.w < 7 || th.h < 7) return false;
+    if (th.w < 5 || th.h < 6) return false;
     auto lum = [](uint32_t v) { return 299 * ((v >> 16) & 255) + 587 * ((v >> 8) & 255) + 114 * (v & 255); };
     for (const bool light : {false, true}) {
         const uint32_t* p = palette(light);
-        if (lum(p[R_FACE_HI]) <= lum(p[R_FACE_LO]) || lum(p[R_FACE]) <= lum(p[R_FACE_LO])) return false;
+        if (lum(p[R_FACE_HI]) <= lum(p[R_FACE]) || lum(p[R_FACE]) <= lum(p[R_FACE_LO])) return false;
     }
-    const int hiX = th.x + 1 - ox, loX = th.x + th.w - 2 - ox, topY = th.y + 1 - oy, botY = th.y + th.h - 2 - oy;
-    const int mx = th.x + th.w / 2 - ox;
-    int gy = topY + 1;
-    while (gy < botY && c.at(mx, gy) != R_FACE_LO) ++gy;
-    if (gy >= botY) return false;
+    const int x0 = th.x - ox, y0 = th.y - oy, x1 = x0 + th.w - 1, y1 = y0 + th.h - 1;
+    const int inL = x0 + 1, inR = x1 - 1, inT = y0 + 1, inB = y1 - 1, mx = x0 + th.w / 2;
+    for (int x = x0; x <= x1; ++x)
+        if (c.at(x, y0) != R_LINE || c.at(x, y1) != R_LINE) return false;
+    for (int y = y0; y <= y1; ++y)
+        if (c.at(x0, y) != R_LINE || c.at(x1, y) != R_LINE) return false;
+    int gy = inT;
+    while (gy <= inB && c.at(mx, gy) != R_FACE_LO) ++gy;
+    if (gy > inB) return false;
     int ly = gy + 1;
-    while (ly < botY && c.at(mx, ly) == R_FACE) ++ly;
-    if (ly >= botY || c.at(mx, ly) != R_FACE_HI || ly - gy > 2) return false;
-    if (c.at(hiX, gy) != R_FACE_HI || c.at(loX, gy) != R_FACE_LO) return false;
-    int a = hiX + 1, b = loX - 1;
+    while (ly <= inB && c.at(mx, ly) == R_FACE) ++ly;
+    if (ly > inB || c.at(mx, ly) != R_FACE_HI || ly - gy > 2) return false;
+    int a = inL, b = inR;
     while (a <= b && c.at(a, gy) == R_FACE) ++a;
     while (b >= a && c.at(b, gy) == R_FACE) --b;
-    if (a > b || a - hiX < 1 || a - hiX != (loX - 1) - b) return false;
-    for (int x = a; x <= b; ++x)
-        if (c.at(x, gy) != R_FACE_LO) return false;
-    if (c.at(hiX, ly) != R_FACE_HI || c.at(loX, ly) != R_FACE_LO) return false;
-    for (int x = hiX + 1; x < loX; ++x)
-        if (c.at(x, ly) != (x >= a && x <= b ? R_FACE_HI : R_FACE)) return false;
-    if (c.at(a, topY) != R_FACE_HI || c.at(a, botY) != R_FACE_LO) return false;
-    for (int y = topY + 1; y < gy; ++y)
-        if (c.at(a, y) != R_FACE) return false;
-    for (int y = ly + 1; y < botY; ++y)
-        if (c.at(a, y) != R_FACE) return false;
-    const int up = gy - topY, down = botY - 1 - ly;
+    if (a > b || a - inL < 1 || a - inL != inR - b) return false;
+    for (int y = inT; y <= inB; ++y)
+        for (int x = inL; x <= inR; ++x) {
+            const bool g = x >= a && x <= b && (y == gy || y == ly);
+            if (c.at(x, y) != (!g ? R_FACE : y == gy ? R_FACE_LO : R_FACE_HI)) return false;
+        }
+    const int up = gy - inT, down = inB - ly;
     return up >= 1 && up == down;
 }
 
@@ -4764,7 +4762,7 @@ int selftest() {
         // PRESET drawn at 1X, 1.2X and 1.5X (Q175): the presets are on a screen, the sub-type headings are
         // CHORDS FOR bands (R_DISP_OFF) that are not cells, every row and heading starts at one left edge, the
         // chosen group is a tab in the screen's colour, the lit preset a bright band, and the scroll bar is
-        // Leia's one bar (its width per size, centred between the rows and the screen's frame line, a raised
+        // Leia's one bar (its width per size, centred between the rows and the screen's frame line, a flat
         // thumb of the face's colour one pixel inside the track, at least two controls tall; M78).
         for (int z = 0; z < 3; ++z) {
             const UseSize useZ(kZoomMetrics[z]);
@@ -4798,7 +4796,7 @@ int selftest() {
                 ok = zc.at(gr2.x + 2 - zb.x, gr2.y + 2 - zb.y) == R_DISP_BG && zc.at(lr2.x + 1 - zb.x, lr2.y + 1 - zb.y) == R_DISP_MID;
             }
             if (!ok) return fail(14, "PRESET: a screen with band headings at one left edge, the chosen group a screen-coloured tab, the lit preset a band, Leia's one scroll bar");
-            if (!gripCentred(zc, th, zb.x, zb.y)) return fail(14, "M86: PRESET's scroll grip should be centred on the thumb's light area (highlight plus face), across and down");
+            if (!gripCentred(zc, th, zb.x, zb.y)) return fail(14, "Q189: PRESET's scroll thumb should be flat (outline round one face colour) with its grip centred across and down");
         }
 
         // A drop-down list (M65), here KEYBOARD CHANNEL's (1 ... 16, ANY) with 1 lit: the keys, a typed
@@ -4852,7 +4850,7 @@ int selftest() {
                 if (r0 < 0 || r2 < 0 || band) return fail(14, "M79: a drop-down opened by the mouse shows its first rows and no band");
                 const Canvas h0 = drawZ();
                 if (hz.p.listShown < hz.p.listTotal && !gripCentred(h0, listThumb(hz.p), hb.x, hb.y))
-                    return fail(14, "M86: a drop-down's scroll grip should be centred on the thumb's light area (highlight plus face), across and down");
+                    return fail(14, "Q189: a drop-down's scroll thumb should be flat (outline round one face colour) with its grip centred across and down");
                 const Rect a = hz.p.cells[static_cast<size_t>(r2)].r, litR = hz.p.cells[static_cast<size_t>(r0)].r, ai = inset(a, 2);
                 hz.hover(a.x + a.w / 2, a.y + kCtlH / 2);
                 const Canvas h1 = drawZ();
@@ -4948,7 +4946,7 @@ int selftest() {
                     if (!q182 || flush == 0 || inkLo != tx0 || inkHi < inkLo || hw.p.track.x - 1 - inkHi < helpTextDx())
                         return fail(14, "M85: HELP's title and text should start the panel text inset inside the text box, one gutter after the parts' list, on one left edge, and stop that inset before the scroll bar");
                     if (hw.p.listShown < hw.p.listTotal && !gripCentred(hc, listThumb(hw.p), hb.x, hb.y))
-                        return fail(14, "M86: HELP's scroll grip should be centred on the thumb's light area (highlight plus face), across and down");
+                        return fail(14, "Q189: HELP's scroll thumb should be flat (outline round one face colour) with its grip centred across and down");
                 }
             }
             auto hwin = [&] { return PopupMenu::helpWindow(leiahelp::H_CONNECT, wa); };

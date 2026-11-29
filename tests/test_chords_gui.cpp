@@ -1124,7 +1124,7 @@ static void testHelpWindow() {
 // Q175: PRESET is a list you pick from, drawn as CHORDS FOR: the presets on a screen, the sub-type headings
 // CHORDS FOR's bands (never cells) at the rows' one left edge, the chosen group a tab in the screen's colour
 // opening into it, the lit preset a bright band; Leia's one scroll bar (scrollT wide, centred between the
-// rows and the screen's right frame line, a raised thumb of the face's colour at least two controls long,
+// rows and the screen's right frame line, a flat thumb of the face's colour at least two controls long,
 // one pixel inside the track) on PRESET, the drop-down lists and HELP.
 static void testPresetHeadingsAndScrollBars() {
     for (int size = 0; size < kMetricsCount; ++size) {
@@ -1429,44 +1429,42 @@ static void testDropDowns() {
 // track (from the rows' end) as right of it (to the frame's line), and above and below it; the thumb one
 // pixel inside the track on every side; the grip's two lines centred in the thumb both ways, at every size
 // and every thumb length.
-// M86: the grip as drawn, found from the pixels alone, centred on the thumb's light area (the highlight
-// column and row plus the face; the shadow column and row count as dark). Across: the dark line has as many
-// light pixels left of it as right of it, at least one each side, and the light line under it spans the same
-// x range. Down: as many light rows above the dark line as below the light line, at least one each.
+// Q189 A: the thumb as drawn, found from the pixels alone. A flat thumb, a one-pixel R_LINE outline round
+// one face colour with no bevel, and a grip of a dark line over a light line on the same x range, with as
+// many face pixels left of it as right of it (at least one each) and as many face rows above the pair as
+// below it (at least one each); every other inside pixel is face.
 static bool gripCentredAt(const Canvas& c, Rect th) {
-    const int hiX = th.x + 1, loX = th.x + th.w - 2, topY = th.y + 1, botY = th.y + th.h - 2, mx = th.x + th.w / 2;
-    if (th.w < 7 || th.h < 7) return false;
-    int gy = topY + 1;
-    while (gy < botY && c.at(mx, gy) != R_FACE_LO) ++gy;
-    if (gy >= botY) return false;
+    if (th.w < 5 || th.h < 6) return false;
+    const int inL = th.x + 1, inR = th.x + th.w - 2, inT = th.y + 1, inB = th.y + th.h - 2, mx = th.x + th.w / 2;
+    for (int x = th.x; x < th.x + th.w; ++x)
+        if (c.at(x, th.y) != R_LINE || c.at(x, th.y + th.h - 1) != R_LINE) return false;
+    for (int y = th.y; y < th.y + th.h; ++y)
+        if (c.at(th.x, y) != R_LINE || c.at(th.x + th.w - 1, y) != R_LINE) return false;
+    int gy = inT;
+    while (gy <= inB && c.at(mx, gy) != R_FACE_LO) ++gy;
+    if (gy > inB) return false;
     int ly = gy + 1;
-    while (ly < botY && c.at(mx, ly) == R_FACE) ++ly;
-    if (ly >= botY || c.at(mx, ly) != R_FACE_HI || ly - gy > 2) return false;
-    if (c.at(hiX, gy) != R_FACE_HI || c.at(loX, gy) != R_FACE_LO) return false;
-    int a = hiX + 1, b = loX - 1;
+    while (ly <= inB && c.at(mx, ly) == R_FACE) ++ly;
+    if (ly > inB || c.at(mx, ly) != R_FACE_HI || ly - gy > 2) return false;
+    int a = inL, b = inR;
     while (a <= b && c.at(a, gy) == R_FACE) ++a;
     while (b >= a && c.at(b, gy) == R_FACE) --b;
-    if (a > b || a - hiX < 1 || a - hiX != (loX - 1) - b) return false;
-    for (int x = a; x <= b; ++x)
-        if (c.at(x, gy) != R_FACE_LO) return false;
-    if (c.at(hiX, ly) != R_FACE_HI || c.at(loX, ly) != R_FACE_LO) return false;
-    for (int x = hiX + 1; x < loX; ++x)
-        if (c.at(x, ly) != (x >= a && x <= b ? R_FACE_HI : R_FACE)) return false;
-    if (c.at(a, topY) != R_FACE_HI || c.at(a, botY) != R_FACE_LO) return false;
-    for (int y = topY + 1; y < gy; ++y)
-        if (c.at(a, y) != R_FACE) return false;
-    for (int y = ly + 1; y < botY; ++y)
-        if (c.at(a, y) != R_FACE) return false;
-    const int up = gy - topY, down = botY - 1 - ly;
+    if (a > b || a - inL < 1 || a - inL != inR - b) return false;
+    for (int y = inT; y <= inB; ++y)
+        for (int x = inL; x <= inR; ++x) {
+            const bool g = x >= a && x <= b && (y == gy || y == ly);
+            if (c.at(x, y) != (!g ? R_FACE : y == gy ? R_FACE_LO : R_FACE_HI)) return false;
+        }
+    const int up = gy - inT, down = inB - ly;
     return up >= 1 && up == down;
 }
-// M86 in both themes: the highlight and the face are lighter than the shadow colour, so the light area and
-// the dark line read the same way in dark and in light.
+// Q189 A in both themes: the grip's light line is lighter than the face and its dark line darker, so the
+// groove reads the same way in dark and in light.
 static bool gripThemesRead() {
     auto lum = [](uint32_t c) { return 299 * ((c >> 16) & 255) + 587 * ((c >> 8) & 255) + 114 * (c & 255); };
     for (const bool light : {false, true}) {
         const uint32_t* p = palette(light);
-        if (lum(p[R_FACE_HI]) <= lum(p[R_FACE_LO]) || lum(p[R_FACE]) <= lum(p[R_FACE_LO])) return false;
+        if (lum(p[R_FACE_HI]) <= lum(p[R_FACE]) || lum(p[R_FACE]) <= lum(p[R_FACE_LO])) return false;
     }
     return true;
 }
@@ -1501,17 +1499,17 @@ static void testScrollBarCentred() {
             CHECK(top0.x - t.x == 1 && t.x + t.w - (top0.x + top0.w) == 1 && end.x == top0.x && end.w == top0.w);
             CHECK(top0.y - t.y == 1 && t.y + t.h - (end.y + end.h) == 1 && end.h == top0.h);
         }
-        // M86, the grip, odd and even thumb lengths, on a screen and sunk in the face, in both themes: centred
-        // on the light area (highlight plus face) across and down, as found from the drawn pixels; by the
-        // numbers, as many light rows above the dark line as below the light line, and the lines' x range one
-        // light pixel in from each end of the light area.
+        // Q189 A, the flat thumb and its grip, odd and even thumb lengths, on a screen and sunk in the face, in
+        // both themes: as found from the drawn pixels, the grip has equal face left and right and equal face
+        // rows above and below; by the numbers, one face pixel each side and the pair's height of the inside's
+        // parity.
         CHECK(gripThemesRead());
         for (const bool screen : {true, false})
             for (int total = 11; total <= 80; ++total) {
                 const Rect th = scrollThumb(t, total, 10, 0);
                 const int gy = scrollGripLo(th), st = scrollGripStep(th);
-                CHECK(gy - (th.y + 1) == (th.y + th.h - 3) - (gy + st) && st == 2 - (th.h & 1));
-                CHECK(scrollGripX(th) - (th.x + 1) == 1 && (th.x + th.w - 3) - (scrollGripX(th) + scrollGripW(th) - 1) == 1);
+                CHECK(gy - (th.y + 1) == (th.y + th.h - 2) - (gy + st) && (st + 1) % 2 == (th.h - 2) % 2);
+                CHECK(scrollGripX(th) - (th.x + 1) == 1 && (th.x + th.w - 2) - (scrollGripX(th) + scrollGripW(th) - 1) == 1);
                 Canvas gc(box.x + box.w + 10, box.y + box.h + 10, R_DISP_BG);
                 drawScrollBar(gc, t, th, screen);
                 CHECK(gripCentredAt(gc, th));
