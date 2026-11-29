@@ -24,7 +24,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
+#ifdef _MSC_VER
+#include <io.h>  // _commit: flush a written file to the disk
+#endif
 #include <sstream>
 #include <string>
 #include <vector>
@@ -193,7 +197,7 @@ inline void addRootBass(uint8_t* notes, uint8_t& count, uint8_t rootPc) {
 }
 
 // Note name with octave, e.g. "Bb3". middleC is the octave number shown for MIDI note 60: 3, 4 or 5
-// (programs differ; Renoise calls note 60 C5). Saved as middlec=; anything else shows as 4.
+// (programs differ; some call note 60 C5). Saved as middlec=; anything else shows as 4.
 // Every note name the app shows goes through here. Display only: the MIDI notes never change.
 inline constexpr unsigned kMiddleCDefault = 4;
 inline bool middleCOk(unsigned middleC) { return middleC >= 3 && middleC <= 5; }
@@ -257,6 +261,10 @@ struct ChordRouter {
     uint8_t latchedFrom[128]{};
     uint32_t sysexForwarded = 0;
     std::string inputPort;                      // matched by exact name, then by prefix; empty = none chosen
+    // The user picked inputPort (inputchosen=on; an empty inputPort then means NONE, play pad only).
+    // Off: the app picks an input by itself each time the port list changes and shows it as (AUTO),
+    // so a keyboard plugged in later is still found.
+    bool inputChosen = false;
     bool protectInput = true;                   // never open an output named like the input (protectinput=)
     std::string outputPort = "loopMIDI Port";  // the virtual port the music program opens
     // The user picked outputPort (outputchosen=on). Off: the app follows defaultOutputPort(), so the
@@ -364,6 +372,36 @@ struct ChordRouter {
         ++emitted;
     }
 
+    // One note at the output can be held by up to four holders at once: the chord engine (sounding[],
+    // on the chord channel), the audition voice (on the chord channel) and the raw notes of each source
+    // (rawHeld). The output sees one note-on when the first holder takes it and one note-off when the
+    // last lets go, so overlapping sources never cut each other or send a second note-on.
+    uint8_t chordChannel() const { return inputChannel; }
+    bool auditioning(uint8_t n) const {
+        for (uint8_t i = 0; i < auditionCount; ++i)
+            if (auditionNotes[i] == n) return true;
+        return false;
+    }
+    bool outOn(unsigned channel, uint8_t n) const {
+        channel &= 15u;
+        n &= 0x7Fu;
+        if (rawHeld[0][channel][n] || rawHeld[1][channel][n]) return true;
+        return channel == chordChannel() && (sounding[n] || auditioning(n));
+    }
+    // The chord engine takes or lets go of note n (on the chord channel).
+    template <typename Send>
+    void chordNoteOn(Send& send, uint8_t n, uint8_t velocity) {
+        const bool was = outOn(chordChannel(), n);
+        sounding[n] = true;
+        if (!was) out(send, static_cast<uint8_t>(0x90 | chordChannel()), n, velocity);
+    }
+    template <typename Send>
+    void chordNoteOff(Send& send, uint8_t n) {
+        if (!sounding[n]) return;
+        sounding[n] = false;
+        if (!outOn(chordChannel(), n)) out(send, static_cast<uint8_t>(0x80 | chordChannel()), n, 0);
+    }
+
     // Offs first: a note still waiting in the strum queue is simply dropped.
     template <typename Send>
     void emitBatch(const MidiBatch& batch, uint64_t now, Send& send) {
@@ -374,17 +412,13 @@ struct ChordRouter {
                 auto it = std::find_if(pending.begin(), pending.end(),
                                        [&](const PendingNote& p) { return p.note == e.note; });
                 if (it != pending.end()) { pending.erase(it); continue; }
-                if (sounding[e.note]) {
-                    out(send, static_cast<uint8_t>(0x80 | inputChannel), e.note, 0);
-                    sounding[e.note] = false;
-                }
+                chordNoteOff(send, e.note);
             } else {
                 if (strum && onIndex > 0) {
                     const uint64_t gap = 5u + 20u * (127u - e.velocity) / 127u;
                     pending.push_back(PendingNote{now + gap * onIndex, e.note, e.velocity});
                 } else {
-                    out(send, static_cast<uint8_t>(0x90 | inputChannel), e.note, e.velocity);
-                    sounding[e.note] = true;
+                    chordNoteOn(send, e.note, e.velocity);
                 }
                 ++onIndex;
             }
@@ -474,7 +508,9 @@ struct ChordRouter {
         {
             uint8_t vels[MemoryItem::kMaxNotes];
             for (uint8_t& x : vels) x = velocity;
-            lastPlayed = makeMemoryItem(v.notes, vels, v.count, std::string());
+            // The name shown now is the name STORE keeps (a pin keeps its own name, possibly none).
+            lastPlayed = makeMemoryItem(v.notes, vels, v.count,
+                                        pinned ? pinned->name : fallback ? std::string() : std::string(name));
             ++lastPlayedCount;
         }
         if (!fallback) {
@@ -485,23 +521,20 @@ struct ChordRouter {
         }
         const MidiBatch batch = engine.noteOnVoicing(key, velocity, v.notes, v.count);
         emitBatch(batch, now, send);
-        char line[160];
-        if (pinned)
-            std::snprintf(line, sizeof(line), "PINNED key=%u chord=%s voices=%u", static_cast<unsigned>(key), name,
-                          static_cast<unsigned>(v.count));
-        else if (fallback)
-            std::snprintf(line, sizeof(line), "%s key=%u chord=single note (no voicing fits) voices=1",
-                          kPlayModeNames[static_cast<unsigned>(mode)], static_cast<unsigned>(key));
-        else if (count)
-            std::snprintf(line, sizeof(line), "%s key=%u chord=%s (%u/%u) voices=%u%s",
-                          kPlayModeNames[static_cast<unsigned>(mode)], static_cast<unsigned>(key), name,
-                          index + 1u, count, static_cast<unsigned>(v.count),
-                          missing ? " [saved chord not in this scale, default used]" : "");
-        else
-            std::snprintf(line, sizeof(line), "%s key=%u chord=%s voices=%u",
-                          kPlayModeNames[static_cast<unsigned>(mode)], static_cast<unsigned>(key), name,
-                          static_cast<unsigned>(v.count));
-        note(std::string(line) + " notes=" + noteNamesText(v.notes, v.count, middleC));
+        // "SMART: A4 plays Am7 (2 of 26), 4 notes: A4 C5 E5 G5", note names from the Middle C setting.
+        const std::string who = std::string(pinned ? "PINNED" : kPlayModeNames[static_cast<unsigned>(mode)]) +
+                                ": " + keyName(key) + " plays ";
+        const std::string notesText = noteNamesText(v.notes, v.count, middleC);
+        std::string line;
+        if (fallback) {
+            line = who + "ONE NOTE (NO VOICING FITS): " + notesText;
+        } else {
+            line = who + (name[0] ? std::string(name) : notesText);
+            if (count) line += " (" + std::to_string(index + 1u) + " of " + std::to_string(count) + ")";
+            line += ", " + std::to_string(v.count) + (v.count == 1 ? " note: " : " notes: ") + notesText;
+            if (missing) line += " - saved chord not in this scale, default used";
+        }
+        note(line);
     }
 
     template <typename Send>
@@ -571,13 +604,41 @@ struct ChordRouter {
                 ++i;
             }
         }
-        const unsigned s = static_cast<unsigned>(src), o = s ^ 1u;
+        const unsigned s = static_cast<unsigned>(src);
         for (unsigned c = 0; c < 16; ++c)
             for (unsigned k = 0; k < 128; ++k) {
                 if (!rawHeld[s][c][k]) continue;
                 rawHeld[s][c][k] = false;
-                if (!rawHeld[o][c][k]) out(send, static_cast<uint8_t>(0x80 | c), static_cast<uint8_t>(k), 0);
+                if (!outOn(c, static_cast<uint8_t>(k))) out(send, static_cast<uint8_t>(0x80 | c), static_cast<uint8_t>(k), 0);
             }
+        if (src == KeySource::Midi) resetPassedControls(send);
+    }
+
+    // Sustain pedal, mod wheel and pitch bend passed through from the MIDI keyboard, per channel, so a
+    // keyboard that goes away (or PANIC) does not leave them stuck in the music program.
+    bool ctlSustain[16]{}, ctlMod[16]{}, ctlBend[16]{};
+    void trackPassed(uint8_t type, uint8_t channel, uint8_t a, uint8_t b) {
+        if (type == 0xB0 && a == 64) ctlSustain[channel] = b >= 64;
+        else if (type == 0xB0 && a == 1) ctlMod[channel] = b != 0;
+        else if (type == 0xE0) ctlBend[channel] = !(a == 0 && b == 64);
+    }
+    template <typename Send>
+    void resetPassedControls(Send& send) {
+        for (unsigned c = 0; c < 16; ++c) {
+            if (ctlSustain[c]) out(send, static_cast<uint8_t>(0xB0 | c), 64, 0);
+            if (ctlMod[c]) out(send, static_cast<uint8_t>(0xB0 | c), 1, 0);
+            if (ctlBend[c]) out(send, static_cast<uint8_t>(0xE0 | c), 0, 64);
+            ctlSustain[c] = ctlMod[c] = ctlBend[c] = false;
+        }
+    }
+    // A control just learned for the chord logic (CHORD SELECT, PIN LAST, ...): it went to the music
+    // program until now, so one value 0 ends whatever it left on there (a sustain pedal held while learning).
+    template <typename Send>
+    void endLearnedControl(uint8_t channel, uint8_t cc, Send&& send) {
+        channel &= 15u;
+        out(send, static_cast<uint8_t>(0xB0 | channel), static_cast<uint8_t>(cc & 0x7Fu), 0);
+        if (cc == 64) ctlSustain[channel] = false;
+        if (cc == 1) ctlMod[channel] = false;
     }
 
     void resetTap() {
@@ -601,23 +662,36 @@ struct ChordRouter {
         }
     }
 
+    // Every note Leia sent that is still on (chords, audition, raw notes of both sources, any channel)
+    // gets its note-off; then on all 16 channels the sustain pedal is lifted (CC 64 = 0), All Notes Off
+    // (CC 123) and All Sound Off (CC 120) go out, and mod wheel and pitch bend return to rest where the
+    // keyboard had moved them. Every hold is forgotten: keys still down start nothing until pressed again.
     template <typename Send>
     void panic(Send& send) {
         pending.clear();
         latched.clear();
         clearHeldBits();
-        engine.allNotesOff([&](MidiEvent e) {
-            out(send, static_cast<uint8_t>(0x80 | inputChannel), e.note, 0);
-        });
+        for (unsigned c = 0; c < 16; ++c)
+            for (unsigned k = 0; k < 128; ++k)
+                if (outOn(c, static_cast<uint8_t>(k))) out(send, static_cast<uint8_t>(0x80 | c), static_cast<uint8_t>(k), 0);
+        engine.allNotesOff([](MidiEvent) {});
         for (bool& s : sounding) s = false;
         auditionCount = 0;
-        out(send, static_cast<uint8_t>(0xB0 | inputChannel), 120, 0);
-        out(send, static_cast<uint8_t>(0xB0 | inputChannel), 123, 0);
-        note("PANIC: all notes off");
+        for (auto& source : rawHeld)
+            for (auto& bits : source) bits.reset();
+        for (unsigned c = 0; c < 16; ++c) {
+            out(send, static_cast<uint8_t>(0xB0 | c), 64, 0);
+            out(send, static_cast<uint8_t>(0xB0 | c), 123, 0);
+            out(send, static_cast<uint8_t>(0xB0 | c), 120, 0);
+            if (ctlMod[c]) out(send, static_cast<uint8_t>(0xB0 | c), 1, 0);
+            if (ctlBend[c]) out(send, static_cast<uint8_t>(0xE0 | c), 0, 64);
+            ctlSustain[c] = ctlMod[c] = ctlBend[c] = false;
+        }
+        note("PANIC: every note and the sustain pedal off on all 16 channels");
     }
 
-    // Sounds a memory item (or a WHAT FITS suggestion) on the chord channel until auditionOff, and makes it
-    // the last played, so STORE saves it. A note the chord engine is sounding is not sent twice.
+    // Sounds a saved chord (or a WHAT FITS suggestion) on the chord channel until auditionOff, and makes it
+    // the last played, so STORE saves it. A note another holder is sounding is not sent twice.
     template <typename Send>
     void auditionOn(const MemoryItem& m, Send& send) {
         auditionOff(send);
@@ -625,17 +699,21 @@ struct ChordRouter {
         for (uint8_t i = 0; i < m.count; ++i) {
             const uint8_t n = static_cast<uint8_t>(m.notes[i] & 0x7Fu);
             const uint8_t vel = m.velocity[i] ? m.velocity[i] : lastVelocity;
-            if (!sounding[n]) out(send, static_cast<uint8_t>(0x90 | inputChannel), n, vel);
+            const bool was = outOn(chordChannel(), n);
             auditionNotes[auditionCount++] = n;
+            if (!was) out(send, static_cast<uint8_t>(0x90 | chordChannel()), n, vel);
         }
         lastPlayed = m;
         ++lastPlayedCount;
     }
     template <typename Send>
     void auditionOff(Send& send) {
-        for (uint8_t i = 0; i < auditionCount; ++i)
-            if (!sounding[auditionNotes[i]]) out(send, static_cast<uint8_t>(0x80 | inputChannel), auditionNotes[i], 0);
+        uint8_t notes[MemoryItem::kMaxNotes];
+        const uint8_t n = auditionCount;
+        for (uint8_t i = 0; i < n; ++i) notes[i] = auditionNotes[i];
         auditionCount = 0;
+        for (uint8_t i = 0; i < n; ++i)
+            if (!outOn(chordChannel(), notes[i])) out(send, static_cast<uint8_t>(0x80 | chordChannel()), notes[i], 0);
     }
 
     void chordStep(int delta) {
@@ -764,14 +842,17 @@ struct ChordRouter {
 
     // A note going out raw (OFF, or passed through on another channel), per source: a note-on the
     // other source already holds raw is only marked; a note-off waits while the other still holds it.
+    // The raw bytes go out unchanged (release velocity kept) when this changes what the output hears:
+    // a note-on only if nothing held the note, a note-off only once nothing holds it any more.
     template <typename Send>
     void rawNote(uint32_t raw, unsigned s, uint8_t channel, uint8_t key, bool on, Send& send) {
+        const bool was = outOn(channel, key);
         rawHeld[s][channel][key] = on;
-        if (on && channel == inputChannel) {  // a note passed through on the chord channel: STORE saves it
+        if (on && channel == chordChannel()) {  // a note passed through on the chord channel: STORE saves it
             lastPlayed = makeMemoryNote(key, static_cast<uint8_t>((raw >> 16) & 0x7Fu));
             ++lastPlayedCount;
         }
-        if (rawHeld[s ^ 1u][channel][key]) return;  // the other source's note stays as it is
+        if (on ? was : outOn(channel, key)) return;  // another holder keeps the note as it is
         send(raw & 0x00FFFFFFu);
         ++emitted;
     }
@@ -802,6 +883,7 @@ struct ChordRouter {
         }
         if (bypass) {
             if (noteMsg) { rawNote(raw, s, channel, key, on, send); return; }
+            if (src == KeySource::Midi) trackPassed(type, channel, key, velocity);
             send(raw & 0x00FFFFFFu);
             ++emitted;
             return;
@@ -829,6 +911,7 @@ struct ChordRouter {
             return;
         }
         if (noteMsg) { rawNote(raw, s, channel, key, on, send); return; }  // notes on other channels
+        if (src == KeySource::Midi) trackPassed(type, channel, key, velocity);
         send(raw & 0x00FFFFFFu); // pass through CC, pitch wheel
         ++emitted;
     }
@@ -859,8 +942,7 @@ struct ChordRouter {
     void tick(uint64_t now, Send&& send) {
         for (size_t i = 0; i < pending.size();) {
             if (pending[i].due <= now) {
-                out(send, static_cast<uint8_t>(0x90 | inputChannel), pending[i].note, pending[i].velocity);
-                sounding[pending[i].note] = true;
+                chordNoteOn(send, pending[i].note, pending[i].velocity);
                 pending.erase(pending.begin() + static_cast<std::ptrdiff_t>(i));
             } else {
                 ++i;
@@ -875,11 +957,7 @@ struct ChordRouter {
         pending.clear();
         latched.clear();
         clearHeldBits();
-        engine.allNotesOff([&](MidiEvent e) {
-            if (!sounding[e.note]) return;
-            sounding[e.note] = false;
-            out(send, static_cast<uint8_t>(0x80 | inputChannel), e.note, 0);
-        });
+        engine.allNotesOff([&](MidiEvent e) { chordNoteOff(send, e.note); });
     }
 
     // Every note that went out raw, from both sources (keys pressed while OFF, notes passed through
@@ -891,7 +969,7 @@ struct ChordRouter {
             for (unsigned k = 0; k < 128; ++k) {
                 if (!rawHeld[0][c][k] && !rawHeld[1][c][k]) continue;
                 rawHeld[0][c][k] = rawHeld[1][c][k] = false;
-                out(send, static_cast<uint8_t>(0x80 | c), static_cast<uint8_t>(k), 0);
+                if (!outOn(c, static_cast<uint8_t>(k))) out(send, static_cast<uint8_t>(0x80 | c), static_cast<uint8_t>(k), 0);
             }
     }
 
@@ -945,6 +1023,7 @@ inline std::string saveIni(const ChordRouter& r) {
     o << "# Leia settings. Plain text; edit freely. Lines starting with # are ignored.\n";
     o << "chordnames=2\n";
     if (!r.inputPort.empty()) o << "input=" << r.inputPort << "\n";
+    o << "inputchosen=" << sw(r.inputChosen) << "\n";
     o << "output=" << r.outputPort << "\n";
     o << "outputchosen=" << sw(r.outputChosen) << "\n";
     o << "protectinput=" << sw(r.protectInput) << "\n";
@@ -967,6 +1046,8 @@ inline std::string saveIni(const ChordRouter& r) {
     o << "strum=" << sw(r.strum) << "\n";
     o << "middlec=" << (middleCOk(r.middleC) ? r.middleC : kMiddleCDefault) << "\n";
     o << "# choiceN = saved chord for scale degree N (semitones above the tonic): type,root offset above the bass\n";
+    o << "# choicekeys=own: every key keeps its own choice (files without it are read the old way)\n";
+    o << "choicekeys=own\n";
     for (uint8_t d = 0; d < 12; ++d) {
         const StoredChordChoice c = r.map.choice(d);
         if (c.custom)
@@ -1013,8 +1094,11 @@ inline bool applySetting(ChordRouter& r, const std::string& key, const std::stri
         // Files without outputchosen= (older versions) always wrote the old default "loopMIDI Port":
         // that one follows the default again; any other name was picked by the user and is kept.
         if (key == "output") r.outputChosen = lower(value) != "loopmidi port";
+        // Older files have no inputchosen=: an input they name counts as chosen.
+        if (key == "input") r.inputChosen = true;
         return true;
     }
+    if (key == "inputchosen") return tryParseSwitch(value, r.inputChosen);  // written after input=, so it wins
     if (key == "outputchosen") return tryParseSwitch(value, r.outputChosen);  // written after output=, so it wins
     if (key == "chord") {
         ChordType t;
@@ -1089,6 +1173,7 @@ inline unsigned loadIni(const std::string& text, ChordRouter& r) {
     std::istringstream in(text);
     std::string line;
     unsigned bad = 0;
+    bool ownChoiceKeys = false, anyChoice = false;
     while (std::getline(in, line)) {
         while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back()))) line.pop_back();
         size_t start = 0;
@@ -1100,27 +1185,81 @@ inline unsigned loadIni(const std::string& text, ChordRouter& r) {
         std::string key = lower(line.substr(0, eq)), value = line.substr(eq + 1);
         while (!key.empty() && std::isspace(static_cast<unsigned char>(key.back()))) key.pop_back();
         while (!value.empty() && std::isspace(static_cast<unsigned char>(value[0]))) value.erase(0, 1);
+        if (key == "choicekeys") {
+            if (lower(value) == "own") ownChoiceKeys = true;
+            else ++bad;
+            continue;
+        }
+        if (key.compare(0, 6, "choice") == 0) anyChoice = true;
         if (!applySetting(r, key, value)) ++bad;
     }
+    // An older file or preset: off-scale keys (In-key) used to borrow the scale key's choice.
+    if (anyChoice && !ownChoiceKeys) r.map.adoptBorrowedChoices();
     const unsigned n = ChordFamilies::size(r.family);
     if (n && r.shape >= n) r.shape = n - 1u;
     r.pins.finishLoad();
     return bad;
 }
 
+// File paths are UTF-8 text and opened as wide (Unicode) paths, so a folder with letters outside
+// English (a user name like "Zoë") works.
+inline bool utf8Path(const std::string& path, std::filesystem::path& out) {
+    try {
+        out = std::filesystem::u8path(path);
+        return !out.empty();
+    } catch (...) {
+        return false;
+    }
+}
 inline bool readFile(const std::string& path, std::string& text) {
-    std::ifstream in(path, std::ios::binary);
+    std::filesystem::path p;
+    if (!utf8Path(path, p)) return false;
+    std::ifstream in(p, std::ios::binary);
     if (!in) return false;
     std::ostringstream s;
     s << in.rdbuf();
     text = s.str();
     return true;
 }
+// Never rewrites the file in place: the text goes to "<path>.tmp", is flushed to the disk and closed
+// with every step checked, and only then replaces the old file in one rename. A crash, power cut or
+// full disk leaves the old file whole. Returns false (old file untouched) when any step fails.
 inline bool writeFile(const std::string& path, const std::string& text) {
-    std::ofstream o(path, std::ios::binary | std::ios::trunc);
-    if (!o) return false;
-    o << text;
-    return static_cast<bool>(o);
+    namespace fs = std::filesystem;
+    fs::path target;
+    if (!utf8Path(path, target)) return false;
+    fs::path tmp = target;
+    tmp += ".tmp";
+    bool ok = false, created = false;
+#ifdef _MSC_VER
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, tmp.c_str(), L"wb") == 0 && f) {
+        created = true;
+        ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
+        ok = std::fflush(f) == 0 && ok;
+        ok = _commit(_fileno(f)) == 0 && ok;
+        ok = std::fclose(f) == 0 && ok;
+    }
+#else
+    {
+        std::ofstream o(tmp, std::ios::binary | std::ios::trunc);
+        if (o) {
+            created = true;
+            o << text;
+            o.flush();
+            ok = static_cast<bool>(o);
+            o.close();
+            ok = ok && !o.fail();
+        }
+    }
+#endif
+    std::error_code ec;
+    if (ok) {
+        fs::rename(tmp, target, ec);  // replaces the old file
+        ok = !ec;
+    }
+    if (!ok && created) fs::remove(tmp, ec);
+    return ok;
 }
 
 // ---- Listen-only SysEx capture (receives; never transmits) -------------------
@@ -1256,5 +1395,5 @@ inline bool chooseCandidate(ChordRouter& r, uint8_t keyPc, size_t index) {
     choice.type = c.type;
     choice.rootOffset = static_cast<uint8_t>((c.root + 12u - c.bass) % 12u);
     r.dirty = true;
-    return r.map.setChoice(SmartChordMap::degreeOf(r.map.settings(), sel.key), choice);
+    return r.map.setChoice(SmartChordMap::degreeOf(r.map.settings(), keyPc), choice);
 }

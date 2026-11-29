@@ -405,6 +405,9 @@ inline std::string configure(const Spec& sp, ChordRouter& r) {
         if (!applySetting(r, "choice" + c.substr(0, a), c.substr(a + 1, b - a - 1) + "," + c.substr(b + 1)))
             return "choice not understood: " + c;
     }
+    // Every key keeps its own choice now: in IN KEY a key outside the scale borrows its scale key's
+    // choice, written out key by key so the preset sounds as it always did.
+    r.map.adoptBorrowedChoices();
     if (r.map.unavailableChoices()) return "a chosen chord is not offered on its key";
     return std::string();
 }

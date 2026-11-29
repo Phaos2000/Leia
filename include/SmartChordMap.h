@@ -402,7 +402,7 @@ public:
             if (!choices_[d].custom) continue;
             const uint8_t key = static_cast<uint8_t>((settings_.tonic + d) % 12u);
             Selection sel;
-            if (effectiveKey(settings_, key) != key || !select(key, sel) || sel.choiceMissing)
+            if (!select(key, sel) || sel.choiceMissing)
                 ++missing;
         }
         return missing;
@@ -414,7 +414,9 @@ public:
         built_ = build(settings_, key, buffer_, kMaxCandidates);
         if (built_ == 0) return false;
         size_t index = defaultIndex(settings_, key, buffer_, built_);
-        const StoredChordChoice& c = choices_[degreeOf(settings_, key)];
+        // Each key keeps its own choice, also an off-scale key that borrows a scale key's list
+        // (In-key): choosing on C# never changes C.
+        const StoredChordChoice& c = choices_[degreeOf(settings_, keyPc)];
         bool missing = false;
         if (c.custom) {
             missing = true;
@@ -444,7 +446,7 @@ public:
         if (target < 0) target = 0;
         if (target >= static_cast<long>(now.count)) target = static_cast<long>(now.count) - 1;
         const ChordCandidate& c = buffer_[static_cast<size_t>(target)];
-        StoredChordChoice& stored = choices_[degreeOf(settings_, now.key)];
+        StoredChordChoice& stored = choices_[degreeOf(settings_, keyPc)];
         stored.custom = true;
         stored.type = c.type;
         stored.rootOffset = static_cast<uint8_t>((c.root + 12u - c.bass) % 12u);
@@ -453,7 +455,24 @@ public:
 
     void resetKey(uint8_t keyPc) {
         if (keyPc > 11) return;
-        choices_[degreeOf(settings_, effectiveKey(settings_, keyPc))] = StoredChordChoice{};
+        choices_[degreeOf(settings_, keyPc)] = StoredChordChoice{};
+    }
+    // Settings written before each key kept its own choice: in In-key range an off-scale key played
+    // the choice of the scale key it borrows from. Copies that choice into each off-scale key that
+    // has none, so an old file or preset sounds as it did. Returns how many were copied.
+    unsigned adoptBorrowedChoices() {
+        if (settings_.range != ChordRange::InKey || !valid(settings_)) return 0;
+        unsigned copied = 0;
+        for (uint8_t pc = 0; pc < 12; ++pc) {
+            const uint8_t from = effectiveKey(settings_, pc);
+            if (from == pc) continue;
+            StoredChordChoice& own = choices_[degreeOf(settings_, pc)];
+            const StoredChordChoice& src = choices_[degreeOf(settings_, from)];
+            if (own.custom || !src.custom) continue;
+            own = src;
+            ++copied;
+        }
+        return copied;
     }
     void resetAll() {
         for (auto& c : choices_) c = StoredChordChoice{};

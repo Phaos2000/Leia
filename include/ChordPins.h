@@ -13,6 +13,7 @@
 // Later stages (numbered slots) reuse PinnedChord as their chord record.
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <string>
@@ -124,6 +125,9 @@ struct ChordPins {
             if (comma == std::string::npos) break;
             start = comma + 1;
         }
+        // A hand-edited line may list notes in any order or twice: sounded low to high, each once.
+        std::sort(notes, notes + count);
+        count = static_cast<uint8_t>(std::unique(notes, notes + count) - notes);
         const std::string name = pin[key].name;  // a pinname= line may come first
         if (!set(key, notes, count, name)) return false;
         before[key] = PinnedChord{};

@@ -105,10 +105,13 @@ static void testPaging() {
     for (int k = 1; k <= 8; ++k) CHECK(m8.playKey(k) && m8.playKey(k)->notes[0] == 39 + k);
     CHECK(!m8.pageRight());
 
-    // 9 items: the ninth is on page 2, cell 1; storing shows the page it went to.
+    // 9 items: the ninth is on page 2, cell 1. STORE makes it current but keeps the view on the page
+    // being played, so keys 1-8 keep their meaning (D2).
     ChordMemory m9;
     fill(m9, 9);
-    CHECK(m9.pageCount() == 2 && m9.page() == 1);
+    CHECK(m9.pageCount() == 2 && m9.page() == 0 && m9.cursor() == 8);
+    CHECK(m9.playKey(8) && m9.playKey(8)->notes[0] == 47 && m9.page() == 0);
+    CHECK(m9.pageRight() && m9.page() == 1);
     CHECK(m9.cellIndex(0) == 8 && m9.cellIndex(1) == -1);
     CHECK(m9.playKey(1) && m9.playKey(1)->notes[0] == 48 && m9.cursor() == 8);
     CHECK(m9.playKey(2) == nullptr);
@@ -220,7 +223,8 @@ static void testEdits() {
     // Removing from the last page moves the view back when the page goes away.
     ChordMemory p;
     fill(p, 9);
-    CHECK(p.page() == 1 && p.remove(8) && p.page() == 0 && p.pageCount() == 1);
+    CHECK(p.page() == 0 && p.pageRight() && p.page() == 1);  // STORE keeps the view (D2)
+    CHECK(p.remove(8) && p.page() == 0 && p.pageCount() == 1);
     CHECK(p.undo() && p.size() == 9);
 
     // Undo keeps at most 64 steps.

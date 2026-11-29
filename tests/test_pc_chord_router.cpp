@@ -56,6 +56,7 @@ static ChordCandidate cand(uint8_t root, uint8_t bass, ChordType t, CandidateKin
 #define TEST_NOINLINE __attribute__((noinline))
 #endif
 TEST_NOINLINE static void testTwoSources();
+TEST_NOINLINE static void testAuditFixes();
 // main's frame is already near the 1 MB stack, so these routers live on the heap.
 static std::unique_ptr<ChordRouter> newRouter() {
     auto r = std::make_unique<ChordRouter>();
@@ -347,7 +348,7 @@ int main() {
             x.consume(pack(0x90, 60, 100), 0, sx);
             y.consume(pack(0x90, 60, 100), 0, sy);
             CHECK(sx.shortMsgs == sy.shortMsgs && !sx.shortMsgs.empty());
-            CHECK(y.log.back().find(" notes=" + noteNamesText(y.sentNotes, y.sentCount, 5)) != std::string::npos);
+            CHECK(y.log.back().find(" notes: " + noteNamesText(y.sentNotes, y.sentCount, 5)) != std::string::npos);
         }
         ChordRouter r = appRouter();
         CHECK(r.sentCount == 0 && r.sentKey == -1);
@@ -358,7 +359,7 @@ int main() {
             if ((m & 0xFFu) == 0x90) ons.push_back(static_cast<uint8_t>((m >> 8) & 0x7Fu));
         CHECK(ons.size() == r.sentCount);
         for (size_t i = 0; i < ons.size() && i < r.sentCount; ++i) CHECK(ons[i] == r.sentNotes[i]);
-        CHECK(r.log.back().find(" notes=" + noteNamesText(r.sentNotes, r.sentCount, r.middleC)) != std::string::npos);
+        CHECK(r.log.back().find(" notes: " + noteNamesText(r.sentNotes, r.sentCount, r.middleC)) != std::string::npos);
         r.consume(pack(0x80, 60, 0), 0, s);
         const unsigned plain = r.sentCount;
         const uint8_t lowest = r.sentNotes[0];
@@ -915,6 +916,7 @@ int main() {
     }
 
     testTwoSources();
+    testAuditFixes();
 
     if (failures) { printf("pc chord router: %d failures\n", failures); return 1; }
     printf("pc chord router: ok\n");
@@ -1084,5 +1086,175 @@ TEST_NOINLINE static void testTwoSources() {
             r.groupStep(-1);
             CHECK(r.map.settings().colour == c);
         }
+    }
+}
+
+// Exact message count: status, first and second data byte.
+static unsigned countMsg(const std::vector<uint32_t>& m, uint8_t status, uint8_t a, uint8_t b) {
+    unsigned n = 0;
+    for (uint32_t x : m) if (x == (static_cast<uint32_t>(status) | (static_cast<uint32_t>(a) << 8) | (static_cast<uint32_t>(b) << 16))) ++n;
+    return n;
+}
+static unsigned countNote(const std::vector<uint32_t>& m, uint8_t status, uint8_t note) {
+    unsigned n = 0;
+    for (uint32_t x : m) if ((x & 0xFFu) == status && ((x >> 8) & 0x7Fu) == note) ++n;
+    return n;
+}
+
+// Fixes from docs\AUDIT_2026-11-28.md (B1, B3, B4, B5, B9, B14, B15, C-pin order, D6). Its own frame.
+TEST_NOINLINE static void testAuditFixes() {
+    namespace fs = std::filesystem;
+    const KeySource pc = KeySource::Pc, midi = KeySource::Midi;
+    {   // B3: panic lifts the sustain pedal and ends notes on every channel, raw notes included
+        auto rp = newRouter();
+        ChordRouter& r = *rp;
+        Sink s;
+        r.consume(pack(0x90, 60, 100), 0, s, midi);
+        r.consume(pack(0x92, 50, 90), 0, s, midi);  // raw on channel 3
+        Sink p;
+        r.panic(p);
+        CHECK(countNote(p.shortMsgs, 0x82, 50) == 1);
+        for (uint8_t c = 0; c < 16; ++c) {
+            CHECK(countMsg(p.shortMsgs, static_cast<uint8_t>(0xB0 | c), 64, 0) == 1);
+            CHECK(countMsg(p.shortMsgs, static_cast<uint8_t>(0xB0 | c), 123, 0) == 1);
+        }
+        for (bool b : r.sounding) CHECK(!b);
+        Sink q;  // after panic the same raw note plays again
+        r.consume(pack(0x92, 50, 90), 0, q, midi);
+        CHECK(countNote(q.shortMsgs, 0x92, 50) == 1);
+    }
+    {   // B15: one output note shared by the chord, an audition and raw notes: one on, one off
+        auto rp = newRouter();
+        ChordRouter& r = *rp;
+        Sink s;
+        r.consume(pack(0x90, 60, 100), 0, s, midi);
+        CHECK(r.sentCount >= 3);
+        const uint8_t n = r.sentNotes[0];
+        CHECK(countNote(s.shortMsgs, 0x90, n) == 1);
+        r.auditionOn(makeMemoryNote(n, 90), s);
+        CHECK(countNote(s.shortMsgs, 0x90, n) == 1);  // already sounding: not sent twice
+        r.auditionOff(s);
+        CHECK(countNote(s.shortMsgs, 0x80, n) == 0);  // the chord still holds it
+        r.auditionOn(makeMemoryNote(n, 90), s);
+        r.consume(pack(0x80, 60, 0), 0, s, midi);
+        CHECK(countNote(s.shortMsgs, 0x80, n) == 0);  // the audition still holds it
+        r.auditionOff(s);
+        CHECK(countNote(s.shortMsgs, 0x80, n) == 1);
+        // Raw notes from two sources on one channel.
+        Sink t;
+        r.consume(pack(0x93, 70, 90), 0, t, midi);
+        r.consume(pack(0x93, 70, 90), 0, t, pc);
+        CHECK(countNote(t.shortMsgs, 0x93, 70) == 1);
+        r.consume(pack(0x83, 70, 0), 0, t, pc);
+        CHECK(countNote(t.shortMsgs, 0x83, 70) == 0);
+        r.consume(pack(0x83, 70, 0), 0, t, midi);
+        CHECK(countNote(t.shortMsgs, 0x83, 70) == 1);
+    }
+    {   // B5: turning a source off returns the sustain pedal, mod wheel and pitch bend it moved
+        auto rp = newRouter();
+        ChordRouter& r = *rp;
+        Sink s;
+        r.consume(pack(0xB0, 64, 127), 0, s, midi);
+        r.consume(pack(0xB1, 1, 90), 0, s, midi);
+        r.consume(pack(0xE2, 0x7F, 0x7F), 0, s, midi);
+        Sink u;
+        r.releaseSource(midi, 0, u);
+        CHECK(countMsg(u.shortMsgs, 0xB0, 64, 0) == 1);
+        CHECK(countMsg(u.shortMsgs, 0xB1, 1, 0) == 1);
+        CHECK(countMsg(u.shortMsgs, 0xE2, 0, 64) == 1);
+        Sink w;
+        r.releaseSource(midi, 0, w);
+        CHECK(w.shortMsgs.empty());
+        r.consume(pack(0xB0, 64, 127), 0, s, midi);
+        r.consume(pack(0xB0, 64, 0), 0, s, midi);  // lifted again by the player: nothing to return
+        Sink x;
+        r.releaseSource(midi, 0, x);
+        CHECK(x.shortMsgs.empty());
+    }
+    {   // B9: STORE keeps the name shown: the chord's name, or the pin's own name
+        auto rp = newRouter();
+        ChordRouter& r = *rp;
+        Sink s;
+        r.consume(pack(0x90, 60, 100), 0, s, midi);
+        r.consume(pack(0x80, 60, 0), 0, s, midi);
+        CHECK(!r.lastPlayed.name.empty());
+        const uint8_t notes[3] = {60, 63, 67};
+        CHECK(r.pins.set(62, notes, 3, "Lorelei"));
+        r.consume(pack(0x90, 62, 100), 0, s, midi);
+        r.consume(pack(0x80, 62, 0), 0, s, midi);
+        CHECK(r.lastPlayed.name == "Lorelei" && r.lastPlayed.count == 3);
+    }
+    {   // B4: inputchosen= is kept; an older file that names an input counts as chosen
+        auto rp = newRouter();
+        ChordRouter& r = *rp;
+        CHECK(!r.inputChosen);
+        CHECK(loadIni("input=My Keys\n", r) == 0 && r.inputChosen);
+        resetRouter(r);
+        CHECK(loadIni("input=My Keys\ninputchosen=off\n", r) == 0 && !r.inputChosen && r.inputPort == "My Keys");
+        const std::string text = saveIni(r);
+        resetRouter(r);
+        CHECK(loadIni(text, r) == 0 && !r.inputChosen && r.inputPort == "My Keys");
+        resetRouter(r);
+        CHECK(loadIni("inputchosen=on\n", r) == 0 && r.inputChosen && r.inputPort.empty());  // NONE
+    }
+    {   // Pins: a hand-edited line in any order or with a note twice plays low to high, each once
+        auto rp = newRouter();
+        ChordRouter& r = *rp;
+        CHECK(loadIni("pin=60:67,60,64,60\n", r) == 0);
+        const PinnedChord* p = r.pins.find(60);
+        CHECK(p && p->count == 3 && p->notes[0] == 60 && p->notes[1] == 64 && p->notes[2] == 67);
+    }
+    {   // B1, B14: a save goes through a temporary file, so a failed save leaves the old file whole;
+        // a folder with letters outside English works
+        std::error_code ec;
+        const fs::path dir = fs::temp_directory_path() / "leia-test-audit";
+        fs::remove_all(dir, ec);
+        const fs::path uni = dir / fs::u8path("Zo\xC3\xAB");
+        CHECK(fs::create_directories(uni, ec));
+        const std::string file = (uni / "leia.ini").u8string();
+        std::string back;
+        CHECK(writeFile(file, "mode=smart\n") && readFile(file, back) && back == "mode=smart\n");
+        CHECK(writeFile(file, "mode=free\n") && readFile(file, back) && back == "mode=free\n");
+        CHECK(!fs::exists(fs::u8path(file + ".tmp")));
+        CHECK(fs::create_directory(fs::u8path(file + ".tmp"), ec));  // blocks the temporary file
+        CHECK(!writeFile(file, "mode=smart\n"));
+        CHECK(readFile(file, back) && back == "mode=free\n");
+        CHECK(fs::is_directory(fs::u8path(file + ".tmp")));  // not removed: it was not ours
+        fs::remove_all(dir, ec);
+    }
+    {   // D6: an off-scale key keeps its own choice (In-key); old files sound as they did
+        auto rp = newRouter();
+        ChordRouter& r = *rp;
+        CHECK(loadIni("mode=smart\ntonic=C\nscale=major\nrange=in-key\n", r) == 0);
+        SmartChordMap::Selection c0, cs0, c1, cs1;
+        CHECK(r.map.select(0, c0) && r.map.select(1, cs0));
+        CHECK(chooseCandidate(r, 1, c0.count > 1 ? 1 : 0));    // a choice on C#
+        CHECK(r.map.select(0, c1) && r.map.select(1, cs1));
+        CHECK(c1.index == c0.index && !c1.custom);             // C unchanged
+        CHECK(cs1.custom && r.map.choice(1).custom && !r.map.choice(0).custom);
+        r.map.resetKey(1);                                     // RESET NOTE on C# resets only C#
+        CHECK(!r.map.choice(1).custom);
+        CHECK(chooseCandidate(r, 0, 1) && chooseCandidate(r, 1, 2));
+        r.map.resetKey(1);
+        CHECK(r.map.choice(0).custom && !r.map.choice(1).custom);
+        // Round trip in the new form.
+        CHECK(chooseCandidate(r, 1, 2));
+        const std::string text = saveIni(r);
+        CHECK(text.find("choicekeys=own\n") != std::string::npos);
+        auto bp = newRouter();
+        CHECK(loadIni(text, *bp) == 0 && bp->map.choice(0).type == r.map.choice(0).type &&
+              bp->map.choice(1).type == r.map.choice(1).type && bp->map.choice(1).custom);
+        // An older file: its C choice also played on C# (and on no other key), so C# gets a copy.
+        auto op = newRouter();
+        CHECK(loadIni("mode=smart\ntonic=C\nscale=major\nrange=in-key\nchoice0=maj7,0\n", *op) == 0);
+        CHECK(op->map.choice(0).custom && op->map.choice(1).custom && op->map.choice(1).type == ChordType::Major7);
+        CHECK(!op->map.choice(2).custom && !op->map.choice(3).custom);  // D is in the scale; D# borrows D
+        SmartChordMap::Selection o1;
+        CHECK(op->map.select(1, o1) && o1.chord.type == ChordType::Major7 && o1.chord.root == 0);
+        // An older file in another range: nothing is copied.
+        auto sp = newRouter();
+        CHECK(loadIni("mode=smart\ntonic=C\nscale=major\nrange=spice\nchoice0=maj7,0\n", *sp) == 0);
+        CHECK(sp->map.choice(0).custom && !sp->map.choice(1).custom);
+        CHECK(loadIni("choicekeys=maybe\n", *sp) == 1);
     }
 }

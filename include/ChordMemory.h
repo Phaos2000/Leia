@@ -196,8 +196,16 @@ public:
     }
 
     // ---- edits (each can be undone) ------------------------------------------------------------------
-    // Adds an item at the end and shows it. Returns its index, or -1 (item not valid, or list full).
-    int store(const MemoryItem& m) { return insert(size(), m) ? size() - 1 : -1; }
+    // STORE: adds an item at the end and makes it the current one (WHAT FITS NEXT ranks from it). The
+    // view stays on the page being played, so keys 1-8 keep their meaning mid-play. Returns its index,
+    // or -1 (item not valid, or list full).
+    int store(const MemoryItem& m) {
+        const int page = page_;
+        if (!insert(size(), m)) return -1;
+        page_ = page;
+        cursor_ = size() - 1;
+        return cursor_;
+    }
     // Puts an item before index i (i = size() adds at the end) and shows it.
     bool insert(int i, const MemoryItem& m) {
         if (i < 0 || i > size() || size() >= kMaxItems || !m.valid()) return false;
