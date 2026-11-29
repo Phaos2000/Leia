@@ -120,8 +120,9 @@ struct ChordPins {
         for (;;) {
             const size_t comma = value.find(',', start);
             const std::string part = value.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
-            if (count >= 6 || !parseNote(part, notes[count])) return false;
-            ++count;
+            uint8_t n = 0;
+            if (!parseNote(part, n)) return false;
+            if (count < 6) notes[count++] = n;  // a hand-edited line with more than six notes keeps the first six
             if (comma == std::string::npos) break;
             start = comma + 1;
         }

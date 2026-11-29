@@ -909,9 +909,9 @@ int main() {
         CHECK(c.actions.keep.cc.is(0, 64) && c.actions.undo.cc.is(1, 65));
         CHECK(saveIni(c) == text);
         ChordRouter d = appRouter();
-        CHECK(loadIni("pinname=62:Lonely\npin=200:1\npin=60:\npin=60:1,2,3,4,5,6,7\npin=61:1,x\npin=63:-1\n"
+        CHECK(loadIni("pinname=62:Lonely\npin=200:1\npin=60:\npin=61:1,x\npin=63:-1\n"
                       "keepcc=130,1\nkeepcc=5,17\nundocc=lots\n",
-                      d) == 8);
+                      d) == 7);
         CHECK(d.pins.countPinned() == 0 && d.pins.pin[62].name.empty());
         CHECK(!d.actions.keep.cc.valid() && !d.actions.undo.cc.valid());
         ChordRouter n = appRouter();  // a name may come before its pin
@@ -1270,6 +1270,10 @@ TEST_NOINLINE static void testAuditFixes() {
         CHECK(loadIni("pin=60:67,60,64,60\n", r) == 0);
         const PinnedChord* p = r.pins.find(60);
         CHECK(p && p->count == 3 && p->notes[0] == 60 && p->notes[1] == 64 && p->notes[2] == 67);
+        // C38: more than six notes keeps the first six listed, sorted
+        CHECK(loadIni("pin=61:80,1,2,3,4,5,6\n", r) == 0);
+        const PinnedChord* q = r.pins.find(61);
+        CHECK(q && q->count == 6 && q->notes[0] == 1 && q->notes[5] == 80);
     }
     {   // B1, B14: a save goes through a temporary file, so a failed save leaves the old file whole;
         // a folder with letters outside English works

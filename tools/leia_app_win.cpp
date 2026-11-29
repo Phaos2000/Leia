@@ -374,6 +374,8 @@ void closeInput() {
 
 void closeOutput() {
     if (!g.out) return;
+    // Note-offs first for raw notes and chords, so the port does not rely on its reset alone.
+    g.router.releaseRawHeld(ShortSender{});
     g.router.stop(ShortSender{});  // nothing is sent when the port is Lost
     g.midi->outReset(g.out);
     for (unsigned i = 0; i < kOutBufs; ++i)
@@ -3976,7 +3978,12 @@ int selftest() {
         rescan();
         if (r.inputPort != "Test Keyboard" || !g.in) return fail(30, "with no input chosen, the first keyboard input should be taken");
         if (!outRunning() || g.outName != "loopMIDI Port") return fail(30, "the loopMIDI output should open");
+        // C38: a note held on another channel (passed through raw) gets its note-off when the output closes.
+        onShortIn(pack(0x93, 70, 90));
+        fk.sent.clear();
         closeOutput();
+        if (std::count(fk.sent.begin(), fk.sent.end(), pack(0x83, 70, 0)) != 1)
+            return fail(30, "closing the output should send a note-off for a raw note still held");
         r.outputPort = "Test Keyboard";
         r.outputChosen = true;
         rescan();
