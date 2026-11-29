@@ -2507,6 +2507,102 @@ void trayMenu() {
     if (pick >= 0) onTrayCommand(pick);
 }
 
+// ---- window: the saved cell menu (right-click on a saved chord) ------------------------
+SavedCellState savedCellState(int index) {
+    SavedCellState s;
+    s.index = index;
+    s.count = g.memory.size();
+    if (const MemoryItem* m = g.memory.at(index)) s.label = upper(itemLabel(*m, g.router.middleC));
+    s.played = g.router.lastPlayed.valid();
+    s.full = g.memory.size() >= ChordMemory::kMaxItems;
+    return s;
+}
+
+// One pick from the saved cell menu on item index. Every edit can be undone (UNDO LIST, Ctrl+Z).
+// Returns whether the list changed.
+bool savedCellCommand(int index, int cmd) {
+    ChordRouter& r = g.router;
+    const MemoryItem* at = g.memory.at(index);
+    if (!at) return false;
+    memoryHoldEnd();
+    const std::string label = itemLabel(*at, r.middleC);
+    const std::string where = std::to_string(index + 1);
+    bool changed = false;
+    switch (cmd) {
+        case SC_INSERT:
+            changed = g.memory.insert(index, r.lastPlayed);
+            if (changed) r.note(itemLabel(r.lastPlayed, r.middleC) + " put in as " + where + " of " + std::to_string(g.memory.size()) + ": Ctrl+Z or UNDO LIST takes it out");
+            break;
+        case SC_REPLACE:
+            changed = g.memory.replace(index, r.lastPlayed);
+            if (changed) r.note(where + " (" + label + ") is now " + itemLabel(r.lastPlayed, r.middleC) + ": Ctrl+Z or UNDO LIST brings it back");
+            break;
+        case SC_LEFT:
+        case SC_RIGHT: {
+            const int to = index + (cmd == SC_LEFT ? -1 : 1);
+            changed = g.memory.move(index, to);
+            if (changed) {
+                g.memory.setPage(to / ChordMemory::kCells);
+                if (g.view.focus >= C_MEM0 && g.view.focus < C_MEM0 + kMemCells) g.view.focus = C_MEM0 + to % ChordMemory::kCells;
+                r.note(label + " moved to " + std::to_string(to + 1) + " of " + std::to_string(g.memory.size()));
+            }
+            break;
+        }
+        case SC_DELETE:
+            changed = g.memory.remove(index);
+            if (changed) {
+                r.note(where + " of " + std::to_string(g.memory.size() + 1) + " (" + label + ") removed, " + std::to_string(g.memory.size()) +
+                       " left: Ctrl+Z or UNDO LIST brings it back");
+                if (g.view.focus >= C_MEM0 && g.view.focus < C_MEM0 + kMemCells && g.memory.cellIndex(g.view.focus - C_MEM0) < 0)
+                    g.view.focus = C_STORE;
+            }
+            break;
+        default: return false;
+    }
+    if (changed) saveIfChanged();
+    r.dirty = true;
+    return changed;
+}
+
+// The saved cell menu for item index, its top left corner at screen point pt and kept on that screen, at the
+// window's ZOOM size or the biggest smaller one that fits.
+void savedCellMenu(int index, POINT pt) {
+    if (g_menu || !g.memory.at(index)) return;
+    memoryHoldEnd();
+    MONITORINFO mi{};
+    mi.cbSize = sizeof(mi);
+    RECT wa{0, 0, 1 << 15, 1 << 15};
+    if (GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mi)) wa = mi.rcWork;
+    MenuRun m;
+    Rect b;
+    for (int z = zoomIndex(g.zoom); z >= 0; --z) {
+        m.size = kZoomMetrics[z];
+        m.k = kZoomMult[z];
+        const UseSize use(m.size);
+        m.menu = PopupMenu::flat(savedCellPopup(savedCellState(index)));
+        b = m.menu.p.bounds();
+        if (b.w * m.k <= wa.right - wa.left && b.h * m.k <= wa.bottom - wa.top) break;
+    }
+    const int w = b.w * m.k, h = b.h * m.k;
+    const int x = std::max(static_cast<int>(wa.left), std::min(static_cast<int>(pt.x), static_cast<int>(wa.right) - w));
+    const int y = std::max(static_cast<int>(wa.top), std::min(static_cast<int>(pt.y), static_cast<int>(wa.bottom) - h));
+    m.origin = POINT{x - b.x * m.k, y - b.y * m.k};
+    const int pick = runMenu(m);
+    if (pick >= 0) savedCellCommand(index, pick);
+    refreshAll();
+}
+
+// A right-click (or the menu key) on control id: a saved cell opens its menu. Returns whether it did.
+bool savedCellMenuAt(int id, POINT screen) {
+    if (id < C_MEM0 || id >= C_MEM0 + kMemCells) return false;
+    const std::vector<Control> cs = controls(g.view);
+    if (!cs[static_cast<size_t>(id)].visible || !cs[static_cast<size_t>(id)].enabled) return false;
+    const int i = g.memory.cellIndex(id - C_MEM0);
+    if (i < 0) return false;
+    if (!g.selftest) savedCellMenu(i, screen);
+    return true;
+}
+
 // ---- window: mouse and keyboard ------------------------------------------------------
 POINT toCanvas(int x, int y) {
     const int k = zoomMult();
@@ -2809,6 +2905,24 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             const POINT p = toCanvas(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
             onMouseUp(p.x, p.y);
             return 0;
+        }
+        case WM_RBUTTONUP: {  // a saved cell: its menu (Q126)
+            const POINT p = toCanvas(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+            POINT s{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+            ClientToScreen(h, &s);
+            if (savedCellMenuAt(hitTest(controls(g.view), p.x, p.y), s)) return 0;
+            break;
+        }
+        case WM_CONTEXTMENU: {  // the menu key or Shift+F10 on a focused saved cell
+            if (GET_X_LPARAM(lp) != -1 || GET_Y_LPARAM(lp) != -1) break;  // a mouse right-click: WM_RBUTTONUP did it
+            const std::vector<Control> cs = controls(g.view);
+            const int f = g.view.focus;
+            if (f < 0 || f >= static_cast<int>(cs.size())) break;
+            const Rect& r = cs[static_cast<size_t>(f)].r;
+            POINT s{r.x * zoomMult(), (r.y + r.h) * zoomMult()};
+            ClientToScreen(h, &s);
+            if (savedCellMenuAt(f, s)) return 0;
+            break;
         }
         case WM_NCHITTEST: return edgeHitTest(h, wp, lp);
         case WM_SETCURSOR:
@@ -4626,6 +4740,39 @@ int selftest() {
         act(C_MEM_REDO);
         act(C_MEM_UNDO);
         if (g.memory.size() != 9) return fail(34, "REDO then UNDO");
+        // Q126: the saved cell menu: insert, replace, move and delete, each undone by UNDO LIST.
+        {
+            const MemoryItem one = *g.memory.at(1), two = *g.memory.at(2), played = r.lastPlayed;
+            if (!savedCellMenuAt(C_MEM0 + 1, POINT{}) || savedCellMenuAt(C_STORE, POINT{}))
+                return fail(34, "a right-click should open the menu on a saved cell only");
+            const Popup first = savedCellPopup(savedCellState(0)), last = savedCellPopup(savedCellState(8));
+            if (first.cells[SC_LEFT].enabled || !first.cells[SC_RIGHT].enabled || last.cells[SC_RIGHT].enabled ||
+                !first.cells[SC_INSERT].enabled || !first.cells[SC_REPLACE].enabled || first.texts.empty() ||
+                first.texts[0].s.rfind("1 OF 9: ", 0) != 0)
+                return fail(34, "the saved cell menu: MOVE LEFT off on the first, MOVE RIGHT off on the last");
+            if (!savedCellCommand(1, SC_INSERT) || g.memory.size() != 10 || !(*g.memory.at(1) == played) || !(*g.memory.at(2) == one))
+                return fail(34, "INSERT LAST PLAYED HERE should put the last chord before the cell");
+            act(C_MEM_UNDO);
+            if (g.memory.size() != 9 || !(*g.memory.at(1) == one)) return fail(34, "UNDO LIST should take the insert out");
+            if (!(one == played)) {
+                if (!savedCellCommand(1, SC_REPLACE) || !(*g.memory.at(1) == played) || g.memory.size() != 9)
+                    return fail(34, "REPLACE WITH LAST PLAYED should swap the cell's chord");
+                act(C_MEM_UNDO);
+                if (!(*g.memory.at(1) == one)) return fail(34, "UNDO LIST should bring the replaced chord back");
+            }
+            if (!savedCellCommand(1, SC_RIGHT) || !(*g.memory.at(2) == one) || !(*g.memory.at(1) == two))
+                return fail(34, "MOVE RIGHT should swap the cell with the next");
+            act(C_MEM_UNDO);
+            if (savedCellCommand(0, SC_LEFT)) return fail(34, "MOVE LEFT on the first cell should do nothing");
+            if (!savedCellCommand(1, SC_LEFT) || !(*g.memory.at(0) == one)) return fail(34, "MOVE LEFT should swap the cell with the one before");
+            act(C_MEM_UNDO);
+            if (!savedCellCommand(1, SC_DELETE) || g.memory.size() != 8 || !(*g.memory.at(1) == two))
+                return fail(34, "DELETE should remove the cell");
+            act(C_MEM_UNDO);
+            if (g.memory.size() != 9 || !(*g.memory.at(1) == one) || !(*g.memory.at(2) == two))
+                return fail(34, "UNDO LIST should bring the deleted chord back");
+            refreshAll();
+        }
         // WHAT FITS NEXT: filled from the current item; a fit cell sounds while held.
         g.memory.select(0);
         refreshAll();

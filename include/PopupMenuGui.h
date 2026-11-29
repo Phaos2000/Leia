@@ -217,6 +217,37 @@ inline Popup trayPopup(const TrayState& s) {
     return p;
 }
 
+// ---- saved cell menu -----------------------------------------------------------------------------------
+// A right-click on a saved chord (or the menu key on a focused one): six columns wide, built at (0, 0); the
+// app places it at the mouse. Every edit can be undone (UNDO LIST, Ctrl+Z); none asks first.
+//   <n> OF <count>: <chord>
+//   INSERT LAST PLAYED HERE | REPLACE WITH LAST PLAYED   (greyed with nothing played; INSERT also when full)
+//   MOVE LEFT | MOVE RIGHT                               (greyed at the ends)
+//   DELETE
+enum SavedCellCmd : int { SC_INSERT, SC_REPLACE, SC_LEFT, SC_RIGHT, SC_DELETE, SC_COUNT };
+struct SavedCellState {
+    int index = 0, count = 0;  // the item (0 = first) and how many are saved
+    std::string label;         // the chord's name, as the cell shows it
+    bool played = false;       // something was played since start (the last played chord exists)
+    bool full = false;         // the list holds as many as it can
+};
+inline Popup savedCellPopup(const SavedCellState& s) {
+    Popup p;
+    PopRows r{p, kMargin, kMargin, colsW(6)};
+    r.label(std::to_string(s.index + 1) + " OF " + std::to_string(s.count) + ": " + s.label);
+    r.cell(0, 6, Kind::Button, "INSERT LAST PLAYED HERE", SC_INSERT, false, s.played && !s.full);
+    r.next();
+    r.cell(0, 6, Kind::Button, "REPLACE WITH LAST PLAYED", SC_REPLACE, false, s.played);
+    r.next();
+    r.cell(0, 3, Kind::Button, "MOVE LEFT", SC_LEFT, false, s.index > 0);
+    r.cell(3, 3, Kind::Button, "MOVE RIGHT", SC_RIGHT, false, s.index + 1 < s.count);
+    r.next();
+    r.cell(0, 6, Kind::Button, "DELETE", SC_DELETE, false);
+    r.next();
+    r.close(0);
+    return p;
+}
+
 // ---- PRESET ----------------------------------------------------------------------------------------
 // The PresetMenu tree (PresetMenu.h) as cascading lists, each as wide as the PRESET button (two cells).
 // A row: a lamp lit along the path to the current preset, the name, and an arrow on a group. The first
@@ -553,6 +584,20 @@ inline bool writeMenuMockups(const std::string& dir, std::string& error, int siz
             Canvas c(b.w, b.h, R_BG);
             drawPopup(c, p);
             const std::string path = dir + "/chords-tray-menu" + sizeTag(size) + theme;
+            if (!writeFile(path, encodePng(c, palette(v.light), 16))) { error = "could not write " + path; return false; }
+        }
+        {
+            SavedCellState s;
+            s.index = 2;
+            s.count = 12;
+            s.label = "Am7";
+            s.played = true;
+            Popup p = savedCellPopup(s);
+            p.cursor = 1;  // REPLACE WITH LAST PLAYED
+            const Rect b = p.bounds();
+            Canvas c(b.w, b.h, R_BG);
+            drawPopup(c, p);
+            const std::string path = dir + "/chords-saved-cell-menu" + sizeTag(size) + theme;
             if (!writeFile(path, encodePng(c, palette(v.light), 16))) { error = "could not write " + path; return false; }
         }
     }
