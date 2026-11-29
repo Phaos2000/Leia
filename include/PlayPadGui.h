@@ -9,11 +9,12 @@
 // a PC keyboard. Controls span three key pitches (86 px), so every edge in the pad lies on the key grid.
 //
 //   row 0   [x] PLAY KEYS (6 keys wide)   [OCTAVE -] [OCTAVE +]
-//   row 1-2 display: the chord now, then the two rows' first notes, velocity and accent
-//   row 3   caption: upper row and its range
-//   row 4-5 upper row: black keys 2 3 5 6 7 9 0 =, white keys Q W E R T Y U I O P [ ]
-//   row 6   caption: lower row and its range
-//   row 7-8 lower row: black keys S D G H J L ;, white keys Z X C V B N M , . /
+//   row 1-4 display, the main window's: the mode and the notes sent, the chord now in dot-matrix
+//           letters, then the two rows' first notes, velocity and accent
+//   row 5   caption: upper row and its range
+//   row 6-7 upper row: black keys 2 3 5 6 7 9 0 =, white keys Q W E R T Y U I O P [ ]
+//   row 8   caption: lower row and its range
+//   row 9-10 lower row: black keys S D G H J L ;, white keys Z X C V B N M , . /
 //   foot    key help, two columns of six lines on the main window's 12 px foot pitch, 8 px bottom margin
 #pragma once
 
@@ -38,9 +39,10 @@ inline int padRowY(int k) { return kMargin + k * kPitch; }  // 8 + 19k (no title
 inline int padKeyX(int i) { return kMargin + i * kPadKeyPitch; }
 inline int padColX(int k) { return padKeyX(k * kPadColKeys); }  // 8 98 188 278
 inline const int& kPadDispY = gM.padDispY;        // 27
-inline const int& kPadDispH = gM.padDispH;        // 34 tall
-inline const int& kPadFootY = gM.padFootY;        // 183: row 9's text slot, as the captions sit in theirs
-inline const int& kPadH = gM.padH;                // 260: six help lines
+inline const int& kPadDispH = gM.padDispH;        // 72 tall, as the main window's display
+inline const int& kPadFootY = gM.padFootY;        // 221: row 11's text slot, as the captions sit in theirs
+inline const int& kPadH = gM.padH;                // 298: six help lines
+inline constexpr int kPadUpperRow = 1 + kPadDispRows, kPadLowerRow = kPadUpperRow + 3;  // caption rows 5 and 8
 
 enum PadControl : int { P_PLAY, P_OCT_DOWN, P_OCT_UP, P_COUNT };
 
@@ -115,8 +117,10 @@ inline std::vector<PadCap> padCaps() {
                                                kPadKeyW, kCtlH},
                                           black[b].label, black[b].scan});
     };
-    row(mpk225::kUpperWhite, std::size(mpk225::kUpperWhite), mpk225::kUpperBlack, std::size(mpk225::kUpperBlack), 5);
-    row(mpk225::kLowerWhite, std::size(mpk225::kLowerWhite), mpk225::kLowerBlack, std::size(mpk225::kLowerBlack), 8);
+    row(mpk225::kUpperWhite, std::size(mpk225::kUpperWhite), mpk225::kUpperBlack, std::size(mpk225::kUpperBlack),
+        kPadUpperRow + 2);
+    row(mpk225::kLowerWhite, std::size(mpk225::kLowerWhite), mpk225::kLowerBlack, std::size(mpk225::kLowerBlack),
+        kPadLowerRow + 2);
     return caps;
 }
 
@@ -138,7 +142,7 @@ inline std::vector<PadHelp> padHelp(const PadView& v) {
     if (!v.panicName2.empty() && textW(panic + "/" + upper(v.panicName2) + ":") <= kPadHelpTabKeys * kPadKeyPitch - kGap)
         panic += "/" + upper(v.panicName2);
     return {{0, 0, "UP/DOWN", "chord select"},   {1, 0, "LEFT/RIGHT", "list group"},
-            {0, 1, "ENTER", "keep last"},        {1, 1, "BACKSPACE", "undo pin"},
+            {0, 1, "ENTER", "pin last"},        {1, 1, "BACKSPACE", "undo pin"},
             {0, 2, "INSERT", "store"},           {1, 2, "NUM 1-8", "saved list"},
             {0, 3, "CTRL+Z/Y", "undo/redo list"}, {1, 3, "NUM / *", "velocity"},
             {0, 4, "NUM -/+", "octave"},         {1, 4, "PGUP/PGDN", "octave"},
@@ -152,12 +156,16 @@ inline void renderPad(const PadView& v, Canvas& c) {
     cv.focus = -1;
     for (const Control& k : padControls(v)) drawControl(c, k, cv);
 
-    // Display: two text lines in a 34 px box, 7 px of dark above the first capitals and below the second.
+    // Display: the main window's (72 px, the same inset and line tops). Line 1, the mode and the notes
+    // sent; the chord in the same dot-matrix letters as the main window's chord name; the last line,
+    // where each row starts, velocity and accent.
     const Rect d{kMargin, kPadDispY, kPadContentW, kPadDispH};
     c.frame(d, R_LINE);
     c.fill(inset(d, 1), R_FACE_LO);
-    c.fill(inset(d, gM.padDispIn), R_DISP_BG);
-    const int tx = d.x + kPanelTextDx, tw = d.w - 2 * kPanelTextDx, y1 = d.y + gM.padY1, y2 = d.y + gM.padY2;
+    c.fill(inset(d, gM.vfdIn), R_DISP_BG);
+    const int tx = d.x + kPanelTextDx, tw = d.w - 2 * kPanelTextDx;
+    const int y1 = d.y + gM.vfdTop, yDots = d.y + gM.vfdDots, y2 = d.y + gM.vfdBottom;
+    std::string big = "--";
     if (!v.on) {
         drawText(c, tx, y1, "PLAY KEYS OFF: THE PC KEYBOARD PLAYS NOTHING", R_DISP_MID, tw);
     } else if (!v.active) {
@@ -165,10 +173,15 @@ inline void renderPad(const PadView& v, Canvas& c) {
     } else if (v.mode == 0) {
         drawText(c, tx, y1, "CHORDS OFF: EACH KEY PLAYS ONE NOTE", R_DISP_MID, tw);
     } else {
-        const int lw = drawText(c, tx, y1, v.modeName.empty() ? std::string("CHORD") : v.modeName, R_DISP_MID);
-        drawText(c, tx + lw + gM.padGap, y1, v.chord.empty() ? std::string("--") : v.chord + (v.sent.empty() ? "" : "  " + v.sent),
-                 R_DISP_ON, tw - lw - gM.padGap);
+        int x = tx + drawText(c, tx, y1, v.modeName.empty() ? std::string("CHORD") : v.modeName, R_DISP_MID, tw);
+        if (!v.sent.empty() && x + gM.padGap < tx + tw) {
+            x += gM.padGap;
+            x += drawText(c, x, y1, "SENT", R_DISP_MID, tx + tw - x) + gM.sentGap;
+            if (x < tx + tw) drawText(c, x, y1, v.sent, R_DISP_ON, tx + tw - x);
+        }
+        if (!v.chord.empty()) big = v.chord;
     }
+    drawDots(c, tx, yDots, big, kPadDotCells);
     const std::string acc = v.accent ? std::to_string(v.accent) : std::string("OFF");
     const std::string zKey(1, padLabel(v, 0x2C, 'Z')), qKey(1, padLabel(v, 0x10, 'Q'));
     drawText(c, tx, y2,
@@ -176,8 +189,10 @@ inline void renderPad(const PadView& v, Canvas& c) {
                  "  SHIFT " + acc + (v.latch ? "  LATCH" : ""),
              v.on ? R_DISP_ON : R_DISP_MID, tw);
 
-    drawText(c, kMargin, padRowY(3) + kTextDy, "UPPER ROW, FROM " + qKey + " = " + v.upperC, R_TEXT_DIM, kPadContentW);
-    drawText(c, kMargin, padRowY(6) + kTextDy, "LOWER ROW, FROM " + zKey + " = " + v.lowerC, R_TEXT_DIM, kPadContentW);
+    drawText(c, kMargin, padRowY(kPadUpperRow) + kTextDy, "UPPER ROW, FROM " + qKey + " = " + v.upperC, R_TEXT_DIM,
+             kPadContentW);
+    drawText(c, kMargin, padRowY(kPadLowerRow) + kTextDy, "LOWER ROW, FROM " + zKey + " = " + v.lowerC, R_TEXT_DIM,
+             kPadContentW);
     const bool live = v.on && v.active;  // behind another window the keys are dimmed: they play nothing
     for (const PadCap& k : padCaps()) {
         const bool on = live && v.down[k.scan & 0x7Fu];

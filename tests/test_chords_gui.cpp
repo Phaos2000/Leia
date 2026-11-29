@@ -1297,8 +1297,22 @@ static void testIni() {
 // The play pad: its own key grid, controls on that grid, every text inside its box, the held key lit,
 // and its settings lines (host-neutral, round-tripping, never in a preset).
 static void testPlayPad() {
-    const int wantW[kMetricsCount] = {372, 448, 548}, wantH[kMetricsCount] = {260, 303, 396};
+    const int wantW[kMetricsCount] = {372, 448, 548}, wantH[kMetricsCount] = {298, 347, 454};
     CHECK(kPadW == wantW[gM.id] && kPadW % 4 == 0 && kPadH == wantH[gM.id] && kPadKeyPitch % 2 == 0);
+    // C23: the pad's display is the main window's (same height), its chord in the dot-matrix letters,
+    // and the dots end inside the dark area.
+    CHECK(kPadDispH == gM.vfdH && kPadDispY == padRowY(1) && padRowY(kPadUpperRow) == kPadDispY + kPadDispH + kGap);
+    CHECK(kMargin + kPanelTextDx + kPadDotCells * kDotCell <= kMargin + kPadContentW - gM.vfdIn);
+    {
+        PadView v;
+        buildPadDemo(0, false, v);
+        Canvas c(kPadW, kPadH);
+        renderPad(v, c);
+        int lit = 0;
+        for (int y = kPadDispY; y < kPadDispY + kPadDispH; ++y)
+            for (int x = kMargin; x < kMargin + kPadContentW; ++x) lit += c.at(x, y) == R_DISP_OFF;
+        CHECK(lit > 0);  // the unlit dots of the dot matrix are drawn
+    }
     // Key help: every key with its colon ends a label gap before its description, every description
     // fits its column, and both columns fill the content width; the longest panic key name too.
     for (const char* panic : {"pause", "scrolllock", "pagedown", "f12"}) {
@@ -1319,7 +1333,8 @@ static void testPlayPad() {
     for (const PadCap& k : caps) {
         CHECK((k.r.x - kMargin) % (kPadKeyPitch / 2) == 0 && k.r.w == kPadKeyW && k.r.h == kCtlH);
         CHECK(k.r.x >= kMargin && k.r.x + k.r.w <= kPadW - kMargin);
-        CHECK(k.r.y == padRowY(4) || k.r.y == padRowY(5) || k.r.y == padRowY(7) || k.r.y == padRowY(8));
+        CHECK(k.r.y == padRowY(kPadUpperRow + 1) || k.r.y == padRowY(kPadUpperRow + 2) ||
+              k.r.y == padRowY(kPadLowerRow + 1) || k.r.y == padRowY(kPadLowerRow + 2));
         for (const PadCap& o : caps)
             if (&o != &k && o.r.y == k.r.y) CHECK(o.r.x + o.r.w + kGap <= k.r.x || k.r.x + k.r.w + kGap <= o.r.x);
     }

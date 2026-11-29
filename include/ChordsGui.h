@@ -96,8 +96,9 @@ struct Metrics {
     const FontData* dotFont = nullptr;
     int dotW = 0, dotH = 0, dotPX = 0, dotPY = 0, dotCell = 0, dotCells = 0;
     int statusLamp = 0;
-    // Play pad: key cap width; display inset, line tops and the gap after CHORD.
-    int padKeyW = 0, padDispIn = 0, padY1 = 0, padY2 = 0, padGap = 0;
+    // Play pad: key cap width and the gap after the mode name. Its display is the main window's (the same
+    // height, inset, line tops and dot-matrix name).
+    int padKeyW = 0, padGap = 0;
 
     // Derived by finishMetrics.
     int fontW = 0, fontH = 0, advance = 0, contentW = 0, pitch = 0, tileH = 0, colW = 0, colPitch = 0, cellW = 0,
@@ -113,7 +114,8 @@ struct Metrics {
         padHelpWhatW = 0;
     Rect vfdRect, listRect;
 };
-inline constexpr int kPadKeys = 12, kPadColKeys = 3, kPadHelpTabKeys = 3, kPadHelpRows = 6;
+inline constexpr int kPadKeys = 12, kPadColKeys = 3, kPadHelpTabKeys = 3, kPadHelpRows = 6, kPadDispRows = 4,
+                     kPadDotCells = 18;  // the pad's dot-matrix chord name: 18 characters
 inline constexpr Metrics finishMetrics(Metrics m) {
     m.fontW = m.font->w;
     m.fontH = m.font->h;
@@ -163,8 +165,8 @@ inline constexpr Metrics finishMetrics(Metrics m) {
     m.padContentW = m.padW - 2 * m.margin;
     m.padColW = kPadColKeys * m.padKeyPitch - m.gap;
     m.padDispY = m.margin + m.pitch;
-    m.padDispH = 2 * m.pitch - m.gap;
-    m.padFootY = m.margin + 9 * m.pitch + m.textDy;
+    m.padDispH = kPadDispRows * m.pitch - m.gap;  // = vfdH: the main window's display
+    m.padFootY = m.margin + (kPadDispRows + 7) * m.pitch + m.textDy;  // row 0, the display, 2 x (caption, 2 key rows)
     m.padH = m.padFootY + (kPadHelpRows - 1) * m.footPitch + m.fontH + m.margin;
     m.padHelpWhatW = kPadHelpTabKeys * m.padKeyPitch - m.gap;
     return m;
@@ -189,7 +191,7 @@ inline constexpr Metrics metrics1x() {
     m.modeTextDx = 9, m.inCheckDx = 18, m.outCheckDx = 24, m.sentGap = 7;
     m.dotFont = &kFont5x9, m.dotW = 2, m.dotH = 3, m.dotPX = 3, m.dotPY = 4, m.dotCell = 18, m.dotCells = 22;
     m.statusLamp = 7;
-    m.padKeyW = 26, m.padDispIn = 3, m.padY1 = 7, m.padY2 = 20, m.padGap = 7;
+    m.padKeyW = 26, m.padGap = 7;
     return finishMetrics(m);
 }
 // 1.2X: redrawn, not stretched. The 6 x 10 font keeps the 1X letter shape (capitals 6 wide and 8 tall
@@ -215,7 +217,7 @@ inline constexpr Metrics metrics12x() {
     m.modeTextDx = 11, m.inCheckDx = 21, m.outCheckDx = 28, m.sentGap = 8;
     m.dotFont = &kFont5x9, m.dotW = 3, m.dotH = 4, m.dotPX = 4, m.dotPY = 5, m.dotCell = 22, m.dotCells = 22;
     m.statusLamp = 8;
-    m.padKeyW = 32, m.padDispIn = 3, m.padY1 = 8, m.padY2 = 23, m.padGap = 8;
+    m.padKeyW = 32, m.padGap = 8;
     return finishMetrics(m);
 }
 // 1.5X: redrawn, not stretched. The 7 x 13 font keeps the 1X letter shape (capitals 7 wide and 10 tall,
@@ -240,7 +242,7 @@ inline constexpr Metrics metrics15x() {
     m.modeTextDx = 14, m.inCheckDx = 27, m.outCheckDx = 36, m.sentGap = 11;
     m.dotFont = &kFont5x9, m.dotW = 4, m.dotH = 5, m.dotPX = 5, m.dotPY = 6, m.dotCell = 27, m.dotCells = 22;
     m.statusLamp = 10;
-    m.padKeyW = 38, m.padDispIn = 4, m.padY1 = 11, m.padY2 = 31, m.padGap = 11;
+    m.padKeyW = 38, m.padGap = 11;
     return finishMetrics(m);
 }
 inline constexpr int kMetricsCount = 3;
@@ -268,8 +270,8 @@ inline constexpr bool gridOk(const Metrics& m) {
            && m.vfdTop == m.vfdIn + (m.vfdH - 2 * m.vfdIn - 4 * m.readPitch - m.font->cap) / 2  // five lines in the display
            && m.vfdDots == m.vfdTop + m.font->cap                                     // the big name between lines 1 and 5
                                + (m.vfdBottom - m.vfdTop - m.font->cap - ((m.dotFont->h - 1) * m.dotPY + m.dotH)) / 2
-           && m.padY1 == m.padDispIn + (m.padDispH - 2 * m.padDispIn - m.readPitch - m.font->cap) / 2
-           && m.padY2 == m.padY1 + m.readPitch && m.tileLinePitch == m.readPitch      // one line pitch for stacked text
+           && m.padDispH == m.vfdH && m.padContentW - 2 * m.panelTextDx >= kPadDotCells * m.dotCell  // the pad's display
+           && m.tileLinePitch == m.readPitch                                          // one line pitch for stacked text
            && m.lampTextDx - m.lampS == m.tickTextDx - m.tickS                        // lamp and tick box: one gap to the text
            && m.lampTextDx + m.centrePad == m.radioPad && m.tickTextDx + m.centrePad == m.togglePad
            && m.arrowDx == 2 + (m.arrowW - 4 - m.font->w) / 2;                        // the arrow, centred on its button
@@ -280,9 +282,9 @@ static_assert(gridOk(kMetrics[2]), "1.5X grid");
 // The three chord memory rows (where the list stands and its actions, the memory cells, WHAT FITS NEXT)
 // made every size three row pitches taller: 1.2X no longer fits a 1024 x 768 screen (1X still does); it
 // fits 1600 x 900 and up. 1.5X still fits 1920 x 1080.
-static_assert(kMetrics[1].H == 741 && kMetrics[1].padW == 448 && kMetrics[1].padH == 303, "1.2X: fits a 1600 x 900 screen");
-static_assert(kMetrics[2].H == 975 && kMetrics[2].padW == 548 && kMetrics[2].padH == 396, "1.5X: fits a 1920 x 1080 screen");
-static_assert(kMetrics[0].H == 640 && kMetrics[0].HAbove == 735 && kMetrics[0].padW == 372 && kMetrics[0].padH == 260,
+static_assert(kMetrics[1].H == 741 && kMetrics[1].padW == 448 && kMetrics[1].padH == 347, "1.2X: fits a 1600 x 900 screen");
+static_assert(kMetrics[2].H == 975 && kMetrics[2].padW == 548 && kMetrics[2].padH == 454, "1.5X: fits a 1920 x 1080 screen");
+static_assert(kMetrics[0].H == 640 && kMetrics[0].HAbove == 735 && kMetrics[0].padW == 372 && kMetrics[0].padH == 298,
               "1X window heights of layout D and variant F, and the play pad");
 static_assert(kMetrics[0].HClosed == 602 && kMetrics[1].HClosed == 697 && kMetrics[2].HClosed == 917 &&
                   kMetrics[0].HAboveClosed == 697,
