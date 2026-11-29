@@ -183,6 +183,10 @@ struct App {
     UINT tickTimer = 0;
     std::atomic<bool> tickPosted{false};
 
+    // Where the main window and the pad were last put by the player (C29), saved as window= and padwindow=.
+    bool winSet = false, padSet = false;
+    int winX = 0, winY = 0, padX = 0, padY = 0;
+
     struct LoadUndo {  // the chord setup from before the newest preset load (C27)
         bool valid = false;
         std::string before, after, preset, presetName;
@@ -558,7 +562,8 @@ KeysPrefs currentKeysPrefs() {
 }
 
 std::string settingsText() {
-    return saveIni(g.router) + guiIni(g.light, g.zoom, g.knob, g.view.preset, g.view.drawerOpen) + keysIni(currentKeysPrefs()) +
+    return saveIni(g.router) + guiIni(g.light, g.zoom, g.knob, g.view.preset, g.view.drawerOpen) +
+           placesIni(g.winSet, g.winX, g.winY, g.padSet, g.padX, g.padY) + keysIni(currentKeysPrefs()) +
            optionsIni(g.remember, g.trayOnClose) + g.memory.saveLines();
 }
 
@@ -612,6 +617,12 @@ bool loadSettings(const std::string& ini, const std::string& oldIni) {
     if (p.themeSet) g.light = p.light;
     g.zoom = p.zoom;
     g.view.drawerOpen = p.drawerOpen;
+    g.winSet = p.winSet;
+    g.winX = p.winX;
+    g.winY = p.winY;
+    g.padSet = p.padSet;
+    g.padX = p.padX;
+    g.padY = p.padY;
     if (presetNameOk(p.preset)) g.view.preset = g.view.presetName = p.preset;
     if (fromOld) {
         const std::string now = settingsText();
@@ -965,13 +976,37 @@ RECT frameFor(int zoom, int open = -1) {
     return rc;
 }
 
-RECT workArea() {
-    HMONITOR mon = g.hwnd ? MonitorFromWindow(g.hwnd, MONITOR_DEFAULTTONEAREST)
-                          : MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+RECT monitorWork(HMONITOR mon) {
     MONITORINFO mi{};
     mi.cbSize = sizeof(mi);
     if (!GetMonitorInfoW(mon, &mi)) return RECT{0, 0, 1 << 15, 1 << 15};
     return mi.rcWork;
+}
+
+RECT workArea() {
+    return monitorWork(g.hwnd ? MonitorFromWindow(g.hwnd, MONITOR_DEFAULTTONEAREST)
+                              : MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY));
+}
+
+// A window moved: remember its top left while it is really on show (not minimised or hidden in the tray).
+void noteWindowPlace(HWND h, bool& set, int& x, int& y) {
+    if (g.selftest || !IsWindowVisible(h) || IsIconic(h)) return;
+    RECT r;
+    if (!GetWindowRect(h, &r)) return;
+    set = true;
+    x = r.left;
+    y = r.top;
+}
+
+// Where a new pad window goes (C23), all in screen pixels: under the main window when there is room,
+// else beside it (right, then left), else where it fits best; always inside the work area.
+POINT padPlace(const RECT& main, const RECT& work, int fw, int fh) {
+    auto clampX = [&](int x) { return std::max(static_cast<int>(work.left), std::min(x, static_cast<int>(work.right) - fw)); };
+    auto clampY = [&](int y) { return std::max(static_cast<int>(work.top), std::min(y, static_cast<int>(work.bottom) - fh)); };
+    if (main.bottom + fh <= work.bottom) return POINT{clampX(main.left), static_cast<LONG>(main.bottom)};
+    if (main.right + fw <= work.right) return POINT{static_cast<LONG>(main.right), clampY(main.top)};
+    if (main.left - fw >= work.left) return POINT{main.left - fw, clampY(main.top)};
+    return POINT{clampX(main.left), clampY(main.bottom)};
 }
 
 // Judged with the saved list open, so opening it never needs a smaller size and shutting it never a bigger one.
@@ -1365,19 +1400,24 @@ bool openPad() {
     if (g.padHwnd) return true;
     const RECT f = padFrame();
     int x = CW_USEDEFAULT, y = CW_USEDEFAULT;
+    const int fw = static_cast<int>(f.right - f.left), fh = static_cast<int>(f.bottom - f.top);
     RECT m;
-    if (g.hwnd && GetWindowRect(g.hwnd, &m)) {  // under the main window's left edge, kept on the screen
-        const RECT w = workArea();
-        const int fw = static_cast<int>(f.right - f.left), fh = static_cast<int>(f.bottom - f.top);
-        x = std::max(static_cast<int>(w.left), std::min(static_cast<int>(m.left), static_cast<int>(w.right) - fw));
-        y = std::max(static_cast<int>(w.top), std::min(static_cast<int>(m.bottom), static_cast<int>(w.bottom) - fh));
+    if (g.padSet) {  // where the player last put it, kept on the screen nearest to that place
+        const RECT w = monitorWork(MonitorFromPoint(POINT{g.padX, g.padY}, MONITOR_DEFAULTTONEAREST));
+        x = std::max(static_cast<int>(w.left), std::min(g.padX, static_cast<int>(w.right) - fw));
+        y = std::max(static_cast<int>(w.top), std::min(g.padY, static_cast<int>(w.bottom) - fh));
+    } else if (g.hwnd && GetWindowRect(g.hwnd, &m)) {  // under the main window, or beside it when there is no room
+        const POINT p = padPlace(m, workArea(), fw, fh);
+        x = p.x;
+        y = p.y;
     }
     g.padActive = false;
     g.padPressed = -1;
     g.padPainted = false;
     padLayoutLabels();
+    // Its own window, not owned by the main one (C24): minimising or hiding the main window leaves it up.
     g.padHwnd = CreateWindowExW(kPadExStyle, kPadClassName, L"Leia play pad", kPadStyle, x, y, f.right - f.left,
-                                f.bottom - f.top, g.hwnd, nullptr, g.inst, nullptr);
+                                f.bottom - f.top, nullptr, nullptr, g.inst, nullptr);
     if (!g.padHwnd) return false;
     applyTitleBar();
     refreshPad();
@@ -1596,13 +1636,21 @@ LRESULT CALLBACK padWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             edgeDragEnd();
             if (g.padPressed >= 0) { g.padPressed = -1; g.router.dirty = true; }
             break;
+        case WM_MOVE:
+            noteWindowPlace(h, g.padSet, g.padX, g.padY);
+            done = false;
+            break;
+        case WM_EXITSIZEMOVE:
+            saveIfChanged();  // the new place
+            done = false;
+            break;
         case WM_CLOSE:
             closePad();
             g.padWanted = false;
             saveIfChanged();
             break;
-        case WM_DESTROY:  // also when the main window goes and takes the pad with it
-            if (h == g.padHwnd) {  // owned windows go before their owner: the output is still open
+        case WM_DESTROY:  // the pad's close button, or the main window closing it (closePad) while the output is open
+            if (h == g.padHwnd) {
                 padReleaseAll(true);
                 g.padHwnd = nullptr;
                 g.padActive = false;
@@ -2728,7 +2776,11 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             g.hasChosenTop = false;
             if (!zoomFits(g.zoom)) { while (g.zoom > 0 && !zoomFits(g.zoom)) --g.zoom; }
             sizeWindow();
+            saveIfChanged();  // the new place
             return 0;
+        case WM_MOVE:
+            noteWindowPlace(h, g.winSet, g.winX, g.winY);
+            break;
         case WM_DISPLAYCHANGE: case WM_SETTINGCHANGE:  // a screen or the taskbar changed: keep a size that fits
             if (msg == WM_SETTINGCHANGE && wp != SPI_SETWORKAREA) break;
             while (g.zoom > 0 && !zoomFits(g.zoom)) --g.zoom;
@@ -2847,7 +2899,9 @@ bool createMainWindow(bool visible) {
     RegisterClassExW(&mc);
     while (g.zoom > 0 && !zoomFits(g.zoom)) --g.zoom;
     const RECT f = frameFor(g.zoom);
-    g.hwnd = CreateWindowExW(0, kClassName, L"Leia", kStyle, CW_USEDEFAULT, CW_USEDEFAULT, f.right - f.left,
+    // Where it was last put (sizeWindow below keeps it on the nearest screen), else where Windows puts it.
+    g.hwnd = CreateWindowExW(0, kClassName, L"Leia", kStyle, g.winSet ? g.winX : CW_USEDEFAULT,
+                             g.winSet ? g.winY : CW_USEDEFAULT, f.right - f.left,
                              f.bottom - f.top, nullptr, nullptr, g.inst, nullptr);
     if (!g.hwnd) return false;
     while (g.zoom > 0 && !zoomFits(g.zoom)) --g.zoom;  // now against the monitor the window landed on
@@ -3732,6 +3786,24 @@ int selftest() {
         const int noIcon = hideCommand();
         g.trayAdded = was;
         if (withIcon != SW_HIDE || noIcon != SW_MINIMIZE) return fail(24, "hide without a tray icon must minimise, not hide");
+        // C23: the pad goes under the main window, beside it when there is no room below, always on the screen.
+        const RECT work{0, 0, 1920, 1040};
+        const POINT under = padPlace(RECT{100, 100, 700, 600}, work, 500, 300);
+        const POINT right = padPlace(RECT{100, 300, 700, 1000}, work, 500, 300);
+        const POINT left = padPlace(RECT{1300, 300, 1900, 1000}, work, 500, 300);
+        const POINT none = padPlace(RECT{0, 0, 1920, 1040}, work, 500, 300);
+        if (under.x != 100 || under.y != 600 || right.x != 700 || right.y != 300 || left.x != 800 || left.y != 300 ||
+            none.x != 0 || none.y != 740)
+            return fail(24, "the pad should open under the main window, else beside it, on the screen");
+        // C29: window places survive the settings file; old files without them leave them unset.
+        GuiPrefs pp;
+        KnobLearn kk;
+        splitGuiIni(placesIni(true, -1280, 40, true, 5, 900), pp, kk);
+        if (!pp.winSet || pp.winX != -1280 || pp.winY != 40 || !pp.padSet || pp.padX != 5 || pp.padY != 900)
+            return fail(24, "window= and padwindow= should load as saved");
+        GuiPrefs old;
+        splitGuiIni("theme=dark\nwindow=12\npadwindow=a,b\n", old, kk);
+        if (old.winSet || old.padSet) return fail(24, "a broken window= line must leave the place unset");
     }
     // 28. The refresh timer starts after a message that changed something, and stops when idle.
     {

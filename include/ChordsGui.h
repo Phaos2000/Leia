@@ -1799,7 +1799,43 @@ struct GuiPrefs {
     bool remember = true, trayOnClose = false;
     std::string preset;  // last preset loaded or saved (shown in the PRESET picker on start)
     KeysPrefs keys;
+    // window=x,y and padwindow=x,y: where the main window and the play pad were last put (top left, screen
+    // pixels). Missing or broken: not set, so Windows places the window and the pad goes under it.
+    bool winSet = false, padSet = false;
+    int winX = 0, winY = 0, padX = 0, padY = 0;
 };
+
+// "x,y" with optional minus signs (a screen left of or above the main one); false when it is not that.
+inline bool parseXY(const std::string& s, int& x, int& y) {
+    const size_t comma = s.find(',');
+    if (comma == std::string::npos || comma == 0 || comma + 1 >= s.size()) return false;
+    auto num = [](const std::string& t, int& out) {
+        size_t i = 0;
+        bool neg = false;
+        if (i < t.size() && (t[i] == '-' || t[i] == '+')) neg = t[i++] == '-';
+        if (i >= t.size() || t.size() - i > 6) return false;
+        int v = 0;
+        for (; i < t.size(); ++i) {
+            if (t[i] < '0' || t[i] > '9') return false;
+            v = v * 10 + (t[i] - '0');
+        }
+        out = neg ? -v : v;
+        return true;
+    };
+    int a = 0, b = 0;
+    if (!num(s.substr(0, comma), a) || !num(s.substr(comma + 1), b)) return false;
+    x = a;
+    y = b;
+    return true;
+}
+
+// The window places, written after the window lines; an unset place writes no line.
+inline std::string placesIni(bool winSet, int winX, int winY, bool padSet, int padX, int padY) {
+    std::string o = "# Places: window=x,y and padwindow=x,y, the top left corners last used (kept on a screen at start)\n";
+    if (winSet) o += "window=" + std::to_string(winX) + "," + std::to_string(winY) + "\n";
+    if (padSet) o += "padwindow=" + std::to_string(padX) + "," + std::to_string(padY) + "\n";
+    return o;
+}
 
 inline std::string splitGuiIni(const std::string& text, GuiPrefs& p, KnobLearn& k) {
     std::string rest, line;
@@ -1819,7 +1855,12 @@ inline std::string splitGuiIni(const std::string& text, GuiPrefs& p, KnobLearn& 
         while (!key.empty() && (key.back() == ' ' || key.back() == '\t')) key.pop_back();
         while (!value.empty() && (value[0] == ' ' || value[0] == '\t')) value.erase(0, 1);
         for (char& ch : key) ch = static_cast<char>(ch >= 'A' && ch <= 'Z' ? ch - 'A' + 'a' : ch);
-        if (t.rfind("# Window:", 0) == 0 || t.rfind("# Options:", 0) == 0 || t.rfind("# Play pad:", 0) == 0) {
+        if (t.rfind("# Window:", 0) == 0 || t.rfind("# Options:", 0) == 0 || t.rfind("# Play pad:", 0) == 0 ||
+            t.rfind("# Places:", 0) == 0) {
+        } else if (key == "window") {
+            p.winSet = parseXY(value, p.winX, p.winY);
+        } else if (key == "padwindow") {
+            p.padSet = parseXY(value, p.padX, p.padY);
         } else if (parseKeysLine(key, value, p.keys)) {
         } else if (key == "remember") {
             p.remember = value != "off" && value != "0";
