@@ -188,7 +188,7 @@ inline void buildPadDemo(int state, bool light, PadView& v) {
     v.active = state != 1;
     v.on = state != 2;
     if (state == 0) {
-        v.chord = "C MAJ7";
+        v.chord = "C4 Cmaj7";
         v.sent = "C3 E3 G3 B3";
         v.down[0x2C] = true;  // Z, held
         v.latch = false;

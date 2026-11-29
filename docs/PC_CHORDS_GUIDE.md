@@ -78,11 +78,11 @@ Everything except the keys that make chords:
 
 ## Controls the app can take, only if you ask
 
-Off by default, so your music program gets every control:
+Your music program gets every control until you learn one here. The one exception: when the keyboard input is an MPK225, CHORD SELECT takes K5 the first time you turn it.
 
 Pick the job with the **CHORD SELECT**, **KEEP LAST** or **UNDO PIN** radio in the MIDI row; the box next to them shows the control that does it.
 
-- **CHORD SELECT** (K5 by default): changes the last-played note's chord, stepping through its list. Any knob, slider, wheel or pedal can do it. The box shows `K5: turn it once to learn` until you turn K5 once; the app then stores that knob's CC and channel. Stock K1-K4 and standard controllers (mod wheel, sustain, volume ...) are never taken as K5. To use another control, press **LEARN** and move it (`CC 20 ch 2`; Esc or LEARN again cancels). **CLEAR** means none. A switch pedal (only 0 and 127) steps once per press, and an endless (relative) encoder works too. The box shows the last value it sent (`CC 20 CH 2 =100`), so you can see it arrive. In **OFF** the box says `OFF: PASSES`: chords are off, so every control, this one too, goes straight to your music program. The control no longer reaches your music program; the one move that teaches it still passes through. Saved in the settings file, not in presets.
+- **CHORD SELECT** (K5 on an MPK225, none on other keyboards): changes the last-played note's chord, stepping through its list. Any knob, slider, wheel or pedal can do it. The box shows `K5: turn it once to learn` until you turn K5 once; the app then stores that knob's CC and channel. Stock K1-K4 and standard controllers (mod wheel, sustain, volume ...) are never taken as K5. To use another control, press **LEARN** and move it (`CC 20 ch 2`; Esc or LEARN again cancels). **CLEAR** means none. A switch pedal (only 0 and 127) steps once per press, and an endless (relative) encoder works too. The box shows the last value it sent (`CC 20 CH 2 =100`), so you can see it arrive. In **OFF** the box says `OFF: PASSES`: chords are off, so every control, this one too, goes straight to your music program. The control no longer reaches your music program; the one move that teaches it still passes through. Saved in the settings file, not in presets.
 - **KEEP LAST** and **UNDO PIN**: learn a pedal or button for them the same way. A press does what the button of the same name does. These controls never reach your music program, except in OFF.
 
 ## Keeping chords you like

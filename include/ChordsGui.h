@@ -720,6 +720,10 @@ struct View {
     std::string fit[kFitCells], fitFull[kFitCells];
     bool fitSet[kFitCells]{};
     MemoryItem fitItem[kFitCells]{};  // what a WHAT FITS NEXT cell plays (and STORE then saves)
+    // What WHAT FITS NEXT ranks from: whichever happened last, a chord played or a saved item chosen.
+    bool fitFromItem = false;
+    int fitSeenCursor = -1;
+    unsigned fitSeenPlayed = 0;
     int focus = C_SMART, pressed = -1;
 };
 
@@ -1069,7 +1073,13 @@ inline void drawControl(Canvas& c, const Control& k, const View& v) {
     switch (k.kind) {
         case Kind::Button:
             drawBevel(c, k.r, pressed, k.enabled);
-            drawCentred(c, Rect{k.r.x + dy, k.r.y, k.r.w, k.r.h}, k.r.y + kTextDy + dy, k.label, k.on ? R_ACCENT : text);
+            // Saved and WHAT FITS NEXT cells hold chord names: one letter too many is squeezed, more is
+            // cut with "...", so a cell never shows a shorter name that means another chord.
+            if ((k.id >= C_MEM0 && k.id < C_MEM0 + kMemCells) || (k.id >= C_FIT0 && k.id < C_FIT0 + kFitCells))
+                drawCentredSqueezed(c, Rect{k.r.x + dy, k.r.y, k.r.w, k.r.h}, k.r.y + kTextDy + dy, k.label,
+                                    k.on ? R_ACCENT : text);
+            else
+                drawCentred(c, Rect{k.r.x + dy, k.r.y, k.r.w, k.r.h}, k.r.y + kTextDy + dy, k.label, k.on ? R_ACCENT : text);
             break;
         case Kind::Radio: {
             drawBevel(c, k.r, pressed || k.on, k.enabled);
@@ -1564,7 +1574,6 @@ inline void fillFromRouter(View& v, ChordRouter& r, int selKey, const KnobLearn&
 // what was played last). A cell shows as many characters of its label as a tile holds.
 inline void fillMemory(View& v, const ChordMemory& m, const ChordRouter& r) {
     const unsigned middleC = r.middleC;
-    const size_t cellChars = static_cast<size_t>((kTileW - 4) / kFontAdvance);
     for (int c = 0; c < kMemCells; ++c) {
         const int i = m.cellIndex(c);
         const MemoryItem* it = m.at(i);
@@ -1574,7 +1583,7 @@ inline void fillMemory(View& v, const ChordMemory& m, const ChordRouter& r) {
         v.memFull[c].clear();
         if (!it) continue;
         const std::string label = itemLabel(*it, middleC);
-        v.mem[c] = label.substr(0, cellChars);
+        v.mem[c] = label;  // drawn squeezed, then cut with "..." (never a shorter, different name)
         v.memFull[c] = "ITEM " + std::to_string(i + 1) + ", " + label + ": " +
                        noteNamesText(it->notes, it->count, middleC);
     }
@@ -1590,9 +1599,17 @@ inline void fillMemory(View& v, const ChordMemory& m, const ChordRouter& r) {
     v.memCanStep = !m.empty();
     v.memCanUndo = m.canUndo();
     v.memCanRedo = m.canRedo();
-    // WHAT FITS NEXT.
-    const MemoryItem* prev = m.current();
-    if (!prev && r.lastPlayedCount > 0 && r.lastPlayed.valid()) prev = &r.lastPlayed;
+    // WHAT FITS NEXT, from whichever happened last: a chord played, or a saved item chosen (UNDO, a
+    // loaded list, a click that only selects). While anything is held to be heard the row stays still, so
+    // it does not re-rank under the pointer.
+    if (r.auditionCount > 0) return;
+    if (r.lastPlayedCount != v.fitSeenPlayed) v.fitFromItem = false;
+    else if (m.cursor() != v.fitSeenCursor) v.fitFromItem = m.cursor() >= 0;
+    v.fitSeenPlayed = r.lastPlayedCount;
+    v.fitSeenCursor = m.cursor();
+    const MemoryItem* prev = nullptr;
+    if (r.lastPlayedCount > 0 && r.lastPlayed.valid()) prev = &r.lastPlayed;
+    if ((v.fitFromItem || !prev) && m.current()) prev = m.current();
     FitSuggestion fits[kFitCells];
     unsigned n = 0;
     if (prev) {
@@ -1603,7 +1620,6 @@ inline void fillMemory(View& v, const ChordMemory& m, const ChordRouter& r) {
         ctx.colour = s.colour;
         n = rankNext(ctx, *prev, fits, kFitCells);
     }
-    const size_t fitChars = static_cast<size_t>((kCellW - 4) / kFontAdvance);
     for (int i = 0; i < kFitCells; ++i) {
         v.fitSet[i] = static_cast<unsigned>(i) < n;
         v.fit[i].clear();
@@ -1611,7 +1627,7 @@ inline void fillMemory(View& v, const ChordMemory& m, const ChordRouter& r) {
         v.fitItem[i] = MemoryItem{};
         if (!v.fitSet[i]) continue;
         const FitSuggestion& f = fits[i];
-        v.fit[i] = (f.numeral.empty() ? f.name : f.numeral + " " + f.name).substr(0, fitChars);
+        v.fit[i] = f.numeral.empty() ? f.name : f.numeral + " " + f.name;  // squeezed, then "..."
         v.fitFull[i] = (f.numeral.empty() ? "" : f.numeral + " ") + f.name +
                        (f.purpose.empty() ? std::string() : ", " + f.purpose) + ": " +
                        noteNamesText(f.notes, f.count, middleC) + ", " + std::to_string(f.shared) +

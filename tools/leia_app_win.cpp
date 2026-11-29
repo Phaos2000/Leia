@@ -436,6 +436,7 @@ void rescan() {
             if (g.inState == PortState::Open) g.router.note("Connected to " + g.inName);
         }
     }
+    g.knob.k5Port = g.in && isMpk225Port(g.inName);  // K5 is taken by itself only on an MPK225
     const int wantOut = findPortByName(g.outNames, g.router.outputPort);
     if (g.out && wantOut < 0) {
         closeOutput();
@@ -1117,7 +1118,7 @@ PadView padView() {
     v.latch = r.latch;
     if (!r.trail.empty()) {
         const TrailEntry& e = r.trail.newest(0);
-        v.chord = r.keyName(e.key) + " " + upper(e.name);
+        v.chord = r.keyName(e.key) + " " + e.name;  // exactly as the main window: Am7, never AM7
     }
     v.sent = noteNamesText(r.sentNotes, r.sentCount, r.middleC);
     const int b = g.keys.base();
@@ -3556,14 +3557,23 @@ int selftest() {
         // Not chosen by the user (AUTO): an MPK225 plugged in later is taken over the first keyboard; a
         // user's pick is kept; NONE (PLAY PAD ONLY) waits for no input and the status line is green.
         fk.inNames = {"Test Keyboard", "MPK225 Port A"};
+        const int keepKnob = r.controls.knobs[0];
+        const KnobLearn keepLearn = g.knob;
+        r.controls.knobs[0] = -1;
+        g.knob.learning = false;
+        g.knob.awaitK5 = true;
         rescan();
         if (r.inputPort != "MPK225 Port A" || g.inName != "MPK225 Port A")
             return fail(30, "with no input chosen, an MPK225 plugged in later should be taken");
+        if (!g.knob.k5Port || !knobWanted(r, g.knob)) return fail(30, "on an MPK225 CHORD SELECT should wait for K5");
         r.inputChosen = true;
         r.inputPort = "Test Keyboard";
         closeInput();
         rescan();
         if (g.inName != "Test Keyboard" || r.inputPort != "Test Keyboard") return fail(30, "the user's input pick should be kept");
+        if (g.knob.k5Port || knobWanted(r, g.knob) || knobShortText(r, g.knob) != "NONE" ||
+            knobLearnCc(r, g.knob, 0, 16))
+            return fail(30, "on another keyboard no knob should be taken as K5");
         closeInput();
         r.inputPort.clear();
         rescan();
@@ -3575,6 +3585,9 @@ int selftest() {
         fk.outNames = {};
         rescan();
         if (statusText(ok).find("start loopMIDI") == std::string::npos) return fail(30, "a missing output should say what to do");
+        g.knob = keepLearn;
+        g.knob.k5Port = true;  // later tests use the default
+        r.controls.knobs[0] = keepKnob;
         closeInput();
         closeOutput();
         r.outputPort = keepOut;

@@ -216,10 +216,12 @@ inline std::string trayTip(const ChordRouter& r, bool inputOk, bool outputOk) {
 //             for the chosen target.
 //   awaitK5:  the default for CHORD SELECT. The user wants K5, whose CC is not known, so the first move
 //             of a knob that is not K1-K4, the mod wheel, sustain or another standard controller is
-//             taken as K5.
+//             taken as K5. Only while the keyboard input is an MPK225 (k5Port): on any other keyboard
+//             nothing is taken unless the user presses LEARN.
 struct KnobLearn {
     bool learning = false;
     bool awaitK5 = true;
+    bool k5Port = true;  // the open keyboard input is an MPK225 (set by the app on each rescan; not saved)
     std::string name;  // "K5" once learned through awaitK5; empty otherwise
     LearnTarget target = LearnTarget::ChordSelect;  // what LEARN and CLEAR act on (not saved)
 };
@@ -228,7 +230,7 @@ struct KnobLearn {
 inline constexpr int kStockKnobCc[4] = {7, 8, 14, 15};
 
 inline bool knobWanted(const ChordRouter& r, const KnobLearn& k) {
-    return k.learning || (k.awaitK5 && r.controls.knobs[0] < 0);
+    return k.learning || (k.awaitK5 && k.k5Port && r.controls.knobs[0] < 0);
 }
 
 // CCs never taken as K5 while waiting: K1-K4, bank select, mod wheel, data entry, volume/pan family,
@@ -315,7 +317,7 @@ inline void learnClear(ChordRouter& r, KnobLearn& k) {
 inline std::string knobText(const ChordRouter& r, const KnobLearn& k) {
     if (k.learning && k.target == LearnTarget::ChordSelect) return "Learning: move a control";
     const int cc = r.controls.knobs[0];
-    if (cc < 0) return k.awaitK5 ? "K5: turn it once to learn" : "None";
+    if (cc < 0) return k.awaitK5 && k.k5Port ? "K5: turn it once to learn" : "None";
     const unsigned ch = r.controls.knobChannel + 1u;
     std::string name = k.name;
     if (name.empty() && r.controls.knobChannel == 0)
@@ -330,7 +332,7 @@ inline std::string knobText(const ChordRouter& r, const KnobLearn& k) {
 inline std::string knobShortText(const ChordRouter& r, const KnobLearn& k) {
     if (k.learning && k.target == LearnTarget::ChordSelect) return "LEARNING";
     const int cc = r.controls.knobs[0];
-    if (cc < 0) return k.awaitK5 ? "TURN K5" : "NONE";
+    if (cc < 0) return k.awaitK5 && k.k5Port ? "TURN K5" : "NONE";
     std::string name = k.name;
     if (name.empty() && r.controls.knobChannel == 0)
         for (int i = 0; i < 4; ++i)
