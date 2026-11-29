@@ -1791,7 +1791,52 @@ inline std::string keysIni(const KeysPrefs& k) {
     return o;
 }
 
+// MENU > SAVED LIST > EXPORT: the file's tempo, one step per saved chord, and the MIDI channel.
+// Settings file line export=<bpm 20-300>,<beats per step 1-16>,<channel 1-16>; missing or broken: 120,4,1.
+inline constexpr int kExportSteps = 6;
+inline constexpr unsigned kExportStepBeats[kExportSteps] = {1, 2, 3, 4, 8, 16};
+inline const char* const kExportStepNames[kExportSteps] = {"1 BEAT", "2 BEATS", "3 BEATS", "1 BAR", "2 BARS", "4 BARS"};
+struct ExportPrefs {
+    unsigned bpm = 120;
+    unsigned beats = 4;  // one of kExportStepBeats
+    uint8_t channel = 0; // 0-15
+    bool operator==(const ExportPrefs& o) const { return bpm == o.bpm && beats == o.beats && channel == o.channel; }
+};
+inline int exportStepIndex(unsigned beats) {
+    for (int i = 0; i < kExportSteps; ++i)
+        if (kExportStepBeats[i] == beats) return i;
+    return 3;
+}
+inline std::string exportIniValue(const ExportPrefs& e) {
+    return std::to_string(e.bpm) + "," + std::to_string(e.beats) + "," + std::to_string(e.channel + 1u);
+}
+// False (and e unchanged) unless the value is three numbers in range, the step one of the six.
+inline bool parseExportIni(const std::string& value, ExportPrefs& e) {
+    unsigned n[3] = {0, 0, 0};
+    int part = 0, digits = 0;
+    for (char c : value) {
+        if (c == ',') {
+            if (digits == 0 || ++part > 2) return false;
+            digits = 0;
+        } else if (c >= '0' && c <= '9' && digits < 3) {
+            n[part] = n[part] * 10 + static_cast<unsigned>(c - '0');
+            ++digits;
+        } else {
+            return false;
+        }
+    }
+    if (part != 2 || digits == 0 || n[0] < 20 || n[0] > 300 || n[2] < 1 || n[2] > 16) return false;
+    bool stepOk = false;
+    for (unsigned b : kExportStepBeats) stepOk = stepOk || b == n[1];
+    if (!stepOk) return false;
+    e.bpm = n[0];
+    e.beats = n[1];
+    e.channel = static_cast<uint8_t>(n[2] - 1);
+    return true;
+}
+
 struct GuiPrefs {
+    ExportPrefs exportPrefs;
     bool light = false, themeSet = false;
     int zoom = kZoomDefault;
     bool drawerOpen = false;  // drawer=open|closed; missing or anything else: closed
@@ -1856,7 +1901,7 @@ inline std::string splitGuiIni(const std::string& text, GuiPrefs& p, KnobLearn& 
         while (!value.empty() && (value[0] == ' ' || value[0] == '\t')) value.erase(0, 1);
         for (char& ch : key) ch = static_cast<char>(ch >= 'A' && ch <= 'Z' ? ch - 'A' + 'a' : ch);
         if (t.rfind("# Window:", 0) == 0 || t.rfind("# Options:", 0) == 0 || t.rfind("# Play pad:", 0) == 0 ||
-            t.rfind("# Places:", 0) == 0) {
+            t.rfind("# Places:", 0) == 0 || t.rfind("# Export:", 0) == 0) {
         } else if (key == "window") {
             p.winSet = parseXY(value, p.winX, p.winY);
         } else if (key == "padwindow") {
@@ -1873,6 +1918,8 @@ inline std::string splitGuiIni(const std::string& text, GuiPrefs& p, KnobLearn& 
             p.zoom = zoomFromWord(value, p.zoom);
         } else if (key == "drawer") {
             p.drawerOpen = value == "open";
+        } else if (key == "export") {
+            (void)parseExportIni(value, p.exportPrefs);
         } else if (key == "knobname") {
             k.name = value.substr(0, 16);
         } else if (key == "knobwait") {
@@ -1906,6 +1953,9 @@ inline std::string guiIni(bool light, int zoom, const KnobLearn& k, const std::s
     o += std::string("knobwait=") + (k.awaitK5 ? "1" : "0") + "\n";
     o += "preset=" + preset + "\n";
     return o;
+}
+inline std::string exportIni(const ExportPrefs& e) {
+    return "# Export: export=tempo (BPM),beats per saved chord,MIDI channel\nexport=" + exportIniValue(e) + "\n";
 }
 // The two MENU options, written last in the settings file.
 inline std::string optionsIni(bool remember, bool trayOnClose) {

@@ -161,6 +161,60 @@ inline Popup titleMenuPopup(const View& v, const bool* fits = nullptr) {
     return p;
 }
 
+// ---- EXPORT ----------------------------------------------------------------------------------------
+// MENU > SAVED LIST > EXPORT .MID or EXPORT SHEET opens this in MENU's place (the same six columns under
+// the title bar). The options stay open when picked; SAVE AS... opens Windows' save dialog in the exports
+// folder, CANCEL (or Esc, or a click outside) closes it. Every saved chord is one step.
+//   EXPORT .MID (or EXPORT SHEET)
+//   TEMPO        [-10] [-1] 120 BPM [+1] [+10]          20-300
+//   STEP         1 BEAT | 2 BEATS | 3 BEATS, then 1 BAR | 2 BARS | 4 BARS
+//   MIDI CHANNEL [-] CHANNEL 1 [+]                      1-16 (greyed for the sheet, which has no notes)
+//   SAVE AS... | CANCEL
+enum ExportCmd : int {
+    EX_BPM_DOWN10, EX_BPM_DOWN, EX_BPM_UP, EX_BPM_UP10, EX_STEP0, EX_CH_DOWN = EX_STEP0 + kExportSteps, EX_CH_UP,
+    EX_SAVE, EX_CANCEL, EX_COUNT
+};
+inline bool exportKeeps(int cmd) { return cmd >= 0 && cmd < EX_SAVE; }
+// An option cell picked: returns whether it changed anything.
+inline bool applyExportCmd(ExportPrefs& e, int cmd) {
+    const ExportPrefs was = e;
+    static const int kBpmStep[4] = {-10, -1, 1, 10};
+    if (cmd >= EX_BPM_DOWN10 && cmd <= EX_BPM_UP10)
+        e.bpm = static_cast<unsigned>(std::clamp(static_cast<int>(e.bpm) + kBpmStep[cmd - EX_BPM_DOWN10], 20, 300));
+    else if (cmd >= EX_STEP0 && cmd < EX_STEP0 + kExportSteps) e.beats = kExportStepBeats[cmd - EX_STEP0];
+    else if (cmd == EX_CH_DOWN && e.channel > 0) --e.channel;
+    else if (cmd == EX_CH_UP && e.channel < 15) ++e.channel;
+    return !(e == was);
+}
+inline Popup exportPopup(const ExportPrefs& e, bool sheet) {
+    Popup p;
+    const int top = kHeadH;  // where MENU was
+    PopRows r{p, colX(6), top + 1 + kGap, colsW(6)};
+    r.label(sheet ? "EXPORT SHEET" : "EXPORT .MID");
+    r.caption("TEMPO");
+    r.cell(0, 1, Kind::Button, "-10", EX_BPM_DOWN10, false, e.bpm > 20);
+    r.cell(1, 1, Kind::Button, "-1", EX_BPM_DOWN, false, e.bpm > 20);
+    r.readout(2, 2, std::to_string(e.bpm) + " BPM");
+    r.cell(4, 1, Kind::Button, "+1", EX_BPM_UP, false, e.bpm < 300);
+    r.cell(5, 1, Kind::Button, "+10", EX_BPM_UP10, false, e.bpm < 300);
+    r.next();
+    r.caption("STEP (EACH SAVED CHORD)");
+    for (int i = 0; i < kExportSteps; ++i) {
+        r.cell(2 * (i % 3), 2, Kind::Radio, kExportStepNames[i], EX_STEP0 + i, e.beats == kExportStepBeats[i]);
+        if (i % 3 == 2) r.next();
+    }
+    r.caption("MIDI CHANNEL");
+    r.cell(0, 1, Kind::Button, "-", EX_CH_DOWN, false, !sheet && e.channel > 0);
+    r.readout(1, 4, sheet ? std::string("NOT IN A SHEET") : "CHANNEL " + std::to_string(e.channel + 1u));
+    r.cell(5, 1, Kind::Button, "+", EX_CH_UP, false, !sheet && e.channel < 15);
+    r.next();
+    r.cell(0, 3, Kind::Button, "SAVE AS...", EX_SAVE, false);
+    r.cell(3, 3, Kind::Button, "CANCEL", EX_CANCEL, false);
+    r.next();
+    r.close(top);
+    return p;
+}
+
 // ---- tray menu -------------------------------------------------------------------------------------
 // The tray icon's right-click menu, six columns wide, built at (0, 0); the app places it at the icon.
 //   MODE   OFF | SMART | FREE, and what OFF does

@@ -32,6 +32,7 @@
 #endif
 #include <windows.h>
 #include <windowsx.h>
+#include <commdlg.h>
 #include <mmsystem.h>
 #include <shellapi.h>
 #include <dbt.h>
@@ -59,6 +60,7 @@
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "dwmapi.lib")
 #pragma comment(lib, "advapi32.lib")
+#pragma comment(lib, "comdlg32.lib")
 
 namespace {
 
@@ -254,6 +256,7 @@ struct App {
     int chosenTop = 0;
     DWORD drawerToggledAt = 0;
     std::string exportDir;  // self-test: a temporary exports folder instead of the one next to the settings file
+    ExportPrefs exportPrefs;  // the EXPORT panel's tempo, step and channel (export= in the settings file)
 
     // MENU > APP > START WITH WINDOWS: whether the Run value names this exe (read at start and after a change).
     // The self-test never touches the registry: fakeStartup stands in for it and startupWrites counts changes.
@@ -567,7 +570,7 @@ KeysPrefs currentKeysPrefs() {
 std::string settingsText() {
     return saveIni(g.router) + guiIni(g.light, g.zoom, g.knob, g.view.preset, g.view.drawerOpen) +
            placesIni(g.winSet, g.winX, g.winY, g.padSet, g.padX, g.padY) + keysIni(currentKeysPrefs()) +
-           optionsIni(g.remember, g.trayOnClose) + g.memory.saveLines();
+           exportIni(g.exportPrefs) + optionsIni(g.remember, g.trayOnClose) + g.memory.saveLines();
 }
 
 // With Remember settings off only the option lines and the saved list are written: the saved list is the
@@ -620,6 +623,7 @@ bool loadSettings(const std::string& ini, const std::string& oldIni) {
     if (p.themeSet) g.light = p.light;
     g.zoom = p.zoom;
     g.view.drawerOpen = p.drawerOpen;
+    g.exportPrefs = p.exportPrefs;
     g.winSet = p.winSet;
     g.winX = p.winX;
     g.winY = p.winY;
@@ -1935,16 +1939,21 @@ std::string exportsFolder() {
     return (slash == std::string::npos ? std::string(".") : g.iniPath.substr(0, slash)) + "\\exports";
 }
 
-// Writes the whole memory list as a standard MIDI file (sheet false) or a chord sheet text file, with the
-// default options (one 4/4 bar per item at 120 BPM, channel 1), named by the time so nothing is replaced.
-// Returns the path written, or empty.
-std::string exportMemory(bool sheet) {
-    ChordRouter& r = g.router;
+// The export options as the writer takes them: the EXPORT panel's tempo, step and channel at 480 ticks a beat.
+MidiExportOptions exportOptions() {
+    MidiExportOptions opt;
+    opt.middleC = g.router.middleC;
+    opt.bpm = g.exportPrefs.bpm;
+    opt.stepTicks = g.exportPrefs.beats * opt.ppq;
+    opt.channel = g.exportPrefs.channel;
+    return opt;
+}
+
+// A new name in the exports folder (made when missing), by the time so nothing is replaced; empty when there is
+// no settings file and so no exports folder.
+std::string exportDefaultPath(bool sheet) {
     const std::string folder = exportsFolder();
-    if (g.memory.empty() || folder.empty()) {
-        r.note(folder.empty() ? "No settings file, so nowhere to export to" : "The saved list is empty: nothing to export");
-        return std::string();
-    }
+    if (folder.empty()) return std::string();
     std::error_code ec;
     std::filesystem::create_directories(u8p(folder), ec);
     SYSTEMTIME t{};
@@ -1955,17 +1964,90 @@ std::string exportMemory(bool sheet) {
     std::string path = folder + "\\saved-list-" + stamp + (sheet ? ".txt" : ".mid");
     for (int n = 2; std::filesystem::exists(u8p(path), ec) && n < 100; ++n)  // two exports in one second
         path = folder + "\\saved-list-" + stamp + "-" + std::to_string(n) + (sheet ? ".txt" : ".mid");
-    MidiExportOptions opt;
-    opt.middleC = r.middleC;
+    return path;
+}
+
+// Writes the whole saved list to path as a standard MIDI file (sheet false) or a chord sheet text file, with
+// the EXPORT panel's options. Returns whether it was written; the status line says where.
+bool writeExport(bool sheet, const std::string& path) {
+    ChordRouter& r = g.router;
+    const MidiExportOptions opt = exportOptions();
     const bool ok = sheet ? writeFile(path, chordSheet(g.memory.items(), opt))
                           : writeFile(path, midiFileBytes(g.memory.items(), opt));
     if (!ok) {
         r.note("Could not write " + path);
-        return std::string();
+        return false;
     }
     r.note(std::string(sheet ? "Chord sheet" : "MIDI file") + " of " + std::to_string(g.memory.size()) +
            " saved chords written to " + path);
-    return path;
+    return true;
+}
+
+// Windows' save dialog over the main window, in the exports folder with the new name filled in; returns the
+// chosen path or empty (CANCEL).
+std::string askExportPath(bool sheet, const std::string& suggested) {
+    const size_t slash = suggested.find_last_of('\\');
+    const std::wstring folder = widen(suggested.substr(0, slash));
+    std::wstring name = widen(suggested.substr(slash + 1));
+    std::vector<wchar_t> buf(32768, L'\0');
+    std::copy(name.begin(), name.end(), buf.begin());
+    static const wchar_t kMid[] = L"MIDI file (*.mid)\0*.mid\0All files\0*.*\0";
+    static const wchar_t kTxt[] = L"Chord sheet (*.txt)\0*.txt\0All files\0*.*\0";
+    OPENFILENAMEW of{};
+    of.lStructSize = sizeof(of);
+    of.hwndOwner = g.hwnd;
+    of.lpstrFilter = sheet ? kTxt : kMid;
+    of.lpstrFile = buf.data();
+    of.nMaxFile = static_cast<DWORD>(buf.size());
+    of.lpstrInitialDir = folder.c_str();
+    of.lpstrDefExt = sheet ? L"txt" : L"mid";
+    of.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY;
+    if (!GetSaveFileNameW(&of)) return std::string();
+    return narrow(buf.data());
+}
+
+// MENU > SAVED LIST > EXPORT .MID or EXPORT SHEET: the EXPORT panel (exportPopup) in MENU's place; its options
+// stay open and are saved at once, SAVE AS... asks where (Windows' save dialog) and writes. The self-test writes
+// straight to the new name in the exports folder. Returns the path written, or empty.
+std::string exportMemory(bool sheet) {
+    ChordRouter& r = g.router;
+    if (g.memory.empty()) {
+        r.note("The saved list is empty: nothing to export");
+        return std::string();
+    }
+    std::string path = exportDefaultPath(sheet);
+    if (path.empty()) {
+        r.note("No settings file, so nowhere to export to");
+        return std::string();
+    }
+    if (!g.selftest && g.hwnd) {
+        if (g_menu) return std::string();
+        static bool s_sheet = false;
+        s_sheet = sheet;
+        MenuRun m;
+        m.again = [](MenuRun& mr) {
+            mr.size = kZoomMetrics[zoomIndex(g.zoom)];
+            mr.k = zoomMult();
+            mr.origin = POINT{0, 0};
+            ClientToScreen(g.hwnd, &mr.origin);
+            const UseSize use(mr.size);
+            mr.menu = PopupMenu::flat(exportPopup(g.exportPrefs, s_sheet));
+        };
+        m.keeps = exportKeeps;
+        m.apply = [](int pick) {
+            if (applyExportCmd(g.exportPrefs, pick)) saveIfChanged();
+        };
+        m.again(m);
+        g.pressed = C_MENU;
+        refreshAll();
+        const int pick = runMenu(m);
+        g.pressed = -1;
+        refreshAll();
+        if (pick != EX_SAVE) return std::string();
+        path = askExportPath(sheet, path);
+        if (path.empty()) return std::string();
+    }
+    return writeExport(sheet, path) ? path : std::string();
 }
 
 // Sounds a saved item (or a suggestion) until memoryHoldEnd: the press of a memory cell, a WHAT FITS NEXT
@@ -4909,6 +4991,22 @@ int selftest() {
                 if (ext == ".txt" && std::filesystem::file_size(e.path(), ec) > 0) ++sheets;
             }
             if (mids != 2 || sheets != 1) return failE("EXPORT should write two .mid files and one chord sheet");
+            // The EXPORT panel's options reach the file and the settings file: 90 BPM, 2 bars, channel 2.
+            const ExportPrefs was = g.exportPrefs;
+            g.exportPrefs = ExportPrefs{};
+            for (int cmd : {int(EX_BPM_DOWN10), int(EX_BPM_DOWN10), int(EX_BPM_DOWN10), int(EX_STEP0 + 4), int(EX_CH_UP)})
+                applyExportCmd(g.exportPrefs, cmd);
+            const std::string mid = exportMemory(false);
+            std::string bytes;
+            const bool readOk = !mid.empty() && readFile(mid, bytes);
+            // 90 BPM is 666667 microseconds a beat; channel 2 is note-on status 0x91; 2 bars a step is 3840 ticks.
+            const bool tempoOk = bytes.find(std::string("\xFF\x51\x03\x0A\x2C\x2B", 6)) != std::string::npos;
+            const bool channelOk = bytes.find('\x91') != std::string::npos &&
+                                   bytes.find(std::string("\x9E\x00", 2)) != std::string::npos;
+            const bool iniOk = settingsText().find("\nexport=90,8,2\n") != std::string::npos;
+            g.exportPrefs = was;
+            if (!readOk || !tempoOk || !channelOk) return failE("EXPORT should use the panel's tempo and channel");
+            if (!iniOk) return failE("the EXPORT options should be in the settings file");
             std::filesystem::remove_all(u8p(top), ec);
             g.exportDir.clear();
         }

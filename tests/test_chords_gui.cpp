@@ -503,6 +503,43 @@ static void testPopups() {
     View v;
     v.light = true;
     v.zoom = 1;
+    // EXPORT: in MENU's place, every cell on the grid, the step a radio, the channel greyed for the sheet,
+    // the options kept open and clamped.
+    for (bool sheet : {false, true}) {
+        ExportPrefs e;
+        const Popup p = exportPopup(e, sheet);
+        checkPopupCells(p, "EXPORT");
+        CHECK(p.cells.size() == EX_COUNT && p.panels.size() == 1);
+        for (int i = 0; i < EX_COUNT; ++i) CHECK(p.info[static_cast<size_t>(i)].cmd == i);
+        for (const Control& k : p.cells) CHECK(onColumnLeft(k.r.x) && onColumnRight(k.r.x + k.r.w) && onRow(k.r.y));
+        for (const PopText& t : p.texts) CHECK(onColumnLeft(t.x) && onRow(t.y));
+        CHECK(p.panels[0].y == kHeadH && p.panels[0].x + p.panels[0].w == kW && p.panels[0].x == colX(6) - kMargin);
+        CHECK(p.panels[0].y + p.panels[0].h == p.cells[EX_SAVE].r.y + kCtlH + kMargin && p.panels[0].y + p.panels[0].h <= kH);
+        CHECK(p.texts[0].s == (sheet ? "EXPORT SHEET" : "EXPORT .MID") && p.cells[EX_SAVE].label == "SAVE AS...");
+        CHECK(p.cells[EX_SAVE].r.y == p.cells[EX_CANCEL].r.y && p.cells[EX_CANCEL].r.x == colX(9));
+        CHECK(p.cells[EX_BPM_DOWN10].r.y == p.cells[EX_BPM_UP10].r.y && p.cells[EX_BPM_UP10].r.x == colX(11));
+        for (int i = 0; i < kExportSteps; ++i)
+            CHECK(p.cells[static_cast<size_t>(EX_STEP0 + i)].kind == Kind::Radio &&
+                  p.cells[static_cast<size_t>(EX_STEP0 + i)].on == (kExportStepBeats[i] == 4));
+        CHECK(p.cells[EX_CH_DOWN].enabled == false && p.cells[EX_CH_UP].enabled == !sheet);
+        bool found = false;
+        for (const PopText& t : p.texts) found = found || t.s == (sheet ? "NOT IN A SHEET" : "CHANNEL 1") || t.s == "120 BPM";
+        CHECK(found);
+    }
+    {
+        ExportPrefs e;
+        CHECK(exportKeeps(EX_BPM_UP) && exportKeeps(EX_STEP0) && exportKeeps(EX_CH_UP) && !exportKeeps(EX_SAVE) &&
+              !exportKeeps(EX_CANCEL) && !exportKeeps(-1));
+        CHECK(applyExportCmd(e, EX_BPM_UP10) && e.bpm == 130 && applyExportCmd(e, EX_BPM_DOWN) && e.bpm == 129);
+        for (int i = 0; i < 40; ++i) applyExportCmd(e, EX_BPM_UP10);
+        CHECK(e.bpm == 300 && !applyExportCmd(e, EX_BPM_UP));
+        for (int i = 0; i < 40; ++i) applyExportCmd(e, EX_BPM_DOWN10);
+        CHECK(e.bpm == 20 && !applyExportCmd(e, EX_BPM_DOWN) && !exportPopup(e, false).cells[EX_BPM_DOWN].enabled);
+        CHECK(applyExportCmd(e, EX_STEP0) && e.beats == 1 && !applyExportCmd(e, EX_STEP0));
+        CHECK(!applyExportCmd(e, EX_CH_DOWN) && e.channel == 0);
+        for (int i = 0; i < 20; ++i) applyExportCmd(e, EX_CH_UP);
+        CHECK(e.channel == 15 && !applyExportCmd(e, EX_SAVE));
+    }
     // MENU: VIEW (DARK, LIGHT, the six sizes), TOOLS (PLAY PAD), SAVED LIST (WRAP AT THE ENDS, CLEAR LIST,
     // EXPORT .MID, EXPORT SHEET, OPEN EXPORTS FOLDER), MIDI (the two channels), APP (REMEMBER SETTINGS,
     // X HIDES TO TRAY, START WITH WINDOWS, QUIT).
@@ -1195,6 +1232,29 @@ static void testIni() {
         CHECK(!pd.drawerOpen);
     }
     CHECK(presetSkipsKey("drawer"));
+    // export=tempo,beats,channel: round trip; an old file without it, or a broken line, keeps the defaults.
+    {
+        ExportPrefs e;
+        e.bpm = 96;
+        e.beats = 8;
+        e.channel = 9;
+        GuiPrefs pe;
+        KnobLearn ke;
+        const std::string t = exportIni(e);
+        CHECK(t.find("\nexport=96,8,10\n") != std::string::npos && splitGuiIni(t, pe, ke).empty() && pe.exportPrefs == e);
+        GuiPrefs po;
+        splitGuiIni(guiIni(false, 0, ke) + optionsIni(true, false), po, ke);
+        CHECK(po.exportPrefs == ExportPrefs{});
+        for (const char* bad : {"", "120", "120,4", "19,4,1", "301,4,1", "120,5,1", "120,4,0", "120,4,17", "a,4,1",
+                                "120,4,1,9", "120,,1"}) {
+            GuiPrefs pb;
+            pb.exportPrefs = e;
+            splitGuiIni(std::string("export=") + bad + "\n", pb, ke);
+            CHECK(pb.exportPrefs == e);
+        }
+        for (const char* key : {"export", "storecc", "nextcc", "prevcc", "pageleftcc", "pagerightcc"})
+            CHECK(presetSkipsKey(key));
+    }
     for (const char* bad : {"", "x", "1.", ".5", "1.55", "0.5", "-1", "1,5", "2X"}) {
         GuiPrefs pb;
         KnobLearn kb;
