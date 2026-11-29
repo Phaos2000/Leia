@@ -228,6 +228,8 @@ struct App {
     int pressed = -1;       // control held down by the mouse
     int wheelRest = 0;      // wheel movement short of one notch (touchpads send less than 120 at a time)
     int testPick = -1;  // self-test: the row the next popup menu "chooses" (-1: closed without a choice)
+    int helpOpened = -1;  // self-test: the help part the last HELP asked for (-1: none)
+    bool statusPress = false;  // the mouse went down on the status line: its release there opens the help
     // Q161: a press outside a pop-up shut it; its release is eaten, so it cannot open the pop-up again (a click
     // on the drop-down that opened the list shuts the list). Cleared by the next press.
     bool eatRelease = false;
@@ -1217,7 +1219,7 @@ std::string zoomOverflow() {
     if (dh > 0) s += std::to_string(dh) + " PX TOO TALL";
     if (dh > 0 && dw > 0) s += " AND ";
     if (dw > 0) s += std::to_string(dw) + " PX TOO WIDE";
-    return s + " FOR THIS SCREEN. PICK A SMALLER SIZE IN MENU > ZOOM";
+    return s + " FOR THIS SCREEN. PICK A SMALLER SIZE IN MENU > VIEW";
 }
 
 // Sizes the main window for the current ZOOM with its top left at (x, y), kept on the screen, then the pad.
@@ -2155,7 +2157,7 @@ void menuDid(MenuRun& m, int r, int cursorWas) {
     } else if (r != kPopNone) {
         m.result = r;
         m.done = true;
-    } else if (m.menu.p.cursor != cursorWas || m.menu.panel) {  // PRESET's panel redraws its lists in place
+    } else if (m.menu.p.cursor != cursorWas || m.menu.panel || m.menu.help) {  // PRESET and HELP redraw in place
         InvalidateRect(m.hwnd, nullptr, FALSE);
     }
 }
@@ -2344,10 +2346,10 @@ int runMenu(MenuRun& m) {
             if (m.changed && !m.done) m.changed(m);
             continue;
         }
-        if ((m.menu.listing || m.menu.panel) && (msg.message == WM_CHAR || msg.message == WM_MOUSEWHEEL)) {
+        if ((m.menu.listing || m.menu.panel || m.menu.help) && (msg.message == WM_CHAR || msg.message == WM_MOUSEWHEEL)) {
             const UseSize use(m.size);
             if (msg.message == WM_CHAR) {
-                m.menu.letter(static_cast<int>(msg.wParam));
+                if (!m.menu.help) m.menu.letter(static_cast<int>(msg.wParam));
             } else {
                 // Whole notches (a touchpad sends small steps, audit bug 9), three rows each; the pointer's
                 // canvas x says which of PRESET's panes scrolls.
@@ -2720,6 +2722,27 @@ Rect titleMenuCell(int cmd, const MenuRun* from) {
     return cmd >= 0 && cmd < static_cast<int>(p.cells.size()) ? p.cells[static_cast<size_t>(cmd)].r : Rect{};
 }
 
+// The help part that answers the trouble now: CONNECT TO A MUSIC PROGRAM while the output or the keyboard is
+// not open, else START HERE.
+int helpPartNow() {
+    const View& v = g.view;
+    return v.outOk && v.inOk ? leiahelp::H_START : leiahelp::H_CONNECT;
+}
+
+// The help window (PopupMenu::helpWindow, include\PopupMenuGui.h) under the title bar at the window's size,
+// part `section` shown. It closes with Esc, CLOSE or a click outside; the MPK225 keeps playing meanwhile.
+void openHelp(int section) {
+    g.helpOpened = section;
+    if (g.selftest || !g.hwnd || g_menu) return;
+    MenuRun m;
+    m.size = kZoomMetrics[zoomIndex(g.zoom)];
+    {
+        const UseSize use(m.size);
+        m.menu = PopupMenu::helpWindow(section, screenArea());
+    }
+    (void)windowMenu(m, -1);
+}
+
 // A MENU command (TitleMenuCmd, include\PopupMenuGui.h). A drop-down (KEYBOARD CHANNEL, SEND CHANNEL, CONTROL)
 // opens its list under its cell, over the open menu `from` when there is one.
 void applyTitleMenu(int pick, MenuRun* from = nullptr) {
@@ -2727,6 +2750,8 @@ void applyTitleMenu(int pick, MenuRun* from = nullptr) {
         pickZoom(pick - MC_ZOOM0);
         saveIfChanged();
     } else switch (pick) {
+        case MC_HELP_START: openHelp(helpPartNow()); break;
+        case MC_HELP_CONNECT: openHelp(leiahelp::H_CONNECT); break;
         case MC_DARK: setTheme(false); break;
         case MC_LIGHT: setTheme(true); break;
         case MC_PLAY_PAD: togglePad(); break;
@@ -3246,6 +3271,11 @@ void onTrayCommand(int id) {
         case T_PLAY_PAD: togglePad(); break;
         case T_ANYWHERE: anywhereToggle(); break;
         case T_SHOW: showWindow(); break;
+        case T_HELP:
+            if (!g.selftest) showWindow();
+            refreshAll();
+            openHelp(helpPartNow());
+            break;
         case T_PANIC: { ShortSender s; g.router.panic(s); break; }
         case T_QUIT: DestroyWindow(g.hwnd); return;
         default: return;
@@ -3418,10 +3448,20 @@ void onMouseMove(int x, int y) {
     refreshAll();
 }
 
+// Canvas point x, y is on the status line (its row, the window's content width).
+bool onStatusLine(int x, int y) {
+    const int row = layout(g.view).rowStatus;
+    return x >= kMargin && x < kMargin + kContentW && y >= row && y < row + kCtlH;
+}
+
 // second: the press is the second half of a double click (WM_LBUTTONDBLCLK).
 void onMouseDown(int x, int y, bool second = false) {
     const std::vector<Control> cs = controls(g.view);
     const int id = hitTest(cs, x, y);
+    if (id < 0 && onStatusLine(x, y)) {  // the status line opens the help that answers it, on the release
+        g.statusPress = true;
+        return;
+    }
     if (id < 0 || !cs[static_cast<size_t>(id)].enabled) return;
     // Just after SKETCH opened or shut, the window has changed under the pointer: the second press of a
     // double click would land on whatever is there now (or shut the drawer again), so it is ignored. Only
@@ -3453,6 +3493,11 @@ void onMouseDown(int x, int y, bool second = false) {
 }
 
 void onMouseUp(int x, int y) {
+    if (g.statusPress) {
+        g.statusPress = false;
+        if (onStatusLine(x, y)) openHelp(helpPartNow());
+        return;
+    }
     if (g.pressed < 0) return;
     const int id = g.pressed;
     g.pressed = -1;
@@ -4663,6 +4708,32 @@ int selftest() {
             w.wheel(3, lr.x + 1);
             if (w.pv.first == was && w.rowCount() > w.panelRows()) return fail(14, "PRESET: the wheel should scroll the list");
         }
+        // PRESET drawn at 1X, 1.2X and 1.5X: the sub-type headings are R_HEAD bands and not cells, the chosen
+        // group stays R_HEAD while the cursor is on a preset, the scroll bar is at least twice the old half-gap
+        // width with an R_ACCENT thumb of at least two controls' height.
+        for (int z = 0; z < 3; ++z) {
+            const UseSize useZ(kZoomMetrics[z]);
+            const PopupMenu pz = PopupMenu::presetPanel(pmn, area);
+            const Rect zb = pz.p.bounds();
+            Canvas zc(zb.w, zb.h, R_BG);
+            drawPopup(zc, pz.p, -zb.x, -zb.y);
+            const Rect t = pz.p.track, th = listThumb(pz.p);
+            bool ok = pz.p.listShown < pz.p.listTotal && t.w == scrollBarW() && t.w >= 2 * std::max(1, kGap / 2) &&
+                      th.h >= std::min(thumbMinH(), t.h) && zc.at(th.x + th.w / 2 - zb.x, th.y + th.h / 2 - zb.y) == R_ACCENT;
+            int bands = 0;
+            for (const PopText& pt : pz.p.texts)
+                if (pt.band) {
+                    ++bands;
+                    ok = ok && hitTest(pz.p.cells, pt.x + 1, pt.y + 1) < 0 && zc.at(pt.x + 1 - zb.x, pt.y + kCtlH / 2 - zb.y) == R_HEAD;
+                }
+            const int cg = pz.find(PZ_GROUPS, pz.pv.group);
+            ok = ok && bands > 0 && cg >= 0 && pz.p.cursor >= 0 && pz.p.info[static_cast<size_t>(pz.p.cursor)].list == PZ_ROWS;
+            if (ok) {
+                const Rect gr2 = pz.p.cells[static_cast<size_t>(cg)].r;
+                ok = zc.at(gr2.x + 1 - zb.x, gr2.y + gr2.h / 2 - zb.y) == R_HEAD;
+            }
+            if (!ok) return fail(14, "PRESET: headings should be bands, the chosen group marked, the scroll bar wide with an accent thumb");
+        }
 
         // A drop-down list (M65), here KEYBOARD CHANNEL's (1 ... 16, ANY) with 1 lit: the keys, a typed
         // character, a click on a row and a click outside.
@@ -4732,11 +4803,89 @@ int selftest() {
             if (runMenu(again) != kPopClose || opened != 1 || g.eatRelease)
                 return fail(14, "a click on an open drop-down should shut its list, not open it again");
         }
+        // MENU > HELP (Q147 A): Leia's own help window, drawn at 1X, 1.2X and 1.5X on a 1024 x 768 screen (work
+        // area 728): on the screen, on the grid of its size, every line inside its slot. Then the keys, the
+        // wheel and the mouse at this size: a part picked shows from its top, Esc, CLOSE and a click outside
+        // close it.
+        {
+            const Rect wa{0, 0, 1024, 728};
+            for (int z = 0; z < 3; ++z) {
+                const UseSize useZ(kZoomMetrics[z]);
+                for (int s = 0; s < leiahelp::H_COUNT; ++s) {
+                    const PopupMenu hw = PopupMenu::helpWindow(s, wa);
+                    const Rect hb = hw.p.bounds();
+                    Canvas hc(hb.w, hb.h, R_BG);
+                    drawPopup(hc, hw.p, -hb.x, -hb.y);
+                    bool ok = hb.x >= wa.x && hb.y >= wa.y && hb.x + hb.w <= wa.x + wa.w && hb.y + hb.h <= wa.y + wa.h &&
+                              hw.p.cells.size() == 1 + static_cast<size_t>(leiahelp::H_COUNT) &&
+                              hw.p.listShown >= kHelpMinRows && hw.helpSection == s &&
+                              hw.p.cursor == hw.find(HZ_PARTS, s) && (hb.w - colsW(helpCols(wa))) == 2 * kMargin;
+                    for (const PopText& t : hw.p.texts) ok = ok && textW(t.s) <= t.w;
+                    for (const Control& c : hw.p.cells) ok = ok && (c.r.x - hb.x - kMargin) % kColPitch == 0;
+                    if (!ok) return fail(14, "HELP should fit a 1024 x 768 screen at 1X, 1.2X and 1.5X, on its grid, every line in its slot");
+                }
+            }
+            auto hwin = [&] { return PopupMenu::helpWindow(leiahelp::H_CONNECT, wa); };
+            const PopupMenu h0 = hwin();
+            const Rect hb = h0.p.bounds();
+            const Rect cr = h0.p.cells[0].r, sr = h0.p.cells[1 + leiahelp::H_START].r;
+            if (runWith(hwin(), {key(VK_ESCAPE)}) != kPopClose ||
+                runWith(hwin(), {key(VK_DOWN), key(VK_NEXT), key(VK_END), key(VK_HOME), key(VK_UP), key(VK_RETURN),
+                                 key(VK_RIGHT), key(VK_RETURN)}) != kPopClose)
+                return fail(14, "HELP: the keys should move and scroll it, Esc and Enter on CLOSE close it");
+            if (runWith(hwin(), {mouse(WM_MOUSEMOVE, hb, cr.x + 1, cr.y + 1), mouse(WM_LBUTTONUP, hb, cr.x + 1, cr.y + 1)}) != kPopClose ||
+                runWith(hwin(), {mouse(WM_LBUTTONUP, hb, sr.x + 1, sr.y + 1), mouse(WM_LBUTTONDOWN, hb, hb.x - 1, hb.y + 4)}) != kPopClose)
+                return fail(14, "HELP: a click on a part should pick it, CLOSE and a click outside close it");
+            PopupMenu hs = hwin();
+            if (hs.click(sr.x + 1, sr.y + 1) != kPopNone || hs.helpSection != leiahelp::H_START || hs.helpFirst != 0)
+                return fail(14, "HELP: a click on a part should show it from its top");
+            hs.wheel(3);
+            const bool scrolls = hs.p.listTotal > hs.p.listShown;
+            if (scrolls != (hs.helpFirst == std::min(3, hs.p.listTotal - hs.p.listShown)))
+                return fail(14, "HELP: the wheel should scroll the text three rows a notch");
+            (void)hs.key(PK_END);
+            if (hs.helpFirst != std::max(0, hs.p.listTotal - hs.p.listShown)) return fail(14, "HELP: End should show the last rows");
+            (void)hs.key(PK_DOWN);
+            if (hs.helpSection != leiahelp::H_CONNECT || hs.helpFirst != 0) return fail(14, "HELP: Down should pick the next part");
+        }
+    }
+    // HELP opens from MENU (HOW LEIA WORKS at the part that matters now, CONNECT TO A MUSIC PROGRAM at the
+    // cable steps), from the tray and from a click on the status line (opened on the release; a release
+    // off the line opens nothing).
+    {
+        g.helpOpened = -1;
+        menuPick(MC_HELP_CONNECT);
+        const bool connect = g.helpOpened == leiahelp::H_CONNECT;
+        g.helpOpened = -1;
+        menuPick(MC_HELP_START);
+        const bool start = g.helpOpened == helpPartNow();
+        g.helpOpened = -1;
+        onTrayCommand(T_HELP);
+        const bool tray = g.helpOpened == helpPartNow();
+        const Popup mp = titleMenuPopup(v), tp = trayPopup(TrayState{});
+        if (!connect || !start || !tray || mp.cells[MC_HELP_START].label != "HOW LEIA WORKS" ||
+            mp.cells[MC_HELP_CONNECT].label != "CONNECT TO A MUSIC PROGRAM" || mp.cells[MC_HELP_START].r.y >= mp.cells[MC_DARK].r.y ||
+            tp.cells[T_HELP].label != "HELP" || tp.cells[T_SHOW].r.y != tp.cells[T_QUIT].r.y)
+            return fail(14, "MENU > HELP, its CONNECT part and the tray's HELP should open the help");
+        const int sy = layout(v).rowStatus + 1;
+        g.helpOpened = -1;
+        onMouseDown(kMargin + 1, sy);
+        onMouseUp(kMargin + 1, sy);
+        const bool opened = g.helpOpened == helpPartNow();
+        g.helpOpened = -1;
+        onMouseDown(kMargin + 1, sy);
+        onMouseUp(kMargin + 1, sy + 4 * kPitch);
+        if (!opened || g.helpOpened != -1 || g.statusPress) return fail(14, "a click on the status line should open the help");
+        g.view.outOk = false;
+        const bool toConnect = helpPartNow() == leiahelp::H_CONNECT;
+        refreshAll();
+        if (!toConnect) return fail(14, "with NO OUTPUT, HELP should open at CONNECT TO A MUSIC PROGRAM");
     }
     // The menus stay open on a setting: MENU > the other theme, then another size, then Esc. The pop-up is built
     // again after each pick (at the new scale after the size, the picked cell lit) and only Esc closes it. The
     // tray menu likewise after a MODE. PLAY PAD, PANIC, SHOW WINDOW and QUIT still close their menu.
     if (titleMenuKeeps(MC_PLAY_PAD) || !titleMenuKeeps(MC_DARK) || !titleMenuKeeps(MC_ZOOM0) || !titleMenuKeeps(MC_REMEMBER) ||
+        titleMenuKeeps(MC_HELP_START) || titleMenuKeeps(MC_HELP_CONNECT) || trayMenuKeeps(T_HELP) ||
         trayMenuKeeps(T_PLAY_PAD) || trayMenuKeeps(T_PANIC) || trayMenuKeeps(T_SHOW) || trayMenuKeeps(T_QUIT) ||
         !trayMenuKeeps(T_MODE0) || !trayMenuKeeps(T_MIDDLEC0 + 2))
         return fail(14, "the setting cells should keep their menu open and the actions close it");
@@ -6187,7 +6336,7 @@ int selftest() {
                 "chord memory: Trail, pins, PIN LAST, UNDO PIN, CLEAR PINS, play pad keys, "
                 "KEYS: ALL WINDOWS: F9 opens the pad, handed keys, KEYS cell, panic, sleep, lock, close, key choice, "
                 "sketch: ADD TO SKETCH, pages, held cells and keys 1-8, WRAP, UNDO, FITS NEXT, export, "
-                "audit fixes: pins per key, UNDO PIN, Escape, Insert, Ctrl+Z scope, HINT, greyed focus, status)\n");
+                "audit fixes: pins per key, UNDO PIN, Escape, Insert, Ctrl+Z scope, HINT, greyed focus, status, help window)\n");
     return 0;
 }
 

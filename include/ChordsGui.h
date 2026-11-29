@@ -1142,7 +1142,7 @@ inline const char* controlHelp(int id) {
         case C_MEM_NEXT: return "Play the sketch chord after the current one (MENU > SKETCH: WRAP AT THE ENDS)";
         case C_MEM_UNDO: return "Undo the last change to the sketch (also Ctrl+Z in the sketch)";
         case C_MEM_REDO: return "Redo the sketch change undone (also Ctrl+Y in the sketch)";
-        case C_MENU: return "VIEW: theme, size; TOOLS: play pad; SKETCH; MIDI: channels, pedals and knobs; APP: settings, quit";
+        case C_MENU: return "HELP; VIEW: theme, size; TOOLS: play pad; SKETCH; MIDI: channels, pedals, knobs; APP: settings, quit";
         case C_INPUT: return "The keyboard to read (MIDI input)";
         case C_OUTPUT: return "Where chords go: the Leia port when installed, else a virtual MIDI cable";
         case C_NEVER_SEND: return "Refuse any output named like the keyboard in, so chords never go back into it";
@@ -1179,9 +1179,8 @@ inline const char* controlHelp(int id) {
     }
 }
 
-// The old HELP foot line, kept for the HELP window (a later build).
-inline constexpr const char* kHelpLegend =
-    "Tray icon = mode: chord + sparkle SMART, chord FREE, one note OFF.  Tab/arrows move, Enter/Space press.";
+// The old HELP foot line (the tray icon's look, Tab and the arrows) now lives in the help window's text:
+// include/HelpText.h, parts TRAY ICON and PC KEYBOARD KEYS.
 // Exception 14: in the app's layout a picker shows "NAME: value" in one or two cells, so three values have
 // a short form in the box; their menus keep the full text. VOICING is named "VOICE" in its box, RANGE
 // "In key + spice" shows "Spice", and LEAD TO shows only the numeral ("III" for "III (F#quartal)").

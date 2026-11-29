@@ -20,6 +20,7 @@
 #define test_getpid getpid
 #endif
 using namespace chordsgui;
+using namespace leiahelp;
 
 static int failures = 0;
 #define CHECK(x) do { if (!(x)) { ++failures; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #x); } } while (0)
@@ -551,7 +552,7 @@ static void testPopups() {
         const Popup p = titleMenuPopup(v);
         checkPopupCells(p, "MENU");
         CHECK(p.cells.size() == MC_COUNT && p.info.size() == MC_COUNT && p.panels.size() == 1);
-        const char* const labels[MC_COUNT] = {"DARK", "LIGHT", "1X", "1.2X", "1.5X", "2X", "3X", "4X",
+        const char* const labels[MC_COUNT] = {"HOW LEIA WORKS", "CONNECT TO A MUSIC PROGRAM", "DARK", "LIGHT", "1X", "1.2X", "1.5X", "2X", "3X", "4X",
                                               "PLAY PAD", "SWITCH KEY", "WRAP AT THE ENDS", "CLEAR SKETCH", "EXPORT SKETCH .MID",
                                               "EXPORT SKETCH SHEET", "OPEN EXPORTS FOLDER", "KEYBOARD CHANNEL", "SEND CHANNEL",
                                               "CONTROL", "LEARN", "CLEAR", "REMEMBER SETTINGS", "X HIDES TO TRAY",
@@ -559,18 +560,23 @@ static void testPopups() {
         for (int i = 0; i < MC_COUNT; ++i)
             CHECK(p.cells[static_cast<size_t>(i)].label == labels[i] && p.info[static_cast<size_t>(i)].cmd == i);
         // Every group has its dim label and rule; SET TO is the one boxed readout.
-        CHECK(p.texts.size() == 7);
-        const char* const groups[] = {"VIEW", "TOOLS", "SKETCH", "MIDI", "PEDALS AND KNOBS", "APP"};
+        CHECK(p.texts.size() == 8);
+        const char* const groups[] = {"HELP", "VIEW", "TOOLS", "SKETCH", "MIDI", "PEDALS AND KNOBS", "APP"};
         size_t g = 0;
         for (const PopText& t : p.texts) {
             if (t.box) {
                 CHECK(t.s == "SET TO" && t.x == colX(9) && t.w == colsW(3) && t.y == p.cells[MC_LEARN_FOR].r.y);
                 continue;
             }
-            CHECK(t.rule && !t.value && g < 6 && t.s == groups[g] && t.x == colX(6) && t.w == colsW(6));
+            CHECK(t.rule && !t.value && g < 7 && t.s == groups[g] && t.x == colX(6) && t.w == colsW(6));
             ++g;
         }
-        CHECK(g == 6);
+        CHECK(g == 7);
+        // HELP first: two halves, the first row, both buttons that close MENU; QUIT stays the last row.
+        CHECK(p.cells[MC_HELP_START].r.x == colX(6) && p.cells[MC_HELP_CONNECT].r.x == colX(9) &&
+              p.cells[MC_HELP_START].r.y == p.cells[MC_HELP_CONNECT].r.y && p.cells[MC_HELP_START].r.y < p.cells[MC_DARK].r.y &&
+              p.cells[MC_HELP_START].r.w == colsW(3) && p.cells[MC_HELP_CONNECT].kind == Kind::Button);
+        for (const Control& k : p.cells) CHECK(k.r.y <= p.cells[MC_QUIT].r.y);
         // MIDI and PEDALS AND KNOBS: the main window's drop-downs, LABEL: VALUE, half the row each.
         for (int c : {MC_KEYS_CH, MC_SEND_CH, MC_LEARN_FOR}) {
             const Control& k = p.cells[static_cast<size_t>(c)];
@@ -674,9 +680,10 @@ static void testPopups() {
         const bool fits[kZoomCount] = {true, false, false, false, false, false};
         PopupMenu m = PopupMenu::flat(titleMenuPopup(v, fits));
         for (int z = 0; z < kZoomCount; ++z) CHECK(m.p.cells[static_cast<size_t>(MC_ZOOM0 + z)].enabled);
-        // Keys: the first arrow lights DARK, Right LIGHT, Enter picks it; Esc closes.
-        CHECK(m.key(PK_RIGHT) == kPopNone && m.p.cursor == MC_DARK);
-        CHECK(m.key(PK_RIGHT) == kPopNone && m.p.cursor == MC_LIGHT && m.key(PK_ENTER) == MC_LIGHT);
+        // Keys: the first arrow lights HOW LEIA WORKS, Right the cable steps, Down LIGHT, Enter picks it; Esc closes.
+        CHECK(m.key(PK_RIGHT) == kPopNone && m.p.cursor == MC_HELP_START);
+        CHECK(m.key(PK_RIGHT) == kPopNone && m.p.cursor == MC_HELP_CONNECT);
+        CHECK(m.key(PK_DOWN) == kPopNone && m.p.cursor == MC_LIGHT && m.key(PK_ENTER) == MC_LIGHT);
         // Down from LIGHT: a size under it.
         {
             const Rect li = m.p.cells[MC_LIGHT].r;
@@ -726,6 +733,10 @@ static void testPopups() {
               p.cells[T_ANYWHERE].r.y == p.cells[T_PLAY_PAD].r.y && p.cells[T_PANIC].r.y == p.cells[T_PLAY_PAD].r.y + kPitch &&
               p.cells[T_PANIC].r.w == colsW(6));
         CHECK(p.cells[T_PANIC].label == "ALL NOTES OFF" && p.cells[T_SHOW].label == "SHOW WINDOW" && p.cells[T_QUIT].label == "QUIT");
+        // APP: SHOW WINDOW | HELP | QUIT, a third of the row each.
+        CHECK(p.cells[T_HELP].label == "HELP" && p.cells[T_HELP].r.y == p.cells[T_SHOW].r.y && p.cells[T_QUIT].r.y == p.cells[T_SHOW].r.y &&
+              p.cells[T_HELP].r.x == p.cells[T_SHOW].r.x + 2 * kColPitch && p.cells[T_QUIT].r.x == p.cells[T_HELP].r.x + 2 * kColPitch &&
+              p.cells[T_HELP].r.w == colsW(2));
         for (const Control& k : p.cells)
             CHECK((k.r.x - kMargin) % kColPitch == 0 && (k.r.x + k.r.w + kGap - kMargin) % kColPitch == 0 &&
                   (k.r.y - kMargin) % kPitch == 0);
@@ -774,7 +785,7 @@ static void testPopups() {
         const int verse = m.find(PZ_ROWS, 1);
         CHECK(verse >= 0 && m.p.cursor == verse && m.p.cells[static_cast<size_t>(verse)].label == "VERSE IDEAS" &&
               m.p.cells[static_cast<size_t>(verse)].on && m.p.cells[static_cast<size_t>(verse)].r.x == colX(8) &&
-              m.p.cells[static_cast<size_t>(verse)].r.w == colsW(4));
+              m.p.cells[static_cast<size_t>(verse)].r.w == colsW(4) - scrollBarRoom());  // USER has no headings: no indent
         CHECK(m.panelHint().rfind("Verse ideas: ", 0) == 0);
         const int frameW = m.p.panels[0].w, frameH = m.p.panels[0].h;
         // Hover only lights a group; a click chooses it, picks nothing and keeps the frame's size.
@@ -917,6 +928,189 @@ static void testChoiceCaps() {
                     if (ctl == C_KEY) CHECK(c == s);  // note names as they are
                 }
         }
+}
+
+// Q147: MENU > HELP opens a help window Leia draws (helpPopup / PopupMenu::helpWindow): the parts on the
+// left, the text on the right, at every size on a 1024 x 768 screen (work area 728 high), on the grid.
+static void testHelpWindow() {
+    for (int size = 0; size < kMetricsCount; ++size) {
+        const UseSize use(size);
+        const Rect wa{0, 0, 1024, 728};
+        for (int s = 0; s < leiahelp::H_COUNT; ++s) {
+            const PopupMenu m = PopupMenu::helpWindow(s, wa);
+            const Popup& p = m.p;
+            CHECK(m.help && m.helpSection == s && p.panels.size() == 1);
+            const Rect f = p.panels[0];
+            CHECK(f.x >= wa.x && f.y >= wa.y && f.x + f.w <= wa.x + wa.w && f.y + f.h <= wa.y + wa.h);
+            CHECK(f.w == colsW(helpCols(wa)) + 2 * kMargin);
+            CHECK(p.cells.size() == static_cast<size_t>(leiahelp::H_COUNT + 1) && p.cells[0].label == "CLOSE");
+            CHECK(p.listShown >= kHelpMinRows && p.listShown <= kHelpRows && p.listFirst == 0);
+            CHECK(p.cursor >= 0 && p.info[static_cast<size_t>(p.cursor)].list == HZ_PARTS && p.info[static_cast<size_t>(p.cursor)].kid == s);
+            const int dx = f.x - (colX(0) - kMargin);
+            for (size_t i = 0; i < p.cells.size(); ++i) {
+                const Control& k = p.cells[i];
+                CHECK(onColumnLeft(k.r.x - dx) && onColumnRight(k.r.x - dx + k.r.w) && k.r.y + k.r.h <= f.y + f.h);
+                if (i > 0) CHECK(k.label == leiahelp::kHelpSections[i - 1].title && k.on == (static_cast<int>(i) - 1 == s) &&
+                                 textW(k.label) + 2 * gM.boxTextDx <= k.r.w);
+            }
+            // Every row fits its slot and lies in the frame; the text column starts on a column.
+            const int tx = colX(kHelpPartCols) + dx, tw = helpTextW(wa);
+            for (const PopText& t : p.texts) {
+                CHECK(textW(t.s) <= t.w && t.y >= f.y && t.y + kCtlH <= f.y + f.h);
+                if (t.body) CHECK(t.x >= tx && t.x + t.w == tx + tw);
+            }
+            if (p.listTotal > p.listShown)
+                CHECK(p.track.w == scrollBarW() && p.track.x == tx + tw + kGap &&
+                      p.track.x + p.track.w == tx + colsW(helpCols(wa) - kHelpPartCols));  // right edge on the last column
+        }
+        // Too small a screen: the fewest rows, still on it.
+        {
+            const Rect small{0, 0, 800, kHeadH + helpHeight(kHelpMinRows) - 40};
+            const PopupMenu m = PopupMenu::helpWindow(H_START, small);
+            CHECK(m.p.listShown == kHelpMinRows && m.p.panels[0].y >= small.y && m.p.panels[0].x >= 0);
+        }
+        // Keys: Down and Up pick the next part from its top; PgDn, End and Home scroll; Right lights CLOSE and
+        // Enter there closes; Esc closes.
+        PopupMenu m = PopupMenu::helpWindow(H_START, wa);
+        CHECK(m.key(PK_DOWN) == kPopNone && m.helpSection == H_CONNECT && m.p.listFirst == 0);
+        const int total = m.p.listTotal, shown = m.p.listShown;
+        CHECK(m.key(PK_PGDN) == kPopNone && m.p.listFirst == (total > shown ? std::min(shown - 1, total - shown) : 0));
+        CHECK(m.key(PK_END) == kPopNone && m.p.listFirst == std::max(0, total - shown));
+        CHECK(m.key(PK_HOME) == kPopNone && m.p.listFirst == 0);
+        CHECK(m.key(PK_UP) == kPopNone && m.helpSection == H_START && m.key(PK_UP) == kPopNone && m.helpSection == H_START);
+        CHECK(m.key(PK_RIGHT) == kPopNone && m.p.info[static_cast<size_t>(m.p.cursor)].list == HZ_CLOSE);
+        CHECK(m.key(PK_DOWN) == kPopNone && m.helpSection == H_START);  // on CLOSE, Down keeps the part
+        CHECK(m.key(PK_LEFT) == kPopNone && m.p.info[static_cast<size_t>(m.p.cursor)].list == HZ_PARTS);
+        CHECK(m.key(PK_ENTER) == kPopNone && m.helpSection == H_START);
+        CHECK(m.key(PK_ESC) == kPopClose);
+        {
+            PopupMenu e = PopupMenu::helpWindow(H_MESSAGES, wa);
+            CHECK(e.key(PK_DOWN) == kPopNone && e.helpSection == H_MESSAGES);  // the last part stays
+            e.key(PK_RIGHT);
+            CHECK(e.key(PK_ENTER) == kPopClose);
+        }
+        // The wheel: three rows a notch, never past the end; a click on a part shows it from its top.
+        PopupMenu w = PopupMenu::helpWindow(H_SKETCH, wa);
+        if (w.p.listTotal > w.p.listShown + 3) {
+            w.wheel(3);
+            CHECK(w.p.listFirst == 3);
+        }
+        w.wheel(1000);
+        CHECK(w.p.listFirst == std::max(0, w.p.listTotal - w.p.listShown));
+        w.wheel(-1000);
+        CHECK(w.p.listFirst == 0);
+        const Rect pk = w.p.cells[1 + H_PAD].r, cl = w.p.cells[0].r, wf = w.p.panels[0];
+        CHECK(w.click(pk.x + 1, pk.y + 1) == kPopNone && w.helpSection == H_PAD && w.p.listFirst == 0);
+        CHECK(w.click(wf.x + 1, wf.y + wf.h - 2) == kPopNone && w.help);
+        CHECK(w.click(cl.x + 1, cl.y + 1) == kPopClose);
+        CHECK(w.click(wf.x + wf.w + 1, wf.y + 1) == kPopClose);
+    }
+    // The text: capitals, chord names kept, braces drawn as written; no line past its slot when wrapped.
+    CHECK(helpCaps("for example Dm7 {ii}.") == "FOR EXAMPLE Dm7 ii.");
+    for (int s = 0; s < leiahelp::H_COUNT; ++s) {
+        const std::vector<HelpLine> ls = helpLines(s, colsW(4));
+        CHECK(!ls.empty());
+        for (const HelpLine& l : ls) CHECK(l.indent * kFontAdvance + textW(l.s) <= colsW(4));
+    }
+    std::string sketch;
+    for (const HelpLine& l : helpLines(H_SKETCH, colsW(8))) sketch += l.s + " ";
+    CHECK(sketch.find("Dm7 ii.") != std::string::npos && sketch.find("ADD TO SKETCH") != std::string::npos);
+}
+
+// PRESET's sub-type headings are bands (R_HEAD) the rows' width, never cells, their presets indented one step;
+// the chosen group stays marked while the cursor is in the presets; the scroll bars of PRESET, drop-down
+// lists and HELP are at least twice the old half-gap width, framed, with an accent thumb of a minimum length.
+static void testPresetHeadingsAndScrollBars() {
+    for (int size = 0; size < kMetricsCount; ++size) {
+        const UseSize use(size);
+        const int oldW = std::max(1, kGap / 2);
+        CHECK(scrollBarW() >= 2 * oldW && thumbMinH() == 2 * kCtlH);
+        const Rect area{0, 0, kW, 4000};
+        PopupMenu m = PopupMenu::presetPanel(presetMenu({}, "Minor 9ths, open"), area);
+        CHECK(m.pv.group == 1 && m.leafRow(m.pv.sel));
+        const PresetGroup& g = m.menu.groups[1];
+        const int n = static_cast<int>(g.rows.size());
+        const int x2 = colX(8), pw = colsW(4) - scrollBarRoom();
+        // The bar: framed track one gap right of the rows, right edge on the pane's column.
+        const Rect t = m.p.track;
+        CHECK(t.w == scrollBarW() && t.x == x2 + pw + kGap && t.x + t.w == x2 + colsW(4) && t.h == m.p.listShown * kPitch - kGap);
+        const Rect th = listThumb(m.p);
+        CHECK(th.x == t.x && th.w == t.w && th.h >= std::min(thumbMinH(), t.h) && th.y >= t.y && th.y + th.h <= t.y + t.h);
+        // Headings: bands, not cells; presets under them indented, right edges on the rows' edge.
+        int bands = 0;
+        for (const PopText& pt : m.p.texts)
+            if (pt.band) {
+                ++bands;
+                CHECK(pt.x == x2 && pt.w == pw && !pt.rule && !pt.body && textW(pt.s) + 2 * gM.boxTextDx <= pt.w);
+                CHECK(hitTest(m.p.cells, pt.x + 1, pt.y + 1) < 0 && hitTest(m.p.cells, pt.x + pt.w - 1, pt.y + kCtlH - 1) < 0);
+            }
+        CHECK(bands >= 1);
+        for (size_t i = 0; i < m.p.cells.size(); ++i) {
+            const PopInfo& in = m.p.info[i];
+            if (in.list != PZ_ROWS) continue;
+            const Control& k = m.p.cells[i];
+            CHECK(!g.rows[static_cast<size_t>(in.kid)].heading);
+            CHECK(k.r.x == x2 + presetIndent() && k.r.x + k.r.w == x2 + pw);  // JAZZ starts with a heading
+        }
+        // Drawn: band in R_HEAD, thumb in R_ACCENT on a framed R_FACE_LO track, the chosen group (JAZZ) in R_HEAD
+        // while the cursor is on a preset.
+        {
+            CHECK(m.p.cursor >= 0 && m.p.info[static_cast<size_t>(m.p.cursor)].list == PZ_ROWS);
+            const Rect f = m.p.bounds();
+            Canvas c(kW, f.y + f.h + 4, R_BG);
+            drawPopup(c, m.p);
+            for (const PopText& pt : m.p.texts)
+                if (pt.band) CHECK(c.at(pt.x + 1, pt.y + kCtlH / 2) == R_HEAD && c.at(pt.x + pt.w - 1, pt.y) == R_HEAD);
+            const Rect tb = listThumb(m.p);
+            CHECK(c.at(tb.x + tb.w / 2, tb.y + tb.h / 2) == R_ACCENT && c.at(tb.x, tb.y + tb.h / 2) == R_LINE);
+            const int below = tb.y + tb.h + 2, above = tb.y - 2;
+            if (below < t.y + t.h - 1) CHECK(c.at(t.x + t.w / 2, below) == R_FACE_LO);
+            else if (above > t.y) CHECK(c.at(t.x + t.w / 2, above) == R_FACE_LO);
+            CHECK(c.at(t.x, t.y + 1) == R_LINE);
+            const Rect jz = m.p.cells[static_cast<size_t>(m.find(PZ_GROUPS, 1))].r;
+            CHECK(c.at(jz.x + 1, jz.y + jz.h / 2) == R_HEAD);
+            const Rect us = m.p.cells[static_cast<size_t>(m.find(PZ_GROUPS, 0))].r;
+            CHECK(c.at(us.x + 1, us.y + us.h / 2) != R_HEAD);
+        }
+        // Up and Down never stop on a heading, and step from the preset before one to the preset after it.
+        int crossed = 0;
+        m.key(PK_HOME);
+        CHECK(m.pv.sel == 1);
+        for (int k = 0; k < n; ++k) {
+            const int prev = m.pv.sel;
+            m.key(PK_DOWN);
+            CHECK(m.leafRow(m.pv.sel));
+            if (m.pv.sel == prev + 2) {
+                CHECK(g.rows[static_cast<size_t>(prev + 1)].heading);
+                ++crossed;
+            } else CHECK(m.pv.sel == prev || m.pv.sel == prev + 1);
+        }
+        CHECK(crossed >= 1 && m.pv.sel == n - 1);
+        for (int k = 0; k < n; ++k) {
+            m.key(PK_UP);
+            CHECK(m.leafRow(m.pv.sel));
+        }
+        CHECK(m.pv.sel == 1);
+        // A click on a heading picks nothing.
+        for (const PopText& pt : m.p.texts)
+            if (pt.band) {
+                const int sel = m.pv.sel;
+                CHECK(m.click(pt.x + 1, pt.y + 1) == kPopNone && m.pv.sel == sel);
+                break;
+            }
+        // A long drop-down list: the bar one gap right of the rows and one gap from the frame.
+        std::vector<std::string> items;
+        for (int i = 0; i < 40; ++i) items.push_back("ROW " + std::to_string(i));
+        const Rect anchor{colX(2), 100, colsW(2), kCtlH};
+        const Popup lp = listPopup(items, 0, {}, anchor, Rect{0, 0, kW, anchor.y + kCtlH + 10 * kPitch}, 0);
+        const Rect f = lp.panels[0], lt = lp.track;
+        CHECK(lp.listShown < lp.listTotal && lt.w == scrollBarW() && lt.x + lt.w == f.x + f.w - kGap);
+        for (const Control& k : lp.cells) CHECK(k.r.x + k.r.w + kGap == lt.x);
+        const Rect lth = listThumb(lp);
+        CHECK(lth.h >= std::min(thumbMinH(), lt.h));
+        PopupMenu dm = PopupMenu::dropDown(items, 0, anchor, Rect{0, 0, kW, anchor.y + kCtlH + 10 * kPitch});
+        CHECK(dm.click(dm.p.track.x + dm.p.track.w - 1, dm.p.track.y + dm.p.track.h - 1) == kPopNone && dm.first > 0);
+    }
 }
 
 // M65: every drop-down opens a Leia-drawn list (listPopup / PopupMenu::dropDown).
@@ -2264,6 +2458,8 @@ int main(int argc, char** argv) {
     }
     testChoiceCaps();
     testDropDowns();
+    testHelpWindow();
+    testPresetHeadingsAndScrollBars();
     testFocus();
     testKnobLearn();
     testIni();
