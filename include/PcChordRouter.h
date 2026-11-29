@@ -1373,6 +1373,17 @@ inline int pickDefaultInput(const std::vector<std::string>& ins, const std::stri
     return -1;
 }
 
+// Whether a port name is an MPK225 (Windows names it "MPK225", "MPK225 Port A", "2- MPK225" and so on).
+inline bool isMpk225Port(const std::string& name) { return lower(name).find("mpk225") != std::string::npos; }
+
+// KEYBOARD IN while the user has not picked one: an MPK225 if one is plugged in, else the first keyboard
+// (pickDefaultInput). -1 when there is none.
+inline int pickAutoInput(const std::vector<std::string>& ins, const std::string& outputPort) {
+    for (size_t i = 0; i < ins.size(); ++i)
+        if (isMpk225Port(ins[i]) && !samePortName(ins[i], outputPort) && !isLeiaPort(ins[i])) return static_cast<int>(i);
+    return pickDefaultInput(ins, outputPort);
+}
+
 // Reads the settings file; when it is missing, reads the file the app used under its old name
 // once (fromOld = true), so the caller can save it under the new name. The old file is kept.
 inline bool readSettingsWithFallback(const std::string& newPath, const std::string& oldPath,

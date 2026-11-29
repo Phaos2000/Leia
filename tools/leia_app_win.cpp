@@ -94,6 +94,7 @@ uint64_t nowMs() {
 
 // ---- app state ---------------------------------------------------------------
 constexpr wchar_t kClassName[] = L"LeiaApp";
+constexpr char kNoInputItem[] = "NONE (PLAY PAD ONLY)";  // KEYBOARD IN for a PC with no MIDI keyboard
 constexpr UINT WM_APP_TICK = WM_APP + 1;
 constexpr UINT WM_APP_TRAY = WM_APP + 2;
 constexpr UINT WM_APP_SHOW = WM_APP + 3;
@@ -207,6 +208,7 @@ struct App {
     bool remember = true;      // MENU > Remember settings (remember= in the settings file)
     bool trayOnClose = false;  // MENU > Stay in tray when closed (trayclose= in the settings file)
     std::string keptIni;       // with Remember settings off: the settings file as it was, rewritten only for the options
+    bool saveFailed = false;   // the last save failed (reported once in the status line until a save works)
     unsigned hides = 0;  // times the close button hid the window (the self-test checks it; it does not hide its window)
 
     // Play pad (MENU > PLAY PAD): the PC keyboard plays notes while the pad is the window in front.
@@ -412,13 +414,16 @@ void rescan() {
         g.router.note("The Leia port carries Leia's own chords: it is never the keyboard input");
         g.router.inputPort.clear();
     }
-    if (g.router.inputPort.empty()) {  // none chosen yet: take the first keyboard that is not our own output
-        const int pick = pickDefaultInput(g.inNames, g.router.outputPort);
-        if (pick >= 0) {
+    if (!g.router.inputChosen) {  // not picked by the user: an MPK225 if one is plugged in, else the first keyboard
+        const int pick = pickAutoInput(g.inNames, g.router.outputPort);
+        if (pick >= 0 && !samePortName(g.inNames[static_cast<size_t>(pick)], g.router.inputPort) &&
+            (findPortByName(g.inNames, g.router.inputPort) < 0 || isMpk225Port(g.inNames[static_cast<size_t>(pick)]))) {
+            closeInput();
             g.router.inputPort = g.inNames[static_cast<size_t>(pick)];
-            g.router.note("Keyboard in: " + g.router.inputPort + " (the first input found)");
+            g.router.note("Keyboard in: " + g.router.inputPort + " (AUTO: picked until you choose one in KEYBOARD IN)");
         }
     }
+    const bool noInput = g.router.inputChosen && g.router.inputPort.empty();  // NONE (PLAY PAD ONLY)
     const int wantIn = findPortByName(g.inNames, g.router.inputPort);
     if (g.in && wantIn < 0) {
         closeInput();
@@ -448,7 +453,7 @@ void rescan() {
             if (g.outState == PortState::Open) g.router.note("Sending to " + g.outName);
         }
     }
-    if (!g.in || !g.out) SetTimer(g.hwnd, TIMER_RESCAN, 2000, nullptr);
+    if ((!g.in && !noInput) || !g.out) SetTimer(g.hwnd, TIMER_RESCAN, 2000, nullptr);  // NONE waits for no input
     else KillTimer(g.hwnd, TIMER_RESCAN);
     g.router.dirty = true;
 }
@@ -458,28 +463,39 @@ std::string statusText(bool& ok) {
     auto add = [&](const std::string& s) { problems += (problems.empty() ? "" : "   |   ") + s; };
     const std::string& inN = g.router.inputPort;
     const std::string& outN = g.router.outputPort;
+    const bool noInput = g.router.inputChosen && inN.empty();  // KEYBOARD IN: NONE (PLAY PAD ONLY)
     switch (g.inState) {
         case PortState::Open: break;
         case PortState::Missing:
-            add(inN.empty() ? std::string("No input chosen: pick a keyboard in KEYBOARD IN") : inN + " not found: plug the keyboard in");
+            if (noInput) break;
+            add(inN.empty() ? std::string("KEYBOARD IN MISSING: plug a MIDI keyboard in, or pick NONE (PLAY PAD ONLY)")
+                            : "KEYBOARD IN MISSING: " + inN + " not found: plug it in, or pick another in KEYBOARD IN");
             break;
-        case PortState::Busy: add(inN + " is in use by another program: in your music program, deselect it as a MIDI input"); break;
-        default: add(inN + " could not be opened"); break;
+        case PortState::Busy:
+            add("KEYBOARD IN IN USE: " + inN + " is open in another program: in your music program, untick it as a MIDI input");
+            break;
+        default: add("KEYBOARD IN REFUSED: " + inN + " could not be opened: unplug it and plug it in again"); break;
     }
     switch (g.outState) {
         case PortState::Open: break;
         case PortState::Missing:
-            add(outN + (isLeiaPort(outN) ? " not found: the Leia port is not installed"
-                                         : " not found: start loopMIDI, or install the Leia port"));
+            add("SEND TO MISSING: " + outN +
+                (isLeiaPort(outN) ? " not found: pick another port in SEND TO"
+                                  : " not found: start loopMIDI (a free program that makes a virtual MIDI cable), "
+                                    "or pick another port in SEND TO"));
             break;
-        case PortState::Busy: add(outN + " is busy"); break;
-        case PortState::Refused: add(outN + " is the input keyboard: pick the Leia or loopMIDI port, or untick NEVER SEND"); break;
+        case PortState::Busy: add("SEND TO IN USE: " + outN + " is open in another program: close it there, or pick another"); break;
+        case PortState::Refused:
+            add("SEND TO REFUSED: " + outN + " is the keyboard itself (NEVER SEND TO THE INPUT KEYBOARD): pick a virtual "
+                "port such as loopMIDI in SEND TO");
+            break;
         case PortState::Lost: add(outN + " stopped working: reconnecting"); break;
-        default: add(outN + " could not be opened"); break;
+        default: add("SEND TO REFUSED: " + outN + " could not be opened: pick another port in SEND TO"); break;
     }
     ok = problems.empty();
-    if (ok) return "Running: " + g.inName + "  ->  chords  ->  " + g.outName + ".  In your music program, use " + g.outName +
-                   " as the MIDI input.";
+    if (ok)
+        return "Running: " + (noInput ? std::string("PLAY PAD") : g.inName) + "  ->  chords  ->  " + g.outName +
+               ".  In your music program, use " + g.outName + " as the MIDI input.";
     return problems;
 }
 
@@ -519,12 +535,23 @@ std::string settingsText() {
            optionsIni(g.remember, g.trayOnClose) + g.memory.saveLines();
 }
 
-// With Remember settings off nothing but the two option lines is written, so Stay in tray when closed is kept.
+// With Remember settings off only the option lines and the saved list are written: the saved list is the
+// player's work, not a setting, so it is kept whatever Remember settings says.
 void saveIfChanged() {
     if (g.iniPath.empty()) return;
-    const std::string text = g.remember ? settingsText() : replaceOptionsIni(g.keptIni, g.remember, g.trayOnClose);
+    const std::string text = g.remember ? settingsText()
+                                        : withoutMemLines(replaceOptionsIni(g.keptIni, g.remember, g.trayOnClose)) +
+                                              g.memory.saveLines();
     if (text == g.savedIni) return;
-    if (writeFile(g.iniPath, text)) g.savedIni = text;
+    if (writeFile(g.iniPath, text)) {
+        g.savedIni = text;
+        if (g.saveFailed) g.router.note("Settings saved to " + g.iniPath);
+        g.saveFailed = false;
+    } else if (!g.saveFailed) {
+        g.saveFailed = true;
+        g.router.note("SETTINGS NOT SAVED: " + g.iniPath + " could not be written (disk full or read-only?)");
+        g.router.dirty = true;
+    }
 }
 
 // Reads the settings file. When it is missing and oldIni (the settings of the app before it was called
@@ -542,7 +569,8 @@ bool loadSettings(const std::string& ini, const std::string& oldIni) {
     g.trayOnClose = p.trayOnClose;
     if (!p.remember) {  // start from the defaults; the file is kept as it is apart from the option lines
         g.keptIni = g.savedIni = text;
-        g.router.note("Settings not loaded: Remember settings is off (MENU)");
+        g.memory.loadText(text);  // the saved list is loaded either way
+        g.router.note("Settings not loaded: Remember settings is off (MENU); the saved list is loaded");
         return true;
     }
     g.knob = knob;
@@ -1016,9 +1044,12 @@ void refreshAll() {
         v.listCursor = current;
         v.listTop = listTopFor(v.listTop, current, n);
     }
-    v.input = r.inputPort.empty() ? std::string("(none chosen)") : r.inputPort + (g.in ? "" : " (not connected)");
-    v.output = r.outputPort + (outRunning() ? "" : " (not running)");
-    v.inOk = g.in != nullptr;
+    const bool noInput = r.inputChosen && r.inputPort.empty();
+    v.input = noInput ? std::string(kNoInputItem)
+              : r.inputPort.empty() ? std::string("(NONE FOUND)")
+                                    : r.inputPort + (g.in ? "" : " (MISSING)") + (r.inputChosen ? "" : " (AUTO)");
+    v.output = r.outputPort + (outRunning() ? "" : " (NOT RUNNING)");
+    v.inOk = g.in != nullptr || noInput;
     v.outOk = outRunning();
     bool ok = false;
     const std::string st = statusText(ok);
@@ -1903,12 +1934,17 @@ void wheelPreset(int notches) {
 
 void pickInput(const Control& c) {
     g.inNames = inputNames();
+    // Never offers the Leia port or the port chords are sent to: both carry Leia's own chords, and
+    // reading them back would loop. The last row is NONE (PLAY PAD ONLY), for a PC with no MIDI keyboard.
     std::vector<std::string> items;
-    for (const auto& n : g.inNames)  // never offers the Leia port: it carries Leia's own chords
-        if (!n.empty() && !isLeiaPort(n)) items.push_back(n);
-    const int i = popupUnder(c, items, findPortByName(items, g.router.inputPort));
+    for (const auto& n : g.inNames)
+        if (!n.empty() && !isLeiaPort(n) && !samePortName(n, g.router.outputPort)) items.push_back(n);
+    items.push_back(kNoInputItem);
+    const bool none = g.router.inputChosen && g.router.inputPort.empty();
+    const int i = popupUnder(c, items, none ? static_cast<int>(items.size()) - 1 : findPortByName(items, g.router.inputPort));
     if (i < 0) return;
-    g.router.inputPort = items[static_cast<size_t>(i)];
+    g.router.inputPort = i + 1 == static_cast<int>(items.size()) ? std::string() : items[static_cast<size_t>(i)];
+    g.router.inputChosen = true;  // the user's pick (NONE included) wins over the automatic one from now on
     closeInput();
     rescan();
 }
@@ -2619,7 +2655,7 @@ int selftest() {
     if (v.selKey != 0) return fail(4, "last played key C should be selected");
     // 19. The notes sent show with the chord and on the LAST line.
     if (v.sent != chordNames || v.sent.find("C4") == std::string::npos) return fail(19, "sent notes not shown with the chord");
-    if (v.lastLine.find("notes=" + chordNames) == std::string::npos) return fail(19, "sent notes missing from the LAST line");
+    if (v.lastLine.find("notes: " + chordNames) == std::string::npos) return fail(19, "sent notes missing from the LAST line");
     // 19b. The tray's "Middle C name" renames the notes shown, nothing else; back to C4 after.
     onTrayCommand(T_MIDDLEC0 + 2);
     if (g.router.middleC != 5u || v.sent != noteNamesText(chordOns.data(), static_cast<unsigned>(chordOns.size()), 5) ||
@@ -3278,7 +3314,7 @@ int selftest() {
         if (fk.outSends != 1) return fail(23, "kept sending to a dead output");
         refreshAll();
         if (statusText(ok).find("stopped working") == std::string::npos || ok || v.outOk ||
-            v.output.find("not running") == std::string::npos ||
+            v.output.find("NOT RUNNING") == std::string::npos ||
             std::none_of(r.log.begin(), r.log.end(), [](const std::string& l) { return l.find("stopped working") != std::string::npos; }))
             return fail(23, "a dead output should show in the status line and the port box");
         if (trayTip(r, g.in != nullptr, outRunning()).find("output") == std::string::npos) return fail(23, "tray text, dead output");
@@ -3494,7 +3530,7 @@ int selftest() {
         r.outputChosen = false;
         fk.inNames = {"loopMIDI Port"};
         rescan();
-        if (!r.inputPort.empty() || g.in || statusText(ok).find("No input chosen") == std::string::npos)
+        if (!r.inputPort.empty() || g.in || statusText(ok).find("KEYBOARD IN MISSING") == std::string::npos)
             return fail(30, "with only loopMIDI ports, no input should be chosen");
         // The Leia port (driver installed): the default output, never the keyboard input, even when saved
         // as the input; a saved output pick still wins; without the driver, back to loopMIDI.
@@ -3517,10 +3553,28 @@ int selftest() {
         r.outputPort = "Leia";
         rescan();
         if (r.outputPort != "loopMIDI Port" || g.outName != "loopMIDI Port") return fail(30, "without Leia, loopMIDI should be used");
+        // Not chosen by the user (AUTO): an MPK225 plugged in later is taken over the first keyboard; a
+        // user's pick is kept; NONE (PLAY PAD ONLY) waits for no input and the status line is green.
+        fk.inNames = {"Test Keyboard", "MPK225 Port A"};
+        rescan();
+        if (r.inputPort != "MPK225 Port A" || g.inName != "MPK225 Port A")
+            return fail(30, "with no input chosen, an MPK225 plugged in later should be taken");
+        r.inputChosen = true;
+        r.inputPort = "Test Keyboard";
+        closeInput();
+        rescan();
+        if (g.inName != "Test Keyboard" || r.inputPort != "Test Keyboard") return fail(30, "the user's input pick should be kept");
+        closeInput();
+        r.inputPort.clear();
+        rescan();
+        if (g.in || statusText(ok).find("PLAY PAD") == std::string::npos || !ok)
+            return fail(30, "NONE (PLAY PAD ONLY) should open no input and show a green status");
+        if (settingsText().find("inputchosen=on") == std::string::npos) return fail(30, "inputchosen=on not saved");
+        r.inputChosen = false;
         r.outputPort = "Leia";
         fk.outNames = {};
         rescan();
-        if (statusText(ok).find("install the Leia port") == std::string::npos) return fail(30, "a missing output should name both ports");
+        if (statusText(ok).find("start loopMIDI") == std::string::npos) return fail(30, "a missing output should say what to do");
         closeInput();
         closeOutput();
         r.outputPort = keepOut;
@@ -3848,7 +3902,8 @@ int selftest() {
                 !gp.keys.pad || gp.keys.octave != 5 || gp.keys.velocity != 90 || gp.keys.accent != 0 ||
                 gp.keys.panic != vk::kPause || gp.keys.panic2 != 0x91)
                 return fail(33, "keys lines did not round-trip");
-            if (presetText(r).find("keys") != std::string::npos) return fail(33, "a preset should not keep the keys lines");
+            const std::string pt = "\n" + presetText(r);
+            if (pt.find("\nkeys") != std::string::npos) return fail(33, "a preset should not keep the keys lines");
             g.keys.octave = QwertyKeys::kOctaveDefault;
             g.keys.velocity = QwertyKeys::kVelocityDefault;
             g.keys.accent = QwertyKeys::kAccentDefault;
@@ -3919,9 +3974,14 @@ int selftest() {
             act(C_STORE);
         }
         refreshAll();
-        if (g.memory.size() != 9 || g.memory.page() != 1 || !v.memSet[0] || v.memSet[1] || !v.memCanLeft ||
-            v.memCanRight)
-            return fail(34, "nine stored items should show page 2 with one item");
+        // STORE keeps the page being played: nine stored items still show page 1, item 9 is current.
+        if (g.memory.size() != 9 || g.memory.page() != 0 || g.memory.cursor() != 8 || !v.memSet[7] ||
+            !v.memCanRight)
+            return fail(34, "nine stored items should stay on page 1 with item 9 current");
+        act(C_MEM_RIGHT);
+        refreshAll();
+        if (g.memory.page() != 1 || !v.memSet[0] || v.memSet[1] || !v.memCanLeft || v.memCanRight)
+            return fail(34, "> should show page 2 with one item");
         act(C_MEM_LEFT);
         refreshAll();
         if (g.memory.page() != 0 || !v.memSet[7] || v.memCanLeft || !v.memCanRight)

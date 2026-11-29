@@ -1972,10 +1972,10 @@ inline void buildDemo(int state, bool light, View& v) {
             sel = r.targetKey(69) % 12;
             break;
         case 5:
-            v.input = "USB MIDI Keyboard (not connected)";
+            v.input = "USB MIDI Keyboard (MISSING)";
             v.inOk = false;
             v.statusOk = false;
-            v.status = "USB MIDI Keyboard not found: plug the keyboard in";
+            v.status = "KEYBOARD IN MISSING: USB MIDI Keyboard not found: plug it in, or pick another in KEYBOARD IN";
             break;
         case 6: knobStartLearn(k); v.focus = C_LEARN; break;
         case 8: {
