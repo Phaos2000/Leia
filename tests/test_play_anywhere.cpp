@@ -111,7 +111,7 @@ int main() {
         AnywhereKey ownUp = key('X', 0x2D, true);
         ownUp.own = true;
         CHECK(kept(p.decide(ownUp)));                    // kept elsewhere, let go over Leia: still ended
-        CHECK(passed(p.decide(key(vk::kScroll, 0x46))));
+        CHECK(passed(p.decide(key(vk::kF9, 0x43))));  // the default toggle key (F9) is never kept
         p.toggleKey = 0x77;                               // F8 as the toggle key
         CHECK(passed(p.decide(key(0x77, 0x42))));
         p.panicKey = 0x77;                                // a panic key that is also the toggle: toggle wins
@@ -187,13 +187,8 @@ int main() {
         CHECK(anywhereToggleFromName("none", code) && code == 0);
         code = 5;
         CHECK(!anywhereToggleFromName("pause", code) && code == 5);
-        CHECK(anywhereToggleIndex(vk::kScroll) == 0 && anywhereToggleIndex(0x77) == 1 && anywhereToggleIndex(0) == 3);
+        CHECK(anywhereToggleIndex(vk::kF9) == 0 && anywhereToggleIndex(0x77) == 1 && anywhereToggleIndex(vk::kScroll) == 2 && anywhereToggleIndex(0) == 3);
         CHECK(anywhereToggleIndex(0x55) == 0);
-        AnywhereForm f = AnywhereForm::Strip;
-        CHECK(anywhereFormFromName("hide", f) && f == AnywhereForm::Hide);
-        CHECK(!anywhereFormFromName("big", f) && f == AnywhereForm::Hide);
-        CHECK(std::string(anywhereFormName(AnywhereForm::Strip)) == "strip");
-        CHECK(std::string(anywhereFormLabel(AnywhereForm::Hide)) == "HIDE");
     }
     // The witness: with the hook alive it never fires, whether raw input sees kept keys or not.
     {

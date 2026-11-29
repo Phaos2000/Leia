@@ -1,5 +1,5 @@
-// Leia's own pop-up menus: MENU in the title bar, the PRESET picker's lists, and the tray icon's
-// right-click menu. Drawn like the window (ChordsGui.h): the same sixteen colours, font, bevels, lamps
+// Leia's own pop-up menus: MENU in the title bar, the PRESET panel, the drop-down lists, and the tray
+// icon's right-click menu. Drawn like the window (ChordsGui.h): the same sixteen colours, font, bevels, lamps
 // and tick boxes, on the same grid. Pure code (no Windows), so the tests check the layout, the hits and
 // the keys; tools/leia_app_win.cpp shows a Popup in a borderless window and feeds it the mouse and keys.
 // Design notes: design/chords-gui/DESIGN.md "Pop-up menus".
@@ -8,7 +8,7 @@
 // bottom-right edge), the face colour inside. Rows are on the window's row pitch and columns on its
 // column pitch, counted from the panel's content corner. The free sides of a panel have the window's
 // margin inside (the frame line counts in it). The side that meets what opened it (the title bar for
-// MENU, the PRESET button) shares that line, and the first row then sits one gap inside it, so the rows
+// MENU and PRESET, a drop-down's box) shares that line, and the first row then sits one gap inside it, so the rows
 // land on the window's own rows. A group label is dim text with a thin dark rule to the right edge; a
 // caption is dim text alone. Everything reads in capitals (note names keep their flat: "Eb").
 #pragma once
@@ -31,18 +31,19 @@ struct PopText {
 };
 struct PopInfo {
     int cmd = -1;          // what picking the cell does (a menu's command, or a preset's place in PresetMenu::order)
-    int list = 0;          // PRESET: which list (0 the first, then each one it opened)
-    int kid = -1;          // PRESET: the node's place in its list
-    bool group = false;    // PRESET: opens a list
-    bool open = false;     // PRESET: the group whose list is open (drawn pressed in)
-    bool row = false;      // PRESET: a list row (lamp, name, arrow) rather than a window control
+    int list = 0;          // PRESET: which part of the panel (PresetZone)
+    int kid = -1;          // PRESET: the cell's place in its part (action, group, row)
+    bool group = false;    // PRESET: a group row (its count shows at the right)
+    bool open = false;     // PRESET: the chosen group or the lit preset (drawn pressed in)
+    bool row = false;      // a list row (lamp, name) rather than a window control
 };
 struct Popup {
-    std::vector<Rect> panels;     // one, or one per open PRESET list
+    std::vector<Rect> panels;     // the frame (one panel)
     std::vector<Control> cells;   // id == index, so arrowNext works on them
     std::vector<PopInfo> info;    // one per cell
     std::vector<PopText> texts;
     int cursor = -1;              // the lit cell (mouse or keys), or -1
+    int typing = -1;              // the text field taking typing (shows its caret), or -1
     // A drop-down list: how many rows it has, how many show and the first shown; the scroll bar's track
     // (only when not all rows show).
     int listTotal = 0, listShown = 0, listFirst = 0;
@@ -118,33 +119,29 @@ struct PopRows {
 // every group has a dim label and a rule. Picking closes it, except the ticks, sizes and drop-downs.
 //   VIEW              DARK | LIGHT, then the six sizes (every one can be picked; one too big for the screen
 //                     says by how many pixels on the status line)
-//   TOOLS             PLAY PAD (ticked while the pad is open) | PLAY ANYWHERE (ticked while on), then
-//                     ON/OFF KEY: SCROLL LOCK / F8 / F9 / NONE | WHILE ON: STRIP / HIDE (drop-downs)
+//   TOOLS             PLAY PAD (ticked while the pad is open) | SWITCH KEY: F9 / F8 / SCROLL LOCK / NONE
+//                     (a drop-down: the key that flips the pad's KEYS switch from any window)
 //   SKETCH            WRAP AT THE ENDS (ticked while on) | CLEAR SKETCH, then EXPORT SKETCH .MID | EXPORT SKETCH
 //                     SHEET (greyed while the sketch is empty), then OPEN EXPORTS FOLDER
 //   MIDI              KEYBOARD CHANNEL: 1-16 / ANY | SEND CHANNEL: 1-16 / SAME (drop-downs)
 //   PEDALS AND KNOBS  CONTROL: the job LEARN and CLEAR act on (a drop-down) | SET TO: what it is set to (a
 //                     boxed readout), then LEARN (CANCEL while it waits) | CLEAR
-//   APP               REMEMBER SETTINGS | X HIDES TO TRAY, then START WITH WINDOWS | QUIT
+//   APP               REMEMBER SETTINGS | X HIDES TO TRAY, then START WITH WINDOWS, then QUIT on its own row
 // A drop-down opens the same Leia list as the main window's (listPopup) over the menu; MENU stays open.
 enum TitleMenuCmd : int {
-    MC_DARK, MC_LIGHT, MC_ZOOM0, MC_PLAY_PAD = MC_ZOOM0 + kZoomCount, MC_ANYWHERE, MC_ANYWHERE_KEY,
-    MC_ANYWHERE_FORM, MC_MEM_WRAP, MC_MEM_CLEAR, MC_EXPORT_MID,
+    MC_DARK, MC_LIGHT, MC_ZOOM0, MC_PLAY_PAD = MC_ZOOM0 + kZoomCount, MC_ANYWHERE_KEY,
+    MC_MEM_WRAP, MC_MEM_CLEAR, MC_EXPORT_MID,
     MC_EXPORT_SHEET, MC_OPEN_EXPORTS, MC_KEYS_CH, MC_SEND_CH, MC_LEARN_FOR, MC_LEARN, MC_LEARN_CLEAR, MC_REMEMBER,
     MC_TRAY_ON_CLOSE, MC_STARTUP, MC_QUIT, MC_COUNT
 };
 inline bool titleMenuDropDown(int cmd) {
-    return cmd == MC_KEYS_CH || cmd == MC_SEND_CH || cmd == MC_LEARN_FOR || cmd == MC_ANYWHERE_KEY || cmd == MC_ANYWHERE_FORM;
+    return cmd == MC_KEYS_CH || cmd == MC_SEND_CH || cmd == MC_LEARN_FOR || cmd == MC_ANYWHERE_KEY;
 }
-// PLAY ANYWHERE's two drop-downs: the key that turns it on and off (index into kAnywhereToggles), and what
-// the pad does while it is on (index = AnywhereForm).
+// The KEYS switch key's drop-down (index into kAnywhereToggles).
 inline std::vector<std::string> anywhereKeyChoices() {
     std::vector<std::string> out;
     for (const mpk225::AnywhereToggleName& t : mpk225::kAnywhereToggles) out.push_back(t.label);
     return out;
-}
-inline std::vector<std::string> anywhereFormChoices() {
-    return {mpk225::anywhereFormLabel(mpk225::AnywhereForm::Strip), mpk225::anywhereFormLabel(mpk225::AnywhereForm::Hide)};
 }
 // The values: channel 0-15 as 1-16, 16 as ANY (keyboard) or SAME (send).
 inline std::string keysChannelValue(int ch) { return ch >= 0 && ch < 16 ? std::to_string(ch + 1) : std::string("ANY"); }
@@ -177,10 +174,8 @@ inline Popup titleMenuPopup(const View& v, const bool* fits = nullptr) {
     r.next();
     r.label("TOOLS");
     r.cell(0, 3, Kind::Toggle, "PLAY PAD", MC_PLAY_PAD, v.playPad);
-    r.cell(3, 3, Kind::Toggle, "PLAY ANYWHERE", MC_ANYWHERE, v.anywhere);
-    r.next();
-    r.picker(0, 3, "ON/OFF KEY", mpk225::kAnywhereToggles[v.anywhereKey % mpk225::kAnywhereToggleCount].label, MC_ANYWHERE_KEY);
-    r.picker(3, 3, "WHILE ON", v.anywhereHide ? "HIDE" : "STRIP", MC_ANYWHERE_FORM);
+    r.picker(3, 3, "SWITCH KEY", mpk225::kAnywhereToggles[v.anywhereKey % mpk225::kAnywhereToggleCount].label,
+             MC_ANYWHERE_KEY);
     r.next();
     r.label("SKETCH");
     r.cell(0, 3, Kind::Toggle, "WRAP AT THE ENDS", MC_MEM_WRAP, v.memWrap);
@@ -208,8 +203,9 @@ inline Popup titleMenuPopup(const View& v, const bool* fits = nullptr) {
     r.cell(0, 3, Kind::Toggle, "REMEMBER SETTINGS", MC_REMEMBER, v.remember);
     r.cell(3, 3, Kind::Toggle, "X HIDES TO TRAY", MC_TRAY_ON_CLOSE, v.trayOnClose);
     r.next();
-    r.cell(0, 3, Kind::Toggle, "START WITH WINDOWS", MC_STARTUP, v.startup);
-    r.cell(3, 3, Kind::Button, "QUIT", MC_QUIT, false);
+    r.cell(0, 6, Kind::Toggle, "START WITH WINDOWS", MC_STARTUP, v.startup);
+    r.next();
+    r.cell(0, 6, Kind::Button, "QUIT", MC_QUIT, false);  // on its own last row, away from the ticks
     r.next();
     r.close(top);
     return p;
@@ -273,7 +269,7 @@ inline Popup exportPopup(const ExportPrefs& e, bool sheet) {
 // The tray icon's right-click menu, six columns wide, built at (0, 0); the app places it at the icon.
 //   MODE   OFF | SMART | FREE, and what OFF does
 //   MUSIC  KEY: the twelve notes; SCALE: the twelve scales; MIDDLE C NAME: C3 | C4 | C5
-//   TOOLS  PLAY PAD (ticked while open) | PLAY ANYWHERE (ticked while on), then ALL NOTES OFF
+//   TOOLS  PLAY PAD (ticked while open) | KEYS: ALL WINDOWS (ticked while on), then ALL NOTES OFF
 //   APP    SHOW WINDOW | QUIT
 inline constexpr int kScaleCount = static_cast<int>(ScaleMode::Count);
 enum TrayCmd : int {
@@ -286,7 +282,7 @@ struct TrayState {
     int scale = 0;           // ScaleMode
     unsigned middleC = 4;    // the octave number middle C is named with: 3, 4 or 5
     bool playPad = false;
-    bool anywhere = false;   // PLAY ANYWHERE on
+    bool anywhere = false;   // the pad's KEYS switch on ALL WINDOWS
 };
 inline Popup trayPopup(const TrayState& s) {
     Popup p;
@@ -316,7 +312,7 @@ inline Popup trayPopup(const TrayState& s) {
     r.next();
     r.label("TOOLS");
     r.cell(0, 3, Kind::Toggle, "PLAY PAD", T_PLAY_PAD, s.playPad);
-    r.cell(3, 3, Kind::Toggle, "PLAY ANYWHERE", T_ANYWHERE, s.anywhere);
+    r.cell(3, 3, Kind::Toggle, "KEYS: ALL WINDOWS", T_ANYWHERE, s.anywhere);
     r.next();
     r.cell(0, 6, Kind::Button, "ALL NOTES OFF", T_PANIC, false);
     r.next();
@@ -362,140 +358,154 @@ inline Popup savedCellPopup(const SavedCellState& s) {
 }
 
 // ---- PRESET ----------------------------------------------------------------------------------------
-// The PresetMenu tree (PresetMenu.h) as cascading lists, each as wide as the PRESET button (two cells).
-// A row: a lamp lit along the path to the current preset, the name, and an arrow on a group. The first
-// list opens under the button when it fits the screen, else above it, sharing the button's edge line
-// and flush with the window's left edge; the line between USER and the built-in groups is a dim
-// BUILT-IN label. A group's list opens beside it (right, or left when the screen ends), sharing the
-// frame line, its first row level with the group's row; moved up by whole rows to stay on the screen.
-// path: the open group in each list, in order.
-// With acts.on (the title bar's PRESET), the first list starts with UNDO PRESET LOAD, NAME: <typed>, SAVE
-// PRESET (REPLACE PRESET when the name is saved) and DELETE PRESET (CONFIRM DELETE), then a dim PRESETS
-// label, and every list is six columns wide (the window's last six, as MENU).
+// The title bar's PRESET box opens one fixed panel in MENU's place: the window's last six columns, hanging
+// from the title-bar line, its rows on the window's own rows. Nothing ever opens sideways.
+//   NAME: <typed> (columns 0-2)        | SAVE PRESET, REPLACE PRESET or CONFIRM REPLACE (3-5)
+//   UNDO PRESET LOAD (0-2)             | DELETE PRESET or CONFIRM DELETE (3-5)
+//   GROUPS (0-1)                       PRESETS IN <GROUP> (2-5)
+//   USER              2                the chosen group's presets in one scrolling list; a group that
+//   JAZZ             85                holds more than one sub-type has a dim rule row for each (MAJOR,
+//   ...                                DORIAN, LEAD-INS...); a scroll bar in the right margin
+// The left pane lists every group (USER first) with its count at the right edge and does not scroll (on a
+// screen too short for it, it scrolls with the keys and the wheel). The right pane is always as tall as the
+// left, so the frame keeps its size whichever group is chosen. A lamp is lit on the current preset and on
+// its group; the chosen group and the lit preset are drawn pressed in.
 struct PresetActs {
-    bool on = false;
-    std::string name;  // typed so far
-    bool undoLoad = false, nameOk = false, exists = false, deleteArmed = false;
+    std::string name;  // NAME: typed so far
+    bool undoLoad = false, nameOk = false, exists = false, deleteArmed = false, replaceArmed = false;
 };
 inline PresetActs presetActs(const View& v) {
     PresetActs a;
-    a.on = true;
     a.name = v.presetName;
     a.undoLoad = v.undoLoad;
     a.nameOk = v.presetNameOk;
     a.exists = v.presetExists;
-    a.deleteArmed = v.deleteArmed && v.presetExists;
+    a.deleteArmed = v.deleteArmed;
+    a.replaceArmed = v.replaceArmed && v.presetExists;
     return a;
 }
-enum PresetActCmd : int { PA_UNDO_LOAD = 1 << 20, PA_NAME, PA_SAVE, PA_DELETE };
-inline constexpr int kPresetActRows = 4;
-inline bool isPresetAct(int cmd) { return cmd >= PA_UNDO_LOAD && cmd <= PA_DELETE; }
-inline std::string presetNameRow(const std::string& name) { return "NAME: " + (name.empty() ? std::string("TYPE ONE") : upper(name)); }
-inline const PresetMenuNode* presetList(const PresetMenu& m, const std::vector<int>& path, size_t level) {
-    const PresetMenuNode* n = &m.root;
-    for (size_t i = 0; i < level; ++i) {
-        if (i >= path.size() || path[i] < 0 || path[i] >= static_cast<int>(n->kids.size())) return nullptr;
-        n = &n->kids[static_cast<size_t>(path[i])];
-        if (n->kids.empty()) return nullptr;
-    }
-    return n;
+// PA_SAVE_ENTER: Enter while NAME takes typing (the app asks REPLACE first when the name is saved).
+enum PresetActCmd : int { PA_UNDO_LOAD = 1 << 20, PA_NAME, PA_SAVE, PA_DELETE, PA_SAVE_ENTER };
+inline bool isPresetAct(int cmd) { return cmd >= PA_UNDO_LOAD && cmd <= PA_SAVE_ENTER; }
+// PopInfo::list in the panel: the action cells (kid 0 NAME, 1 SAVE, 2 UNDO, 3 DELETE), the groups (kid =
+// group), the presets (kid = row in the chosen group).
+enum PresetZone : int { PZ_ACTS = 0, PZ_GROUPS = 1, PZ_ROWS = 2 };
+inline constexpr int kPresetPanelRows = 18;     // list rows: USER and the 17 built-in groups
+inline constexpr int kPresetPanelMinRows = 6;   // fewest list rows on a short screen
+// The panel's height with `rows` list rows: the frame line, a gap, three rows (actions, actions, labels),
+// the list rows, the margin.
+inline int presetPanelHeight(int rows) { return 1 + (3 + rows) * kPitch + kMargin; }
+// How many list rows fit under the title bar in the work area (canvas pixels).
+inline int presetPanelRows(Rect area) {
+    const int avail = area.y + area.h - std::max(kHeadH, area.y);
+    int rows = kPresetPanelRows;
+    while (rows > kPresetPanelMinRows && presetPanelHeight(rows) > avail) --rows;
+    return rows;
 }
-// anchor: the PRESET button; area: the screen's work area, both in window canvas pixels.
-inline Popup presetPopup(const PresetMenu& m, const std::vector<int>& path, Rect anchor, Rect area,
-                         const PresetActs& acts = PresetActs{}) {
+// What the panel shows: the chosen group, the first preset row and the first group shown, the lit preset
+// row (-1 none) and whether NAME takes typing.
+struct PresetView {
+    int group = 0, first = 0, groupFirst = 0, sel = -1;
+    bool editing = false;
+};
+inline Popup presetPanelPopup(const PresetMenu& m, const PresetView& s, Rect area, const PresetActs& a) {
     Popup p;
-    const int w = acts.on ? colsW(6) : anchor.w, fw = w + 2 * kMargin;
-    const int areaBottom = area.y + area.h, areaRight = area.x + area.w;
-    Rect parent;
-    int openerY = 0, dir = 1;
-    for (size_t level = 0; level <= path.size(); ++level) {
-        const PresetMenuNode* list = presetList(m, path, level);
-        if (!list || list->kids.empty()) break;
-        const int n = static_cast<int>(list->kids.size());
-        const int extra = level == 0 && acts.on ? kPresetActRows + 1 : 0;  // the action rows and the PRESETS label
-        const int rows = n + extra;
-        Rect f{0, 0, fw, 0};
-        int top = 0;  // the first row
-        if (level == 0) {
-            f.x = anchor.x - kMargin;
-            const int hBelow = 1 + kGap + rows * kPitch - kGap + kMargin, hAbove = kMargin + rows * kPitch + 1;
-            const int yBelow = anchor.y + kCtlH - 1, yAbove = anchor.y - hAbove + 1;
-            const bool below = yBelow + hBelow <= areaBottom || areaBottom - yBelow >= anchor.y - area.y;
-            f.y = below ? yBelow : yAbove;
-            f.h = below ? hBelow : hAbove;
-            top = below ? f.y + 1 + kGap : f.y + kMargin;
-            for (int j = 0; j < (extra ? kPresetActRows : 0); ++j) {
-                Control c;
-                c.id = static_cast<int>(p.cells.size());
-                c.kind = Kind::Button;
-                c.r = Rect{f.x + kMargin, top + j * kPitch, w, kCtlH};
-                c.label = j == 0   ? std::string("UNDO PRESET LOAD")
-                          : j == 1 ? presetNameRow(acts.name)
-                          : j == 2 ? std::string(acts.exists ? "REPLACE PRESET" : "SAVE PRESET")
-                                   : std::string(acts.deleteArmed ? "CONFIRM DELETE" : "DELETE PRESET");
-                c.enabled = j == 0 ? acts.undoLoad : j == 1 ? true : j == 2 ? acts.nameOk : acts.exists;
-                c.on = j == 3 && acts.deleteArmed;
-                PopInfo in;
-                in.list = 0;
-                in.kid = -100 - j;
-                in.cmd = PA_UNDO_LOAD + j;
-                p.cells.push_back(c);
-                p.info.push_back(in);
-            }
-            if (extra) {
-                p.texts.push_back(PopText{f.x + kMargin, top + kPresetActRows * kPitch, w, "PRESETS", true});
-                top += extra * kPitch;
-            }
-        } else {
-            f.h = 2 * kMargin + n * kPitch - kGap;
-            f.y = openerY - kMargin;
-            while (f.y + f.h > areaBottom && f.y - kPitch >= area.y) f.y -= kPitch;
-            if (f.y + f.h > areaBottom) f.y = areaBottom - f.h;
-            if (f.y < area.y) f.y = area.y;
-            top = f.y + kMargin;
-            const int right = parent.x + parent.w - 1, left = parent.x - fw + 1;
-            if (dir > 0 && right + fw > areaRight && left >= area.x) dir = -1;
-            else if (dir < 0 && left < area.x && right + fw <= areaRight) dir = 1;
-            f.x = dir > 0 ? right : left;
-            if (f.x + fw > areaRight) f.x = areaRight - fw;
-            if (f.x < area.x) f.x = area.x;
-        }
-        p.panels.push_back(f);
-        for (int i = 0; i < n; ++i) {
-            const PresetMenuNode& k = list->kids[static_cast<size_t>(i)];
-            const int y = top + i * kPitch;
-            if (k.separator) {
-                p.texts.push_back(PopText{f.x + kMargin, y, w, "BUILT-IN", true});
-                continue;
-            }
-            Control c;
-            c.id = static_cast<int>(p.cells.size());
-            c.kind = Kind::Radio;
-            c.r = Rect{f.x + kMargin, y, w, kCtlH};
-            c.label = upper(k.label);
-            c.on = k.checked;
-            c.enabled = !k.grayed;
-            PopInfo in;
-            in.list = static_cast<int>(level);
-            in.kid = i;
-            in.group = !k.kids.empty();
-            in.cmd = in.group ? -1 : k.leaf;
-            in.row = true;
-            in.open = in.group && level < path.size() && path[level] == i;
-            if (in.open) openerY = y;
-            p.cells.push_back(c);
-            p.info.push_back(in);
-        }
-        parent = f;
+    const int top = kHeadH;  // shares the title bar's bottom line, as MENU
+    const int rows = presetPanelRows(area);
+    const int ng = static_cast<int>(m.groups.size());
+    const int gi = std::clamp(s.group, 0, std::max(0, ng - 1));
+    static const PresetGroup kNoGroup{};
+    const PresetGroup& g = ng > 0 ? m.groups[static_cast<size_t>(gi)] : kNoGroup;
+    const int n = static_cast<int>(g.rows.size());
+    const bool leafSel = s.sel >= 0 && s.sel < n && g.rows[static_cast<size_t>(s.sel)].leaf >= 0;
+    PopRows r{p, colX(6), top + 1 + kGap, colsW(6)};
+    auto mark = [&](int kid) {
+        p.info.back().list = PZ_ACTS;
+        p.info.back().kid = kid;
+    };
+    r.cell(0, 3, Kind::Edit, "NAME", PA_NAME, false);
+    p.cells.back().value = a.name;
+    mark(0);
+    r.cell(3, 3, Kind::Button, a.replaceArmed ? "CONFIRM REPLACE" : a.exists ? "REPLACE PRESET" : "SAVE PRESET", PA_SAVE,
+           a.replaceArmed, a.nameOk);
+    mark(1);
+    r.next();
+    r.cell(0, 3, Kind::Button, "UNDO PRESET LOAD", PA_UNDO_LOAD, false, a.undoLoad);
+    mark(2);
+    const bool armed = a.deleteArmed && leafSel;
+    r.cell(3, 3, Kind::Button, armed ? "CONFIRM DELETE" : "DELETE PRESET", PA_DELETE, armed, leafSel);
+    mark(3);
+    r.next();
+    const int x2 = r.x + 2 * kColPitch;  // the presets pane
+    p.texts.push_back(PopText{r.x, r.y, colsW(2), "GROUPS", true});
+    p.texts.push_back(PopText{x2, r.y, colsW(4), "PRESETS IN " + upper(g.label), true});
+    r.next();
+    const int listTop = r.y;
+    const int gFirst = std::clamp(s.groupFirst, 0, std::max(0, ng - rows));
+    for (int i = gFirst; i < std::min(ng, gFirst + rows); ++i) {
+        const PresetGroup& gr = m.groups[static_cast<size_t>(i)];
+        Control c;
+        c.id = static_cast<int>(p.cells.size());
+        c.kind = Kind::Radio;
+        c.r = Rect{r.x, listTop + (i - gFirst) * kPitch, colsW(2), kCtlH};
+        c.label = upper(gr.label);
+        c.value = std::to_string(gr.count);
+        c.on = m.current >= 0 && i == m.currentGroup;
+        PopInfo in;
+        in.list = PZ_GROUPS;
+        in.kid = i;
+        in.group = true;
+        in.row = true;
+        in.open = i == gi;
+        p.cells.push_back(c);
+        p.info.push_back(in);
     }
+    const int first = std::clamp(s.first, 0, std::max(0, n - rows));
+    p.listTotal = n, p.listShown = rows, p.listFirst = first;
+    if (n == 0) p.texts.push_back(PopText{x2, listTop, colsW(4), "NO SAVED PRESETS YET", false});
+    for (int i = first; i < std::min(n, first + rows); ++i) {
+        const PresetRow& row = g.rows[static_cast<size_t>(i)];
+        const int y = listTop + (i - first) * kPitch;
+        if (row.heading) {
+            p.texts.push_back(PopText{x2, y, colsW(4), upper(row.label), true});
+            continue;
+        }
+        Control c;
+        c.id = static_cast<int>(p.cells.size());
+        c.kind = Kind::Radio;
+        c.r = Rect{x2, y, colsW(4), kCtlH};
+        c.label = upper(row.label);
+        c.on = row.leaf == m.current;
+        PopInfo in;
+        in.list = PZ_ROWS;
+        in.kid = i;
+        in.cmd = row.leaf;
+        in.row = true;
+        in.open = i == s.sel;
+        p.cells.push_back(c);
+        p.info.push_back(in);
+    }
+    // The scroll bar in the right margin: half a gap from the rows, half a gap wide, as tall as the rows.
+    if (n > rows) p.track = Rect{x2 + colsW(4) + kGap / 2, listTop, std::max(1, kGap / 2), rows * kPitch - kGap};
+    p.typing = s.editing ? 0 : -1;
+    r.y = listTop + rows * kPitch;
+    r.close(top);
+    // Kept on the screen: moved up only when even the fewest rows do not fit, and sideways at the edges.
+    const Rect f = p.panels[0];
+    int dx = 0, dy = 0;
+    if (f.x + f.w > area.x + area.w) dx = area.x + area.w - f.x - f.w;
+    if (f.x + dx < area.x) dx = area.x - f.x;
+    if (f.y + f.h > area.y + area.h) dy = area.y + area.h - f.y - f.h;
+    if (f.y + dy < area.y) dy = area.y - f.y;
+    movePopup(p, dx, dy);
     return p;
 }
 
 // ---- drop-down lists -------------------------------------------------------------------------------
 // Every drop-down (KEY, SCALE, VOICE, KEYS, COLOUR, RANGE, LEAD TO, FAMILY, KEYBOARD IN, SEND TO, SAVE and
-// MENU's KEYBOARD CHANNEL, SEND CHANNEL and CONTROL) opens this list, drawn like PRESET's: one row per
-// choice (a lamp lit on the current one, the text), at least as wide as the drop-down and wider by whole
-// columns when a choice needs it, flush with it (moved left by whole columns where the screen ends). It
+// MENU's KEYBOARD CHANNEL, SEND CHANNEL and CONTROL) opens this list, drawn like PRESET's rows: one row per
+// choice (a lamp lit on the current one, the text), exactly as wide as the drop-down box (Q161), moved
+// sideways only where the screen ends. It
 // opens under the drop-down, sharing its bottom line, when every row fits there or there is more room
 // there than above, else above it sharing its top line. Rows that do not fit scroll: a thin bar in the
 // right margin shows where the shown rows are. An empty choice is a separator (a thin rule the row's
@@ -561,24 +571,8 @@ inline Rect listThumb(const Popup& p) {
 }
 
 // ---- drawing ---------------------------------------------------------------------------------------
-// The group arrow: the font's down arrow turned to point right, so it is drawn afresh at every size.
-inline Rect rightArrowBox() {
-    const FontData& f = *gM.font;
-    const uint8_t* rows = f.rows + (kGlyphDown - kFontFirst) * f.h;
-    int r0 = f.h, r1 = -1, b0 = f.w, b1 = -1;
-    for (int r = 0; r < f.h; ++r)
-        for (int b = 0; b < f.w; ++b)
-            if (rows[r] & ((1 << (f.w - 1)) >> b)) r0 = std::min(r0, r), r1 = std::max(r1, r), b0 = std::min(b0, b), b1 = std::max(b1, b);
-    return r1 < 0 ? Rect{} : Rect{b0, r0, r1 - r0 + 1, b1 - b0 + 1};  // x, y: first set column, row; w, h: turned size
-}
-inline void drawRightArrow(Canvas& c, int x, int y, uint8_t col) {
-    const FontData& f = *gM.font;
-    const uint8_t* rows = f.rows + (kGlyphDown - kFontFirst) * f.h;
-    const Rect a = rightArrowBox();
-    for (int r = 0; r < f.h; ++r)
-        for (int b = 0; b < f.w; ++b)
-            if (rows[r] & ((1 << (f.w - 1)) >> b)) c.set(x + (r - a.y), y + (b - a.x), col);
-}
+// A list row: a lamp, the name (ending in "..." when cut) and, for a PRESET group, its count right-aligned
+// in dim text. A chosen group or lit preset (in.open) is drawn pressed in.
 inline void drawPresetRow(Canvas& c, const Control& k, const PopInfo& in) {
     drawBevel(c, k.r, in.open, k.enabled);
     const int dy = in.open ? 1 : 0;
@@ -586,10 +580,14 @@ inline void drawPresetRow(Canvas& c, const Control& k, const PopInfo& in) {
     const Rect led{k.r.x + gM.boxTextDx, k.r.y + gM.lampDy, gM.lampS, gM.lampS};
     if (k.on) c.fill(led, R_ACCENT);
     else c.frame(led, R_FACE_LO);
-    const Rect a = rightArrowBox();
-    const int tx = led.x + gM.lampTextDx, right = k.r.x + k.r.w - gM.boxTextDx;
-    drawText(c, tx + dy, k.r.y + kTextDy + dy, k.label, text, (in.group ? right - a.w - kLabelGap : right) - tx);
-    if (in.group) drawRightArrow(c, right - a.w + dy, k.r.y + (k.r.h - a.h) / 2 + dy, text);
+    const int tx = led.x + gM.lampTextDx;
+    int right = k.r.x + k.r.w - gM.boxTextDx;
+    if (!k.value.empty()) {
+        const int vw = textW(k.value);
+        (void)drawText(c, right - vw + dy, k.r.y + kTextDy + dy, k.value, R_TEXT_DIM);
+        right -= vw + kLabelGap;
+    }
+    (void)drawText(c, tx + dy, k.r.y + kTextDy + dy, k.label, text, right - tx);
 }
 // dx, dy: where the popup's (0, 0) is on the canvas.
 inline void drawPopup(Canvas& c, const Popup& p, int dx = 0, int dy = 0) {
@@ -629,7 +627,11 @@ inline void drawPopup(Canvas& c, const Popup& p, int dx = 0, int dy = 0) {
         k.id = -100;  // a popup cell's id is its place in the popup, not a window control's (C_VOICING, C_DRAWER)
         k.r.x += dx, k.r.y += dy;
         if (p.info[i].row) drawPresetRow(c, k, p.info[i]);
-        else drawControl(c, k, v);
+        else if (static_cast<int>(i) == p.typing) {
+            View t = v;
+            k.id = t.focus = -101;  // the field taking typing shows its caret
+            drawControl(c, k, t);
+        } else drawControl(c, k, v);
         if (static_cast<int>(i) == p.cursor && k.enabled) {
             const Rect lit = inset(k.r, 2);
             for (int y = lit.y; y < lit.y + lit.h; ++y)
@@ -644,21 +646,26 @@ inline void drawPopup(Canvas& c, const Popup& p, int dx = 0, int dy = 0) {
 inline constexpr int kPopNone = -2, kPopClose = -1;  // what an input did, else the command picked
 enum PopKey { PK_UP, PK_DOWN, PK_LEFT, PK_RIGHT, PK_ENTER, PK_ESC, PK_PGUP, PK_PGDN, PK_HOME, PK_END };
 
-// The open menu and what the mouse and keys do to it. For PRESET it keeps the tree and the open path and
-// rebuilds the lists when the path changes.
+// The open menu and what the mouse and keys do to it: a plain panel (MENU, tray, sketch cell, export), a
+// drop-down list, or PRESET's panel.
 struct PopupMenu {
-    bool cascade = false;
     Popup p;
-    PresetMenu menu;
-    std::vector<int> path;
     Rect anchor, area;
-    PresetActs acts;
     // A drop-down list (listPopup): its choices, lamps, the picked one, the first row shown and the lit
     // choice (an index into items, kept while the list scrolls; -1 none).
     bool listing = false;
     std::vector<std::string> items;
     std::vector<bool> ticks;
     int current = -1, first = 0, lit = -1;
+    // PRESET's panel: the presets, what shows, the action cells' state. pickedByKey: the last preset picked
+    // came from Enter (load and close) rather than a click (load, stay open). rev counts rebuilds, so the
+    // app can tell that something changed.
+    bool panel = false;
+    PresetMenu menu;
+    PresetView pv;
+    PresetActs acts;
+    bool pickedByKey = false;
+    int rev = 0;
 
     static PopupMenu dropDown(std::vector<std::string> items, int current, Rect anchor, Rect area,
                           std::vector<bool> ticks = {}) {
@@ -689,6 +696,7 @@ struct PopupMenu {
         p.cursor = -1;
         for (size_t i = 0; i < p.info.size(); ++i)
             if (p.info[i].cmd == lit && lit >= 0) p.cursor = static_cast<int>(i);
+        ++rev;
     }
     // Light choice i and scroll so it shows.
     void light(int i) {
@@ -698,29 +706,41 @@ struct PopupMenu {
         if (lit >= first + p.listShown) first = lit - p.listShown + 1;
         relist();
     }
+    static int upperOf(int c) { return c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c; }
     // A letter typed: the next choice (after the lit one, round to the start) that starts with it.
     void letter(int ch) {
+        ch = upperOf(ch);
+        if (panel) {
+            const PresetGroup& g = chosen();
+            const int n = static_cast<int>(g.rows.size());
+            for (int k = 1; k <= n; ++k) {
+                const int i = ((pv.sel < 0 ? -1 : pv.sel) + k + n) % n;
+                if (!leafRow(i) || g.rows[static_cast<size_t>(i)].label.empty()) continue;
+                if (upperOf(static_cast<unsigned char>(g.rows[static_cast<size_t>(i)].label[0])) == ch) { selRow(i); return; }
+            }
+            return;
+        }
         if (!listing || items.empty()) return;
-        if (ch >= 'a' && ch <= 'z') ch = ch - 'a' + 'A';
         const int n = static_cast<int>(items.size());
         for (int k = 1; k <= n; ++k) {
             const int i = ((lit < 0 ? -1 : lit) + k + n) % n;
             if (!usable(i)) continue;
-            int c0 = static_cast<unsigned char>(items[static_cast<size_t>(i)][0]);
-            if (c0 >= 'a' && c0 <= 'z') c0 = c0 - 'a' + 'A';
-            if (c0 == ch) { light(i); return; }
+            if (upperOf(static_cast<unsigned char>(items[static_cast<size_t>(i)][0])) == ch) { light(i); return; }
         }
     }
-    // The mouse wheel: scroll by rows (the lit choice stays lit; it shows again when scrolled back).
-    void wheel(int rows) {
+    // The mouse wheel: scroll by rows (the lit choice stays lit; it shows again when scrolled back). On
+    // PRESET's panel the presets scroll, or the groups when the pointer (canvas x) is over them and they do
+    // not all show.
+    void wheel(int rows, int x = -1000000) {
+        if (panel) {
+            if (x >= colX(6) - kMargin && x < colX(8) - kGap && static_cast<int>(menu.groups.size()) > panelRows()) pv.groupFirst += rows;
+            else pv.first += rows;
+            rebuild();
+            return;
+        }
         if (!listing) return;
         first += rows;
         relist();
-    }
-    // The action rows changed (a letter typed, DELETE armed): rebuild with the cursor kept.
-    void setActs(PresetActs a) {
-        acts = std::move(a);
-        rebuild();
     }
 
     static PopupMenu flat(Popup pp) {
@@ -728,15 +748,48 @@ struct PopupMenu {
         m.p = std::move(pp);
         return m;
     }
-    static PopupMenu presets(PresetMenu pm, Rect anchor, Rect area, PresetActs acts = PresetActs{}) {
+
+    // ---- PRESET's panel ----
+    static PopupMenu presetPanel(PresetMenu pm, Rect area, PresetActs acts = PresetActs{}) {
         PopupMenu m;
-        m.cascade = true;
+        m.panel = true;
         m.menu = std::move(pm);
         m.acts = std::move(acts);
-        m.anchor = anchor;
         m.area = area;
+        m.pv.group = m.menu.currentGroup;
+        m.pv.sel = m.menu.current >= 0 ? m.menu.currentRow : -1;
+        // The current preset in the middle of the list, its group in view.
+        m.pv.first = m.pv.sel < 0 ? 0 : m.pv.sel - m.panelRows() / 2;
+        m.revealGroup(m.pv.group);
         m.rebuild();
+        m.p.cursor = m.pv.sel >= 0 ? m.find(PZ_ROWS, m.pv.sel) : m.find(PZ_GROUPS, m.pv.group);
         return m;
+    }
+    int panelRows() const { return presetPanelRows(area); }
+    int groupCount() const { return static_cast<int>(menu.groups.size()); }
+    const PresetGroup& chosen() const {
+        static const PresetGroup kNone{};
+        return pv.group >= 0 && pv.group < groupCount() ? menu.groups[static_cast<size_t>(pv.group)] : kNone;
+    }
+    int rowCount() const { return static_cast<int>(chosen().rows.size()); }
+    bool leafRow(int i) const { return i >= 0 && i < rowCount() && chosen().rows[static_cast<size_t>(i)].leaf >= 0; }
+    // The next preset row from i in direction dir (not wrapping), or -1.
+    int leafStep(int i, int dir) const {
+        for (int j = i + dir; j >= 0 && j < rowCount(); j += dir)
+            if (leafRow(j)) return j;
+        return -1;
+    }
+    // The preset row at i, else the nearest after it, else before it.
+    int leafNear(int i) const {
+        i = std::clamp(i, 0, std::max(0, rowCount() - 1));
+        if (leafRow(i)) return i;
+        const int a = leafStep(i, 1);
+        return a >= 0 ? a : leafStep(i, -1);
+    }
+    // The lit preset (row in the chosen group), or nullptr.
+    const PresetRef* selRef() const {
+        if (!leafRow(pv.sel)) return nullptr;
+        return &menu.order[static_cast<size_t>(chosen().rows[static_cast<size_t>(pv.sel)].leaf)];
     }
     int find(int list, int kid) const {
         for (size_t i = 0; i < p.info.size(); ++i)
@@ -744,19 +797,206 @@ struct PopupMenu {
         return -1;
     }
     void rebuild() {
-        const int list = p.cursor >= 0 ? p.info[static_cast<size_t>(p.cursor)].list : -1;
-        const int kid = p.cursor >= 0 ? p.info[static_cast<size_t>(p.cursor)].kid : -1;
-        p = presetPopup(menu, path, anchor, area, acts);
+        const int list = p.cursor >= 0 && p.cursor < static_cast<int>(p.info.size()) ? p.info[static_cast<size_t>(p.cursor)].list : -1;
+        const int kid = list >= 0 ? p.info[static_cast<size_t>(p.cursor)].kid : -1;
+        const int rows = panelRows();
+        pv.groupFirst = std::clamp(pv.groupFirst, 0, std::max(0, groupCount() - rows));
+        pv.first = std::clamp(pv.first, 0, std::max(0, rowCount() - rows));
+        p = presetPanelPopup(menu, pv, area, acts);
         p.cursor = list >= 0 ? find(list, kid) : -1;
+        ++rev;
     }
-    void setPath(std::vector<int> np) {
-        if (np == path) return;
-        path = std::move(np);
+    // Scroll so preset row i shows (with its sub-type's rule row when that is just above it).
+    void revealRow(int i) {
+        const int rows = panelRows();
+        if (i < 0) return;
+        const int from = i > 0 && chosen().rows[static_cast<size_t>(i - 1)].heading ? i - 1 : i;
+        if (from < pv.first) pv.first = from;
+        if (i >= pv.first + rows) pv.first = i - rows + 1;
+    }
+    void revealGroup(int gi) {
+        const int rows = panelRows();
+        if (gi < pv.groupFirst) pv.groupFirst = gi;
+        if (gi >= pv.groupFirst + rows) pv.groupFirst = gi - rows + 1;
+    }
+    // Light preset row i (keys or a click) and put the cursor on it.
+    void selRow(int i) {
+        if (!leafRow(i)) return;
+        pv.sel = i;
+        revealRow(i);
+        rebuild();
+        p.cursor = find(PZ_ROWS, i);
+    }
+    // Choose group gi: its presets show, the current preset lit when it is in it, else none.
+    void choose(int gi) {
+        if (gi < 0 || gi >= groupCount()) return;
+        if (gi != pv.group) {
+            pv.group = gi;
+            pv.sel = gi == menu.currentGroup && menu.current >= 0 ? menu.currentRow : -1;
+            pv.first = pv.sel < 0 ? 0 : pv.sel - panelRows() / 2;
+        }
+        revealGroup(gi);
         rebuild();
     }
+    void lightGroup(int gi) {
+        if (gi < 0 || gi >= groupCount()) return;
+        revealGroup(gi);
+        rebuild();
+        p.cursor = find(PZ_GROUPS, gi);
+    }
+    void setEditing(bool on) {
+        if (pv.editing == on) return;
+        pv.editing = on;
+        rebuild();
+        if (on) p.cursor = find(PZ_ACTS, 0);
+    }
+    // The action cells changed (a letter typed, DELETE armed): rebuild with the cursor kept.
+    void setActs(PresetActs a) {
+        acts = std::move(a);
+        rebuild();
+    }
+    // The presets were read again (after SAVE, DELETE or a load). followCurrent: show the current preset's
+    // group with it lit; else keep the chosen group and the lit row (clamped onto a preset), so after a
+    // DELETE the next preset is lit.
+    void renew(PresetMenu pm, PresetActs a, bool followCurrent) {
+        const std::string groupName = chosen().label;
+        menu = std::move(pm);
+        acts = std::move(a);
+        if (followCurrent && menu.current >= 0) {
+            pv.group = menu.currentGroup;
+            pv.sel = menu.currentRow;
+        } else {
+            pv.group = 0;
+            for (int i = 0; i < groupCount(); ++i)
+                if (menu.groups[static_cast<size_t>(i)].label == groupName) pv.group = i;
+            pv.sel = pv.sel < 0 || rowCount() == 0 ? -1 : leafNear(pv.sel);
+        }
+        revealRow(pv.sel);
+        revealGroup(pv.group);
+        rebuild();
+    }
+    // The HINT line's text for the lit cell of PRESET's panel (the app shows it in capitals).
+    std::string panelHint() const {
+        if (!panel || p.cursor < 0 || p.cursor >= static_cast<int>(p.info.size())) return std::string();
+        const PopInfo& in = p.info[static_cast<size_t>(p.cursor)];
+        const PresetRef* sel = selRef();
+        const std::string selName = !sel ? std::string()
+                                    : sel->builtin ? std::string(kBuiltinPresets[sel->index].name)
+                                                   : chosen().rows[static_cast<size_t>(pv.sel)].label;
+        if (in.list == PZ_GROUPS) {
+            const PresetGroup& g = menu.groups[static_cast<size_t>(in.kid)];
+            const std::string what = in.kid == 0 ? "the presets you saved" : "built-in presets";
+            return g.label + ": " + std::to_string(g.count) + " " + what + ". A click shows them on the right";
+        }
+        if (in.list == PZ_ROWS) {
+            const PresetRef& r = menu.order[static_cast<size_t>(in.cmd)];
+            const std::string name = chosen().rows[static_cast<size_t>(in.kid)].label;
+            if (r.builtin) return name + ": " + kBuiltinPresets[r.index].description;
+            return name + ": your saved preset. A click loads it (the panel stays open), Enter loads it and closes";
+        }
+        switch (in.kid) {
+            case 0:
+                return pv.editing ? std::string("Type a name. Enter saves it, Backspace rubs out, Esc closes the panel")
+                                  : std::string("A click (or Enter) types a name for SAVE PRESET");
+            case 1:
+                if (!acts.nameOk) return "Type a name in NAME first";
+                if (acts.replaceArmed) return "Click again (or Enter) to save over the preset " + acts.name;
+                if (acts.exists) return "Saves over the preset " + acts.name + " (asks first)";
+                return "Saves the settings as " + acts.name + ", with or without the KEY";
+            case 2:
+                return acts.undoLoad ? std::string("Goes back to the settings from before the last preset was loaded")
+                                     : std::string("Nothing to undo: no preset was loaded");
+            case 3:
+                if (!sel) return "Light a saved preset in the list first";
+                if (sel->builtin) return "Built-in presets cannot be deleted";
+                if (acts.deleteArmed) return "Click again to delete the preset " + selName + " for good";
+                return "Deletes the saved preset " + selName + " (asks first)";
+        }
+        return std::string();
+    }
+    // Up/Down/Left/Right among the four action cells: kid 0 NAME, 1 SAVE (row 0), 2 UNDO, 3 DELETE (row 1).
+    int actsKey(int kid, PopKey k) {
+        switch (k) {
+            case PK_LEFT: if (kid == 1 || kid == 3) p.cursor = find(PZ_ACTS, kid - 1); return kPopNone;
+            case PK_RIGHT: if (kid == 0 || kid == 2) p.cursor = find(PZ_ACTS, kid + 1); return kPopNone;
+            case PK_UP: if (kid >= 2) p.cursor = find(PZ_ACTS, kid - 2); return kPopNone;
+            case PK_DOWN:
+                if (kid < 2) p.cursor = find(PZ_ACTS, kid + 2);
+                else if (kid == 3 && leafRow(pv.sel)) selRow(pv.sel);
+                else lightGroup(pv.group);
+                return kPopNone;
+            case PK_ENTER: {
+                const int c = find(PZ_ACTS, kid);
+                return c >= 0 && p.cells[static_cast<size_t>(c)].enabled ? p.info[static_cast<size_t>(c)].cmd : kPopNone;
+            }
+            default: return kPopNone;
+        }
+    }
+    int rowsKey(int row, PopKey k) {
+        const int page = std::max(1, panelRows() - 1);
+        int to = -1;
+        switch (k) {
+            case PK_UP:
+                to = leafStep(row, -1);
+                if (to < 0) { p.cursor = find(PZ_ACTS, 3); return kPopNone; }
+                break;
+            case PK_DOWN: to = leafStep(row, 1); break;
+            case PK_PGUP: to = leafNear(std::max(0, (row < 0 ? 0 : row) - page)); break;
+            case PK_PGDN: {
+                const int at = std::min(rowCount() - 1, (row < 0 ? 0 : row) + page);
+                to = leafRow(at) ? at : leafStep(at, -1);
+                break;
+            }
+            case PK_HOME: to = leafStep(-1, 1); break;
+            case PK_END: to = leafStep(rowCount(), -1); break;
+            case PK_LEFT: lightGroup(pv.group); return kPopNone;
+            case PK_ENTER:
+                if (!leafRow(row)) return kPopNone;
+                pickedByKey = true;
+                return chosen().rows[static_cast<size_t>(row)].leaf;
+            default: return kPopNone;
+        }
+        if (to >= 0) selRow(to);
+        return kPopNone;
+    }
+    int panelKey(PopKey k) {
+        pickedByKey = false;
+        if (k == PK_ESC) return kPopClose;
+        if (p.cursor < 0) {
+            if (leafRow(pv.sel)) selRow(pv.sel);
+            else lightGroup(pv.group);
+            return kPopNone;
+        }
+        const PopInfo in = p.info[static_cast<size_t>(p.cursor)];
+        if (in.list == PZ_ACTS) return actsKey(in.kid, k);
+        if (in.list == PZ_ROWS) return rowsKey(in.kid, k);
+        // The groups: Up and Down light one, Right and Enter choose it and go to its presets, the paging
+        // keys go to the presets.
+        switch (k) {
+            case PK_UP:
+                if (in.kid > 0) lightGroup(in.kid - 1);
+                else p.cursor = find(PZ_ACTS, 2);
+                return kPopNone;
+            case PK_DOWN: lightGroup(in.kid + 1); return kPopNone;
+            case PK_RIGHT:
+            case PK_ENTER: {
+                choose(in.kid);
+                const int to = leafRow(pv.sel) ? pv.sel : leafStep(-1, 1);
+                if (to >= 0) selRow(to);
+                else p.cursor = find(PZ_GROUPS, in.kid);
+                return kPopNone;
+            }
+            case PK_PGUP:
+            case PK_PGDN:
+            case PK_HOME:
+            case PK_END: return rowsKey(pv.sel, k);
+            default: return kPopNone;
+        }
+    }
+
     int hit(int x, int y) const { return hitTest(p.cells, x, y); }
-    // The mouse moved to (x, y): light the cell under it; on PRESET a group opens its list and any row
-    // closes the lists opened further along.
+    // The mouse moved to (x, y): light the cell under it. On PRESET's panel a greyed cell lights too (its
+    // hint says why it is grey) and nothing opens; off the cells the lit one stays lit.
     void hover(int x, int y) {
         const int h = hit(x, y);
         const bool ok = h >= 0 && p.cells[static_cast<size_t>(h)].enabled;
@@ -765,41 +1005,50 @@ struct PopupMenu {
             if (ok) lit = p.info[static_cast<size_t>(h)].cmd, p.cursor = h;
             return;
         }
-        if (cascade && h >= 0) {
-            const PopInfo in = p.info[static_cast<size_t>(h)];
-            std::vector<int> np(path.begin(), path.begin() + std::min<std::ptrdiff_t>(in.list, static_cast<std::ptrdiff_t>(path.size())));
-            if (in.group && ok) np.push_back(in.kid);
-            p.cursor = h;
-            setPath(np);
-            p.cursor = ok ? find(in.list, in.kid) : -1;
+        if (panel) {
+            if (h >= 0) p.cursor = h;
             return;
         }
         p.cursor = ok ? h : -1;
     }
+    bool onTrack(int x, int y) const {
+        return p.listShown < p.listTotal && p.track.h > 0 && x >= p.track.x - kGap / 2 && x < p.track.x + p.track.w + kGap / 2 &&
+               y >= p.track.y && y < p.track.y + p.track.h;
+    }
     int click(int x, int y) {
+        pickedByKey = false;
         const int h = hit(x, y);
-        if (listing && h < 0 && p.listShown < p.listTotal && x >= p.track.x - kGap / 2 && x < p.track.x + p.track.w + kGap / 2 &&
-            y >= p.track.y && y < p.track.y + p.track.h) {
+        if ((listing || panel) && h < 0 && onTrack(x, y)) {
             // On the scroll bar: a page towards the click.
             const Rect th = listThumb(p);
-            if (y < th.y) wheel(-(p.listShown - 1 > 0 ? p.listShown - 1 : 1));
-            else if (y >= th.y + th.h) wheel(p.listShown - 1 > 0 ? p.listShown - 1 : 1);
+            const int page = std::max(1, p.listShown - 1);
+            if (y < th.y) wheel(-page);
+            else if (y >= th.y + th.h) wheel(page);
             return kPopNone;
         }
+        if (panel && pv.editing && !(h >= 0 && p.info[static_cast<size_t>(h)].list == PZ_ACTS && p.info[static_cast<size_t>(h)].kid == 0))
+            setEditing(false);  // a click anywhere but NAME stops the typing; the text stays
         if (h < 0) return p.inside(x, y) ? kPopNone : kPopClose;
+        if (panel) p.cursor = h;
         if (!p.cells[static_cast<size_t>(h)].enabled) return kPopNone;
-        hover(x, y);
-        const int c = find(p.info[static_cast<size_t>(h)].list, p.info[static_cast<size_t>(h)].kid);
-        const PopInfo& in = p.info[static_cast<size_t>(cascade ? c : h)];
-        return in.group ? kPopNone : in.cmd;
-    }
-    // The first usable row of a list, or -1.
-    int firstIn(int list) const {
-        for (size_t i = 0; i < p.info.size(); ++i)
-            if (p.info[i].list == list && p.cells[i].enabled) return static_cast<int>(i);
-        return -1;
+        if (!panel) {
+            hover(x, y);
+            return p.info[static_cast<size_t>(h)].cmd;
+        }
+        const PopInfo in = p.info[static_cast<size_t>(h)];
+        if (in.list == PZ_GROUPS) {
+            choose(in.kid);
+            p.cursor = find(PZ_GROUPS, in.kid);
+            return kPopNone;
+        }
+        if (in.list == PZ_ROWS) {
+            selRow(in.kid);
+            return in.cmd;
+        }
+        return in.cmd;
     }
     int key(PopKey k) {
+        if (panel) return panelKey(k);
         if (listing) {
             const int n = static_cast<int>(items.size()), page = std::max(1, p.listShown - 1);
             switch (k) {
@@ -825,65 +1074,16 @@ struct PopupMenu {
             }
             return kPopNone;
         }
-        if (!cascade) {
-            switch (k) {
-                case PK_UP: p.cursor = arrowNext(p.cells, p.cursor, 0, -1); return kPopNone;
-                case PK_DOWN: p.cursor = arrowNext(p.cells, p.cursor, 0, 1); return kPopNone;
-                case PK_LEFT: p.cursor = arrowNext(p.cells, p.cursor, -1, 0); return kPopNone;
-                case PK_RIGHT: p.cursor = arrowNext(p.cells, p.cursor, 1, 0); return kPopNone;
-                case PK_ENTER:
-                    return p.cursor >= 0 && p.cells[static_cast<size_t>(p.cursor)].enabled ? p.info[static_cast<size_t>(p.cursor)].cmd : kPopNone;
-                case PK_ESC: return kPopClose;
-                default: return kPopNone;
-            }
-        }
-        if (p.cursor < 0) {
-            if (k == PK_ESC && path.empty()) return kPopClose;
-            if ((k == PK_ESC || k == PK_LEFT) && !path.empty()) {
-                std::vector<int> np = path;
-                np.pop_back();
-                const int list = static_cast<int>(np.size()), kid = path.back();
-                setPath(np);
-                p.cursor = find(list, kid);
-                return kPopNone;
-            }
-            p.cursor = firstIn(static_cast<int>(path.size()));
-            return kPopNone;
-        }
-        const PopInfo in = p.info[static_cast<size_t>(p.cursor)];
         switch (k) {
-            case PK_UP:
-            case PK_DOWN: {
-                std::vector<int> rows;
-                for (size_t i = 0; i < p.info.size(); ++i)
-                    if (p.info[i].list == in.list && p.cells[i].enabled) rows.push_back(p.info[i].kid);
-                size_t at = 0;
-                while (at < rows.size() && rows[at] != in.kid) ++at;
-                const size_t n = rows.size();
-                const int kid = rows[(at + (k == PK_DOWN ? 1 : n - 1)) % n];
-                setPath(std::vector<int>(path.begin(), path.begin() + std::min<std::ptrdiff_t>(in.list, static_cast<std::ptrdiff_t>(path.size()))));
-                p.cursor = find(in.list, kid);
-                return kPopNone;
-            }
-            case PK_RIGHT:
-            case PK_ENTER: {
-                if (!in.group) return k == PK_ENTER ? in.cmd : kPopNone;
-                std::vector<int> np(path.begin(), path.begin() + std::min<std::ptrdiff_t>(in.list, static_cast<std::ptrdiff_t>(path.size())));
-                np.push_back(in.kid);
-                setPath(np);
-                p.cursor = firstIn(in.list + 1);
-                return kPopNone;
-            }
-            case PK_LEFT:
-            case PK_ESC: {
-                if (in.list == 0) return k == PK_ESC ? kPopClose : kPopNone;
-                const int opener = path[static_cast<size_t>(in.list - 1)];
-                setPath(std::vector<int>(path.begin(), path.begin() + (in.list - 1)));
-                p.cursor = find(in.list - 1, opener);
-                return kPopNone;
-            }
+            case PK_UP: p.cursor = arrowNext(p.cells, p.cursor, 0, -1); return kPopNone;
+            case PK_DOWN: p.cursor = arrowNext(p.cells, p.cursor, 0, 1); return kPopNone;
+            case PK_LEFT: p.cursor = arrowNext(p.cells, p.cursor, -1, 0); return kPopNone;
+            case PK_RIGHT: p.cursor = arrowNext(p.cells, p.cursor, 1, 0); return kPopNone;
+            case PK_ENTER:
+                return p.cursor >= 0 && p.cells[static_cast<size_t>(p.cursor)].enabled ? p.info[static_cast<size_t>(p.cursor)].cmd : kPopNone;
+            case PK_ESC: return kPopClose;
+            default: return kPopNone;
         }
-        return kPopNone;
     }
 };
 
@@ -914,18 +1114,15 @@ inline bool writeMenuMockups(const std::string& dir, std::string& error, int siz
         {
             View w = v;
             w.pressed = C_PRESET;
-            Canvas c(kW, h);
+            // The panel as on a 1080p screen: it may hang below the window, so the picture is as tall as both.
+            PopupMenu m = PopupMenu::presetPanel(presetMenu({"My song", "Verse ideas"}, w.preset), Rect{0, 0, kW, 1040}, presetActs(w));
+            // JAZZ chosen (the biggest group, with its sub-type rule rows), its third row lit.
+            for (int i = 0; i < m.groupCount(); ++i)
+                if (m.menu.groups[static_cast<size_t>(i)].label == "Jazz") m.choose(i);
+            m.selRow(m.leafStep(m.leafStep(-1, 1), 1));
+            const Rect b = m.p.bounds();
+            Canvas c(kW, std::max(h, b.y + b.h));
             render(w, c);
-            PopupMenu m = PopupMenu::presets(presetMenu({"My song", "Verse ideas"}, w.preset), controls(w)[C_PRESET].r,
-                                             Rect{0, 0, kW, h}, presetActs(w));
-            // Open the first built-in group that is split into smaller lists and light its second list.
-            std::vector<int> open;
-            const auto& top = m.menu.root.kids;
-            for (size_t i = 0; i < top.size() && open.empty(); ++i)
-                for (size_t j = 0; j < top[i].kids.size() && open.empty(); ++j)
-                    if (top[i].label.rfind("USER", 0) != 0 && !top[i].kids[j].kids.empty()) open = {static_cast<int>(i)};
-            m.setPath(open);
-            m.p.cursor = m.find(static_cast<int>(open.size()), 1);
             drawPopup(c, m.p);
             const std::string path = dir + "/chords-preset-menu" + sizeTag(size) + theme;
             if (!writeFile(path, encodePng(c, palette(w.light), 16))) { error = "could not write " + path; return false; }

@@ -1,22 +1,23 @@
-// PlayAnywhere.h - PLAY ANYWHERE: the play pad's two note rows play while another window has the
-// keyboard. The pure core (no Windows headers, no I/O): what the low-level keyboard hook keeps from
-// Windows, what it hands to Leia, and how Leia notices that Windows has taken the hook away.
+// PlayAnywhere.h - the play pad's KEYS: ALL WINDOWS (once called PLAY ANYWHERE): the pad's two note rows
+// play while another window has the keyboard. The pure core (no Windows headers, no I/O): what the
+// low-level keyboard hook keeps from Windows, what it hands to Leia, and how Leia notices that Windows has
+// taken the hook away. In the code it is still "anywhere".
 //
-// Design: docs\QWERTY_MODE_DESIGN.md (the play pad) and docs\PC_CHORDS_GUIDE.md (PLAY ANYWHERE).
+// Design: docs\QWERTY_MODE_DESIGN.md (the play pad) and docs\PC_CHORDS_GUIDE.md (the play pad).
 //
-// While PLAY ANYWHERE is on, Leia installs a WH_KEYBOARD_LL hook. For every key the hook asks
+// While ALL WINDOWS is on, Leia installs a WH_KEYBOARD_LL hook. For every key the hook asks
 // PlayAnywhere::decide() and does what it says:
 //   swallow  keep the key from the window in front (the note rows and numpad - / +, nothing else);
 //   post     hand the key to Leia's window, which plays it through QwertyKeys like the pad does.
 // Everything else passes untouched: Escape, the arrows, Enter, Ctrl/Alt/Windows combinations, the
 // toggle key, keys typed by software (injected), every key while one of Leia's own windows is in front
-// (the pad plays them itself, the main window types preset names), and every key while PLAY ANYWHERE
-// is off (then there is no hook at all). The panic keys pass to the window in front and are also handed to Leia, so
+// (the pad plays them itself, the main window types preset names), and every key while the switch
+// is on PAD IN FRONT (then there is no hook at all). The panic keys pass to the window in front and are also handed to Leia, so
 // Pause or Escape stops every note wherever the keyboard is.
 //
 // Stuck notes: a swallowed key-down always has its key-up swallowed and handed over too, even if a
-// modifier went down in between, so a note never outlives its key. Turning PLAY ANYWHERE off, losing
-// the hook or closing Leia sends a note-off for every note still sounding (the window's job).
+// modifier went down in between, so a note never outlives its key. Turning ALL WINDOWS off, closing the pad,
+// losing the hook or closing Leia sends a note-off for every note still sounding (the window's job).
 //
 // Losing the hook: Windows silently removes a low-level hook that answers too slowly. HookWitness
 // compares what the hook saw with what raw input saw: a note-row key-down that raw input reports but
@@ -31,16 +32,16 @@
 
 namespace mpk225 {
 
-// The key that turns PLAY ANYWHERE on and off from any window (leia.ini keysarm=). Scroll Lock is the
-// default because no program needs it and its lamp can show the state. F8 and F9 for keyboards
-// without Scroll Lock; NONE leaves only MENU, the tray and the pad.
+// The key that flips the play pad's KEYS switch (PAD IN FRONT / ALL WINDOWS) from any window (leia.ini
+// keysarm=). F9 is the default: one key on every keyboard, laptops included. F8 and Scroll Lock (its lamp
+// then shows the state) for players who use F9 elsewhere; NONE leaves only the pad's switch and the tray.
 struct AnywhereToggleName {
     const char* name;   // leia.ini
     const char* label;  // MENU
     uint8_t vk;
 };
 inline constexpr AnywhereToggleName kAnywhereToggles[] = {
-    {"scrolllock", "SCROLL LOCK", vk::kScroll}, {"f8", "F8", 0x77}, {"f9", "F9", 0x78}, {"none", "NONE", 0}};
+    {"f9", "F9", vk::kF9}, {"f8", "F8", vk::kF8}, {"scrolllock", "SCROLL LOCK", vk::kScroll}, {"none", "NONE", 0}};
 inline constexpr int kAnywhereToggleCount = 4;
 inline int anywhereToggleIndex(uint8_t code) {
     for (int i = 0; i < kAnywhereToggleCount; ++i)
@@ -51,17 +52,6 @@ inline int anywhereToggleIndex(uint8_t code) {
 inline bool anywhereToggleFromName(const std::string& name, uint8_t& code) {
     for (const AnywhereToggleName& t : kAnywhereToggles)
         if (name == t.name) { code = t.vk; return true; }
-    return false;
-}
-
-// What the pad does while PLAY ANYWHERE is on (leia.ini keysanywhere=): shrink to a thin strip
-// (on/off, octave, chord) or hide until it is off again.
-enum class AnywhereForm : uint8_t { Strip, Hide };
-inline const char* anywhereFormName(AnywhereForm f) { return f == AnywhereForm::Hide ? "hide" : "strip"; }
-inline const char* anywhereFormLabel(AnywhereForm f) { return f == AnywhereForm::Hide ? "HIDE" : "STRIP"; }
-inline bool anywhereFormFromName(const std::string& name, AnywhereForm& f) {
-    if (name == "strip") { f = AnywhereForm::Strip; return true; }
-    if (name == "hide") { f = AnywhereForm::Hide; return true; }
     return false;
 }
 
@@ -90,7 +80,7 @@ inline bool anywhereCandidate(uint8_t vkey, uint8_t scan, bool extended) {
 
 struct PlayAnywhere {
     bool armed = false;
-    uint8_t toggleKey = vk::kScroll;  // never kept, never handed over
+    uint8_t toggleKey = vk::kF9;      // never kept, never handed over
     uint8_t panicKey = vk::kPause;    // copies of QwertyKeys' panic keys
     uint8_t panicKey2 = vk::kEscape;
     enum : uint8_t { kFree = 0, kKept = 1, kPanicDown = 2 };

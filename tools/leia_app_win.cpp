@@ -109,10 +109,10 @@ constexpr char kNoInputItem[] = "NONE (PLAY PAD ONLY)";  // KEYBOARD IN for a PC
 constexpr UINT WM_APP_TICK = WM_APP + 1;
 constexpr UINT WM_APP_TRAY = WM_APP + 2;
 constexpr UINT WM_APP_SHOW = WM_APP + 3;
-constexpr UINT WM_APP_KEYS = WM_APP + 4;  // PLAY ANYWHERE: a key the hook handed over (wParam vkey, lParam scan | flags)
+constexpr UINT WM_APP_KEYS = WM_APP + 4;  // KEYS: ALL WINDOWS: a key the hook handed over (wParam vkey, lParam scan | flags)
 constexpr UINT_PTR TIMER_REFRESH = 1, TIMER_RESCAN = 2, TIMER_RESCAN_SOON = 3, TIMER_SAVE = 4, TIMER_FLASH = 5,
-                   TIMER_ANYWHERE = 6;  // PLAY ANYWHERE: checks that Windows still runs the keyboard hook
-constexpr int kAnywhereHotkey = 1;      // RegisterHotKey id of the PLAY ANYWHERE toggle key
+                   TIMER_ANYWHERE = 6;  // ALL WINDOWS: checks that Windows still runs the keyboard hook
+constexpr int kAnywhereHotkey = 1;      // RegisterHotKey id of the KEYS switch key (F9)
 constexpr unsigned kInBufs = 4, kInBufSize = 4096, kOutBufs = 8;
 constexpr DWORD kStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
 // The play pad: a small tool window over every other window (no taskbar button), owned by the main one.
@@ -231,6 +231,7 @@ struct App {
     // Q161: a press outside a pop-up shut it; its release is eaten, so it cannot open the pop-up again (a click
     // on the drop-down that opened the list shuts the list). Cleared by the next press.
     bool eatRelease = false;
+    std::string deleteArmedName;  // the saved preset CONFIRM DELETE would delete (only while view.deleteArmed)
     int testThen = -1;  // self-test: the row a MENU drop-down's list then chooses
     bool remember = true;      // MENU > Remember settings (remember= in the settings file)
     bool trayOnClose = false;  // MENU > Stay in tray when closed (trayclose= in the settings file)
@@ -244,25 +245,23 @@ struct App {
     bool padPainted = false;
     bool padDrawnLight = false;
     QwertyKeys keys;
-    bool padOn = true;        // PLAY KEYS
     bool padActive = false;   // the pad is the active window
     bool padCtrl = false;     // self-test only: Ctrl counts as held for the pad's keys
     std::array<char, 128> padLabels{};  // the pad's cap letters in the PC's keyboard layout (padLayoutLabels)
     int padPressed = -1;      // pad control held down by the mouse
     bool padWanted = false;   // keys=pad: open the pad at start
 
-    // PLAY ANYWHERE (include\PlayAnywhere.h): the pad's note rows play while another window has the keyboard.
-    // Always off at start. hook: the WH_KEYBOARD_LL hook, there only while it is on (fakeHook in the self-test).
+    // The pad's KEYS: ALL WINDOWS (include\PlayAnywhere.h, "anywhere" in the code): the pad's note rows play
+    // while another window has the keyboard. Always PAD IN FRONT at start. hook: the WH_KEYBOARD_LL hook,
+    // there only while ALL WINDOWS is on (fakeHook in the self-test).
     PlayAnywhere anywhere;
     HookWitness witness;
     HHOOK hook = nullptr;
     bool fakeHook = false;
-    uint8_t anywhereToggle = vk::kScroll;             // keysarm=
-    AnywhereForm anywhereForm = AnywhereForm::Strip;  // keysanywhere=
+    uint8_t anywhereToggle = vk::kF9;  // keysarm=
     bool hotkeyOn = false;           // the toggle key is registered with Windows
     bool rawOn = false;              // raw keyboard input is registered (the witness)
-    bool padBeforeAnywhere = false;  // the pad was open when PLAY ANYWHERE came on (it stays open after)
-    DWORD lampAt = 0;                // when Leia last pressed Scroll Lock to set its lamp (that press is no toggle)
+    DWORD lampAt = 0;               // when Leia last pressed Scroll Lock to set its lamp (that press is no toggle)
 
     // Chord memory (docs/CHORD_MEMORY_STAGES_2_4.md): the sketch, and what is sounding from it. A memory
     // cell, a FITS NEXT cell, PREVIOUS or NEXT sounds while the mouse button or key is held (holdId);
@@ -622,7 +621,6 @@ KeysPrefs currentKeysPrefs() {
     k.panic = g.keys.panicKey;
     k.panic2 = g.keys.panicKey2;
     k.arm = g.anywhereToggle;
-    k.anywhere = g.anywhereForm;
     return k;
 }
 
@@ -677,7 +675,6 @@ bool loadSettings(const std::string& ini, const std::string& oldIni) {
     g.keys.panicKey = p.keys.panic;
     g.keys.panicKey2 = p.keys.panic2;
     g.anywhereToggle = p.keys.arm;
-    g.anywhereForm = p.keys.anywhere;
     if (p.keys.droppedScrollLock)  // bug 10: Scroll Lock is never a panic key
         g.router.note("Scroll Lock is no longer a panic key: the settings line was dropped (Pause and Escape still are)");
     g.padWanted = p.keys.pad;
@@ -729,7 +726,7 @@ HICON appIcon(int id, bool tiny) {
 // The tray icon for the current mode, in the colours of the app's theme.
 int trayIconId() { return (g.light ? kModeIconLight : kModeIconDark)[modeIndex(g.router)]; }
 
-// PLAY ANYWHERE on: the mode icon with an accent square in its top-right corner, made once per icon and kept.
+// KEYS: ALL WINDOWS on: the mode icon with an accent square in its top-right corner, made once per icon and kept.
 HICON anywhereIcon(int id) {
     static HICON made[8]{};
     if (id < 0 || id >= 8) return appIcon(id, true);
@@ -796,7 +793,7 @@ void updateTray() {
     static std::wstring lastTip;
     const bool armed = g.anywhere.armed;
     const int iconId = trayIconId() + (armed ? 100 : 0);
-    const std::wstring tip = widen((armed ? std::string("PLAY ANYWHERE ON - ") : std::string()) +
+    const std::wstring tip = widen((armed ? std::string("KEYS: ALL WINDOWS - ") : std::string()) +
                                    trayTip(g.router, g.in != nullptr, outRunning()));
     if ((g.trayAdded || g.selftest) && iconId == lastIcon && tip == lastTip) return;
     lastIcon = iconId;
@@ -951,6 +948,10 @@ void savePressed(bool withKey) {
         return;
     }
     const bool exists = presetExists(folder, name);
+    if (!exists && findBuiltin(name)) {
+        r.note("A built-in preset is named " + name + ": type another name");
+        return;
+    }
     if (exists && !v.presetExists) {
         v.presetName = name;
         v.presetExists = true;
@@ -986,8 +987,11 @@ std::vector<std::string> saveChoices() {
 
 // A preset load can be undone (C27): the chord setup from before it is kept, and the PRESET drop-down offers
 // UNDO PRESET LOAD until anything else changes (refreshAll compares the settings text with the one right
-// after the load). UNDO PIN only ever undoes pins (audit bug 8).
+// after the load). UNDO PIN only ever undoes pins (audit bug 8). Loads in a row with nothing changed between
+// them (the wheel over PRESET, clicks down PRESET's list) keep the first snapshot, so UNDO PRESET LOAD goes
+// back to the setup from before the browsing, not to the preset before the last one.
 void keepBeforeLoad() {
+    if (g.loadUndo.valid && saveIni(g.router) == g.loadUndo.after) return;
     g.loadUndo.before = presetText(g.router, true);
     g.loadUndo.preset = g.view.preset;
     g.loadUndo.presetName = g.view.presetName;
@@ -1037,7 +1041,8 @@ bool loadPresetNamed(const std::string& name) {
 }
 
 // Loads a built-in preset (include\BuiltinPresets.h). It has no KEY line, so the KEY stays as it is;
-// nothing is written to the presets folder.
+// nothing is written to the presets folder. NAME is emptied rather than set to the built-in's name, so SAVE
+// never writes a saved copy that would hide the built-in.
 void loadBuiltin(const BuiltinPreset& b) {
     ChordRouter& r = g.router;
     ShortSender send;
@@ -1045,30 +1050,34 @@ void loadBuiltin(const BuiltinPreset& b) {
     keepBeforeLoad();
     const unsigned bad = applyPresetText(b.text, r);
     loadDone();
-    g.view.preset = g.view.presetName = b.name;
+    g.view.preset = b.name;
+    g.view.presetName.clear();
     presetNameChanged();
     r.note("Built-in preset loaded: " + builtinLabel(b) +
            (bad ? " (" + std::to_string(bad) + " lines not understood, skipped)" : ""));
     saveIfChanged();
 }
 
-void deletePressed() {
+// DELETE PRESET on the saved preset `name` (in PRESET's panel: the lit row, never the typed name). The first
+// press arms it (CONFIRM DELETE, for that preset only); the second deletes it.
+void deletePressed(const std::string& name) {
     View& v = g.view;
     ChordRouter& r = g.router;
-    const std::string name = sanitizePresetName(v.presetName);
     if (!presetExists(presetsFolder(), name) && findBuiltin(name)) {
         v.deleteArmed = false;
         r.note("Built-in presets cannot be deleted");
         return;
     }
-    if (!v.deleteArmed) {
+    if (!v.deleteArmed || g.deleteArmedName != name) {
         v.deleteArmed = true;
+        g.deleteArmedName = name;
         r.note("Pick CONFIRM DELETE to delete preset " + name + " (anything else keeps it)");
         return;
     }
     const bool ok = deletePreset(presetsFolder(), name);
     if (ok && v.preset == name) v.preset.clear();
-    presetNameChanged();
+    presetNameChanged();  // disarms CONFIRM DELETE
+    g.deleteArmedName.clear();
     r.note(ok ? "Preset deleted: " + name : "Could not delete preset " + name);
     saveIfChanged();
 }
@@ -1367,7 +1376,6 @@ void refreshAll() {
     v.playPad = g.padHwnd != nullptr;
     v.anywhere = g.anywhere.armed;
     v.anywhereKey = anywhereToggleIndex(g.anywhereToggle);
-    v.anywhereHide = g.anywhereForm == AnywhereForm::Hide;
     v.startup = g.startup;
     v.keysChannel = r.inputChannel;
     v.sendChannel = r.sendChannel;
@@ -1449,7 +1457,6 @@ PadView padView() {
     const ChordRouter& r = g.router;
     PadView v;
     v.light = g.light;
-    v.on = g.padOn;
     v.active = g.padActive;
     v.pressed = g.padPressed;
     v.mode = modeIndex(r);
@@ -1472,8 +1479,6 @@ PadView padView() {
     v.octaveUpOk = g.keys.octave < QwertyKeys::kOctaveMax;
     for (const PadCap& k : padCaps()) v.down[k.scan & 0x7Fu] = g.keys.sounding(k.scan, false);
     v.anywhere = g.anywhere.armed;
-    v.strip = g.anywhere.armed && g.anywhereForm == AnywhereForm::Strip;
-    if (g.anywhereToggle) v.toggleName = kAnywhereToggles[anywhereToggleIndex(g.anywhereToggle)].label;
     return v;
 }
 
@@ -1481,7 +1486,7 @@ void refreshPad() {
     if (!g.padHwnd) return;
     syncSize();
     const PadView v = padView();
-    Canvas next(kPadW, v.strip ? padStripH() : kPadH);
+    Canvas next(kPadW, kPadH);
     renderPad(v, next);
     const bool changed = !g.padPainted || g.padDrawnLight != v.light || next.px != g.padCanvas.px;
     g.padCanvas = std::move(next);
@@ -1550,8 +1555,8 @@ bool padKey(UINT msg, WPARAM wp, LPARAM lp) {
     } else if (!e.alt && !e.ctrl && memoryHoldKeyOf(wp, lp, false)) {  // number pad 1-8: the sketch, in front or not
         return memoryKey(wp, lp, e.repeat, false);
     }
-    if (e.down && !(g.padOn && g.padActive)) {
-        // Panic always works, even with PLAY KEYS off; other keys play nothing (mapped ones type nothing).
+    if (e.down && !g.padActive) {
+        // Panic always works; other keys play nothing (mapped ones type nothing).
         if (e.vkey && (e.vkey == g.keys.panicKey || e.vkey == g.keys.panicKey2) && !e.repeat) {
             padReleaseAll(true);
             memoryHoldEnd();
@@ -1602,16 +1607,8 @@ bool padKey(UINT msg, WPARAM wp, LPARAM lp) {
     return true;
 }
 
-void padSetOn(bool on) {
-    if (g.padOn == on) return;
-    g.padOn = on;
-    if (!on) padReleaseAll(true);
-    g.router.dirty = true;
-}
-
 RECT padFrame() {
-    const bool strip = g.anywhere.armed && g.anywhereForm == AnywhereForm::Strip;  // PLAY ANYWHERE's thin strip
-    RECT rc{0, 0, zoomPadW(g.zoom), strip ? zoomPadStripH(g.zoom) : zoomPadH(g.zoom)};
+    RECT rc{0, 0, zoomPadW(g.zoom), zoomPadH(g.zoom)};
     AdjustWindowRectEx(&rc, kPadStyle, FALSE, kPadExStyle);
     return rc;
 }
@@ -1623,7 +1620,7 @@ void sizePad() {
     InvalidateRect(g.padHwnd, nullptr, FALSE);
 }
 
-// activate false: shown without taking the keys from the window in front (PLAY ANYWHERE).
+// activate false: shown without taking the keys from the window in front (KEYS: ALL WINDOWS).
 bool openPad(bool activate = true) {
     if (g.padHwnd) return true;
     const RECT f = padFrame();
@@ -1654,8 +1651,12 @@ bool openPad(bool activate = true) {
     return true;
 }
 
+void anywhereOff(const std::string& why);
+
+// Closing the pad turns its KEYS switch back to PAD IN FRONT: no window, no keys from other windows.
 void closePad() {
     if (!g.padHwnd) return;
+    anywhereOff("KEYS: PAD IN FRONT: the pad was closed");
     padReleaseAll(true);
     g.padActive = false;
     HWND h = g.padHwnd;
@@ -1669,16 +1670,15 @@ void togglePad() {
     if (g.padHwnd) closePad();
     else if (!openPad()) g.router.note("The play pad could not be opened");
     g.padWanted = g.padHwnd != nullptr;
-    g.padBeforeAnywhere = g.padWanted;  // with PLAY ANYWHERE on: the pad stays as the player left it after
     saveIfChanged();
 }
 
-// ---- PLAY ANYWHERE (include\PlayAnywhere.h) -----------------------------------------
+// ---- The pad's KEYS switch: ALL WINDOWS (include\PlayAnywhere.h) ---------------------
 // While it is on, a low-level keyboard hook keeps the pad's two note rows and numpad - / + from the
 // window in front and hands them to Leia's window (WM_APP_KEYS), which plays them as the pad does.
-// The toggle key (keysarm=, Scroll Lock unless changed in MENU) is a hotkey: it works from any window.
-// Turning it off, Windows dropping the hook, locking the PC, sleep and quitting all end every note.
-bool padStrip() { return g.anywhere.armed && g.anywhereForm == AnywhereForm::Strip; }
+// The toggle key (keysarm=, F9 unless changed in MENU) is a hotkey: it works from any window.
+// Turning it off, closing the pad, Windows dropping the hook, locking the PC, sleep and quitting all
+// end every note.
 const char* anywhereToggleLabel() { return kAnywhereToggles[anywhereToggleIndex(g.anywhereToggle)].label; }
 
 bool foregroundIsLeia() {
@@ -1734,7 +1734,7 @@ void anywhereKey(WPARAM wp, LPARAM lp) {
         memoryHoldEnd();
         ShortSender s;
         r.panic(s);
-        r.note("All notes off (" + upper(panicKeyName(e.vkey)) + ", PLAY ANYWHERE)");
+        r.note("All notes off (" + upper(panicKeyName(e.vkey)) + ", KEYS: ALL WINDOWS)");
         r.dirty = true;
         return;
     }
@@ -1743,7 +1743,7 @@ void anywhereKey(WPARAM wp, LPARAM lp) {
     r.dirty = true;
 }
 
-// The Scroll Lock lamp shows PLAY ANYWHERE's state when Scroll Lock is its key: one software press
+// The Scroll Lock lamp shows ALL WINDOWS' state when Scroll Lock is its key: one software press
 // fixes a lamp that disagrees (the hotkey ignores that press). Never at start, never in the self-test.
 void anywhereLamp() {
     if (g.selftest || g.anywhereToggle != vk::kScroll) return;
@@ -1783,12 +1783,12 @@ void anywhereHotkey() {
     g.hotkeyOn = RegisterHotKey(g.hwnd, kAnywhereHotkey, MOD_NOREPEAT, g.anywhereToggle) != FALSE;
     if (!g.hotkeyOn) {
         g.router.note(std::string(anywhereToggleLabel()) +
-                      " is taken by another program: turn PLAY ANYWHERE on and off in MENU or the tray, or pick another key");
+                      " is taken by another program: use the pad's KEYS switch or the tray, or pick another key in MENU");
         g.router.dirty = true;
     }
 }
 
-// Raw keyboard input for the witness, only while PLAY ANYWHERE is on.
+// Raw keyboard input for the witness, only while ALL WINDOWS is on.
 void anywhereRaw(bool on) {
     if (g.selftest || !g.hwnd || on == g.rawOn) return;
     RAWINPUTDEVICE d{};
@@ -1814,24 +1814,14 @@ void anywhereRawKey(LPARAM lp) {
         g.witness.onRaw(anywhereIndex(scan, ext), static_cast<uint32_t>(GetMessageTime()));
 }
 
-// The pad while it is on: the strip (opened without taking the keys from the window in front), or
-// hidden. Off again, it comes back as it was: full size if it was open, closed if it was not.
-void anywherePadForm() {
-    if (g.anywhereForm == AnywhereForm::Strip) {
-        if (g.padHwnd) sizePad();
-        else (void)openPad(false);
-    } else if (g.padHwnd) {
-        closePad();
-    }
-    refreshPad();
-}
-
+// ALL WINDOWS is a switch on the pad, so turning it on (F9 or the tray) with the pad closed opens the
+// pad without taking the keys from the window in front. Turning it off leaves the pad as it is.
 bool anywhereOn() {
     if (g.anywhere.armed) return true;
     if (!g.fakeHook) {
         g.hook = SetWindowsHookExW(WH_KEYBOARD_LL, anywhereHookProc, g.inst, 0);
         if (!g.hook) {
-            g.router.note("PLAY ANYWHERE could not start: Windows refused the keyboard hook");
+            g.router.note("KEYS: ALL WINDOWS could not start: Windows refused the keyboard hook");
             g.router.dirty = true;
             return false;
         }
@@ -1843,11 +1833,14 @@ bool anywhereOn() {
     g.anywhere.arm();
     anywhereRaw(true);
     if (!g.selftest) SetTimer(g.hwnd, TIMER_ANYWHERE, 250, nullptr);
-    g.padBeforeAnywhere = g.padHwnd != nullptr;
-    anywherePadForm();
+    if (!g.padHwnd && openPad(false)) {
+        g.padWanted = true;
+        saveIfChanged();
+    }
+    refreshPad();
     anywhereLamp();
     const std::string key = g.anywhereToggle ? std::string(" (") + anywhereToggleLabel() + " turns it off)" : std::string();
-    g.router.note("PLAY ANYWHERE ON: the two note rows play in every window" + key);
+    g.router.note("KEYS: ALL WINDOWS: the pad's two note rows play in every window" + key);
     g.router.dirty = true;
     updateTray();
     return true;
@@ -1864,15 +1857,9 @@ void anywhereOff(const std::string& why) {
     if (g.hwnd) KillTimer(g.hwnd, TIMER_ANYWHERE);
     padReleaseAll(true);
     memoryHoldEnd();
-    if (g.padBeforeAnywhere) {
-        if (g.padHwnd) sizePad();
-        else (void)openPad(false);
-    } else {
-        closePad();
-    }
     refreshPad();
     anywhereLamp();
-    g.router.note(why.empty() ? std::string("PLAY ANYWHERE OFF") : why);
+    g.router.note(why.empty() ? std::string("KEYS: PAD IN FRONT: the pad plays only while it is in front") : why);
     g.router.dirty = true;
     updateTray();
 }
@@ -2055,10 +2042,7 @@ LRESULT CALLBACK padWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             g.router.dirty = true;
             break;
         }
-        case WM_NCHITTEST:  // the strip has one size per ZOOM: no edge drag
-            if (padStrip()) done = false;
-            else res = edgeHitTest(h, wp, lp);
-            break;
+        case WM_NCHITTEST: res = edgeHitTest(h, wp, lp); break;
         case WM_SETCURSOR: done = edgeCursor(LOWORD(lp)); res = TRUE; break;
         case WM_NCLBUTTONDOWN: done = edgeDragStart(h, static_cast<int>(wp)); break;
         case WM_MOUSEMOVE: edgeDragMove(); break;
@@ -2069,8 +2053,7 @@ LRESULT CALLBACK padWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             g.padPressed = -1;
             if (GetCapture() == h) ReleaseCapture();
             if (was >= 0 && padHit(padView(), p.x, p.y) == was) {
-                if (was == P_PLAY && padStrip()) anywhereOff("");  // the strip's button: PLAY ANYWHERE
-                else if (was == P_PLAY) padSetOn(!g.padOn);
+                if (was == P_KEYS) anywhereToggle();  // KEYS: PAD IN FRONT / ALL WINDOWS
                 else if (g.keys.setOctave(g.keys.octave + (was == P_OCT_UP ? 1 : -1))) saveIfChanged();
             }
             g.router.dirty = true;
@@ -2091,7 +2074,6 @@ LRESULT CALLBACK padWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_CLOSE:
             closePad();
             g.padWanted = false;
-            g.padBeforeAnywhere = false;  // closed by the player: PLAY ANYWHERE off leaves it closed
             saveIfChanged();
             break;
         case WM_DESTROY:  // the pad's close button, or the main window closing it (closePad) while the output is open
@@ -2133,20 +2115,19 @@ struct MenuRun {
     std::function<void(int)> apply;
     std::function<void(MenuRun&)> again;
     int kept = kPopNone;      // a setting picked, applied by runMenu's loop outside any UseSize
-    // A row that takes typing (PRESET's NAME: row): while typeCmd is lit, letters and Backspace go to typed(ch),
-    // and Enter picks typeEnter instead.
-    int typeCmd = kPopNone, typeEnter = kPopNone;
+    // PRESET's NAME while it takes typing (menu.pv.editing): letters, digits, Space and Backspace go to
+    // typed(ch), Enter applies PA_SAVE_ENTER, Esc stops the typing, Up and Down stop it and move. Without
+    // `again`, apply renews the pop-up itself and keeps its own lit cell. changed(m) runs after every key and
+    // mouse message (PRESET's HINT line).
     std::function<void(MenuRun&, unsigned)> typed;
+    std::function<void(MenuRun&)> changed;
     bool nested = false;      // a drop-down list is open over this menu: losing the mouse does not close it
 };
-int litCommand(const MenuRun& m) {
-    const int c = m.menu.p.cursor;
-    return c >= 0 && c < static_cast<int>(m.menu.p.info.size()) ? m.menu.p.info[static_cast<size_t>(c)].cmd : kPopNone;
-}
 MenuRun* g_menu = nullptr;
 
 int floorDiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
 int ceilDiv(int a, int b) { return -floorDiv(-a, b); }
+int wheelNotches(int delta);
 
 // The window over the pop-up's bounds, its shape the union of the frames.
 void placeMenu(MenuRun& m) {
@@ -2165,18 +2146,16 @@ void placeMenu(MenuRun& m) {
     InvalidateRect(m.hwnd, nullptr, FALSE);
 }
 
-// After a mouse move, click or key: a pick or a close ends the menu; a new open list reshapes the window;
-// a new lit cell repaints it.
-void menuDid(MenuRun& m, int r, const std::vector<int>& pathWas, int cursorWas) {
+// After a mouse move, click or key: a pick or a close ends the menu; a new lit cell (or any change in
+// PRESET's panel) repaints it.
+void menuDid(MenuRun& m, int r, int cursorWas) {
     if (m.done) return;
     if (r >= 0 && m.keeps && m.apply && m.keeps(r)) {
         m.kept = r;
     } else if (r != kPopNone) {
         m.result = r;
         m.done = true;
-    } else if (m.menu.path != pathWas) {
-        placeMenu(m);
-    } else if (m.menu.p.cursor != cursorWas) {
+    } else if (m.menu.p.cursor != cursorWas || m.menu.panel) {  // PRESET's panel redraws its lists in place
         InvalidateRect(m.hwnd, nullptr, FALSE);
     }
 }
@@ -2195,6 +2174,11 @@ void keepOpen(MenuRun& m) {
     m.kept = kPopNone;
     const int cursor = m.menu.p.cursor;
     const auto has = [&](int i) { return i >= 0 && i < static_cast<int>(m.menu.p.cells.size()); };
+    if (!m.again) {  // PRESET's panel: apply renewed it, its lit cell kept by what it is, not by its index
+        m.apply(pick);
+        placeMenu(m);
+        return;
+    }
     const bool hadCell = has(cursor);
     const RECT before = hadCell ? menuCellOnScreen(m, m.menu.p.cells[static_cast<size_t>(cursor)].r) : RECT{};
     m.apply(pick);
@@ -2217,10 +2201,9 @@ LRESULT CALLBACK menuWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_MOUSEACTIVATE: return m->activate ? MA_ACTIVATE : MA_NOACTIVATE;
         case WM_MOUSEMOVE: {
             const UseSize use(m->size);
-            const std::vector<int> pathWas = m->menu.path;
             const int cursorWas = m->menu.p.cursor;
             if (m->menu.p.inside(p.x, p.y)) m->menu.hover(p.x, p.y);
-            menuDid(*m, kPopNone, pathWas, cursorWas);
+            menuDid(*m, kPopNone, cursorWas);
             return 0;
         }
         case WM_LBUTTONDOWN:
@@ -2236,19 +2219,20 @@ LRESULT CALLBACK menuWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             }
             if (!m->menu.p.inside(p.x, p.y)) return 0;
             const UseSize use(m->size);
-            const std::vector<int> pathWas = m->menu.path;
             const int cursorWas = m->menu.p.cursor;
-            menuDid(*m, m->menu.click(p.x, p.y), pathWas, cursorWas);
+            menuDid(*m, m->menu.click(p.x, p.y), cursorWas);
             return 0;
         }
+        // Closed by another program (it took the mouse, or came to the front): no release of ours follows, so
+        // nothing is left to eat (R8 bug 10: the next right-click on a sketch cell was swallowed).
         case WM_CAPTURECHANGED:
-            if (reinterpret_cast<HWND>(lp) != h && !m->nested) menuClose(*m);
+            if (reinterpret_cast<HWND>(lp) != h && !m->nested && !m->done) menuClose(*m), g.eatRelease = false;
             return 0;
         case WM_CANCELMODE:
-            if (!m->nested) menuClose(*m);
+            if (!m->nested && !m->done) menuClose(*m), g.eatRelease = false;
             return 0;
         case WM_TIMER:  // another window came to the front (a click on another program, Alt+Tab)
-            if (GetForegroundWindow() != m->front && !m->nested) menuClose(*m);
+            if (GetForegroundWindow() != m->front && !m->nested && !m->done) menuClose(*m), g.eatRelease = false;
             return 0;
         case WM_PAINT: {
             PAINTSTRUCT ps;
@@ -2299,19 +2283,33 @@ int runMenu(MenuRun& m) {
             if (got == 0) PostQuitMessage(static_cast<int>(msg.wParam));  // for the main loop
             break;
         }
-        const bool typing = m.typed && m.typeCmd != kPopNone && litCommand(m) == m.typeCmd;
-        if (typing && msg.message == WM_KEYDOWN && msg.wParam == VK_RETURN) {
-            if (m.typeEnter != kPopNone) m.result = m.typeEnter, m.done = true;
-            continue;
-        }
-        if (typing && msg.message == WM_KEYDOWN && msg.wParam != VK_UP && msg.wParam != VK_DOWN &&
-            msg.wParam != VK_ESCAPE && msg.wParam != VK_LEFT && msg.wParam != VK_RIGHT) {
-            TranslateMessage(&msg);  // letters, digits, Space and Backspace come back as WM_CHAR
+        // NAME takes typing only while it is in typing mode (a click on it, or Enter), wherever the pointer is.
+        const bool typing = m.typed && m.menu.panel && m.menu.pv.editing;
+        if (typing && msg.message == WM_KEYDOWN) {
+            const WPARAM vkey = msg.wParam;
+            if (vkey == VK_RETURN) {
+                m.kept = PA_SAVE_ENTER;
+                keepOpen(m);
+            } else if (vkey == VK_ESCAPE || vkey == VK_UP || vkey == VK_DOWN) {
+                {
+                    const UseSize use(m.size);
+                    m.menu.setEditing(false);  // the text stays; Up and Down then move as usual
+                }
+                if (vkey != VK_ESCAPE) {
+                    PostMessageW(m.hwnd, WM_KEYDOWN, vkey, msg.lParam);
+                } else {
+                    InvalidateRect(m.hwnd, nullptr, FALSE);
+                }
+            } else if (vkey != VK_LEFT && vkey != VK_RIGHT) {
+                TranslateMessage(&msg);  // letters, digits, Space and Backspace come back as WM_CHAR
+            }
+            if (m.changed) m.changed(m);
             continue;
         }
         if (typing && msg.message == WM_CHAR) {
             m.typed(m, static_cast<unsigned>(msg.wParam));
             InvalidateRect(m.hwnd, nullptr, FALSE);
+            if (m.changed) m.changed(m);
             continue;
         }
         if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) {
@@ -2332,28 +2330,48 @@ int runMenu(MenuRun& m) {
             }
             if (k < 0) {
                 if (msg.message == WM_SYSKEYDOWN) menuClose(m);  // Alt closes it, as a menu does
-                else if (m.menu.listing) TranslateMessage(&msg);  // a letter jumps (WM_CHAR below)
+                else if (m.menu.listing || m.menu.panel) TranslateMessage(&msg);  // a letter jumps (WM_CHAR below)
                 continue;
             }
-            const UseSize use(m.size);
-            const std::vector<int> pathWas = m.menu.path;
-            const int cursorWas = m.menu.p.cursor;
-            menuDid(m, m.menu.key(static_cast<PopKey>(k)), pathWas, cursorWas);
+            {
+                const UseSize use(m.size);
+                const int cursorWas = m.menu.p.cursor;
+                const int revWas = m.menu.rev;
+                menuDid(m, m.menu.key(static_cast<PopKey>(k)), cursorWas);
+                if (!m.done && m.menu.rev != revWas) InvalidateRect(m.hwnd, nullptr, FALSE);
+            }
             if (m.kept != kPopNone) keepOpen(m);
+            if (m.changed && !m.done) m.changed(m);
             continue;
         }
-        if (m.menu.listing && (msg.message == WM_CHAR || msg.message == WM_MOUSEWHEEL)) {
+        if ((m.menu.listing || m.menu.panel) && (msg.message == WM_CHAR || msg.message == WM_MOUSEWHEEL)) {
             const UseSize use(m.size);
-            if (msg.message == WM_CHAR) m.menu.letter(static_cast<int>(msg.wParam));
-            else m.menu.wheel(-GET_WHEEL_DELTA_WPARAM(msg.wParam) * 3 / WHEEL_DELTA);  // three rows a notch
+            if (msg.message == WM_CHAR) {
+                m.menu.letter(static_cast<int>(msg.wParam));
+            } else {
+                // Whole notches (a touchpad sends small steps, audit bug 9), three rows each; the pointer's
+                // canvas x says which of PRESET's panes scrolls.
+                const int notches = wheelNotches(GET_WHEEL_DELTA_WPARAM(msg.wParam));
+                if (notches) m.menu.wheel(-3 * notches, floorDiv(GET_X_LPARAM(msg.lParam) - m.origin.x, m.k));
+            }
             InvalidateRect(m.hwnd, nullptr, FALSE);
+            if (m.changed) m.changed(m);
             continue;
         }
         if (msg.message == WM_CHAR || msg.message == WM_SYSCHAR || msg.message == WM_MOUSEWHEEL) continue;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
         if (m.kept != kPopNone && !m.done) keepOpen(m);
-        if (GetForegroundWindow() != m.front) menuClose(m);
+        if (m.changed && !m.done && msg.hwnd == m.hwnd) m.changed(m);
+        if (GetForegroundWindow() != m.front && !m.done) menuClose(m), g.eatRelease = false;
+    }
+    // A press outside closed it and its release will land on another program (or on nothing of Leia's): no
+    // release of ours follows to eat (R8 bug 10). Over the main window, or over the menu this one opened
+    // over, the release is eaten there.
+    if (g.eatRelease && !outer) {
+        POINT pt{};
+        const HWND under = GetCursorPos(&pt) ? WindowFromPoint(pt) : nullptr;
+        if (!under || GetAncestor(under, GA_ROOT) != g.hwnd) g.eatRelease = false;
     }
     g_menu = outer;
     KillTimer(m.hwnd, 1);
@@ -2723,8 +2741,7 @@ void applyTitleMenu(int pick, MenuRun* from = nullptr) {
             if (g.memory.clear()) g.router.note("Sketch cleared: UNDO SKETCH brings it back");
             saveIfChanged();
             break;
-        case MC_ANYWHERE: anywhereToggle(); break;
-        case MC_ANYWHERE_KEY: {  // the key that turns PLAY ANYWHERE on and off, from any window
+        case MC_ANYWHERE_KEY: {  // the key that flips the pad's KEYS switch, from any window
             const int i = listUnder(titleMenuCell(pick, from), anywhereKeyChoices(), anywhereToggleIndex(g.anywhereToggle), {},
                                     C_MENU, from);
             if (i < 0 || i >= static_cast<int>(kAnywhereToggleCount)) break;
@@ -2733,17 +2750,8 @@ void applyTitleMenu(int pick, MenuRun* from = nullptr) {
             if (g.anywhere.armed) g.anywhere.toggleKey = g.anywhereToggle;
             anywhereHotkey();
             anywhereLamp();
-            g.router.note(g.anywhereToggle ? std::string("PLAY ANYWHERE key: ") + anywhereToggleLabel()
-                                           : std::string("PLAY ANYWHERE has no key: turn it on and off in MENU or the tray"));
-            saveIfChanged();
-            break;
-        }
-        case MC_ANYWHERE_FORM: {  // the pad while PLAY ANYWHERE is on
-            const int i = listUnder(titleMenuCell(pick, from), anywhereFormChoices(),
-                                    g.anywhereForm == AnywhereForm::Hide ? 1 : 0, {}, C_MENU, from);
-            if (i < 0) break;
-            g.anywhereForm = i == 1 ? AnywhereForm::Hide : AnywhereForm::Strip;
-            if (g.anywhere.armed) anywherePadForm();
+            g.router.note(g.anywhereToggle ? std::string("KEYS switch key: ") + anywhereToggleLabel()
+                                           : std::string("The KEYS switch has no key: flip it on the pad or in the tray"));
             saveIfChanged();
             break;
         }
@@ -2851,56 +2859,147 @@ void loadPresetRef(const std::vector<std::string>& names, const PresetRef& p) {
     else loadPresetNamed(names[p.index]);
 }
 
-void runPresetMenu(MenuRun& m, std::vector<std::string> names, std::vector<PresetRef> order, Rect anchor, Rect area);
-
-// The PRESET picker: USER (saved presets) and a list per built-in group (include\PresetMenu.h builds the tree),
-// drawn as cascading lists (presetPopup) kept on this screen.
-void pickPreset(const Control& c) {
-    if (g.selftest || !g.hwnd || g_menu) return;
-    const std::vector<std::string> names = listPresets(presetsFolder());
-    PresetMenu pm = presetMenu(names, g.view.preset);
-    const std::vector<PresetRef> order = pm.order;
-    const Rect area = screenArea();
-    MenuRun m;
-    m.menu = PopupMenu::presets(std::move(pm), c.r, area, presetActs(g.view));
-    runPresetMenu(m, names, order, c.r, area);
-}
-
-// The PRESET drop-down (Q157): the presets plus UNDO PRESET LOAD, NAME: (typed into while lit), SAVE PRESET /
-// REPLACE PRESET and DELETE PRESET / CONFIRM DELETE. NAME and DELETE keep the drop-down open; the others close it.
-// One character typed while NAME: is lit in the PRESET drop-down (8 is Backspace). False when it was refused.
+// One character typed into NAME in PRESET's panel (8 is Backspace). False when it was refused.
 bool typePresetName(unsigned ch) {
     if (!presetNameKey(g.view.presetName, ch)) return false;
     presetNameChanged();
+    g.view.replaceArmed = false;  // a new name: CONFIRM REPLACE asks again
     return true;
 }
 
-// SAVE PRESET / REPLACE PRESET picked, or Enter while NAME: is lit (the drop-down returns PA_SAVE for both).
-void presetSavePicked() {
-    if (g.view.presetNameOk) savePressed(saveWithKeyDefault());
-    else g.router.note(presetsFolder().empty() ? "No settings file, so no presets" : "Type a preset name first: NAME: in the PRESET list");
+// One pick in PRESET's panel (a click, Enter, or the app's PA_SAVE_ENTER). names: the saved presets, read
+// again here after anything that changes them. run: the open panel, for SAVE's drop-down over it (nullptr in
+// the self-test, where listUnder returns g.testPick). True: the panel closes (Enter on a preset).
+bool presetPanelPick(PopupMenu& pm, std::vector<std::string>& names, int cmd, MenuRun* run) {
+    View& v = g.view;
+    ChordRouter& r = g.router;
+    if (cmd != PA_DELETE) v.deleteArmed = false, g.deleteArmedName.clear();  // CONFIRM DELETE: the very next pick
+    if (cmd != PA_SAVE && cmd != PA_SAVE_ENTER) v.replaceArmed = false;     // CONFIRM REPLACE likewise
+    const auto renew = [&](bool follow) {
+        names = listPresets(presetsFolder());
+        pm.renew(presetMenu(names, v.preset), presetActs(v), follow);
+    };
+    switch (cmd) {
+        case PA_NAME:
+            pm.setEditing(true);
+            pm.setActs(presetActs(v));
+            return false;
+        case PA_UNDO_LOAD:
+            undoPresetLoad();
+            renew(true);
+            return false;
+        case PA_DELETE: {  // the lit row, never the typed name (audit bug 5)
+            const PresetRef* ref = pm.selRef();
+            if (!ref) {
+                v.deleteArmed = false;
+                r.note("Light a saved preset first: DELETE PRESET deletes the lit one");
+            } else if (ref->builtin) {
+                v.deleteArmed = false;
+                r.note("Built-in presets cannot be deleted");
+            } else {
+                const std::string name = names[static_cast<size_t>(ref->index)];
+                deletePressed(name);
+            }
+            renew(false);
+            return false;
+        }
+        case PA_SAVE:
+        case PA_SAVE_ENTER: {
+            if (!v.presetNameOk) {  // Enter on an empty NAME saves nothing and keeps the panel (audit bug 2)
+                r.note(presetsFolder().empty() ? "No settings file, so no presets" : "Type a preset name first: click NAME");
+                pm.setActs(presetActs(v));
+                return false;
+            }
+            if (v.presetExists && !v.replaceArmed) {  // never overwrites without asking (audit bug 1)
+                v.replaceArmed = true;
+                r.note("A preset named " + sanitizePresetName(v.presetName) +
+                       " is already saved: pick CONFIRM REPLACE (or press Enter again) to replace it");
+                pm.setActs(presetActs(v));
+                return false;
+            }
+            std::vector<std::string> shown;  // with or without the KEY, under SAVE (audit bug 7)
+            for (const std::string& s : saveChoices()) shown.push_back(choiceCaps(C_SAVE, s));
+            const int cell = pm.find(PZ_ACTS, 1);
+            const int i = cell < 0 ? -1
+                                   : listUnder(pm.p.cells[static_cast<size_t>(cell)].r, shown, saveWithKeyDefault() ? 0 : 1,
+                                               std::vector<bool>(), C_PRESET, run);
+            v.replaceArmed = false;
+            if (i < 0) {
+                pm.setActs(presetActs(v));
+                return false;
+            }
+            pm.setEditing(false);
+            savePressed(i == 0);
+            renew(true);
+            return false;
+        }
+        default: break;
+    }
+    if (cmd >= 0 && cmd < static_cast<int>(pm.menu.order.size())) {
+        const bool close = pm.pickedByKey;
+        const PresetRef ref = pm.menu.order[static_cast<size_t>(cmd)];
+        loadPresetRef(names, ref);
+        renew(true);
+        return close;
+    }
+    return false;
 }
 
-void runPresetMenu(MenuRun& m, std::vector<std::string> names, std::vector<PresetRef> order, Rect anchor, Rect area) {
-    m.keeps = [](int cmd) { return cmd == PA_NAME || cmd == PA_DELETE; };
-    m.apply = [](int cmd) { if (cmd == PA_DELETE) deletePressed(); };
-    m.again = [&](MenuRun& mm) {
-        names = listPresets(presetsFolder());
-        PresetMenu pm = presetMenu(names, g.view.preset);
-        order = pm.order;
-        mm.menu = PopupMenu::presets(std::move(pm), anchor, area, presetActs(g.view));
+// The PRESET panel (Q162 layout A): one fixed panel in MENU's place, GROUPS on the left, the chosen group's
+// presets in one scrolling list on the right, NAME | SAVE and UNDO | DELETE above. A click on a preset loads it
+// and the panel stays open (Q163); Enter loads it and closes; a click on PRESET, Esc or a click outside close
+// it. PC letters jump in the list; the MPK225 and the ALL WINDOWS hook keep playing meanwhile.
+void pickPreset(const Control&) {
+    if (g.selftest || !g.hwnd || g_menu) return;
+    std::vector<std::string> names = listPresets(presetsFolder());
+    MenuRun m;
+    m.size = kZoomMetrics[zoomIndex(g.zoom)];
+    {
+        const UseSize use(m.size);
+        m.menu = PopupMenu::presetPanel(presetMenu(names, g.view.preset), screenArea(), presetActs(g.view));
+    }
+    m.keeps = [&m](int cmd) {
+        return isPresetAct(cmd) || (cmd >= 0 && cmd < static_cast<int>(m.menu.menu.order.size()) && !m.menu.pickedByKey);
     };
-    m.typeCmd = PA_NAME;
-    m.typeEnter = PA_SAVE;
+    m.apply = [&m, &names](int cmd) {
+        {
+            const UseSize use(m.size);
+            presetPanelPick(m.menu, names, cmd, &m);
+        }
+        refreshAll();
+    };
     m.typed = [](MenuRun& mm, unsigned ch) {
         if (!typePresetName(ch)) return;
+        const UseSize use(mm.size);
         mm.menu.setActs(presetActs(g.view));
     };
+    m.changed = [&names](MenuRun& mm) {
+        View& v = g.view;
+        const UseSize use(mm.size);
+        if (v.deleteArmed) {  // CONFIRM DELETE belongs to the row it was armed on (R8 bug 8)
+            const PresetRef* s = mm.menu.selRef();
+            if (!s || s->builtin || names[static_cast<size_t>(s->index)] != g.deleteArmedName) {
+                v.deleteArmed = false;
+                g.deleteArmedName.clear();
+                mm.menu.setActs(presetActs(v));
+                InvalidateRect(mm.hwnd, nullptr, FALSE);
+            }
+        }
+        const std::string hint = mm.menu.panelHint();
+        if (hint != v.popupHint) {
+            v.popupHint = hint;
+            refreshAll();
+        }
+    };
     const int pick = windowMenu(m, C_PRESET);
-    g.view.deleteArmed = false;  // CONFIRM DELETE must be the very next pick
-    if (pick == PA_UNDO_LOAD) undoPresetLoad();
-    else if (pick == PA_SAVE) presetSavePicked();
-    else if (pick >= 0 && pick < static_cast<int>(order.size())) loadPresetRef(names, order[static_cast<size_t>(pick)]);
+    if (pick >= 0 && pick < static_cast<int>(m.menu.menu.order.size())) {  // Enter on a preset
+        const PresetRef ref = m.menu.menu.order[static_cast<size_t>(pick)];
+        loadPresetRef(names, ref);
+    }
+    View& v = g.view;
+    v.popupHint.clear();
+    v.deleteArmed = v.replaceArmed = false;
+    g.deleteArmedName.clear();
     refreshAll();
 }
 
@@ -3079,7 +3178,7 @@ void act(int id) {
             savePressed(i == 0);
             break;
         }
-        case C_DELETE: deletePressed(); break;
+        case C_DELETE: deletePressed(sanitizePresetName(g.view.presetName)); break;
         case C_MEM_LEFT: g.memory.pageLeft(); break;
         case C_MEM_RIGHT: g.memory.pageRight(); break;
         case C_STORE: {
@@ -3333,7 +3432,7 @@ void onMouseDown(int x, int y, bool second = false) {
     if (canFocus(cs[static_cast<size_t>(id)])) v.focus = id;
     if (id == C_LIST) {
         const int n = static_cast<int>(v.rows.size());
-        if (x >= kListRect.x + kListRect.w - 10) {  // scroll bar: a page up or down
+        if (x >= kListRect.x + kListRect.w - gM.scrollW) {  // scroll bar (its width at this ZOOM): a page up or down
             const int page = y < kListRect.y + kListRect.h / 2 ? -(kListRows - 1) : kListRows - 1;
             v.listTop = listTopFor(v.listTop + page, -1, n);
         } else {
@@ -3581,8 +3680,8 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_APP_SHOW: showWindow(); return 0;
-        case WM_APP_KEYS: anywhereKey(wp, lp); refreshAll(); return 0;  // a key PLAY ANYWHERE kept from another window
-        case WM_HOTKEY:  // the PLAY ANYWHERE key, from any window (not the lamp fix Leia typed itself)
+        case WM_APP_KEYS: anywhereKey(wp, lp); refreshAll(); return 0;  // a key ALL WINDOWS kept from another window
+        case WM_HOTKEY:  // the KEYS switch key (F9), from any window (not the lamp fix Leia typed itself); opens a closed pad
             if (wp == kAnywhereHotkey && GetTickCount() - g.lampAt >= 250) { anywhereToggle(); refreshAll(); }
             return 0;
         case WM_INPUT:
@@ -3590,7 +3689,7 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             break;
         case WM_WTSSESSION_CHANGE:  // locked or switched away: nothing may keep playing from a hidden desk
             if (wp == WTS_SESSION_LOCK || wp == WTS_CONSOLE_DISCONNECT || wp == WTS_REMOTE_DISCONNECT) {
-                anywhereOff("PLAY ANYWHERE OFF: the PC was locked");
+                anywhereOff("KEYS: PAD IN FRONT: the PC was locked");
                 refreshAll();
             }
             return 0;
@@ -3608,7 +3707,7 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             else if (wp == TIMER_SAVE) saveIfChanged();
             else if (wp == TIMER_FLASH) { KillTimer(h, TIMER_FLASH); g.view.drawerFlash = false; g.router.dirty = true; refreshAll(); }
             else if (wp == TIMER_ANYWHERE && g.witness.lost(GetTickCount())) {
-                anywhereOff("PLAY ANYWHERE stopped: Windows removed the keyboard hook; turn it on again");
+                anywhereOff("KEYS: PAD IN FRONT: Windows removed the keyboard hook; turn ALL WINDOWS on again");
                 refreshAll();
             }
             return 0;
@@ -3727,7 +3826,7 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         case WM_POWERBROADCAST:  // after sleep the ports are often dead though still open: reopen both
-            if (wp == PBT_APMSUSPEND) anywhereOff("PLAY ANYWHERE OFF: the PC went to sleep");
+            if (wp == PBT_APMSUSPEND) anywhereOff("KEYS: PAD IN FRONT: the PC went to sleep");
             if (wp == PBT_APMRESUMEAUTOMATIC || wp == PBT_APMRESUMESUSPEND) {
                 closeInput();
                 closeOutput();
@@ -3742,7 +3841,6 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             g.refreshTimerOn = false;
             KillTimer(h, TIMER_RESCAN);
             KillTimer(h, TIMER_SAVE);
-            g.padBeforeAnywhere = false;  // quitting: the pad is not brought back
             anywhereOff("");
             if (g.hotkeyOn) UnregisterHotKey(h, kAnywhereHotkey);
             g.hotkeyOn = false;
@@ -4033,13 +4131,19 @@ int selftest() {
         g.view.preset.clear();
         g.view.presetName.clear();
         presetNameChanged();
-        // Typed into NAME: in the PRESET drop-down: / and Tab are refused, Backspace takes the x off.
+        // PRESET's panel as the app runs it, its picks made straight (presetPanelPick; SAVE's drop-down
+        // returns g.testPick).
+        std::vector<std::string> pnames;
+        auto panelPick = [&](int cmd) {
+            pnames = listPresets(g.presetDir);
+            PopupMenu pm = PopupMenu::presetPanel(presetMenu(pnames, v.preset), Rect{0, 0, 1 << 12, 728}, presetActs(v));
+            return presetPanelPick(pm, pnames, cmd, nullptr);
+        };
+        // Typed into NAME in the PRESET panel: / and Tab are refused, Backspace takes the x off.
         for (char ch : std::string("Song/1x")) typePresetName(static_cast<unsigned char>(ch));
         typePresetName(8);
         if (typePresetName(9) || v.presetName != "Song1") return failP("typing the preset name");
         if (presetExists(g.presetDir, "Song1")) return failP("typing the name saved a preset");
-        if (presetNameRow(v.presetName) != "NAME: SONG1" || presetNameRow("") != "NAME: TYPE ONE")
-            return failP("the NAME: row does not show the typed name");
         {
             const std::vector<Control> cs = controls(v);
             if (cs[C_SAVE].label != "SAVE PRESET" || !cs[C_SAVE].enabled || cs[C_DELETE].enabled)
@@ -4048,9 +4152,29 @@ int selftest() {
         const std::string inPort = r.inputPort, outPort = r.outputPort;
         const bool wasBypass = r.bypass, wasLatch = r.latch;
         const unsigned savedTonic = r.map.settings().tonic;
-        presetSavePicked();  // Enter on NAME: returns PA_SAVE, the same as picking SAVE PRESET
+        g.testPick = -1;
+        panelPick(PA_SAVE_ENTER);  // Enter on NAME: the SAVE drop-down, closed: nothing saved
+        if (presetExists(g.presetDir, "Song1")) return failP("closing SAVE's drop-down saved a preset");
+        g.testPick = 0;
+        if (panelPick(PA_SAVE_ENTER)) return failP("Enter on NAME should keep the panel open");
         refreshAll();
         if (!presetExists(g.presetDir, "Song1") || v.preset != "Song1") return failP("Enter did not save the preset");
+        // Enter on a saved name asks first (audit bug 1): CONFIRM REPLACE, then the drop-down.
+        {
+            std::string before, after;
+            loadPresetFile(g.presetDir, "Song1", before);
+            panelPick(PA_SAVE_ENTER);
+            loadPresetFile(g.presetDir, "Song1", after);
+            if (!v.replaceArmed || !presetActs(v).replaceArmed || after != before) return failP("Enter on a saved name should ask CONFIRM REPLACE");
+            panelPick(PA_NAME);
+            if (v.replaceArmed) return failP("another pick should cancel CONFIRM REPLACE");
+            g.view.presetName.clear();
+            presetNameChanged();
+            if (panelPick(PA_SAVE_ENTER) || listPresets(g.presetDir) != std::vector<std::string>{"Song1"})
+                return failP("Enter on an empty NAME should save nothing and keep the panel open");
+            g.view.presetName = "Song1";
+            presetNameChanged();
+        }
         if (controls(v)[C_SAVE].label != "REPLACE PRESET") return failP("SAVE should read REPLACE PRESET for a saved name");
         if (settingsText().find("\npreset=Song1\n") == std::string::npos) return failP("last preset not in the settings file");
         // Change the setup, latch one chord and hold another key, then load: everything sounding stops.
@@ -4108,6 +4232,17 @@ int selftest() {
         if (presetExists(g.presetDir, "Other") || controls(v)[C_DELETE].enabled || controls(v)[C_SAVE].label != "SAVE PRESET")
             return failP("CONFIRM did not delete the preset");
         if (listPresets(g.presetDir) != std::vector<std::string>{"Song1"}) return failP("preset list after delete");
+        // In the panel DELETE acts on the lit preset, never the typed name (audit bug 5), and any other pick
+        // disarms it.
+        if (!loadPresetNamed("Song1")) return failP("Song1 did not load for the panel's DELETE");
+        g.view.presetName = "Typed";
+        presetNameChanged();
+        panelPick(PA_DELETE);
+        if (!v.deleteArmed || g.deleteArmedName != "Song1") return failP("the panel's DELETE should arm for the lit preset");
+        panelPick(PA_NAME);
+        if (v.deleteArmed || !presetExists(g.presetDir, "Song1")) return failP("another pick should cancel the panel's DELETE");
+        g.view.presetName = "Song1";
+        presetNameChanged();
         // A built-in: the KEY stays, it plays, nothing is written to the folder, and it cannot be deleted.
         {
             const std::string setup = presetText(r);  // put back afterwards
@@ -4126,8 +4261,8 @@ int selftest() {
             onShortIn(pack(0x80, 64, 0));
             if (sent.size() < 4) return failP("a built-in played no chord");
             if (controls(v)[C_DELETE].enabled) return failP("DELETE should be off for a built-in");
-            deletePressed();
-            deletePressed();
+            panelPick(PA_DELETE);  // the panel opens with the built-in lit
+            panelPick(PA_DELETE);
             refreshAll();
             if (v.deleteArmed || v.lastLine.find(capsKeepChords("Built-in presets cannot be deleted")) == std::string::npos)
                 return failP("deleting a built-in was not refused");
@@ -4156,7 +4291,9 @@ int selftest() {
             refreshAll();
             if (r.map.settings().tonic != other) return failP("a preset without KEY changed the KEY");
             if (v.lastLine.find(capsKeepChords("(no KEY: plays in ")) == std::string::npos) return failP("no-KEY load not shown");
-            presetSavePicked();
+            panelPick(PA_SAVE_ENTER);  // CONFIRM REPLACE
+            g.testPick = saveWithKeyDefault() ? 0 : 1;  // the drop-down opens on Without KEY
+            panelPick(PA_SAVE_ENTER);
             if (!loadPresetFile(g.presetDir, "Any key", nk) || presetTextHasKey(nk)) return failP("Enter put a KEY into a no-KEY preset");
             setTonic(before);
             if (!deletePreset(g.presetDir, "Any key")) return failP("could not remove the no-KEY test preset");
@@ -4193,6 +4330,7 @@ int selftest() {
             if (v.preset != "Song1") return failP("wheel down from the last preset did not wrap to the first");
             // A preset load can be undone (C27) from the PRESET drop-down's UNDO PRESET LOAD row (Q157). UNDO PIN
             // keeps its name and only undoes pins (bug 8): pressing it after a load leaves the load alone.
+            g.loadUndo.valid = false;  // the wheel loads above were one browse: start a new one from Song1
             const std::string song1 = presetText(r);
             onWheel(cx, cy, -1);
             refreshAll();
@@ -4202,10 +4340,13 @@ int selftest() {
             refreshAll();
             if (!v.undoLoad || v.preset == "Song1" || controls(v)[C_UNDO].label != "UNDO PIN")
                 return failP("UNDO PIN undid a preset load");
+            onWheel(cx, cy, -1);  // still browsing: the undo keeps the setup from before the first load
+            refreshAll();
+            if (!v.undoLoad || v.preset == "Song1") return failP("a second wheel load should keep UNDO PRESET LOAD ready");
             undoPresetLoad();
             refreshAll();
             if (v.preset != "Song1" || presetText(r) != song1 || v.undoLoad || v.lastLine.find(capsKeepChords("Preset load undone")) == std::string::npos)
-                return failP("UNDO PRESET LOAD did not put the previous preset back");
+                return failP("UNDO PRESET LOAD did not go back to the setup from before the browsing");
             onWheel(cx, cy, -1);
             setTonic((r.map.settings().tonic + 1) % 12);
             refreshAll();
@@ -4486,42 +4627,43 @@ int selftest() {
         if (runWith(PopupMenu::flat(tz), {mouse(WM_LBUTTONUP, tb, zr.x + 1, zr.y + 1)}) != MC_ZOOM0 + kZoomCount - 1)
             return fail(14, "MENU: every size can be picked, even one too big for the screen");
         const std::vector<Control> cs = controls(v);
-        Rect anchor;
-        for (const Control& c : cs)
-            if (c.id == C_PRESET) anchor = c.r;
-        const PresetMenu pmn = presetMenu(listPresets(presetsFolder()), v.preset);
-        const Rect area{-(1 << 14), -(1 << 14), 1 << 15, 1 << 15};
-        // Walk the lists as the mouse would: hover a group, then a group in the list it opened, until a list
-        // holds a preset; the real window gets the same moves and the click.
-        PopupMenu sim = PopupMenu::presets(pmn, anchor, area);
-        std::vector<MSG> moves;
-        int leaf = -1;
-        for (int list = 0; leaf < 0 && list < 8; ++list) {
-            int grp = -1;
-            for (size_t i = 0; i < sim.p.info.size(); ++i) {
-                if (sim.p.info[i].list != list || !sim.p.cells[i].enabled) continue;
-                if (!sim.p.info[i].group) {
-                    leaf = static_cast<int>(i);
-                    break;
-                }
-                grp = static_cast<int>(i);  // the last group: a built-in one (USER may hold none yet)
-            }
-            if (leaf >= 0) break;
-            if (grp < 0) return fail(14, "PRESET: no preset reachable through the lists");
-            const Rect was = sim.p.bounds(), gr = sim.p.cells[static_cast<size_t>(grp)].r;
-            moves.push_back(mouse(WM_MOUSEMOVE, was, gr.x + 2, gr.y + 2));
-            sim.hover(gr.x + 2, gr.y + 2);
-            if (sim.p.panels.size() != static_cast<size_t>(list) + 2 || sim.p.bounds().w <= was.w)
-                return fail(14, "PRESET: hovering a group should open its list beside it");
+        // PRESET's panel (Q162 A), opened on a built-in: the current preset lit and in view; a click on a
+        // preset row picks it (the app loads it and keeps the panel open); a click on a group shows that
+        // group and picks nothing; Enter on the lit preset picks it (the app loads it and closes); Esc and a
+        // click outside close it; the wheel scrolls the list.
+        const PresetMenu pmn = presetMenu({}, kBuiltinPresets[0].name);
+        const Rect area{0, 0, 1 << 12, 728};
+        auto panel = [&] { return PopupMenu::presetPanel(pmn, area); };
+        PopupMenu sim = panel();
+        const Rect pb = sim.p.bounds();
+        const int lit = sim.find(PZ_ROWS, sim.pv.sel);
+        if (sim.pv.sel < 0 || lit < 0 || sim.pv.group != pmn.currentGroup) return fail(14, "PRESET: the loaded preset should be lit and in view");
+        const Rect lr = sim.p.cells[static_cast<size_t>(lit)].r;
+        if (runWith(panel(), {mouse(WM_MOUSEMOVE, pb, lr.x + 1, lr.y + 1), mouse(WM_LBUTTONUP, pb, lr.x + 1, lr.y + 1)}) !=
+            sim.p.info[static_cast<size_t>(lit)].cmd)
+            return fail(14, "PRESET: a click on a preset row should pick it");
+        if (runWith(panel(), {key(VK_RETURN)}) != pmn.current) return fail(14, "PRESET: Enter on the lit preset should pick it");
+        const int other = sim.find(PZ_GROUPS, pmn.currentGroup == 1 ? 2 : 1);
+        if (other < 0) return fail(14, "PRESET: no second group");
+        const Rect gr = sim.p.cells[static_cast<size_t>(other)].r;
+        sim.click(gr.x + 1, gr.y + 1);
+        if (sim.p.bounds().w != pb.w || sim.p.bounds().h != pb.h) return fail(14, "PRESET: the frame should keep its size");
+        const int row = sim.find(PZ_ROWS, sim.leafNear(0));
+        if (row < 0) return fail(14, "PRESET: the chosen group shows no preset");
+        const Rect pr = sim.p.cells[static_cast<size_t>(row)].r;
+        if (runWith(panel(), {mouse(WM_LBUTTONUP, pb, gr.x + 1, gr.y + 1), mouse(WM_LBUTTONUP, pb, pr.x + 1, pr.y + 1)}) !=
+            sim.p.info[static_cast<size_t>(row)].cmd)
+            return fail(14, "PRESET: a click on a group then on one of its presets should pick that preset");
+        if (runWith(panel(), {key(VK_DOWN), key(VK_ESCAPE)}) != kPopClose) return fail(14, "PRESET: Esc should close it");
+        if (runWith(panel(), {mouse(WM_LBUTTONDOWN, pb, pb.x - 1, pb.y + 4)}) != kPopClose)
+            return fail(14, "PRESET: a click outside should close it");
+        {
+            PopupMenu w = panel();
+            const int was = w.pv.first;
+            w.wheel(3, lr.x + 1);
+            if (w.pv.first == was && w.rowCount() > w.panelRows()) return fail(14, "PRESET: the wheel should scroll the list");
         }
-        if (leaf < 0) return fail(14, "PRESET: the lists should end in a preset");
-        const Rect bl = sim.p.bounds(), lr = sim.p.cells[static_cast<size_t>(leaf)].r;
-        moves.push_back(mouse(WM_MOUSEMOVE, bl, lr.x + 1, lr.y + 1));
-        moves.push_back(mouse(WM_LBUTTONUP, bl, lr.x + 1, lr.y + 1));
-        if (moves.size() < 3 || runWith(PopupMenu::presets(pmn, anchor, area), moves) != sim.p.info[static_cast<size_t>(leaf)].cmd)
-            return fail(14, "PRESET: a click in the opened list should pick that preset");
-        if (runWith(PopupMenu::presets(pmn, anchor, area), {key(VK_DOWN), key(VK_ESCAPE)}) != kPopClose)
-            return fail(14, "PRESET: Esc should close it");
+
         // A drop-down list (M65), here KEYBOARD CHANNEL's (1 ... 16, ANY) with 1 lit: the keys, a typed
         // character, a click on a row and a click outside.
         {
@@ -5424,14 +5566,8 @@ int selftest() {
         sent.clear();
         lift('Z', kZ);
         if (noteOffs()) return fail(33, "LATCH should hold Z's chord after the key-up");
-        padSetOn(false);
-        refreshAll();
-        if (!noteOffs() || padView().on) return fail(33, "PLAY KEYS off should end the latched chord");
+        if (!press(VK_PAUSE, 0x45) || !noteOffs() || !sentCc(123)) return fail(33, "panic should end the latched chord");
         r.latch = false;
-        sent.clear();
-        if (!press('Z', kZ) || !sent.empty() || g.keys.soundingCount()) return fail(33, "PLAY KEYS off should play nothing");
-        if (!press(VK_PAUSE, 0x45) || !sentCc(123)) return fail(33, "panic should work with PLAY KEYS off");
-        padSetOn(true);
         press('Z', kZ);
         sent.clear();
         if (!press(VK_ESCAPE, 0x01) || g.keys.soundingCount() || !sentCc(123)) return fail(33, "Escape should end all notes");
@@ -5501,10 +5637,10 @@ int selftest() {
         if (g.padHwnd || g.padWanted) return fail(33, "PLAY PAD twice should close the pad again");
         sent.clear();
     }
-    // 36. PLAY ANYWHERE (include\PlayAnywhere.h; after 33, as it uses the pad), with a fake hook: it starts off; MENU turns it on and
-    //     off; the pad becomes the thin strip (or hides with WHILE ON: HIDE) and comes back as it was; a
-    //     key the hook hands over plays; off, a panic key, the strip's button, locking the PC and sleep
-    //     end every note; the tray and MENU show it; keysarm= and keysanywhere= round-trip.
+    // 36. The pad's KEYS switch (include\PlayAnywhere.h; after 33, as it uses the pad), with a fake hook: it
+    //     starts on PAD IN FRONT with the pad closed; the F9 hotkey opens the pad on ALL WINDOWS; a key the
+    //     hook hands over plays; the pad's KEYS cell, sleep, locking the PC, a panic key and closing the pad
+    //     end every note; the tray and MENU show it; keysarm= round-trips and keysanywhere= is dropped.
     {
         auto noteOns = [&]() {
             unsigned n = 0;
@@ -5522,10 +5658,14 @@ int selftest() {
             SendMessageW(g.hwnd, WM_APP_KEYS, vkc, static_cast<LPARAM>(scan | (up ? 0x200 : 0)));
             refreshAll();
         };
-        auto clientH = [&]() {
-            RECT c{};
-            if (g.padHwnd) GetClientRect(g.padHwnd, &c);
-            return static_cast<int>(c.bottom - c.top);
+        auto hotkey = [&]() {
+            SendMessageW(g.hwnd, WM_HOTKEY, kAnywhereHotkey, 0);
+            refreshAll();
+        };
+        auto trayOn = [&]() {
+            TrayState ts;
+            ts.anywhere = g.anywhere.armed;
+            return trayPopup(ts).cells[T_ANYWHERE].on;
         };
         const auto menuValue = [&](int cmd) { return titleMenuPopup(v).cells[static_cast<size_t>(cmd)].value; };
         const uint8_t kZ = 0x2C;
@@ -5533,23 +5673,16 @@ int selftest() {
         setMode(1);
         r.latch = false;
         refreshAll();
-        if (g.anywhere.armed || menuOn(MC_ANYWHERE) || g.padHwnd || g.hook)
-            return fail(36, "PLAY ANYWHERE should start off, with the pad closed");
-        if (menuValue(MC_ANYWHERE_KEY) != "SCROLL LOCK" || menuValue(MC_ANYWHERE_FORM) != "STRIP")
-            return fail(36, "MENU should show ON/OFF KEY: SCROLL LOCK and WHILE ON: STRIP");
+        if (g.anywhere.armed || g.padHwnd || g.hook) return fail(36, "KEYS should start on PAD IN FRONT, with the pad closed");
+        if (g.anywhereToggle != vk::kF9 || menuValue(MC_ANYWHERE_KEY) != "F9")
+            return fail(36, "MENU should show SWITCH KEY: F9");
         handed('Z', kZ, false);
-        if (!sent.empty()) return fail(36, "a handed-over key should play nothing while it is off");
-        menuPick(MC_ANYWHERE);
-        if (!g.anywhere.armed || !menuOn(MC_ANYWHERE) || !g.padHwnd || !padStrip() || !padView().strip)
-            return fail(36, "MENU > PLAY ANYWHERE should turn it on and show the strip");
-        if (clientH() != zoomPadStripH(g.zoom) || g.padCanvas.h != padStripH())
-            return fail(36, "the strip should be the strip's height");
-        {
-            TrayState ts;
-            ts.anywhere = g.anywhere.armed;
-            const Popup tp = trayPopup(ts);
-            if (!tp.cells[T_ANYWHERE].on || !anywhereIcon(trayIconId())) return fail(36, "the tray should show it on");
-        }
+        if (!sent.empty()) return fail(36, "a handed-over key should play nothing on PAD IN FRONT");
+        hotkey();
+        if (!g.anywhere.armed || !g.padHwnd || !padView().anywhere || !g.padWanted)
+            return fail(36, "F9 with the pad closed should open it on KEYS: ALL WINDOWS");
+        if (padControls(padView())[P_KEYS].label != "KEYS: ALL WINDOWS" || !trayOn() || !anywhereIcon(trayIconId()))
+            return fail(36, "the pad's KEYS cell and the tray should show ALL WINDOWS");
         sent.clear();
         handed('Z', kZ, false);
         if (noteOns() < 1 || !g.keys.soundingCount()) return fail(36, "a handed-over Z should play");
@@ -5557,70 +5690,64 @@ int selftest() {
         if (!noteOffs() || g.keys.soundingCount()) return fail(36, "a handed-over Z key-up should end it");
         handed('Z', kZ, false);
         sent.clear();
-        menuPick(MC_ANYWHERE);
-        if (g.anywhere.armed || g.padHwnd || g.keys.soundingCount() || !noteOffs())
-            return fail(36, "MENU > PLAY ANYWHERE off should end every note and close the strip it opened");
+        {
+            const Rect kb = padControls(padView())[P_KEYS].r;
+            const LPARAM at = MAKELPARAM(kb.x * zoomMult() + 1, kb.y * zoomMult() + 1);
+            SendMessageW(g.padHwnd, WM_LBUTTONDOWN, MK_LBUTTON, at);
+            SendMessageW(g.padHwnd, WM_LBUTTONUP, 0, at);
+            refreshAll();
+        }
+        if (g.anywhere.armed || g.keys.soundingCount() || !noteOffs() || !g.padHwnd || padView().anywhere)
+            return fail(36, "the pad's KEYS cell should go back to PAD IN FRONT, end the notes and keep the pad");
+        if (padControls(padView())[P_KEYS].label != "KEYS: PAD IN FRONT" || trayOn())
+            return fail(36, "the pad's KEYS cell and the tray should show PAD IN FRONT");
         sent.clear();
         handed('Z', kZ, false);
         if (!sent.empty()) return fail(36, "a key posted just before it went off should play nothing");
-        // The pad open before: back at full size after.
-        menuPick(MC_PLAY_PAD);
-        const int fullH = clientH();  // the full pad (capped by the screen at a big ZOOM)
         onTrayCommand(T_ANYWHERE);
-        if (!g.anywhere.armed || clientH() != zoomPadStripH(g.zoom)) return fail(36, "the tray should turn it on");
+        if (!g.anywhere.armed) return fail(36, "the tray should turn ALL WINDOWS on");
         handed('Z', kZ, false);
         sent.clear();
         SendMessageW(g.hwnd, WM_POWERBROADCAST, PBT_APMSUSPEND, 0);
         refreshAll();
-        if (g.anywhere.armed || !noteOffs()) return fail(36, "sleep should turn it off and end the notes");
-        if (!g.padHwnd || clientH() != fullH || g.padCanvas.h != kPadH) return fail(36, "off, the pad should come back full size");
-        // WHILE ON: HIDE.
-        menuPick(MC_ANYWHERE_FORM, 1);
-        if (g.anywhereForm != AnywhereForm::Hide || menuValue(MC_ANYWHERE_FORM) != "HIDE")
-            return fail(36, "WHILE ON: HIDE should be picked");
-        menuPick(MC_ANYWHERE);
-        if (!g.anywhere.armed || g.padHwnd) return fail(36, "with HIDE the pad should hide while it is on");
+        if (g.anywhere.armed || !noteOffs() || !g.padHwnd) return fail(36, "sleep should go back to PAD IN FRONT and end the notes");
+        hotkey();
         handed('Z', kZ, false);
-        if (!g.keys.soundingCount()) return fail(36, "a hidden pad should still play handed-over keys");
+        if (!g.keys.soundingCount()) return fail(36, "F9 with the pad open should turn ALL WINDOWS on");
         sent.clear();
         handed(VK_PAUSE, 0x45, false);
         if (g.keys.soundingCount() || !noteOffs()) return fail(36, "a panic key handed over should end all notes");
         SendMessageW(g.hwnd, WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK, 0);
         refreshAll();
-        if (g.anywhere.armed || !g.padHwnd) return fail(36, "locking the PC should turn it off and bring the pad back");
-        // The strip's own button turns it off.
-        menuPick(MC_ANYWHERE_FORM, 0);
-        menuPick(MC_ANYWHERE);
+        if (g.anywhere.armed || !g.padHwnd) return fail(36, "locking the PC should go back to PAD IN FRONT");
+        hotkey();
+        hotkey();
+        if (g.anywhere.armed || !g.padHwnd) return fail(36, "F9 twice should go back to PAD IN FRONT and keep the pad");
+        hotkey();
         handed('Z', kZ, false);
         sent.clear();
-        {
-            const Rect pb = padControls(padView())[P_PLAY].r;
-            const LPARAM at = MAKELPARAM(pb.x * zoomMult() + 1, pb.y * zoomMult() + 1);
-            SendMessageW(g.padHwnd, WM_LBUTTONDOWN, MK_LBUTTON, at);
-            SendMessageW(g.padHwnd, WM_LBUTTONUP, 0, at);
-            refreshAll();
-        }
-        if (g.anywhere.armed || g.keys.soundingCount() || !noteOffs() || !g.padHwnd || clientH() != fullH)
-            return fail(36, "the strip's PLAY ANYWHERE button should turn it off and end the notes");
-        // ON/OFF KEY and the settings lines.
+        menuPick(MC_PLAY_PAD);
+        if (g.padHwnd || g.anywhere.armed || g.keys.soundingCount() || !noteOffs())
+            return fail(36, "closing the pad should go back to PAD IN FRONT and end the notes");
+        // SWITCH KEY and the settings lines.
         menuPick(MC_ANYWHERE_KEY, 2);
-        if (g.anywhereToggle != 0x78 || menuValue(MC_ANYWHERE_KEY) != "F9") return fail(36, "ON/OFF KEY: F9 should be picked");
+        if (g.anywhereToggle != vk::kScroll || menuValue(MC_ANYWHERE_KEY) != "SCROLL LOCK")
+            return fail(36, "SWITCH KEY: SCROLL LOCK should be picked");
         {
             const std::string text = settingsText();
             GuiPrefs gp;
             KnobLearn k;
             ChordRouter copy;
             applyAppDefaults(copy);
-            if (loadIni(splitGuiIni(withoutMemLines(text), gp, k), copy) != 0)
-                return fail(36, "settings with the PLAY ANYWHERE lines have bad lines");
-            if (text.find("\nkeysarm=f9\n") == std::string::npos || text.find("\nkeysanywhere=strip\n") == std::string::npos ||
-                gp.keys.arm != 0x78 || gp.keys.anywhere != AnywhereForm::Strip)
-                return fail(36, "keysarm= and keysanywhere= did not round-trip");
+            if (loadIni(splitGuiIni(withoutMemLines(text) + "keysanywhere=strip\n", gp, k), copy) != 0)
+                return fail(36, "settings with keysarm= (and an old keysanywhere=) have bad lines");
+            if (text.find("\nkeysarm=scrolllock\n") == std::string::npos || text.find("keysanywhere") != std::string::npos ||
+                gp.keys.arm != vk::kScroll)
+                return fail(36, "keysarm= did not round-trip, or keysanywhere= was written");
             if (("\n" + presetText(r)).find("\nkeysarm") != std::string::npos) return fail(36, "a preset should not keep keysarm=");
         }
         menuPick(MC_ANYWHERE_KEY, 0);
-        menuPick(MC_PLAY_PAD);
-        if (g.padHwnd || g.anywhere.armed) return fail(36, "the pad should close again at the end");
+        if (g.padHwnd || g.anywhere.armed || g.anywhereToggle != vk::kF9) return fail(36, "the end state should be F9, pad closed");
         g.fakeHook = false;
         sent.clear();
     }
@@ -6055,10 +6182,10 @@ int selftest() {
     g.hwnd = nullptr;
     g.capture = nullptr;
     std::printf("PASS: Leia app self-test (pass-through, SMART, SysEx, window, list choice, OFF, "
-                "CHORD SELECT learn/clear, settings, keyboard, theme, tray text, icons, many chords, presets, "
+                "CHORD SELECT learn/clear, settings, keyboard, theme, tray text, icons, many chords, PRESET panel, "
                 "never send to the input, first input, old settings file, "
                 "chord memory: Trail, pins, PIN LAST, UNDO PIN, CLEAR PINS, play pad keys, "
-                "PLAY ANYWHERE: on/off, strip, hide, handed keys, panic, sleep, lock, key choice, "
+                "KEYS: ALL WINDOWS: F9 opens the pad, handed keys, KEYS cell, panic, sleep, lock, close, key choice, "
                 "sketch: ADD TO SKETCH, pages, held cells and keys 1-8, WRAP, UNDO, FITS NEXT, export, "
                 "audit fixes: pins per key, UNDO PIN, Escape, Insert, Ctrl+Z scope, HINT, greyed focus, status)\n");
     return 0;
@@ -6129,7 +6256,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     refreshAll();  // adds the tray icon
     if (tray && !g.trayAdded) ShowWindow(g.hwnd, SW_SHOWMINNOACTIVE);  // no tray icon: keep a taskbar button
     if (g.padWanted && !tray) openPad();  // keys=pad; a start in the tray leaves it closed until PLAY PAD
-    anywhereHotkey();  // PLAY ANYWHERE starts off; its key works from any window
+    anywhereHotkey();  // the KEYS switch starts on PAD IN FRONT; its key works from any window
     WTSRegisterSessionNotification(g.hwnd, NOTIFY_FOR_THIS_SESSION);  // locking the PC turns it off
     g.router.dirty = true;  // one more refresh once the window is up; the timer then stops when idle
     armRefresh();

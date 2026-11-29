@@ -544,15 +544,15 @@ static void testPopups() {
         for (int i = 0; i < 20; ++i) applyExportCmd(e, EX_CH_UP);
         CHECK(e.channel == 15 && !applyExportCmd(e, EX_SAVE));
     }
-    // MENU: VIEW (DARK, LIGHT, the six sizes), TOOLS (PLAY PAD, PLAY ANYWHERE and its two drop-downs), SKETCH (WRAP AT THE ENDS, CLEAR SKETCH,
+    // MENU: VIEW (DARK, LIGHT, the six sizes), TOOLS (PLAY PAD, SWITCH KEY), SKETCH (WRAP AT THE ENDS, CLEAR SKETCH,
     // EXPORT .MID, EXPORT SHEET, OPEN EXPORTS FOLDER), MIDI (the two channel drop-downs), PEDALS AND KNOBS
-    // (CONTROL, SET TO, LEARN, CLEAR), APP (REMEMBER SETTINGS, X HIDES TO TRAY, START WITH WINDOWS, QUIT).
+    // (CONTROL, SET TO, LEARN, CLEAR), APP (REMEMBER SETTINGS, X HIDES TO TRAY, START WITH WINDOWS, then QUIT alone).
     {
         const Popup p = titleMenuPopup(v);
         checkPopupCells(p, "MENU");
         CHECK(p.cells.size() == MC_COUNT && p.info.size() == MC_COUNT && p.panels.size() == 1);
         const char* const labels[MC_COUNT] = {"DARK", "LIGHT", "1X", "1.2X", "1.5X", "2X", "3X", "4X",
-                                              "PLAY PAD", "PLAY ANYWHERE", "ON/OFF KEY", "WHILE ON", "WRAP AT THE ENDS", "CLEAR SKETCH", "EXPORT SKETCH .MID",
+                                              "PLAY PAD", "SWITCH KEY", "WRAP AT THE ENDS", "CLEAR SKETCH", "EXPORT SKETCH .MID",
                                               "EXPORT SKETCH SHEET", "OPEN EXPORTS FOLDER", "KEYBOARD CHANNEL", "SEND CHANNEL",
                                               "CONTROL", "LEARN", "CLEAR", "REMEMBER SETTINGS", "X HIDES TO TRAY",
                                               "START WITH WINDOWS", "QUIT"};
@@ -578,28 +578,27 @@ static void testPopups() {
         }
         CHECK(p.cells[MC_KEYS_CH].value == "1" && p.cells[MC_SEND_CH].value == "SAME" && p.cells[MC_LEARN_FOR].value == "CHORD SELECT");
         CHECK(p.cells[MC_KEYS_CH].r.x == colX(6) && p.cells[MC_SEND_CH].r.x == colX(9) && p.cells[MC_LEARN_FOR].r.x == colX(6));
-        CHECK(!titleMenuDropDown(MC_LEARN) && !titleMenuDropDown(MC_QUIT) && !titleMenuDropDown(MC_ANYWHERE));
-        // TOOLS: PLAY PAD | PLAY ANYWHERE, then ANYWHERE KEY | WHILE ON; the longest value fits its box.
-        for (int c : {MC_ANYWHERE_KEY, MC_ANYWHERE_FORM}) {
-            const Control& k = p.cells[static_cast<size_t>(c)];
-            CHECK(k.kind == Kind::Picker && titleMenuDropDown(c) && k.r.w == colsW(3));
+        CHECK(!titleMenuDropDown(MC_LEARN) && !titleMenuDropDown(MC_QUIT) && !titleMenuDropDown(MC_PLAY_PAD));
+        // TOOLS: PLAY PAD | SWITCH KEY on one row; the longest value fits its box.
+        {
+            const Control& k = p.cells[MC_ANYWHERE_KEY];
+            CHECK(k.kind == Kind::Picker && titleMenuDropDown(MC_ANYWHERE_KEY) && k.r.w == colsW(3));
+            CHECK(p.cells[MC_PLAY_PAD].r.w == colsW(3) && k.r.x == p.cells[MC_PLAY_PAD].r.x + kColPitch * 3 &&
+                  k.r.y == p.cells[MC_PLAY_PAD].r.y && p.cells[MC_PLAY_PAD].kind == Kind::Toggle);
+            CHECK(k.value == "F9");
+            // as drawn: NAME:, the gap, the longest value, the arrow
+            CHECK(gM.boxTextDx + textW(k.label + ":") + gM.nameGap + textW("SCROLL LOCK") + gM.pickerPad <= colsW(3));
         }
-        CHECK(p.cells[MC_PLAY_PAD].r.w == colsW(3) && p.cells[MC_ANYWHERE].r.x == p.cells[MC_PLAY_PAD].r.x + kColPitch * 3 && p.cells[MC_ANYWHERE].kind == Kind::Toggle);
-        CHECK(p.cells[MC_ANYWHERE_KEY].r.y == p.cells[MC_ANYWHERE].r.y + kPitch && p.cells[MC_ANYWHERE_FORM].r.x == p.cells[MC_ANYWHERE].r.x);
-        CHECK(p.cells[MC_ANYWHERE_KEY].value == "SCROLL LOCK" && p.cells[MC_ANYWHERE_FORM].value == "STRIP" && !p.cells[MC_ANYWHERE].on);
-        for (int c : {MC_ANYWHERE_KEY, MC_ANYWHERE_FORM})  // as drawn: NAME:, the gap, the longest value, the arrow
-            CHECK(gM.boxTextDx + textW(p.cells[static_cast<size_t>(c)].label + ":") + gM.nameGap + textW("SCROLL LOCK") + gM.pickerPad <=
-                  colsW(3));
-        CHECK(anywhereKeyChoices() == (std::vector<std::string>{"SCROLL LOCK", "F8", "F9", "NONE"}) &&
-              anywhereFormChoices() == (std::vector<std::string>{"STRIP", "HIDE"}));
+        CHECK(anywhereKeyChoices() == (std::vector<std::string>{"F9", "F8", "SCROLL LOCK", "NONE"}));
         {
             View av = v;
-            av.anywhere = true;
             av.anywhereKey = 2;
-            av.anywhereHide = true;
             const Popup ap = titleMenuPopup(av);
-            CHECK(ap.cells[MC_ANYWHERE].on && ap.cells[MC_ANYWHERE_KEY].value == "F9" && ap.cells[MC_ANYWHERE_FORM].value == "HIDE");
+            CHECK(ap.cells[MC_ANYWHERE_KEY].value == "SCROLL LOCK");
         }
+        // APP: START WITH WINDOWS the full width, then QUIT on its own last row.
+        CHECK(p.cells[MC_STARTUP].r.w == colsW(6) && p.cells[MC_QUIT].r.w == colsW(6) &&
+              p.cells[MC_QUIT].r.y == p.cells[MC_STARTUP].r.y + kPitch && p.cells[MC_QUIT].r.x == colX(6));
         CHECK(keysChannelText(15) == "KEYBOARD CHANNEL 16" && keysChannelText(16) == "KEYBOARD CHANNEL ANY" &&
               sendChannelText(0) == "SEND CHANNEL 1");
         {
@@ -670,7 +669,7 @@ static void testPopups() {
         CHECK(p.cells[MC_DARK].r.x == colX(6) && p.cells[MC_LIGHT].r.x == colX(9) && p.cells[MC_ZOOM0 + 5].r.x == colX(11));
         CHECK(p.panels[0].y == kHeadH && p.panels[0].x + p.panels[0].w == kW && p.panels[0].x == colX(6) - kMargin);
         CHECK(p.panels[0].y + p.panels[0].h == p.cells[MC_QUIT].r.y + kCtlH + kMargin);
-        CHECK(p.cells[MC_STARTUP].r.y == p.cells[MC_QUIT].r.y && p.cells[MC_QUIT].r.y > p.cells[MC_TRAY_ON_CLOSE].r.y);
+        CHECK(p.cells[MC_QUIT].r.y > p.cells[MC_STARTUP].r.y && p.cells[MC_STARTUP].r.y > p.cells[MC_TRAY_ON_CLOSE].r.y);
         // Every size can be picked, even one too big for the screen (the status line then says by how much).
         const bool fits[kZoomCount] = {true, false, false, false, false, false};
         PopupMenu m = PopupMenu::flat(titleMenuPopup(v, fits));
@@ -723,7 +722,7 @@ static void testPopups() {
         CHECK(p.cells[T_MODE0].label == "OFF" && p.cells[T_MODE0 + 2].on && !p.cells[T_MODE0 + 1].on);
         CHECK(p.cells[T_KEY0 + 3].on && p.cells[T_KEY0 + 3].label == kTonicNames[3] && p.cells[T_SCALE0 + 1].on);
         CHECK(p.cells[T_MIDDLEC0].label == "C3" && p.cells[T_MIDDLEC0].on && p.cells[T_PLAY_PAD].on);
-        CHECK(p.cells[T_ANYWHERE].label == "PLAY ANYWHERE" && p.cells[T_ANYWHERE].kind == Kind::Toggle && !p.cells[T_ANYWHERE].on &&
+        CHECK(p.cells[T_ANYWHERE].label == "KEYS: ALL WINDOWS" && p.cells[T_ANYWHERE].kind == Kind::Toggle && !p.cells[T_ANYWHERE].on &&
               p.cells[T_ANYWHERE].r.y == p.cells[T_PLAY_PAD].r.y && p.cells[T_PANIC].r.y == p.cells[T_PLAY_PAD].r.y + kPitch &&
               p.cells[T_PANIC].r.w == colsW(6));
         CHECK(p.cells[T_PANIC].label == "ALL NOTES OFF" && p.cells[T_SHOW].label == "SHOW WINDOW" && p.cells[T_QUIT].label == "QUIT");
@@ -736,50 +735,117 @@ static void testPopups() {
         const Rect q = p.cells[T_QUIT].r;
         CHECK(m.click(q.x, q.y) == T_QUIT && m.click(-1, 0) == kPopClose);
     }
-    // PRESET: cascading lists two cells wide, the first under the button flush with the window's left
-    // edge; a group opens its list beside it, its first row level with the group's row.
+    // PRESET: one fixed panel in MENU's place (the last six columns, from the title-bar line): NAME | SAVE,
+    // UNDO | DELETE, then GROUPS (USER and the 17 built-in groups, counts at the right) and PRESETS IN
+    // <group>, one scrolling list with dim rule rows for the sub-types.
     {
         const PresetMenu pm = presetMenu({"My song", "Verse ideas"}, "Verse ideas");
-        const Rect anchor = controls(v)[C_PRESET].r;
         const Rect area{-4000, -4000, 8000, 8000};
-        PopupMenu m = PopupMenu::presets(pm, anchor, area);
+        PopupMenu m = PopupMenu::presetPanel(pm, area);
         checkPopupCells(m.p, "PRESET");
-        CHECK(m.p.panels.size() == 1 && m.p.panels[0].x == anchor.x - kMargin && m.p.panels[0].y == anchor.y + kCtlH - 1);
-        CHECK(m.p.cells[0].label == "USER (2)" && m.p.info[0].group && m.p.cells[0].on);
-        bool builtIn = false;
-        for (const PopText& t : m.p.texts) builtIn = builtIn || (t.rule && t.s == "BUILT-IN");
-        CHECK(builtIn);
-        for (const Control& k : m.p.cells) CHECK(k.r.x == anchor.x && k.r.w == anchor.w);
-        // Keys: Down lights USER, Right opens it on its first preset, Down the second, Enter picks it.
-        CHECK(m.key(PK_DOWN) == kPopNone && m.p.cursor == 0);
-        CHECK(m.key(PK_RIGHT) == kPopNone && m.path == std::vector<int>{0} && m.p.panels.size() == 2);
-        const Rect g = m.p.cells[0].r, l = m.p.panels[1];
-        CHECK(l.x == m.p.panels[0].x + m.p.panels[0].w - 1 && l.y == g.y - kMargin);
-        CHECK(m.p.cells[static_cast<size_t>(m.p.cursor)].label == "MY SONG" && m.p.cells[static_cast<size_t>(m.p.cursor)].r.y == g.y);
-        CHECK(m.key(PK_DOWN) == kPopNone && m.p.cells[static_cast<size_t>(m.p.cursor)].label == "VERSE IDEAS");
-        const int cmd = m.key(PK_ENTER);
-        CHECK(cmd >= 0 && !pm.order[static_cast<size_t>(cmd)].builtin && pm.order[static_cast<size_t>(cmd)].index == 1);
-        // Left goes back to USER and closes its list; Esc closes the menu.
-        CHECK(m.key(PK_LEFT) == kPopNone && m.path.empty() && m.p.panels.size() == 1 && m.p.cursor == 0);
+        const Popup mp = titleMenuPopup(v);
+        CHECK(m.p.panels.size() == 1 && m.p.panels[0].x == mp.panels[0].x && m.p.panels[0].y == mp.panels[0].y &&
+              m.p.panels[0].w == mp.panels[0].w);
+        CHECK(m.panelRows() == kPresetPanelRows && m.p.panels[0].h == presetPanelHeight(kPresetPanelRows) &&
+              presetPanelRows(Rect{0, 0, 800, 8000}) == kPresetPanelRows);
+        // The action cells, half the row each.
+        const char* const acts[] = {"NAME", "SAVE PRESET", "UNDO PRESET LOAD", "DELETE PRESET"};
+        for (int k = 0; k < 4; ++k) {
+            const int c = m.find(PZ_ACTS, k);
+            CHECK(c >= 0 && m.p.cells[static_cast<size_t>(c)].label == acts[k] && m.p.cells[static_cast<size_t>(c)].r.w == colsW(3) &&
+                  m.p.cells[static_cast<size_t>(c)].r.x == colX(k % 2 ? 9 : 6));
+        }
+        CHECK(!m.p.cells[static_cast<size_t>(m.find(PZ_ACTS, 1))].enabled && !m.p.cells[static_cast<size_t>(m.find(PZ_ACTS, 2))].enabled &&
+              m.p.cells[static_cast<size_t>(m.find(PZ_ACTS, 3))].enabled);  // no name, nothing to undo, a saved preset lit
+        std::vector<std::string> labels;
+        for (const PopText& t : m.p.texts) labels.push_back(t.s);
+        CHECK(std::count(labels.begin(), labels.end(), "GROUPS") == 1 && std::count(labels.begin(), labels.end(), "PRESETS IN USER") == 1);
+        // The groups: every one shows, counts at the right; USER is chosen and lit (the current preset is in it).
+        for (int gi = 0; gi < 18; ++gi) {
+            const int c = m.find(PZ_GROUPS, gi);
+            CHECK(c >= 0 && m.p.cells[static_cast<size_t>(c)].r.x == colX(6) && m.p.cells[static_cast<size_t>(c)].r.w == colsW(2));
+        }
+        const int user = m.find(PZ_GROUPS, 0), jazz = m.find(PZ_GROUPS, 1);
+        CHECK(m.p.cells[static_cast<size_t>(user)].label == "USER" && m.p.cells[static_cast<size_t>(user)].value == "2" &&
+              m.p.cells[static_cast<size_t>(user)].on && m.p.info[static_cast<size_t>(user)].open);
+        CHECK(m.p.cells[static_cast<size_t>(jazz)].label == "JAZZ" && m.p.cells[static_cast<size_t>(jazz)].value == "85" &&
+              !m.p.cells[static_cast<size_t>(jazz)].on);
+        // It opens with the loaded preset lit and the cursor on it; the HINT line names it in full.
+        const int verse = m.find(PZ_ROWS, 1);
+        CHECK(verse >= 0 && m.p.cursor == verse && m.p.cells[static_cast<size_t>(verse)].label == "VERSE IDEAS" &&
+              m.p.cells[static_cast<size_t>(verse)].on && m.p.cells[static_cast<size_t>(verse)].r.x == colX(8) &&
+              m.p.cells[static_cast<size_t>(verse)].r.w == colsW(4));
+        CHECK(m.panelHint().rfind("Verse ideas: ", 0) == 0);
+        const int frameW = m.p.panels[0].w, frameH = m.p.panels[0].h;
+        // Hover only lights a group; a click chooses it, picks nothing and keeps the frame's size.
+        const Rect jr = m.p.cells[static_cast<size_t>(jazz)].r;
+        m.hover(jr.x + 1, jr.y + 1);
+        CHECK(m.pv.group == 0 && m.p.cursor == jazz);
+        CHECK(m.click(jr.x + 1, jr.y + 1) == kPopNone && m.pv.group == 1 && m.pv.sel < 0);
+        CHECK(m.p.panels.size() == 1 && m.p.panels[0].w == frameW && m.p.panels[0].h == frameH);
+        labels.clear();
+        for (const PopText& t : m.p.texts) labels.push_back(t.s);
+        CHECK(std::count(labels.begin(), labels.end(), "PRESETS IN JAZZ") == 1 && std::count(labels.begin(), labels.end(), "MAJOR") == 1);
+        CHECK(m.p.listTotal == 85 + 8 && m.p.listShown == kPresetPanelRows && m.p.listFirst == 0 && m.p.track.h > 0);
+        CHECK(!m.p.cells[static_cast<size_t>(m.find(PZ_ACTS, 3))].enabled);  // nothing lit: DELETE greyed
+        // Keys: Right goes to the first preset (past the MAJOR rule), Down the next, End the last, Home back.
+        CHECK(m.key(PK_RIGHT) == kPopNone && m.pv.sel == 1 && m.p.cursor == m.find(PZ_ROWS, 1));
+        CHECK(m.key(PK_DOWN) == kPopNone && m.pv.sel == 2);
+        CHECK(m.key(PK_END) == kPopNone && m.pv.sel == 85 + 8 - 1 && m.p.listFirst == 85 + 8 - kPresetPanelRows);
+        CHECK(m.key(PK_HOME) == kPopNone && m.pv.sel == 1 && m.p.listFirst == 0);  // its rule row shows too
+        CHECK(m.key(PK_PGDN) == kPopNone && m.pv.sel > 1 && m.leafRow(m.pv.sel));
+        CHECK(m.panelHint().find(": ") != std::string::npos && m.panelHint().find(kBuiltinPresets[0].name) == std::string::npos);
+        // A letter jumps to the next preset starting with it.
+        m.letter('m');
+        CHECK(m.leafRow(m.pv.sel) && m.pv.group == 1 && m.menu.groups[1].rows[static_cast<size_t>(m.pv.sel)].label[0] == 'M');
+        // The wheel scrolls the presets, the lit one stays lit.
+        const int lit = m.pv.sel;
+        m.key(PK_HOME);
+        m.wheel(3);
+        CHECK(m.p.listFirst == 3 && m.pv.sel == 1);
+        m.wheel(-3);
+        CHECK(m.p.listFirst == 0);
+        (void)lit;
+        // A click on the scroll bar below its thumb: a page down.
+        {
+            const Rect th = listThumb(m.p);
+            CHECK(m.click(m.p.track.x, th.y + th.h + 1) == kPopNone && m.p.listFirst == kPresetPanelRows - 1);
+            m.wheel(-100);
+        }
+        // A click on a preset loads it and the panel stays open; Enter loads it and says to close.
+        const int row2 = m.find(PZ_ROWS, 2);
+        const Rect r2 = m.p.cells[static_cast<size_t>(row2)].r;
+        const int cmd2 = m.p.info[static_cast<size_t>(row2)].cmd;
+        CHECK(cmd2 >= 0 && m.menu.order[static_cast<size_t>(cmd2)].builtin);
+        CHECK(m.click(r2.x + r2.w - 1, r2.y + r2.h - 1) == cmd2 && !m.pickedByKey && m.pv.sel == 2);
+        CHECK(m.key(PK_DOWN) == kPopNone && m.key(PK_ENTER) == m.menu.groups[1].rows[3].leaf && m.pickedByKey);
+        // Left goes back to the groups; Up from the first group to UNDO, then NAME; Right SAVE; Down DELETE.
+        CHECK(m.key(PK_LEFT) == kPopNone && m.p.cursor == m.find(PZ_GROUPS, 1));
+        CHECK(m.key(PK_UP) == kPopNone && m.p.cursor == m.find(PZ_GROUPS, 0));
+        CHECK(m.key(PK_UP) == kPopNone && m.p.cursor == m.find(PZ_ACTS, 2));
+        CHECK(m.key(PK_UP) == kPopNone && m.p.cursor == m.find(PZ_ACTS, 0));
+        CHECK(m.key(PK_RIGHT) == kPopNone && m.p.cursor == m.find(PZ_ACTS, 1));
+        CHECK(m.key(PK_DOWN) == kPopNone && m.p.cursor == m.find(PZ_ACTS, 3));
+        CHECK(m.key(PK_DOWN) == kPopNone && m.p.cursor == m.find(PZ_ROWS, m.pv.sel));  // DELETE: down to the lit preset
+        // Esc closes; so does a click outside; a click on the frame between cells does nothing.
+        CHECK(m.click(m.p.panels[0].x + 1, m.p.panels[0].y + m.p.panels[0].h - 2) == kPopNone);
+        CHECK(m.click(m.p.bounds().x - 1, jr.y) == kPopClose);
         CHECK(m.key(PK_ESC) == kPopClose);
-        // Mouse: hovering a group opens its list, a click on a group picks nothing, a click on a preset
-        // (its last pixel) picks it, a click outside closes.
-        PopupMenu h = PopupMenu::presets(pm, anchor, area);
-        const Rect u = h.p.cells[0].r;
-        h.hover(u.x + 1, u.y + 1);
-        CHECK(h.p.panels.size() == 2 && h.click(u.x + 1, u.y + 1) == kPopNone);
-        const int song = h.find(1, 0);
-        CHECK(song >= 0);
-        const Rect sr = h.p.cells[static_cast<size_t>(song)].r;
-        const int songCmd = h.p.info[static_cast<size_t>(song)].cmd;
-        CHECK(songCmd >= 0 && !pm.order[static_cast<size_t>(songCmd)].builtin && pm.order[static_cast<size_t>(songCmd)].index == 0);
-        CHECK(h.click(sr.x + sr.w - 1, sr.y + sr.h - 1) == songCmd);
-        CHECK(h.click(h.p.bounds().x - 1, u.y) == kPopClose);
-        // A list whose right side would leave the screen opens to the left of its group instead.
-        const Rect narrow{m.p.panels[0].x - m.p.panels[0].w, 0, 2 * m.p.panels[0].w + m.p.panels[0].w / 2, 8000};
-        PopupMenu n = PopupMenu::presets(pm, anchor, narrow);
-        n.hover(u.x + 1, u.y + 1);
-        CHECK(n.p.panels.size() == 2 && n.p.panels[1].x + n.p.panels[1].w - 1 == n.p.panels[0].x);
+    }
+    // No saved presets: USER says so, DELETE is greyed.
+    {
+        PopupMenu e = PopupMenu::presetPanel(presetMenu({}, ""), Rect{-4000, -4000, 8000, 8000});
+        bool none = false;
+        for (const PopText& t : e.p.texts) none = none || t.s == "NO SAVED PRESETS YET";
+        CHECK(none && e.find(PZ_ROWS, 0) < 0 && !e.p.cells[static_cast<size_t>(e.find(PZ_ACTS, 3))].enabled);
+        CHECK(e.p.cursor == e.find(PZ_GROUPS, 0));
+    }
+    // A short work area: fewer rows, the frame still inside it.
+    {
+        const Rect shortArea{0, 0, 800, kHeadH + presetPanelHeight(8)};
+        PopupMenu s = PopupMenu::presetPanel(presetMenu({}, "Minor 9ths, open"), shortArea);
+        CHECK(s.panelRows() == 8 && s.p.panels[0].y + s.p.panels[0].h <= shortArea.y + shortArea.h);
+        CHECK(s.pv.group == 1 && s.find(PZ_ROWS, s.pv.sel) >= 0);  // the loaded preset is in view
     }
 }
 
@@ -1612,7 +1678,7 @@ static void testPlayPad() {
     }
     CHECK(caps.front().label == 'Q' && caps.front().r.x == kMargin);
     const std::vector<Control> pc = padControls(PadView{});
-    CHECK(pc[P_PLAY].r.x == kMargin && pc[P_PLAY].r.x + pc[P_PLAY].r.w + kGap == pc[P_OCT_DOWN].r.x);
+    CHECK(pc[P_KEYS].r.x == kMargin && pc[P_KEYS].r.x + pc[P_KEYS].r.w + kGap == pc[P_OCT_DOWN].r.x);
     CHECK(pc[P_OCT_DOWN].r.x + pc[P_OCT_DOWN].r.w + kGap == pc[P_OCT_UP].r.x);
     CHECK(pc[P_OCT_UP].r.x + pc[P_OCT_UP].r.w == kPadW - kMargin);
     for (const Control& k : pc) CHECK((k.r.x - kMargin) % kPadKeyPitch == 0 && textW(k.label) + gM.togglePad <= k.r.w);
@@ -1633,34 +1699,25 @@ static void testPlayPad() {
                 CHECK(m.x >= kMargin && m.x + textW(m.s) <= kPadW - kMargin);
                 CHECK(m.y >= kMargin && m.y + kFontH <= kPadH - kMargin);
             }
-            // The held Z lights in the accent colour only while PLAY KEYS is on.
+            // The held Z lights in the accent colour only while the keys play: pad in front, or ALL WINDOWS.
             bool lit = false;
             for (const PadCap& k : caps)
                 if (k.label == 'Z')
                     for (int y = k.r.y; y < k.r.y + k.r.h; ++y)
                         for (int x = k.r.x; x < k.r.x + k.r.w; ++x) lit = lit || c.at(x, y) == R_ACCENT;
-            CHECK(lit == (s == 0));
+            CHECK(lit == (s != 1));
         }
-    // PLAY ANYWHERE's strip: the pad's first two rows, every text inside it; its toggle reads PLAY ANYWHERE.
+    // The KEYS switch: PAD IN FRONT off, ALL WINDOWS on; both labels fit the cell.
     {
-        CHECK(padStripH() == padRowY(2) - kGap + kMargin && padStripH() < kPadH);
-        CHECK(zoomPadStripH(0) == padStripH(kMetrics[kZoomMetrics[0]]) && zoomPadStripH(3) == 2 * zoomPadStripH(0));
         PadView v;
-        buildPadDemo(3, false, v);
-        for (bool chord : {true, false}) {
-            if (!chord) v.chord.clear();
-            std::vector<TextMark> marks;
-            Canvas c(kPadW, padStripH());
-            c.marks = &marks;
-            renderPad(v, c);
-            CHECK(marks.size() >= 2u);
-            for (const TextMark& m : marks)
-                CHECK(m.x >= kMargin && m.x + textW(m.s) <= kPadW - kMargin && m.y + kFontH <= padStripH() - kMargin);
-        }
+        CHECK(padControls(v)[P_KEYS].label == "KEYS: PAD IN FRONT" && !padControls(v)[P_KEYS].on);
+        v.anywhere = true;
         const std::vector<Control> sc = padControls(v);
-        CHECK(sc[P_PLAY].label == "PLAY ANYWHERE" && sc[P_PLAY].on && textW(sc[P_PLAY].label) + gM.togglePad <= sc[P_PLAY].r.w);
+        CHECK(sc[P_KEYS].label == "KEYS: ALL WINDOWS" && sc[P_KEYS].on && sc[P_KEYS].kind == Kind::Toggle);
+        CHECK(textW("KEYS: PAD IN FRONT") + gM.togglePad <= sc[P_KEYS].r.w);
+        CHECK(padHit(v, sc[P_KEYS].r.x + 2, sc[P_KEYS].r.y + 2) == P_KEYS);
     }
-    // Settings lines.
+    // Settings lines: keysarm= is the KEYS switch key; keysanywhere= (the old strip / hide choice) is read and dropped.
     KeysPrefs k;
     k.pad = true;
     k.octave = 5;
@@ -1668,9 +1725,8 @@ static void testPlayPad() {
     k.accent = 0;
     k.panic2 = mpk225::vk::kEscape;
     k.arm = 0x77;  // F8
-    k.anywhere = mpk225::AnywhereForm::Hide;
     const std::string text = keysIni(k);
-    CHECK(text.find("keysarm=f8\n") != std::string::npos && text.find("keysanywhere=hide\n") != std::string::npos);
+    CHECK(text.find("keysarm=f8\n") != std::string::npos && text.find("keysanywhere") == std::string::npos);
     CHECK(text.find("renoise") == std::string::npos && text.find("keystarget") == std::string::npos);
     GuiPrefs gp;
     KnobLearn gk;
@@ -1678,14 +1734,14 @@ static void testPlayPad() {
     CHECK(gp.keys.pad && gp.keys.octave == 5 && gp.keys.velocity == 90 && gp.keys.accent == 0 &&
           gp.keys.panic == mpk225::vk::kPause && gp.keys.panic2 == mpk225::vk::kEscape);
     CHECK(keysIni(gp.keys) == text);
-    CHECK(gp.keys.arm == 0x77 && gp.keys.anywhere == mpk225::AnywhereForm::Hide);
+    CHECK(gp.keys.arm == 0x77);
     GuiPrefs dp;
     CHECK(keysIni(dp.keys).find("keysaccent=127\n") != std::string::npos &&
           keysIni(dp.keys).find("keys=off\n") != std::string::npos);
-    CHECK(keysIni(dp.keys).find("keysarm=scrolllock\nkeysanywhere=strip\n") != std::string::npos);
+    CHECK(dp.keys.arm == mpk225::vk::kF9 && keysIni(dp.keys).find("keysarm=f9\n") != std::string::npos);
     GuiPrefs np;
-    CHECK(splitGuiIni("keysarm=none\nkeysanywhere=bogus\n", np, gk).empty());
-    CHECK(np.keys.arm == 0 && np.keys.anywhere == mpk225::AnywhereForm::Strip);
+    CHECK(splitGuiIni("keysarm=none\nkeysanywhere=hide\n", np, gk).empty());
+    CHECK(np.keys.arm == 0 && keysIni(np.keys).find("keysanywhere") == std::string::npos);
     // Old or later lines are read and dropped; bad values keep the default.
     GuiPrefs op;
     const std::string left = splitGuiIni(
@@ -2021,113 +2077,88 @@ static void testBuiltinPresets() {
     testSaveWithoutKey();
 }
 
-// Walks the picker tree: every pop-out fits (kPresetMenuMax), entries are alphabetical, leaves come
-// in wheel order, and checked marks only the path to the current preset.
-struct MenuWalk {
-    std::vector<int> leaves;
-    size_t popouts = 0, tooTall = 0, unsorted = 0, checked = 0, ranges = 0;
-    void walk(const PresetMenuNode& n, bool top) {
-        if (n.kids.size() > kPresetMenuMax) ++tooTall;
-        bool allLeaves = !n.kids.empty();
-        for (const PresetMenuNode& k : n.kids) allLeaves = allLeaves && k.leaf >= 0;
-        if (allLeaves)
-            for (size_t i = 1; i < n.kids.size(); ++i)
-                if (presetmenu_detail::nameLess(n.kids[i].label, n.kids[i - 1].label)) ++unsorted;
-        for (const PresetMenuNode& k : n.kids) {
-            if (k.checked) ++checked;
-            if (k.leaf >= 0) leaves.push_back(k.leaf);
-            if (!k.kids.empty()) {
-                ++popouts;
-                if (!top && k.label.find('(') == std::string::npos) ++ranges;  // "A-F" has no count
-                walk(k, false);
-            }
+// Checks a group's list: presets alphabetical inside each sub-type, every heading followed by a preset,
+// the count right; returns the headings in order.
+static std::vector<std::string> groupHeadings(const PresetGroup& g, size_t& unsorted) {
+    std::vector<std::string> heads;
+    size_t leaves = 0;
+    for (size_t i = 0; i < g.rows.size(); ++i) {
+        const PresetRow& r = g.rows[i];
+        if (r.heading) {
+            heads.push_back(r.label);
+            CHECK(r.leaf < 0 && i + 1 < g.rows.size() && !g.rows[i + 1].heading);
+            continue;
         }
+        ++leaves;
+        CHECK(r.leaf >= 0);
+        if (i > 0 && !g.rows[i - 1].heading && presetmenu_detail::nameLess(r.label, g.rows[i - 1].label)) ++unsorted;
     }
-};
-
-static const PresetMenuNode* child(const PresetMenuNode& n, const std::string& label) {
-    for (const PresetMenuNode& k : n.kids)
-        if (k.label == label) return &k;
-    return nullptr;
+    CHECK(leaves == g.count);
+    return heads;
 }
 
 static void testPresetMenu() {
-    // Top level: USER, a line, then the 17 groups in library order with their counts.
+    // USER first, then the 17 groups in library order with their counts; every preset once, in panel order.
     {
         const PresetMenu m = presetMenu({}, "");
-        CHECK(m.root.kids.size() == 2 + 17);
-        CHECK(m.root.kids[0].label == "USER (0)" && m.root.kids[0].kids.size() == 1);
-        CHECK(m.root.kids[0].kids[0].label == "(none yet)" && m.root.kids[0].kids[0].grayed &&
-              m.root.kids[0].kids[0].leaf < 0);
-        CHECK(m.root.kids[1].separator);
-        const char* const kGroups[] = {"Jazz (85)", "Gospel (33)", "Sad (45)", "Dream (30)", "Hymn (7)", "Chant (9)",
-                                       "Byzantine (2)", "Maqam (3)", "Raga (6)", "Gamelan (4)", "Japanese (3)",
-                                       "Flamenco (4)", "Klezmer (5)", "Ethiopian (1)", "Highlife (3)", "Bossa (9)",
-                                       "Celtic (4)"};
-        for (size_t i = 0; i < 17; ++i) CHECK(m.root.kids[2 + i].label == kGroups[i]);
-        CHECK(m.order.size() == kBuiltinPresetCount && m.current == -1);
-        MenuWalk w;
-        w.walk(m.root, true);
-        CHECK(w.tooTall == 0 && w.unsorted == 0 && w.checked == 0 && w.ranges == 0);
-        CHECK(w.leaves.size() == kBuiltinPresetCount);
-        bool inOrder = w.leaves.size() == m.order.size();
-        for (size_t i = 0; inOrder && i < w.leaves.size(); ++i) inOrder = w.leaves[i] == static_cast<int>(i);
-        CHECK(inOrder);  // the wheel walks the menu top to bottom
+        CHECK(m.groups.size() == 1 + 17);
+        CHECK(m.groups[0].label == "USER" && m.groups[0].count == 0 && m.groups[0].rows.empty());
+        const char* const kGroups[] = {"Jazz", "Gospel", "Sad", "Dream", "Hymn", "Chant", "Byzantine", "Maqam", "Raga",
+                                       "Gamelan", "Japanese", "Flamenco", "Klezmer", "Ethiopian", "Highlife", "Bossa", "Celtic"};
+        const size_t kCounts[] = {85, 33, 45, 30, 7, 9, 2, 3, 6, 4, 3, 4, 5, 1, 3, 9, 4};
+        for (size_t i = 0; i < 17; ++i) CHECK(m.groups[1 + i].label == kGroups[i] && m.groups[1 + i].count == kCounts[i]);
+        CHECK(m.order.size() == kBuiltinPresetCount && m.current == -1 && m.currentGroup == 0 && m.currentRow == -1);
+        std::vector<int> leaves;
+        size_t unsorted = 0;
+        for (const PresetGroup& g : m.groups) {
+            groupHeadings(g, unsorted);
+            for (const PresetRow& r : g.rows)
+                if (r.leaf >= 0) leaves.push_back(r.leaf);
+        }
+        CHECK(unsorted == 0);
+        bool inOrder = leaves.size() == m.order.size();
+        for (size_t i = 0; inOrder && i < leaves.size(); ++i) inOrder = leaves[i] == static_cast<int>(i);
+        CHECK(inOrder);  // the wheel walks the panel top to bottom, group by group
         std::vector<int> seen(kBuiltinPresetCount, 0);
         for (const PresetRef& p : m.order)
             if (p.builtin && p.index < kBuiltinPresetCount) ++seen[p.index];
         CHECK(std::count(seen.begin(), seen.end(), 1) == static_cast<std::ptrdiff_t>(kBuiltinPresetCount));
-        // The big groups split by sub-type; the small ones are plain lists.
-        const PresetMenuNode* jazz = child(m.root, "Jazz (85)");
-        CHECK(jazz && jazz->kids.size() == 8);
-        if (jazz) {
-            const char* const kJazz[] = {"Major (10)", "Dorian (10)", "Lydian (10)", "Mixolydian (10)", "Minor (10)",
-                                         "Melodic minor (10)", "Lead-ins (4)", "Parallel chords (21)"};
-            for (size_t i = 0; i < 8 && i < jazz->kids.size(); ++i) CHECK(jazz->kids[i].label == kJazz[i]);
-        }
-        const PresetMenuNode* sad = child(m.root, "Sad (45)");
-        CHECK(sad && sad->kids.size() == 5 && sad->kids[0].label == "Dorian (9)");
-        const PresetMenuNode* gospel = child(m.root, "Gospel (33)");
-        CHECK(gospel && child(*gospel, "Lead-ins (3)") && child(*gospel, "Mixolydian (7)"));
-        const PresetMenuNode* dream = child(m.root, "Dream (30)");
-        CHECK(dream && child(*dream, "Lydian (8)") && child(*dream, "Minor (2)"));
-        const PresetMenuNode* bossa = child(m.root, "Bossa (9)");
-        CHECK(bossa && bossa->kids.size() == 9 && bossa->kids[0].leaf >= 0);
+        // The big groups have a rule row for each sub-type; the small ones are plain lists.
+        CHECK(groupHeadings(m.groups[1], unsorted) ==
+              (std::vector<std::string>{"Major", "Dorian", "Lydian", "Mixolydian", "Minor", "Melodic minor", "Lead-ins",
+                                        "Parallel chords"}));
+        CHECK(m.groups[1].rows.size() == 85 + 8 && m.groups[1].rows[0].heading);
+        const std::vector<std::string> sad = groupHeadings(m.groups[3], unsorted);
+        CHECK(sad.size() == 5 && sad[0] == "Dorian");
+        const std::vector<std::string> gospel = groupHeadings(m.groups[2], unsorted);
+        CHECK(std::count(gospel.begin(), gospel.end(), "Lead-ins") == 1 && std::count(gospel.begin(), gospel.end(), "Mixolydian") == 1);
+        const std::vector<std::string> dream = groupHeadings(m.groups[4], unsorted);
+        CHECK(std::count(dream.begin(), dream.end(), "Lydian") == 1 && std::count(dream.begin(), dream.end(), "Minor") == 1);
+        CHECK(groupHeadings(m.groups[16], unsorted).size() == 5 && m.groups[16].rows.size() == 9 + 5);  // Bossa
+        CHECK(groupHeadings(m.groups[14], unsorted).empty() && m.groups[14].rows.size() == 1);    // Ethiopian
     }
-    // The current preset is checked, and so is every pop-out on the way to it; nothing else.
+    // The current preset: its group and row.
     {
         const PresetMenu m = presetMenu({"Song1"}, "Minor 9ths, open");
-        CHECK(m.current >= 1 && m.order[static_cast<size_t>(m.current)].builtin);
-        const PresetMenuNode* jazz = child(m.root, "Jazz (85)");
-        const PresetMenuNode* minor = jazz ? child(*jazz, "Minor (10)") : nullptr;
-        const PresetMenuNode* leaf = minor ? child(*minor, "Minor 9ths, open") : nullptr;
-        CHECK(jazz && jazz->checked && minor && minor->checked && leaf && leaf->checked && leaf->leaf == m.current);
-        MenuWalk w;
-        w.walk(m.root, true);
-        CHECK(w.checked == 3);
-        CHECK(!m.root.kids[0].checked && m.root.kids[0].label == "USER (1)");
+        CHECK(m.current >= 1 && m.order[static_cast<size_t>(m.current)].builtin && m.currentGroup == 1);
+        const PresetRow& r = m.groups[1].rows[static_cast<size_t>(m.currentRow)];
+        CHECK(r.label == "Minor 9ths, open" && r.leaf == m.current);
+        CHECK(m.groups[0].count == 1 && m.groups[0].rows[0].label == "Song1");
     }
-    // A saved preset of a built-in's name wins, as when loading.
+    // A saved preset of a built-in's name wins, as when loading; USER is alphabetical.
     {
         const PresetMenu m = presetMenu({"Zed", "Major 9ths, rootless"}, "Major 9ths, rootless");
-        CHECK(m.current == 0 && !m.order[0].builtin && m.order[0].index == 1);  // USER is alphabetical
-        CHECK(m.root.kids[0].checked && m.root.kids[0].kids[0].checked);
-        MenuWalk w;
-        w.walk(m.root, true);
-        CHECK(w.checked == 2);
+        CHECK(m.current == 0 && !m.order[0].builtin && m.order[0].index == 1 && m.currentGroup == 0 && m.currentRow == 0);
     }
-    // Many saved presets: USER splits into name ranges, every one still there exactly once.
+    // Many saved presets: USER stays one alphabetical list (the panel scrolls), every one there once.
     {
         std::vector<std::string> saved;
         for (int i = 0; i < 60; ++i) saved.push_back(std::string(1, static_cast<char>('A' + i % 26)) + "song" + std::to_string(i));
         const PresetMenu m = presetMenu(saved, "Csong28");
-        MenuWalk w;
-        w.walk(m.root, true);
-        CHECK(w.tooTall == 0 && w.unsorted == 0 && w.ranges == 3);
-        CHECK(m.order.size() == 60 + kBuiltinPresetCount && w.leaves.size() == m.order.size());
-        CHECK(m.root.kids[0].kids.size() == 3 && m.root.kids[0].kids[0].label == "A-G");
-        CHECK(m.current >= 0 && saved[m.order[static_cast<size_t>(m.current)].index] == "Csong28");
-        CHECK(w.checked == 3);  // USER, its range, the preset
+        size_t unsorted = 0;
+        CHECK(groupHeadings(m.groups[0], unsorted).empty() && unsorted == 0 && m.groups[0].rows.size() == 60);
+        CHECK(m.order.size() == 60 + kBuiltinPresetCount);
+        CHECK(m.current >= 0 && saved[m.order[static_cast<size_t>(m.current)].index] == "Csong28" && m.currentGroup == 0);
         std::vector<int> seen(60, 0);
         for (const PresetRef& p : m.order)
             if (!p.builtin && p.index < 60) ++seen[p.index];
@@ -2150,9 +2181,7 @@ static void testPresetMenu() {
         // The wheel goes from the last saved preset into the first built-in of the first group.
         m = presetMenu({"A1", "B2"}, "B2");
         CHECK(m.current == 1 && m.order[static_cast<size_t>(presetWheelStep(m, -1))].builtin);
-        const PresetMenuNode* jazz = child(m.root, "Jazz (85)");
-        CHECK(jazz && !jazz->kids.empty() && !jazz->kids[0].kids.empty() &&
-              jazz->kids[0].kids[0].leaf == presetWheelStep(m, -1));
+        CHECK(m.groups[1].rows[1].leaf == presetWheelStep(m, -1));  // row 0 is the MAJOR rule
     }
     CHECK(menuText("Rock & Roll") == "Rock && Roll");
 }

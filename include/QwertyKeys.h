@@ -29,7 +29,7 @@ namespace vk {
 inline constexpr uint8_t kBack = 0x08, kReturn = 0x0D, kShift = 0x10, kPause = 0x13, kEscape = 0x1B,
                          kPrior = 0x21, kNext = 0x22, kEnd = 0x23, kHome = 0x24, kLeft = 0x25, kUp = 0x26,
                          kRight = 0x27, kDown = 0x28, kInsert = 0x2D, kDelete = 0x2E, kMultiply = 0x6A,
-                         kAdd = 0x6B, kSubtract = 0x6D, kDivide = 0x6F, kF1 = 0x70, kF10 = 0x79, kF12 = 0x7B,
+                         kAdd = 0x6B, kSubtract = 0x6D, kDivide = 0x6F, kF1 = 0x70, kF8 = 0x77, kF9 = 0x78, kF10 = 0x79, kF12 = 0x7B,
                          kScroll = 0x91;
 }
 

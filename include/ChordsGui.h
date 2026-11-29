@@ -715,9 +715,6 @@ inline constexpr int zoomH(int z, bool open) {
 }
 inline constexpr int zoomPadW(int z) { return kMetrics[kZoomMetrics[zoomIndex(z)]].padW * kZoomMult[zoomIndex(z)]; }
 inline constexpr int zoomPadH(int z) { return kMetrics[kZoomMetrics[zoomIndex(z)]].padH * kZoomMult[zoomIndex(z)]; }
-// The pad as a thin strip while PLAY ANYWHERE is on (PlayPadGui.h padStripH): two rows, the margins.
-inline constexpr int padStripH(const Metrics& m) { return 2 * m.margin + 2 * m.pitch - m.gap; }
-inline constexpr int zoomPadStripH(int z) { return padStripH(kMetrics[kZoomMetrics[zoomIndex(z)]]) * kZoomMult[zoomIndex(z)]; }
 // Each size is bigger than the one before in every direction, so "the biggest that fits" is one walk down.
 constexpr bool zoomsGrow() {
     for (int z = 1; z < kZoomCount; ++z)
@@ -768,9 +765,8 @@ struct View {
     bool remember = true;      // MENU > Remember settings: load the settings file at start, save it on close
     bool trayOnClose = false;  // MENU > X HIDES TO TRAY: the close button hides to the tray
     bool playPad = false;      // MENU > PLAY PAD: the play pad window is open
-    bool anywhere = false;     // MENU > PLAY ANYWHERE: the note rows play in every window (PlayAnywhere.h)
-    int anywhereKey = 0;       // MENU > ANYWHERE KEY: index into mpk225::kAnywhereToggles
-    bool anywhereHide = false; // MENU > WHILE ON: HIDE (else STRIP)
+    bool anywhere = false;     // the play pad's KEYS: ALL WINDOWS: the note rows play in every window (PlayAnywhere.h)
+    int anywhereKey = 0;       // MENU > SWITCH KEY: index into mpk225::kAnywhereToggles
     bool startup = false;      // MENU > START WITH WINDOWS: Leia starts in the tray when Windows starts
     int keysChannel = 0, sendChannel = 16;  // MENU > MIDI: 0-15 = channel 1-16; 16 = ANY / SAME
     int mode = 1;  // 0 OFF, 1 SMART, 2 FREE
@@ -805,11 +801,12 @@ struct View {
     // layout D of design/chords-gui/DESIGN.md, names inside the pickers ("KEY: C"), 583 px tall; false
     // draws variant F (names above the boxes, 678 px tall), kept for comparison images only.
     bool protectInput = true, labelsInside = true;
-    // Presets: the one last loaded or saved, the name typed in the drop-down's NAME row, whether that name is
-    // usable and already saved (SAVE PRESET then reads REPLACE PRESET), and whether DELETE PRESET waits for
-    // its second press (it reads CONFIRM DELETE).
-    std::string preset, presetName;
-    bool presetNameOk = false, presetExists = false, deleteArmed = false;
+    // Presets: the one last loaded or saved, the name typed in the PRESET panel's NAME box, whether that name
+    // is usable and already saved (SAVE PRESET then reads REPLACE PRESET), whether SAVE waits for its second
+    // press over a saved name (CONFIRM REPLACE), and whether DELETE PRESET waits for its second press (CONFIRM
+    // DELETE). popupHint: what the open PRESET panel puts on the HINT line (empty: the usual hint).
+    std::string preset, presetName, popupHint;
+    bool presetNameOk = false, presetExists = false, deleteArmed = false, replaceArmed = false;
     // Chord memory (docs/CHORD_MEMORY_STAGES_2_4.md): the eight cells of the page in view (cell text,
     // HINT text, filled, the current item), the header's readout of where the sketch stands, what the
     // buttons can do, MENU > SKETCH: WRAP AT THE ENDS, and the FITS NEXT cells (text, HINT text, filled).
@@ -1168,16 +1165,16 @@ inline const char* controlHelp(int id) {
         case C_KEEP: return "Pin the newest chord to its exact key: that key then always plays exactly it";
         case C_UNDO: return "Undo the last pin change on the newest chord's key";
         case C_CLEAR_PINS: return "Unpin every key: press once, then CONFIRM UNPIN. Esc cancels";
-        case C_LEARN_FOR: return "Pick the job LEARN and CLEAR set up. Mouse wheel steps through them";
+        case C_LEARN_FOR: return "MENU > PEDALS AND KNOBS > CONTROL: the job LEARN and CLEAR set up";
         case C_LEARN: return "Press, then move any knob, slider, lever or pedal; Esc or LEARN again cancels";
         case C_CLEAR: return "Forget the control: it reaches the output again";
         case C_BASS: return "Add the lowest chord note again, an octave lower";
         case C_LATCH: return "Chords keep sounding after you let go, until the next one";
         case C_STRUM: return "Play chord notes one after another, low to high";
-        case C_PRESET: return "Load, save or delete a preset; UNDO PRESET LOAD brings the chords back. Mouse wheel steps through";
-        case C_PRESET_NAME: return "Type a preset name; Enter saves it. Backspace deletes a letter, Esc stops typing";
-        case C_SAVE: return "Save the chord setup under the name typed, with its KEY or without; REPLACE PRESET replaces it";
-        case C_DELETE: return "Delete the preset named: press once, then CONFIRM DELETE. Esc cancels";
+        case C_PRESET: return "Opens the presets: pick a group, click a preset to load it. Mouse wheel here: the next or previous preset";
+        case C_PRESET_NAME: return "The PRESET panel's NAME: type a preset name; Enter saves it, Backspace deletes a letter";
+        case C_SAVE: return "Save the chord setup under the name in NAME, with its KEY or without; asks before saving over a preset";
+        case C_DELETE: return "Delete the saved preset lit in the PRESET panel: press once, then CONFIRM DELETE";
         default: return "";
     }
 }
@@ -1461,6 +1458,7 @@ inline void drawFocus(Canvas& c, Rect r) {
 // The HINT line: the control under the mouse, else the one with the focus (bug 6, item 3). A greyed control
 // says why it is grey (item 2); a chord cell starts with its chord. Chord names keep their case (item 5).
 inline std::string hintText(const View& v, const std::vector<Control>& cs) {
+    if (!v.popupHint.empty()) return upper(v.popupHint);  // the open PRESET panel's lit row
     int id = v.hover;
     if (id < 0 || id >= C_COUNT || !cs[static_cast<size_t>(id)].visible || !cs[static_cast<size_t>(id)].focusable) id = v.focus;
     if (id < 0 || id >= C_COUNT) return std::string();
@@ -1874,18 +1872,17 @@ inline std::string withoutMemLines(const std::string& text) {
 // The router's loadIni counts unknown keys as errors, so these lines are split off before it runs.
 // The play pad (PC keyboard play, docs\QWERTY_MODE_DESIGN.md section 4.8): keys=off|pad (pad: open the
 // pad with PLAY KEYS on at start), keyslayout=piano, keysoctave=0-8, keysvelocity=1-127,
-// keysaccent=1-127|off (Shift), keyspanic=<key>, keyspanic2=<key>|none. PLAY ANYWHERE (PlayAnywhere.h):
-// keysarm=scrolllock|f8|f9|none (the key that turns it on and off), keysanywhere=strip|hide (the pad while
-// it is on); Leia always starts with it off. Older lines (keystarget, keys=hook) are read and dropped;
-// nothing here goes into a preset.
+// keysaccent=1-127|off (Shift), keyspanic=<key>, keyspanic2=<key>|none. The pad's KEYS switch
+// (PlayAnywhere.h): keysarm=f9|f8|scrolllock|none (the key that flips PAD IN FRONT / ALL WINDOWS from any
+// window, F9 unless changed); Leia always starts with PAD IN FRONT. Older lines (keystarget, keys=hook,
+// keysanywhere=) are read and dropped; nothing here goes into a preset.
 struct KeysPrefs {
     bool pad = false;
     int octave = mpk225::QwertyKeys::kOctaveDefault;
     uint8_t velocity = mpk225::QwertyKeys::kVelocityDefault, accent = mpk225::QwertyKeys::kAccentDefault;
     uint8_t panic = mpk225::vk::kPause, panic2 = mpk225::vk::kEscape;  // an ini line keyspanic2= wins
     bool droppedScrollLock = false;  // keyspanic(2)=scrolllock was read and dropped (Scroll Lock is never a panic key)
-    uint8_t arm = mpk225::vk::kScroll;  // PLAY ANYWHERE's toggle key (0: none)
-    mpk225::AnywhereForm anywhere = mpk225::AnywhereForm::Strip;
+    uint8_t arm = mpk225::vk::kF9;  // the KEYS switch's key (0: none)
 };
 inline int parseSmallInt(const std::string& s, int lo, int hi, int fallback) {
     if (s.empty() || s.size() > 3) return fallback;
@@ -1916,9 +1913,7 @@ inline bool parseKeysLine(const std::string& key, const std::string& value, Keys
         (void)mpk225::panicKeyFromName(value, k.panic2);
     } else if (key == "keysarm") {
         (void)mpk225::anywhereToggleFromName(value, k.arm);
-    } else if (key == "keysanywhere") {
-        (void)mpk225::anywhereFormFromName(value, k.anywhere);
-    }  // keyslayout (piano is the only layout), keystarget: read and dropped
+    }  // keyslayout (piano is the only layout), keystarget, keysanywhere: read and dropped
     return true;
 }
 inline std::string keysIni(const KeysPrefs& k) {
@@ -1931,9 +1926,8 @@ inline std::string keysIni(const KeysPrefs& k) {
     o += "keysaccent=" + (k.accent ? std::to_string(k.accent) : std::string("off")) + "\n";
     o += std::string("keyspanic=") + mpk225::panicKeyName(k.panic) + "\n";
     o += std::string("keyspanic2=") + mpk225::panicKeyName(k.panic2) + "\n";
-    o += "# PLAY ANYWHERE: the key that turns it on and off (scrolllock, f8, f9, none), the pad while on (strip, hide)\n";
+    o += "# KEYS switch key: flips the play pad's KEYS, PAD IN FRONT / ALL WINDOWS, from any window (f9, f8, scrolllock, none)\n";
     o += std::string("keysarm=") + mpk225::kAnywhereToggles[mpk225::anywhereToggleIndex(k.arm)].name + "\n";
-    o += std::string("keysanywhere=") + mpk225::anywhereFormName(k.anywhere) + "\n";
     return o;
 }
 
@@ -2048,7 +2042,8 @@ inline std::string splitGuiIni(const std::string& text, GuiPrefs& p, KnobLearn& 
         while (!value.empty() && (value[0] == ' ' || value[0] == '\t')) value.erase(0, 1);
         for (char& ch : key) ch = static_cast<char>(ch >= 'A' && ch <= 'Z' ? ch - 'A' + 'a' : ch);
         if (t.rfind("# Window:", 0) == 0 || t.rfind("# Options:", 0) == 0 || t.rfind("# Play pad:", 0) == 0 ||
-            t.rfind("# Places:", 0) == 0 || t.rfind("# Export:", 0) == 0 || t.rfind("# PLAY ANYWHERE:", 0) == 0) {
+            t.rfind("# Places:", 0) == 0 || t.rfind("# Export:", 0) == 0 || t.rfind("# PLAY ANYWHERE:", 0) == 0 ||
+            t.rfind("# KEYS switch key:", 0) == 0) {
         } else if (key == "window") {
             p.winSet = parseXY(value, p.winX, p.winY);
         } else if (key == "padwindow") {
