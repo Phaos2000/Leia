@@ -219,6 +219,8 @@ struct App {
     QwertyKeys keys;
     bool padOn = true;        // PLAY KEYS
     bool padActive = false;   // the pad is the active window
+    bool padCtrl = false;     // self-test only: Ctrl counts as held for the pad's keys
+    std::array<char, 128> padLabels{};  // the pad's cap letters in the PC's keyboard layout (padLayoutLabels)
     int padPressed = -1;      // pad control held down by the mouse
     bool padWanted = false;   // keys=pad: open the pad at start
 
@@ -1107,6 +1109,35 @@ void refreshAll() {
 // when it loses focus, so a note can never hang on a key-up another window got. Notes go into the
 // router as its own source (KeySource::Pc), so chords, latch, pins, strum and OFF work as for the
 // keyboard, and a hardware key and a PC key for the same note never end each other.
+// The letter each pad key types in the PC's keyboard layout (AZERTY shows A where QWERTY has Q), upper
+// case, accents folded (the pixel font has none); '?' for anything else. The self-test keeps the US letters.
+void padLayoutLabels() {
+    g.padLabels.fill(0);
+    if (g.selftest) return;
+    const HKL hkl = GetKeyboardLayout(0);
+    BYTE state[256] = {};
+    for (const PadCap& k : padCaps()) {
+        const UINT vkc = MapVirtualKeyExW(k.scan, MAPVK_VSC_TO_VK_EX, hkl);
+        wchar_t buf[4] = {};
+        // Flag 4: leave the keyboard's dead-key state alone (a dead key typed next must still work).
+        const int n = vkc ? ToUnicodeEx(vkc, k.scan, state, buf, 4, 0x4, hkl) : 0;
+        if (n == 0) continue;
+        wchar_t ch = buf[0];
+        if (ch >= L'a' && ch <= L'z') ch = static_cast<wchar_t>(ch - L'a' + L'A');
+        switch (ch) {
+            case 0xE9: case 0xE8: case 0xEA: case 0xEB: case 0xC9: case 0xC8: ch = L'E'; break;
+            case 0xE0: case 0xE2: case 0xE4: case 0xC0: case 0xC4: case 0xE5: case 0xC5: ch = L'A'; break;
+            case 0xE7: case 0xC7: ch = L'C'; break;
+            case 0xFC: case 0xF9: case 0xFB: case 0xDC: ch = L'U'; break;
+            case 0xF6: case 0xF4: case 0xD6: case 0xF8: case 0xD8: ch = L'O'; break;
+            case 0xDF: ch = L'S'; break;
+            case 0xF1: case 0xD1: ch = L'N'; break;
+            default: break;
+        }
+        g.padLabels[k.scan & 0x7Fu] = ch > 0x20 && ch < 0x7F ? static_cast<char>(ch) : '?';
+    }
+}
+
 PadView padView() {
     const ChordRouter& r = g.router;
     PadView v;
@@ -1127,6 +1158,9 @@ PadView padView() {
     v.velocity = g.keys.velocity;
     v.accent = g.keys.accent;
     v.panicName = panicKeyName(g.keys.panicKey);
+    if (g.keys.panicKey2 && g.keys.panicKey2 != g.keys.panicKey) v.panicName2 = panicKeyName(g.keys.panicKey2);
+    v.modeName = modeReadout(r);
+    v.label = g.padLabels;
     v.octaveDownOk = g.keys.octave > QwertyKeys::kOctaveMin;
     v.octaveUpOk = g.keys.octave < QwertyKeys::kOctaveMax;
     for (const PadCap& k : padCaps()) v.down[k.scan & 0x7Fu] = g.keys.sounding(k.scan, false);
@@ -1166,6 +1200,10 @@ void padReleaseAll(bool router) {
 
 // A key message for the pad. Returns true when the pad used it (then DefWindowProc must not see it).
 // Key-downs play only with PLAY KEYS on and the pad in front; key-ups always end what they started.
+void act(int id);
+void memoryHoldEnd();
+WPARAM memoryHoldKeyOf(WPARAM key, LPARAM lp, bool digits);
+bool memoryKey(WPARAM key, LPARAM lp, bool repeat, bool digits);
 bool padKey(UINT msg, WPARAM wp, LPARAM lp) {
     QwertyKeyEvent e;
     e.scan = static_cast<uint8_t>((lp >> 16) & 0xFF);
@@ -1174,14 +1212,44 @@ bool padKey(UINT msg, WPARAM wp, LPARAM lp) {
     e.down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
     e.repeat = e.down && ((lp >> 30) & 1) != 0;
     e.shift = GetKeyState(VK_SHIFT) < 0;
-    e.alt = msg == WM_SYSKEYDOWN || msg == WM_SYSKEYUP;
-    if (e.down && !(g.padOn && g.padActive)) return QwertyKeys::offsetOf(e.scan, e.extended) >= 0;
+    e.alt = ((lp >> 29) & 1) != 0;  // the context bit, not the message: F10 alone comes as WM_SYSKEYDOWN
+    e.ctrl = g.selftest ? g.padCtrl : GetKeyState(VK_CONTROL) < 0;  // the self-test sets its own Ctrl
     ChordRouter& r = g.router;
+    if (!e.down) {  // a number pad key 1-8 held for a saved chord stops it
+        if (g.holdId >= 0 && g.holdKey && g.holdKey == memoryHoldKeyOf(wp, lp, false)) {
+            memoryHoldEnd();
+            refreshAll();
+            return true;
+        }
+    } else if (!e.alt && !e.ctrl && memoryHoldKeyOf(wp, lp, false)) {  // number pad 1-8: the saved list, in front or not
+        return memoryKey(wp, lp, e.repeat, false);
+    }
+    if (e.down && !(g.padOn && g.padActive)) {
+        // Panic always works, even with PLAY KEYS off; other keys play nothing (mapped ones type nothing).
+        if (e.vkey && (e.vkey == g.keys.panicKey || e.vkey == g.keys.panicKey2) && !e.repeat) {
+            padReleaseAll(true);
+            memoryHoldEnd();
+            ShortSender s;
+            r.panic(s);
+            r.note("All notes off (" + upper(panicKeyName(e.vkey)) + " on the play pad)");
+            r.dirty = true;
+            return true;
+        }
+        return QwertyKeys::offsetOf(e.scan, e.extended) >= 0;
+    }
     const QwertyAction a = g.keys.onKey(e, [](uint8_t n, uint8_t v, bool on) { padNote(n, v, on); });
     switch (a) {
         case QwertyAction::None: return false;
         case QwertyAction::Handled: case QwertyAction::Note: return true;
         case QwertyAction::Octave: r.dirty = true; saveIfChanged(); return true;
+        case QwertyAction::Velocity:
+            r.note("Play pad velocity " + std::to_string(g.keys.velocity));
+            r.dirty = true;
+            saveIfChanged();
+            return true;
+        case QwertyAction::Store: act(C_STORE); return true;
+        case QwertyAction::UndoList: act(C_MEM_UNDO); return true;
+        case QwertyAction::RedoList: act(C_MEM_REDO); return true;
         case QwertyAction::SelectUp: case QwertyAction::SelectDown: {
             ShortSender s;
             r.selectStep(a == QwertyAction::SelectUp ? -1 : 1, nowMs(), s);
@@ -1197,6 +1265,7 @@ bool padKey(UINT msg, WPARAM wp, LPARAM lp) {
         case QwertyAction::UndoPin: r.undoNewest(); r.dirty = true; return true;
         case QwertyAction::Panic: {
             g.keys.releaseAll([](uint8_t, uint8_t, bool) {});  // the router's panic below ends every note
+            memoryHoldEnd();
             ShortSender s;
             r.panic(s);
             r.note("All notes off (" + upper(panicKeyName(e.vkey)) + " on the play pad)");
@@ -1241,6 +1310,7 @@ bool openPad() {
     g.padActive = false;
     g.padPressed = -1;
     g.padPainted = false;
+    padLayoutLabels();
     g.padHwnd = CreateWindowExW(kPadExStyle, kPadClassName, L"Leia play pad", kPadStyle, x, y, f.right - f.left,
                                 f.bottom - f.top, g.hwnd, nullptr, g.inst, nullptr);
     if (!g.padHwnd) return false;
@@ -1378,8 +1448,11 @@ LRESULT CALLBACK padWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     bool done = true;
     switch (msg) {
         case WM_ACTIVATE:
+            // Another window gets the keys: nothing may keep sounding, latched chords included (their key
+            // is no longer there to end them), nor a saved chord held by a number pad key.
             if (LOWORD(wp) == WA_INACTIVE) {
-                if (g.padActive || g.keys.soundingCount()) padReleaseAll(false);
+                if (g.padActive || g.keys.soundingCount()) padReleaseAll(true);
+                memoryHoldEnd();
                 g.padActive = false;
             } else {
                 g.padActive = true;
@@ -1387,8 +1460,9 @@ LRESULT CALLBACK padWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             g.router.dirty = true;
             done = false;
             break;
-        case WM_KILLFOCUS:  // another window gets the keys: nothing may keep sounding
-            if (g.keys.soundingCount()) padReleaseAll(false);
+        case WM_KILLFOCUS:
+            padReleaseAll(true);
+            memoryHoldEnd();
             g.padActive = false;
             g.router.dirty = true;
             break;
@@ -1396,8 +1470,16 @@ LRESULT CALLBACK padWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             g.padActive = true;
             g.router.dirty = true;
             break;
+        case WM_INPUTLANGCHANGE:  // a new keyboard layout: the caps show its letters
+            padLayoutLabels();
+            g.router.dirty = true;
+            done = false;
+            break;
         case WM_KEYDOWN: case WM_KEYUP: case WM_SYSKEYDOWN: case WM_SYSKEYUP:
             done = padKey(msg, wp, lp);
+            // A lone Alt or F10 would put Windows into menu mode, where the next key plays nothing. Swallow
+            // them; Alt+F4, Alt+Space and Alt+Tab are other keys and stay Windows' own.
+            if (!done && (msg == WM_SYSKEYDOWN || msg == WM_SYSKEYUP) && (wp == VK_MENU || wp == VK_F10)) done = true;
             break;
         case WM_CHAR:  // a mapped key types nothing
             done = true;
@@ -1789,20 +1871,32 @@ void memoryHoldEnd() {
     g.router.dirty = true;
 }
 
-// Keys 1-8 over the main window: the item in that cell of the page in view, while the key is held.
-bool memoryKey(WPARAM key, bool repeat) {
-    if (key < '1' || key > '8' || g.view.focus == C_PRESET_NAME) return false;
+// Which saved-list key a key message is: '1'-'8' for the digit row (when digits counts), 0x100 + scan code
+// for number pad 1-8 (by scan code, so Num Lock on or off is the same key), else 0. The key-up must name
+// the same key as its key-down, so this is what g.holdKey keeps.
+WPARAM memoryHoldKeyOf(WPARAM key, LPARAM lp, bool digits = true) {
+    if (digits && key >= '1' && key <= '8') return key;
+    const uint8_t scan = static_cast<uint8_t>((lp >> 16) & 0xFF);
+    return numpadMemoryKey(scan, ((lp >> 24) & 1) != 0) ? 0x100 + scan : 0;
+}
+
+// Keys 1-8 and number pad 1-8 (both windows; on the play pad only the number pad, as its digits are note
+// keys): the saved chord in that cell of the page in view, while the key is held.
+bool memoryKey(WPARAM key, LPARAM lp, bool repeat, bool digits = true) {
+    const WPARAM hk = memoryHoldKeyOf(key, lp, digits);
+    if (!hk || g.view.focus == C_PRESET_NAME) return false;
     if (repeat) return true;
     memoryHoldEnd();
-    const MemoryItem* m = g.memory.playKey(static_cast<int>(key - '0'));
+    const int cell = hk < 0x100 ? static_cast<int>(hk - '0') : numpadMemoryKey(static_cast<uint8_t>(hk - 0x100), false);
+    const MemoryItem* m = g.memory.playKey(cell);
     if (!m) {
-        g.router.note("Memory key " + std::string(1, static_cast<char>(key)) + ": that cell is empty");
+        g.router.note("Key " + std::to_string(cell) + ": nothing saved there");
     } else {
         const MemoryItem item = *m;
         ShortSender send;
         g.router.auditionOn(item, send);
-        g.holdId = C_MEM0 + static_cast<int>(key - '1');
-        g.holdKey = key;
+        g.holdId = C_MEM0 + cell - 1;
+        g.holdKey = hk;
     }
     g.router.dirty = true;
     refreshAll();
@@ -2245,7 +2339,7 @@ void onKey(WPARAM key, LPARAM lp) {
         v.listCursor = to;
         v.listTop = listTopFor(v.listTop, v.listCursor, n);
     };
-    if (memoryKey(key, repeat)) return;
+    if (memoryKey(key, lp, repeat)) return;
     if (v.focus != C_PRESET_NAME && !repeat && GetKeyState(VK_CONTROL) < 0 && (key == 'Z' || key == 'Y')) {
         act(key == 'Z' ? C_MEM_UNDO : C_MEM_REDO);  // the memory's UNDO and REDO
         return;
@@ -2447,7 +2541,7 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             if (g.pressed >= 0) { g.pressed = -1; memoryHoldEnd(); refreshAll(); }
             return 0;
         case WM_KEYUP:  // a memory item held by its key stops sounding
-            if (g.holdId >= 0 && g.holdKey == wp) { memoryHoldEnd(); refreshAll(); }
+            if (g.holdId >= 0 && g.holdKey && g.holdKey == memoryHoldKeyOf(wp, lp)) { memoryHoldEnd(); refreshAll(); }
             return 0;
         case WM_KILLFOCUS:  // another window gets the keys: a held memory item stops
             if (g.holdId >= 0) { memoryHoldEnd(); refreshAll(); }
@@ -3786,9 +3880,10 @@ int selftest() {
     //     help lines say; Alt+F4 stays Windows' own; SMART, FREE, OFF and LATCH work from PC keys; the
     //     keys* lines round-trip.
     {
-        auto keyLp = [](uint8_t scan, bool ext, bool down, bool rep) {
+        auto keyLp = [](uint8_t scan, bool ext, bool down, bool rep, bool alt = false) {
             uint32_t lp = 1u | (static_cast<uint32_t>(scan) << 16);
             if (ext) lp |= 1u << 24;
+            if (alt) lp |= 1u << 29;
             if (rep || !down) lp |= 1u << 30;
             if (!down) lp |= 1u << 31;
             return static_cast<LPARAM>(lp);
@@ -3847,13 +3942,16 @@ int selftest() {
         lift('X', kX);
         if (!sent.empty()) return fail(33, "a key-up after focus loss sent something");
         SendMessageW(g.padHwnd, WM_SETFOCUS, 0, 0);
-        if (padKey(WM_SYSKEYDOWN, VK_F4, keyLp(0x3E, false, true, false)))
+        if (padKey(WM_SYSKEYDOWN, VK_F4, keyLp(0x3E, false, true, false, true)))
             return fail(33, "Alt+F4 should stay Windows' own");
-        if (!padKey(WM_SYSKEYDOWN, 'Z', keyLp(kZ, false, true, false)) || !sent.empty())
+        if (!padKey(WM_SYSKEYDOWN, 'Z', keyLp(kZ, false, true, false, true)) || !sent.empty())
             return fail(33, "Alt+Z should play nothing and stay off the menu");
+        if (SendMessageW(g.padHwnd, WM_SYSKEYDOWN, VK_MENU, keyLp(0x38, false, true, false, true)) != 0 ||
+            SendMessageW(g.padHwnd, WM_SYSKEYDOWN, VK_F10, keyLp(0x44, false, true, false)) != 0)
+            return fail(33, "a lone Alt or F10 should be swallowed");
         press('C', kC);
         sent.clear();
-        if (!padKey(WM_SYSKEYUP, 'C', keyLp(kC, false, false, false)) || !noteOffs() || g.keys.soundingCount())
+        if (!padKey(WM_SYSKEYUP, 'C', keyLp(kC, false, false, false, true)) || !noteOffs() || g.keys.soundingCount())
             return fail(33, "an Alt key-up should end the chord");
         if (!press(VK_ADD, 0x4E) || g.keys.octave != 4 || g.keys.base() != 60 || padView().lowerC.empty())
             return fail(33, "numpad + should raise the octave");
@@ -3866,7 +3964,44 @@ int selftest() {
         if (!press(VK_RIGHT, 0x4D, true) || !press(VK_LEFT, 0x4B, true)) return fail(33, "Left/Right should step the group");
         if (!press(VK_RETURN, 0x1C) || !r.pins.pinned(48)) return fail(33, "Enter should keep the last chord");
         if (!press(VK_BACK, 0x0E) || r.pins.pinned(48)) return fail(33, "Backspace should undo the pin");
+        if (!press(VK_PRIOR, 0x49, true) || g.keys.octave != 4 || !press(VK_NEXT, 0x51, true) || g.keys.octave != 3)
+            return fail(33, "Page Up / Page Down should change the octave");
+        {
+            const uint8_t vel = g.keys.velocity;
+            if (!press(VK_DIVIDE, 0x35, true) || g.keys.velocity != vel - QwertyKeys::kVelocityStep ||
+                !press(VK_MULTIPLY, 0x37) || g.keys.velocity != vel)
+                return fail(33, "number pad / and * should change the velocity");
+            const int listBefore = g.memory.size();
+            press('Z', kZ);
+            lift('Z', kZ);
+            if (!press(VK_INSERT, 0x52, true) || g.memory.size() != listBefore + 1) return fail(33, "Insert should STORE");
+            sent.clear();
+            g.padCtrl = true;
+            const bool undo = press('Z', kZ);
+            g.padCtrl = false;
+            if (!undo || noteOns() || g.memory.size() != listBefore) return fail(33, "Ctrl+Z should undo the store, playing nothing");
+            g.padCtrl = true;
+            press('Y', 0x15);
+            g.padCtrl = false;
+            if (g.memory.size() != listBefore + 1) return fail(33, "Ctrl+Y should redo the store");
+            g.memory.setPage(static_cast<int>(listBefore) / ChordMemory::kCells);  // the page that shows the new chord
+            const int cell = static_cast<int>(listBefore) % ChordMemory::kCells + 1;
+            const uint8_t kNum[9] = {0, 0x4F, 0x50, 0x51, 0x4B, 0x4C, 0x4D, 0x47, 0x48};
+            sent.clear();
+            if (cell < 1 || cell > 8 || !press(static_cast<uint8_t>(VK_NUMPAD0 + cell), kNum[cell]) || g.holdId < 0 || !noteOns())
+                return fail(33, "number pad 1-8 should sound a saved chord on the pad");
+            sent.clear();
+            if (!lift(static_cast<uint8_t>(VK_NUMPAD0 + cell), kNum[cell]) || g.holdId >= 0 || !noteOffs())
+                return fail(33, "its key-up should end the saved chord");
+            act(C_MEM_UNDO);  // the list as it was
+        }
         r.latch = true;
+        press('Z', kZ);
+        lift('Z', kZ);
+        sent.clear();
+        SendMessageW(g.padHwnd, WM_KILLFOCUS, 0, 0);
+        if (!noteOffs()) return fail(33, "losing focus should end a latched chord too");
+        SendMessageW(g.padHwnd, WM_SETFOCUS, 0, 0);
         press('Z', kZ);
         sent.clear();
         lift('Z', kZ);
@@ -3877,7 +4012,22 @@ int selftest() {
         r.latch = false;
         sent.clear();
         if (!press('Z', kZ) || !sent.empty() || g.keys.soundingCount()) return fail(33, "PLAY KEYS off should play nothing");
+        if (!press(VK_PAUSE, 0x45) || !sentCc(123)) return fail(33, "panic should work with PLAY KEYS off");
         padSetOn(true);
+        press('Z', kZ);
+        sent.clear();
+        if (!press(VK_ESCAPE, 0x01) || g.keys.soundingCount() || !sentCc(123)) return fail(33, "Escape should end all notes");
+        lift('Z', kZ);
+        {
+            const uint8_t keep = g.keys.panicKey;
+            g.keys.panicKey = VK_F10;
+            press('Z', kZ);
+            sent.clear();
+            const bool used = padKey(WM_SYSKEYDOWN, VK_F10, keyLp(0x44, false, true, false));
+            g.keys.panicKey = keep;
+            if (!used || g.keys.soundingCount() || !sentCc(123)) return fail(33, "F10 as the panic key should end all notes");
+            lift('Z', kZ);
+        }
         press('Z', kZ);
         sent.clear();
         if (!press(VK_PAUSE, 0x45) || g.keys.soundingCount() || !sentCc(123)) return fail(33, "Pause should end all notes");
@@ -3920,7 +4070,7 @@ int selftest() {
             g.keys.octave = QwertyKeys::kOctaveDefault;
             g.keys.velocity = QwertyKeys::kVelocityDefault;
             g.keys.accent = QwertyKeys::kAccentDefault;
-            g.keys.panicKey2 = 0;
+            g.keys.panicKey2 = vk::kEscape;
         }
         press('Z', kZ);
         sent.clear();

@@ -110,7 +110,7 @@ struct Metrics {
         padHelpWhatW = 0;
     Rect vfdRect, listRect;
 };
-inline constexpr int kPadKeys = 12, kPadColKeys = 3, kPadHelpTabKeys = 3, kPadHelpRows = 4;
+inline constexpr int kPadKeys = 12, kPadColKeys = 3, kPadHelpTabKeys = 3, kPadHelpRows = 6;
 inline constexpr Metrics finishMetrics(Metrics m) {
     m.fontW = m.font->w;
     m.fontH = m.font->h;
@@ -274,9 +274,9 @@ static_assert(gridOk(kMetrics[2]), "1.5X grid");
 // The three chord memory rows (where the list stands and its actions, the memory cells, WHAT FITS NEXT)
 // made every size three row pitches taller: 1.2X no longer fits a 1024 x 768 screen (1X still does); it
 // fits 1600 x 900 and up. 1.5X still fits 1920 x 1080.
-static_assert(kMetrics[1].H == 741 && kMetrics[1].padW == 448 && kMetrics[1].padH == 275, "1.2X: fits a 1600 x 900 screen");
-static_assert(kMetrics[2].H == 975 && kMetrics[2].padW == 548 && kMetrics[2].padH == 360, "1.5X: fits a 1920 x 1080 screen");
-static_assert(kMetrics[0].H == 640 && kMetrics[0].HAbove == 735 && kMetrics[0].padW == 372 && kMetrics[0].padH == 236,
+static_assert(kMetrics[1].H == 741 && kMetrics[1].padW == 448 && kMetrics[1].padH == 303, "1.2X: fits a 1600 x 900 screen");
+static_assert(kMetrics[2].H == 975 && kMetrics[2].padW == 548 && kMetrics[2].padH == 396, "1.5X: fits a 1920 x 1080 screen");
+static_assert(kMetrics[0].H == 640 && kMetrics[0].HAbove == 735 && kMetrics[0].padW == 372 && kMetrics[0].padH == 260,
               "1X window heights of layout D and variant F, and the play pad");
 // Exception 5: one- and two-cell boxes are 114 and 232 px, even widths, while text is always odd, so
 // centred text cannot be exactly centred. The rule: the spare pixel goes to the right of the text
@@ -1671,7 +1671,7 @@ struct KeysPrefs {
     bool pad = false;
     int octave = mpk225::QwertyKeys::kOctaveDefault;
     uint8_t velocity = mpk225::QwertyKeys::kVelocityDefault, accent = mpk225::QwertyKeys::kAccentDefault;
-    uint8_t panic = mpk225::vk::kPause, panic2 = 0;
+    uint8_t panic = mpk225::vk::kPause, panic2 = mpk225::vk::kEscape;  // an ini line keyspanic2= wins
 };
 inline int parseSmallInt(const std::string& s, int lo, int hi, int fallback) {
     if (s.empty() || s.size() > 3) return fallback;

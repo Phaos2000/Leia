@@ -14,7 +14,7 @@
 //   row 4-5 upper row: black keys 2 3 5 6 7 9 0 =, white keys Q W E R T Y U I O P [ ]
 //   row 6   caption: lower row and its range
 //   row 7-8 lower row: black keys S D G H J L ;, white keys Z X C V B N M , . /
-//   foot    key help, two columns of four lines on the main window's 12 px foot pitch, 8 px bottom margin
+//   foot    key help, two columns of six lines on the main window's 12 px foot pitch, 8 px bottom margin
 #pragma once
 
 #include <array>
@@ -40,7 +40,7 @@ inline int padColX(int k) { return padKeyX(k * kPadColKeys); }  // 8 98 188 278
 inline const int& kPadDispY = gM.padDispY;        // 27
 inline const int& kPadDispH = gM.padDispH;        // 34 tall
 inline const int& kPadFootY = gM.padFootY;        // 183: row 9's text slot, as the captions sit in theirs
-inline const int& kPadH = gM.padH;                // 236: four help lines
+inline const int& kPadH = gM.padH;                // 260: six help lines
 
 enum PadControl : int { P_PLAY, P_OCT_DOWN, P_OCT_UP, P_COUNT };
 
@@ -56,9 +56,18 @@ struct PadView {
     std::string lowerC, upperC;  // names of the first note of each row, e.g. "C3" and "C4"
     uint8_t velocity = mpk225::QwertyKeys::kVelocityDefault, accent = mpk225::QwertyKeys::kAccentDefault;
     std::string panicName = "pause";
+    std::string panicName2;  // the second panic key, e.g. "esc" (empty: none)
+    std::string modeName;    // e.g. "SMART C MAJOR": shown before the chord (empty: "CHORD")
     bool octaveDownOk = true, octaveUpOk = true;
     std::array<bool, 128> down{};  // by scan code: the key is sounding
+    std::array<char, 128> label{};  // by scan code: the cap's letter in the PC's keyboard layout (0: the US letter)
 };
+
+// The letter a cap shows: the layout's, or the built-in US letter when the app gave none.
+inline char padLabel(const PadView& v, uint8_t scan, char builtIn) {
+    const char c = v.label[scan & 0x7Fu];
+    return c ? c : builtIn;
+}
 
 inline std::vector<Control> padControls(const PadView& v) {
     std::vector<Control> cs(P_COUNT);
@@ -124,10 +133,16 @@ struct PadHelp {
     std::string key, what;
 };
 inline std::vector<PadHelp> padHelp(const PadView& v) {
-    return {{0, 0, "UP/DOWN", "chord select"},  {1, 0, "LEFT/RIGHT", "list group"},
-            {0, 1, "ENTER", "keep last"},       {1, 1, "BACKSPACE", "undo pin"},
-            {0, 2, "SHIFT", "accent"},          {1, 2, "NUM -/+", "octave"},
-            {0, 3, upper(v.panicName), "all notes off"}, {1, 3, "ALT+F4", "close pad"}};
+    // Both panic keys when they fit the key column, else the first one.
+    std::string panic = upper(v.panicName);
+    if (!v.panicName2.empty() && textW(panic + "/" + upper(v.panicName2) + ":") <= kPadHelpTabKeys * kPadKeyPitch - kGap)
+        panic += "/" + upper(v.panicName2);
+    return {{0, 0, "UP/DOWN", "chord select"},   {1, 0, "LEFT/RIGHT", "list group"},
+            {0, 1, "ENTER", "keep last"},        {1, 1, "BACKSPACE", "undo pin"},
+            {0, 2, "INSERT", "store"},           {1, 2, "NUM 1-8", "saved list"},
+            {0, 3, "CTRL+Z/Y", "undo/redo list"}, {1, 3, "NUM / *", "velocity"},
+            {0, 4, "NUM -/+", "octave"},         {1, 4, "PGUP/PGDN", "octave"},
+            {0, 5, "SHIFT", "accent"},           {1, 5, panic, "all notes off"}};
 }
 
 inline void renderPad(const PadView& v, Canvas& c) {
@@ -146,28 +161,30 @@ inline void renderPad(const PadView& v, Canvas& c) {
     if (!v.on) {
         drawText(c, tx, y1, "PLAY KEYS OFF: THE PC KEYBOARD PLAYS NOTHING", R_DISP_MID, tw);
     } else if (!v.active) {
-        drawText(c, tx, y1, "CLICK THE PAD TO PLAY: KEYS COUNT ONLY IN FRONT", R_DISP_MID, tw);
+        drawText(c, tx, y1, "ANOTHER WINDOW HAS THE KEYBOARD: CLICK THE PAD", R_DISP_MID, tw);
     } else if (v.mode == 0) {
         drawText(c, tx, y1, "CHORDS OFF: EACH KEY PLAYS ONE NOTE", R_DISP_MID, tw);
     } else {
-        const int lw = drawText(c, tx, y1, "CHORD", R_DISP_MID);
+        const int lw = drawText(c, tx, y1, v.modeName.empty() ? std::string("CHORD") : v.modeName, R_DISP_MID);
         drawText(c, tx + lw + gM.padGap, y1, v.chord.empty() ? std::string("--") : v.chord + (v.sent.empty() ? "" : "  " + v.sent),
                  R_DISP_ON, tw - lw - gM.padGap);
     }
     const std::string acc = v.accent ? std::to_string(v.accent) : std::string("OFF");
+    const std::string zKey(1, padLabel(v, 0x2C, 'Z')), qKey(1, padLabel(v, 0x10, 'Q'));
     drawText(c, tx, y2,
-             "Z = " + v.lowerC + "  Q = " + v.upperC + "  VELOCITY " + std::to_string(v.velocity) + "  SHIFT " + acc +
-                 (v.latch ? "  LATCH" : ""),
+             zKey + " = " + v.lowerC + "  " + qKey + " = " + v.upperC + "  VELOCITY " + std::to_string(v.velocity) +
+                 "  SHIFT " + acc + (v.latch ? "  LATCH" : ""),
              v.on ? R_DISP_ON : R_DISP_MID, tw);
 
-    drawText(c, kMargin, padRowY(3) + kTextDy, "UPPER ROW, FROM Q = " + v.upperC, R_TEXT_DIM, kPadContentW);
-    drawText(c, kMargin, padRowY(6) + kTextDy, "LOWER ROW, FROM Z = " + v.lowerC, R_TEXT_DIM, kPadContentW);
+    drawText(c, kMargin, padRowY(3) + kTextDy, "UPPER ROW, FROM " + qKey + " = " + v.upperC, R_TEXT_DIM, kPadContentW);
+    drawText(c, kMargin, padRowY(6) + kTextDy, "LOWER ROW, FROM " + zKey + " = " + v.lowerC, R_TEXT_DIM, kPadContentW);
+    const bool live = v.on && v.active;  // behind another window the keys are dimmed: they play nothing
     for (const PadCap& k : padCaps()) {
-        const bool on = v.on && v.down[k.scan & 0x7Fu];
-        drawBevel(c, k.r, on, v.on);
+        const bool on = live && v.down[k.scan & 0x7Fu];
+        drawBevel(c, k.r, on, live);
         const int dy = on ? 1 : 0;
-        drawCentred(c, Rect{k.r.x + dy, k.r.y, k.r.w, k.r.h}, k.r.y + kTextDy + dy, std::string(1, k.label),
-                    on ? R_ACCENT : (v.on ? R_TEXT : R_TEXT_DIM));
+        drawCentred(c, Rect{k.r.x + dy, k.r.y, k.r.w, k.r.h}, k.r.y + kTextDy + dy,
+                    std::string(1, padLabel(v, k.scan, k.label)), on ? R_ACCENT : (live ? R_TEXT : R_TEXT_DIM));
     }
 
     for (const PadHelp& h : padHelp(v)) {

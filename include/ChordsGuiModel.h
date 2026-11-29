@@ -200,6 +200,15 @@ inline const char* modeText(const ChordRouter& r) {
     return kNames[modeIndex(r)];
 }
 
+// The play pad's mode readout, e.g. "SMART C MAJOR" (OFF and FREE name only the mode: no key applies).
+inline std::string modeReadout(const ChordRouter& r) {
+    std::string s = modeText(r);
+    if (modeIndex(r) != 1) return s;
+    std::string scale = kScaleLongNames[static_cast<unsigned>(r.map.settings().scale)];
+    for (char& ch : scale) if (ch >= 'a' && ch <= 'z') ch = static_cast<char>(ch - 'a' + 'A');
+    return s + " " + kTonicNames[r.map.settings().tonic] + " " + scale;  // the tonic keeps its case: Bb, not BB
+}
+
 inline std::string trayTip(const ChordRouter& r, bool inputOk, bool outputOk) {
     std::string t = std::string("Leia: ") + modeText(r) + ", " + kTonicNames[r.map.settings().tonic] + " " +
                     kScaleLongNames[static_cast<unsigned>(r.map.settings().scale)];

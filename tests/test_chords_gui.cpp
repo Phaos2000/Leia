@@ -1088,7 +1088,7 @@ static void testIni() {
 // The play pad: its own key grid, controls on that grid, every text inside its box, the held key lit,
 // and its settings lines (host-neutral, round-tripping, never in a preset).
 static void testPlayPad() {
-    const int wantW[kMetricsCount] = {372, 448, 548}, wantH[kMetricsCount] = {236, 275, 360};
+    const int wantW[kMetricsCount] = {372, 448, 548}, wantH[kMetricsCount] = {260, 303, 396};
     CHECK(kPadW == wantW[gM.id] && kPadW % 4 == 0 && kPadH == wantH[gM.id] && kPadKeyPitch % 2 == 0);
     // Key help: every key with its colon ends a label gap before its description, every description
     // fits its column, and both columns fill the content width; the longest panic key name too.
@@ -1171,7 +1171,7 @@ static void testPlayPad() {
         op, gk);
     CHECK(left == "mode=smart\n");
     CHECK(!op.keys.pad && op.keys.octave == 3 && op.keys.velocity == 100 && op.keys.accent == 127 &&
-          op.keys.panic == mpk225::vk::kPause && op.keys.panic2 == 0);
+          op.keys.panic == mpk225::vk::kPause && op.keys.panic2 == mpk225::vk::kEscape);
     for (const char* key : {"keys", "keysoctave", "keysvelocity", "keysaccent", "keyspanic", "keyspanic2", "keyslayout"})
         CHECK(presetSkipsKey(key));
     CHECK(!presetSkipsKey("mode"));

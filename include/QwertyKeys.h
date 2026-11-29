@@ -28,8 +28,9 @@ namespace mpk225 {
 namespace vk {
 inline constexpr uint8_t kBack = 0x08, kReturn = 0x0D, kShift = 0x10, kPause = 0x13, kEscape = 0x1B,
                          kPrior = 0x21, kNext = 0x22, kEnd = 0x23, kHome = 0x24, kLeft = 0x25, kUp = 0x26,
-                         kRight = 0x27, kDown = 0x28, kInsert = 0x2D, kDelete = 0x2E, kAdd = 0x6B,
-                         kSubtract = 0x6D, kF1 = 0x70, kF12 = 0x7B, kScroll = 0x91;
+                         kRight = 0x27, kDown = 0x28, kInsert = 0x2D, kDelete = 0x2E, kMultiply = 0x6A,
+                         kAdd = 0x6B, kSubtract = 0x6D, kDivide = 0x6F, kF1 = 0x70, kF10 = 0x79, kF12 = 0x7B,
+                         kScroll = 0x91;
 }
 
 // One mapped key: set-1 scan code (none of the mapped keys is extended), the label printed on
@@ -82,13 +83,17 @@ enum class QwertyAction : uint8_t {
     None,        // not a pad key: let Windows have it
     Handled,     // a pad key with nothing more to do (a repeat, or a key-up that ended nothing)
     Note,        // one or more note messages went out
-    Octave,      // numpad - or + changed the octave
+    Octave,      // numpad - or +, Page Down or Page Up changed the octave
+    Velocity,    // numpad / or * changed the velocity
     SelectDown,  // Down arrow: CHORD SELECT one step back (as turning the learned knob left)
     SelectUp,    // Up arrow: CHORD SELECT one step on
     GroupLeft,   // Left arrow: the list group before (SMART colour, FREE family)
     GroupRight,  // Right arrow: the list group after
     KeepLast,    // Enter
     UndoPin,     // Backspace
+    Store,       // Insert (or numpad 0 with Num Lock off): STORE the last chord in the saved list
+    UndoList,    // Ctrl+Z: UNDO LIST
+    RedoList,    // Ctrl+Y: REDO LIST
     Panic,       // the panic key: all notes off
 };
 
@@ -99,7 +104,8 @@ struct QwertyKeyEvent {
     bool down = true;     // WM_KEYDOWN / WM_SYSKEYDOWN, or a key-up
     bool repeat = false;  // lParam bit 30 on a key-down: Windows already saw the key down
     bool shift = false;   // Shift held: accent velocity
-    bool alt = false;     // came as WM_SYSKEYDOWN (Alt held): no new notes; key-ups always count
+    bool alt = false;     // Alt held (lParam bit 29, not the message type: F10 comes as WM_SYSKEYDOWN too)
+    bool ctrl = false;    // Ctrl held: note keys stay silent, so Ctrl+Z is UNDO LIST and never a C
 };
 
 struct QwertyKeys {
@@ -109,7 +115,8 @@ struct QwertyKeys {
     uint8_t velocity = kVelocityDefault;  // 1-127
     uint8_t accent = kAccentDefault;      // 1-127 with Shift held; 0 = off (Shift plays the normal velocity)
     uint8_t panicKey = vk::kPause;        // virtual-key code; 0 = none
-    uint8_t panicKey2 = 0;
+    uint8_t panicKey2 = vk::kEscape;  // a second panic key; Escape is on every laptop
+    static constexpr int kVelocityStep = 10;
     // Notes sounding: for each physical key (index = scan | extended << 7) the note it played, or -1.
     // Storing the note means an octave change while a key is down still ends the right note.
     int16_t playing[256];
@@ -162,7 +169,16 @@ struct QwertyKeys {
             if (holders[n] && --holders[n] == 0) emit(static_cast<uint8_t>(n), static_cast<uint8_t>(0), false);
             return QwertyAction::Note;
         }
+        // The panic keys come first: they work with Alt or Ctrl held, and F10 (which Windows sends as a
+        // system key) is never lost.
+        if (e.vkey != 0 && (e.vkey == panicKey || e.vkey == panicKey2))
+            return e.repeat ? QwertyAction::Handled : QwertyAction::Panic;
         const int off = offsetOf(e.scan, e.extended);
+        if (e.ctrl && !e.alt) {  // Ctrl+Z / Ctrl+Y are the saved list's; every other Ctrl key is Windows' own
+            if (e.vkey == 'Z') return e.repeat ? QwertyAction::Handled : QwertyAction::UndoList;
+            if (e.vkey == 'Y') return e.repeat ? QwertyAction::Handled : QwertyAction::RedoList;
+            return off >= 0 ? QwertyAction::Handled : QwertyAction::None;
+        }
         if (off >= 0) {
             // Autorepeat, an Alt combination, or a second key-down with no key-up between: nothing new.
             if (e.repeat || e.alt || playing[idx] >= 0) return QwertyAction::Handled;
@@ -176,10 +192,20 @@ struct QwertyKeys {
         }
         if (e.alt) return QwertyAction::None;  // Alt+F4 and the like stay Windows' own
         if (e.vkey == 0) return QwertyAction::None;
-        if (e.vkey == panicKey || e.vkey == panicKey2) return e.repeat ? QwertyAction::Handled : QwertyAction::Panic;
         switch (e.vkey) {
             case vk::kSubtract: if (!e.repeat) (void)setOctave(octave - 1); return QwertyAction::Octave;
             case vk::kAdd: if (!e.repeat) (void)setOctave(octave + 1); return QwertyAction::Octave;
+            case vk::kNext:  // the Page Down key only: numpad 3 with Num Lock off is a saved-list key
+                if (!e.extended) return QwertyAction::None;
+                if (!e.repeat) (void)setOctave(octave - 1);
+                return QwertyAction::Octave;
+            case vk::kPrior:
+                if (!e.extended) return QwertyAction::None;
+                if (!e.repeat) (void)setOctave(octave + 1);
+                return QwertyAction::Octave;
+            case vk::kDivide: if (!e.repeat) setVelocity(velocity - kVelocityStep); return QwertyAction::Velocity;
+            case vk::kMultiply: if (!e.repeat) setVelocity(velocity + kVelocityStep); return QwertyAction::Velocity;
+            case vk::kInsert: return e.repeat ? QwertyAction::Handled : QwertyAction::Store;
             case vk::kUp: return QwertyAction::SelectUp;     // repeats step on, like turning the knob
             case vk::kDown: return QwertyAction::SelectDown;
             case vk::kLeft: return QwertyAction::GroupLeft;
@@ -189,6 +215,8 @@ struct QwertyKeys {
             default: return QwertyAction::None;
         }
     }
+
+    void setVelocity(int v) { velocity = static_cast<uint8_t>(v < 1 ? 1 : (v > 127 ? 127 : v)); }
 
     // Focus lost, PLAY KEYS off, or panic: a note-off for every note sounding, and the set emptied.
     // A later key-up for one of those keys sends nothing; an autorepeat key-down after focus
@@ -212,5 +240,22 @@ struct QwertyKeys {
         return v < 1 ? 1 : (v > 127 ? 127 : v);
     }
 };
+
+// Number pad 1-8 (by scan code, so Num Lock on or off is the same): the saved-list cell 1-8 of the
+// page in view, sounding while held. 0 = not one of those keys. The pad's numpad - and + stay octave keys.
+inline int numpadMemoryKey(uint8_t scan, bool extended) {
+    if (extended) return 0;
+    switch (scan) {
+        case 0x4F: return 1;
+        case 0x50: return 2;
+        case 0x51: return 3;
+        case 0x4B: return 4;
+        case 0x4C: return 5;
+        case 0x4D: return 6;
+        case 0x47: return 7;
+        case 0x48: return 8;
+        default: return 0;
+    }
+}
 
 }  // namespace mpk225

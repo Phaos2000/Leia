@@ -63,7 +63,8 @@ int main() {
         QwertyKeyEvent np = down(0x35);
         np.extended = true;
         np.vkey = 0x6F;
-        CHECK(k.onKey(np, s) == QwertyAction::None && s.m.empty());
+        CHECK(k.onKey(np, s) == QwertyAction::Velocity && s.m.empty());  // numpad / lowers velocity, plays nothing
+        k.setVelocity(QwertyKeys::kVelocityDefault);
     }
 
     // ---- octave: numpad - / +, limits 0 and 8; top keys above note 127 are silent ----
@@ -206,6 +207,52 @@ int main() {
             uint8_t c = 0xFF;
             CHECK(panicKeyFromName(n.name, c) && std::string(panicKeyName(c)) == n.name);
         }
+    }
+
+    // ---- audit 2026-11-28: Escape and F10 panic, Ctrl+Z/Y, Page Up/Down, Insert, velocity, number pad ----
+    {
+        QwertyKeys k;
+        Sink s;
+        CHECK(k.panicKey2 == vk::kEscape);
+        CHECK(k.onKey(vkDown(vk::kEscape), s) == QwertyAction::Panic);  // the default second panic key
+        k.panicKey = vk::kF10;
+        QwertyKeyEvent f10 = vkDown(vk::kF10);  // Windows sends F10 as a system key, but Alt is not held
+        CHECK(k.onKey(f10, s) == QwertyAction::Panic);
+        f10.alt = true;
+        CHECK(k.onKey(f10, s) == QwertyAction::Panic);  // panic works with Alt held too
+        QwertyKeyEvent cz = down(0x2C);  // Ctrl+Z: UNDO LIST, and no C note
+        cz.vkey = 'Z';
+        cz.ctrl = true;
+        CHECK(k.onKey(cz, s) == QwertyAction::UndoList && s.m.empty() && !k.soundingCount());
+        cz.repeat = true;
+        CHECK(k.onKey(cz, s) == QwertyAction::Handled);
+        QwertyKeyEvent cy = down(0x15);
+        cy.vkey = 'Y';
+        cy.ctrl = true;
+        CHECK(k.onKey(cy, s) == QwertyAction::RedoList && s.m.empty());
+        QwertyKeyEvent cx = down(0x2D);  // Ctrl+X: a note key, silent
+        cx.vkey = 'X';
+        cx.ctrl = true;
+        CHECK(k.onKey(cx, s) == QwertyAction::Handled && s.m.empty());
+        QwertyKeyEvent pgUp = vkDown(vk::kPrior), pgDn = vkDown(vk::kNext);
+        CHECK(k.onKey(pgUp, s) == QwertyAction::None);  // number pad 9 with Num Lock off: not an octave key
+        pgUp.extended = pgDn.extended = true;
+        CHECK(k.onKey(pgUp, s) == QwertyAction::Octave && k.octave == QwertyKeys::kOctaveDefault + 1);
+        CHECK(k.onKey(pgDn, s) == QwertyAction::Octave && k.octave == QwertyKeys::kOctaveDefault);
+        CHECK(k.onKey(vkDown(vk::kInsert), s) == QwertyAction::Store);
+        CHECK(k.onKey(vkDown(vk::kInsert, true), s) == QwertyAction::Handled);
+        CHECK(k.onKey(vkDown(vk::kDivide), s) == QwertyAction::Velocity && k.velocity == 90);
+        CHECK(k.onKey(vkDown(vk::kMultiply), s) == QwertyAction::Velocity && k.velocity == 100);
+        k.velocity = 125;
+        (void)k.onKey(vkDown(vk::kMultiply), s);
+        CHECK(k.velocity == 127);
+        k.velocity = 5;
+        (void)k.onKey(vkDown(vk::kDivide), s);
+        CHECK(k.velocity == 1);
+        CHECK(s.m.empty());
+        const uint8_t kNum[8] = {0x4F, 0x50, 0x51, 0x4B, 0x4C, 0x4D, 0x47, 0x48};  // number pad 1-8
+        for (int i = 0; i < 8; ++i) CHECK(numpadMemoryKey(kNum[i], false) == i + 1 && numpadMemoryKey(kNum[i], true) == 0);
+        CHECK(numpadMemoryKey(0x49, false) == 0 && numpadMemoryKey(0x52, false) == 0 && numpadMemoryKey(0x2C, false) == 0);
     }
 
     // ---- AZERTY / QWERTZ: same physical keys, same notes (the map never looks at the letter) ----
