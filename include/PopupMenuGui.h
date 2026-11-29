@@ -31,6 +31,7 @@ struct PopText {
     std::string val;          // the boxed readout's value
     bool body = false;        // a line of HELP's text: bright, left-aligned, no rule
     bool band = false;        // a section heading: a title-bar band (R_HEAD) one row high, its text R_HEAD_TEXT
+    bool bold = false;        // HELP: a heading or the part's title, bright and bold (drawBold) rather than dim
 };
 struct PopInfo {
     int cmd = -1;          // what picking the cell does (a menu's command, or a preset's place in PresetMenu::order)
@@ -653,6 +654,23 @@ inline void drawPresetRow(Canvas& c, const Control& k, const PopInfo& in) {
     }
     (void)drawText(c, tx + dy, k.r.y + kTextDy + dy, k.label, text, right - tx);
 }
+// HELP's bold: each letter drawn twice, one pixel apart, and one pixel more between letters, so the space
+// between letters stays what it is in plain text. boldW is the width drawn.
+inline int boldW(size_t n) { return n ? static_cast<int>(n) * (kFontAdvance + 1) - kFontSpace() : 0; }
+inline int boldW(const std::string& s) { return boldW(glyphs(s).size()); }
+inline int drawBold(Canvas& c, int x, int y, const std::string& s, uint8_t col, int maxW = -1) {
+    std::vector<int> g = glyphs(s);
+    while (maxW >= 0 && !g.empty() && boldW(g.size()) > maxW) g.pop_back();
+    c.mark(x, y, s, false);
+    for (size_t i = 0; i < g.size(); ++i) {
+        const int gx = x + static_cast<int>(i) * (kFontAdvance + 1);
+        drawGlyph(c, gx, y, g[i], col);
+        drawGlyph(c, gx + 1, y, g[i], col);
+    }
+    return boldW(g.size());
+}
+// The width a PopText's text takes: bold or plain.
+inline int popTextW(const PopText& t) { return t.bold ? boldW(t.s) : textW(t.s); }
 // dx, dy: where the popup's (0, 0) is on the canvas.
 inline void drawPopup(Canvas& c, const Popup& p, int dx = 0, int dy = 0) {
     View v;
@@ -661,7 +679,8 @@ inline void drawPopup(Canvas& c, const Popup& p, int dx = 0, int dy = 0) {
     for (const PopText& t : p.texts) {
         const int x = t.x + dx, y = t.y + dy;
         if (t.body) {
-            (void)drawText(c, x, y + kTextDy, t.s, R_TEXT, t.w);
+            if (t.bold) (void)drawBold(c, x, y + kTextDy, t.s, R_TEXT, t.w);
+            else (void)drawText(c, x, y + kTextDy, t.s, R_TEXT, t.w);
             continue;
         }
         if (t.band) {
@@ -688,7 +707,7 @@ inline void drawPopup(Canvas& c, const Popup& p, int dx = 0, int dy = 0) {
             continue;
         }
         // A separator (no text) is a rule the slot's width; a group label's rule starts after the text.
-        const int end = x + drawText(c, x, y + kTextDy, t.s, R_TEXT_DIM, t.w);
+        const int end = x + (t.bold ? drawBold(c, x, y + kTextDy, t.s, R_TEXT, t.w) : drawText(c, x, y + kTextDy, t.s, R_TEXT_DIM, t.w));
         const int from = t.s.empty() ? x : end + kLabelGap;
         if (t.rule && from < x + t.w) c.hline(from, y + kCtlH / 2, x + t.w - from, R_FACE_LO);
     }
@@ -732,38 +751,41 @@ enum PopKey { PK_UP, PK_DOWN, PK_LEFT, PK_RIGHT, PK_ENTER, PK_ESC, PK_PGUP, PK_P
 // ---- HELP ------------------------------------------------------------------------------------------
 // MENU > HELP, the tray menu's HELP and a click on the status line open Leia's own help window under the
 // title bar, sharing its line, as wide as the window's twelve columns (fewer where the screen is narrower).
-//   HELP ------------------------  <part's title> ----------------------------------------  [CLOSE]
-//   [the ten parts, four columns]   the text, the other columns; it scrolls (a thin bar in the margin)
-// Up and Down (or a click) pick a part, which shows from its top; the wheel scrolls three rows a notch, Page
+//   HELP ----------------------------  Part's title (bold) ------------------------------------  [CLOSE]
+//   [the ten parts, five columns]       the text, the other columns; it scrolls (a bar in the margin)
+// Up and Down (or a click) pick a part, which shows from its top; the wheel scrolls three lines a notch, Page
 // Up, Page Down, Home and End scroll too; Esc, CLOSE or a click outside closes it. As many rows as fit the
 // screen (24 at most, 10 at least), moved onto the screen like PRESET's panel. The text: include/HelpText.h.
-inline constexpr int kHelpRows = 24, kHelpMinRows = 10, kHelpPartCols = 4;
+// The text is drawn as written, in sentence case (M74). Readability (M74): about 66 letters to a line at every
+// size, lines of a paragraph kFontH + kGap apart (about 1.4 times the letter height), a full row (kPitch)
+// from one paragraph or step to the next, two rows above a heading; headings are bold, in the text colour.
+inline constexpr int kHelpRows = 24, kHelpMinRows = 10;
 enum HelpZone : int { HZ_PARTS, HZ_CLOSE };
 struct HelpLine {
-    int indent = 0;     // in letters (a bullet's wrapped lines hang under its text)
+    int indent = 0;     // in letters (a step's or a bullet's wrapped lines hang under its text)
     std::string s;
-    bool head = false;  // a sub-heading: dim, with a rule
+    bool head = false;  // a sub-heading: bold
+    int y = 0;          // its top, in pixels below the part's first line
+    bool cut = false;   // a word longer than the line had to be cut (the tests check this never happens)
 };
-// A HelpText line in capitals, chord names kept ("Dm7"), and text in braces exactly as written ("{ii}").
-inline std::string helpCaps(const std::string& s) {
-    std::string out;
-    size_t i = 0;
-    while (i < s.size()) {
-        const size_t o = s.find('{', i);
-        if (o == std::string::npos) { out += capsKeepChords(s.substr(i)); break; }
-        out += capsKeepChords(s.substr(i, o - i));
-        const size_t c = s.find('}', o);
-        if (c == std::string::npos) { out += s.substr(o + 1); break; }
-        out += s.substr(o + 1, c - o - 1);
-        i = c + 1;
+// The distance from one line of a paragraph to the next, and from a paragraph to the next.
+inline int helpLineH() { return kFontH + kGap; }
+// Where a word longer than a line may break: after the last '/', '-' or '.' that fits (a web address),
+// else at the room itself (cut).
+inline size_t helpLongBreak(const std::string& text, size_t room, bool& cut) {
+    for (size_t k = room; k > 1; --k) {
+        const char ch = text[k - 1];
+        if (ch == '/' || ch == '-' || ch == '.') return k;
     }
-    return out;
+    cut = true;
+    return room;
 }
-// The rows of help part `section`, wrapped at word ends to w pixels. A blank row comes before each
-// sub-heading but the first.
+// The lines of help part `section`, wrapped at spaces to w pixels. Each line of HelpText is a paragraph:
+// "# " a heading, "- " a bullet, "1. " a numbered step (wrapped lines hang under the text); empty lines are
+// ignored, the gaps come from the kinds of line.
 inline std::vector<HelpLine> helpLines(int section, int w) {
     std::vector<HelpLine> out;
-    const int per = std::max(8, (w + kFontSpace()) / kFontAdvance);  // letters to a row (the font is fixed-width)
+    const int per = std::max(8, (w + kFontSpace()) / kFontAdvance);  // letters to a line (the font is fixed-width)
     const std::string all = leiahelp::kHelpSections[std::clamp(section, 0, leiahelp::H_COUNT - 1)].text;
     size_t at = 0;
     while (at <= all.size()) {
@@ -771,34 +793,46 @@ inline std::vector<HelpLine> helpLines(int section, int w) {
         if (nl == std::string::npos) nl = all.size();
         const std::string line = all.substr(at, nl - at);
         at = nl + 1;
-        if (line.empty()) { out.push_back(HelpLine{}); continue; }
+        if (line.empty()) continue;
         if (line.rfind("# ", 0) == 0) {
-            if (!out.empty()) out.push_back(HelpLine{});
-            out.push_back(HelpLine{0, helpCaps(line.substr(2)), true});
+            out.push_back(HelpLine{0, line.substr(2), true, out.empty() ? 0 : out.back().y + 2 * kPitch});
             continue;
         }
-        const bool bullet = line.rfind("- ", 0) == 0;
-        const int hang = bullet ? 2 : 0;
-        std::string text = helpCaps(bullet ? line.substr(2) : line);
+        int y = out.empty() ? 0 : out.back().y + kPitch;
+        // The marker ("- ", "3. ") and how far the wrapped lines hang.
+        size_t mark = 0;
+        if (line.rfind("- ", 0) == 0) mark = 2;
+        else {
+            size_t d = 0;
+            while (d < line.size() && line[d] >= '0' && line[d] <= '9') ++d;
+            if (d > 0 && d + 1 < line.size() && line[d] == '.' && line[d + 1] == ' ') mark = d + 2;
+        }
+        const int hang = static_cast<int>(mark);
+        std::string text = line.substr(mark);
         bool firstRow = true;
         while (!text.empty()) {
             const size_t room = static_cast<size_t>(per - hang);
             size_t cut = text.size();
+            bool hard = false;
             if (cut > room) {
                 cut = text.rfind(' ', room);
-                if (cut == std::string::npos || cut == 0) cut = room;  // one word longer than a row: cut it
+                if (cut == std::string::npos || cut == 0) cut = helpLongBreak(text, room, hard);
             }
             const std::string piece = text.substr(0, cut);
-            if (bullet && firstRow) out.push_back(HelpLine{0, "- " + piece, false});
-            else out.push_back(HelpLine{hang, piece, false});
+            out.push_back(HelpLine{firstRow ? 0 : hang, firstRow ? line.substr(0, mark) + piece : piece, false, y, hard});
             firstRow = false;
             text.erase(0, cut);
             while (!text.empty() && text[0] == ' ') text.erase(0, 1);
+            y += helpLineH();
         }
     }
     return out;
 }
 inline int helpCols(Rect area) { return std::clamp((area.w - 2 * kMargin + kGap) / kColPitch, 8, 12); }
+// The parts' columns: five at twelve columns, fewer where the screen is narrower, so the text keeps about
+// 66 letters to a line where it can (seven columns at 1X and 1.2X; at 1.5X on a 1024-wide screen, eleven
+// columns, four for the parts).
+inline int helpPartCols(int cols) { return std::clamp(cols - 7, 3, 5); }
 // The frame's height with `rows` text rows: the line it shares, a gap, the title row, the rows, the margin.
 inline int helpHeight(int rows) { return 1 + (1 + rows) * kPitch + kMargin; }
 inline int helpRows(Rect area) {
@@ -809,15 +843,31 @@ inline int helpRows(Rect area) {
 }
 // The text's slot: from the column after the parts to the panel's last column.
 // The scroll bar's room is always kept, so the text wraps the same whether it scrolls or not.
-inline int helpTextW(Rect area) { return colsW(helpCols(area) - kHelpPartCols) - scrollBarRoom(); }
+inline int helpTextW(Rect area) {
+    const int cols = helpCols(area);
+    return colsW(cols - helpPartCols(cols)) - scrollBarRoom();
+}
+// The text's first line that may show: from `first` on, the lines that fit in the viewport's `h` pixels.
+// helpMaxFirst: the smallest first line from which the part's last line still fits (0 when all fit).
+inline bool helpFits(const std::vector<HelpLine>& lines, int first, int i, int h) {
+    return lines[static_cast<size_t>(i)].y - lines[static_cast<size_t>(first)].y + kTextDy + kFontH <= h;
+}
+inline int helpMaxFirst(const std::vector<HelpLine>& lines, int h) {
+    const int n = static_cast<int>(lines.size());
+    int f = 0;
+    while (f < n - 1 && !helpFits(lines, f, n - 1, h)) ++f;
+    return f;
+}
 inline Popup helpPopup(int section, int first, Rect area) {
     Popup p;
     section = std::clamp(section, 0, leiahelp::H_COUNT - 1);
-    const int top = kHeadH, cols = helpCols(area), rows = helpRows(area);
+    const int top = kHeadH, cols = helpCols(area), rows = helpRows(area), parts = helpPartCols(cols);
     PopRows r{p, colX(0), top + 1 + kGap, colsW(cols)};
-    const int tx = r.x + kHelpPartCols * kColPitch, tw = helpTextW(area);
-    p.texts.push_back(PopText{r.x, r.y, colsW(kHelpPartCols), "HELP", true});
-    p.texts.push_back(PopText{tx, r.y, colsW(cols - kHelpPartCols - 1), leiahelp::kHelpSections[section].title, true});
+    const int tx = r.x + parts * kColPitch, tw = helpTextW(area);
+    p.texts.push_back(PopText{r.x, r.y, colsW(parts), "HELP", true});
+    PopText title{tx, r.y, colsW(cols - parts - 1), leiahelp::kHelpSections[section].title, true};
+    title.bold = true;
+    p.texts.push_back(title);
     r.cell(cols - 1, 1, Kind::Button, "CLOSE", kPopClose, false);
     p.info.back().list = HZ_CLOSE;
     p.info.back().kid = 0;
@@ -827,7 +877,7 @@ inline Popup helpPopup(int section, int first, Rect area) {
         Control c;
         c.id = static_cast<int>(p.cells.size());
         c.kind = Kind::Radio;
-        c.r = Rect{r.x, y0 + i * kPitch, colsW(kHelpPartCols), kCtlH};
+        c.r = Rect{r.x, y0 + i * kPitch, colsW(parts), kCtlH};
         c.label = leiahelp::kHelpSections[i].title;
         c.on = i == section;
         PopInfo in;
@@ -840,19 +890,22 @@ inline Popup helpPopup(int section, int first, Rect area) {
         p.info.push_back(in);
     }
     const std::vector<HelpLine> lines = helpLines(section, tw);
-    const int n = static_cast<int>(lines.size());
-    first = std::clamp(first, 0, std::max(0, n - rows));
-    p.listTotal = n, p.listShown = rows, p.listFirst = first;
-    for (int i = first; i < std::min(n, first + rows); ++i) {
+    // The viewport: the rows' height less the last gap, as the scroll bar's track. The scrolling unit is a
+    // line: listTotal lines, listFirst the first shown, listShown = listTotal less the most lines that can be
+    // scrolled past, so the scroll bar's thumb and the keys work as in a list.
+    const int n = static_cast<int>(lines.size()), h = rows * kPitch - kGap, maxFirst = n ? helpMaxFirst(lines, h) : 0;
+    first = std::clamp(first, 0, maxFirst);
+    p.listTotal = n, p.listShown = n - maxFirst, p.listFirst = first;
+    for (int i = first; i < n && helpFits(lines, first, i, h); ++i) {
         const HelpLine& l = lines[static_cast<size_t>(i)];
-        if (l.s.empty()) continue;
         const int dx = l.indent * kFontAdvance;
-        PopText t{tx + dx, y0 + (i - first) * kPitch, tw - dx, l.s, l.head};
-        t.body = !l.head;
+        PopText t{tx + dx, y0 + l.y - lines[static_cast<size_t>(first)].y, tw - dx, l.s};
+        t.body = true;
+        t.bold = l.head;
         p.texts.push_back(t);
     }
     // The scroll bar, as PRESET's: one gap right of the text, its right edge on the panel's last column.
-    if (n > rows) p.track = Rect{tx + tw + kGap, y0, scrollBarW(), rows * kPitch - kGap};
+    if (maxFirst > 0) p.track = Rect{tx + tw + kGap, y0, scrollBarW(), h};
     r.y = y0 + rows * kPitch;
     r.close(top);
     const Rect f = p.panels[0];
@@ -914,7 +967,9 @@ struct PopupMenu {
         p.cursor = find(HZ_PARTS, s);
     }
     int helpKey(PopKey k) {
-        const int page = std::max(1, p.listShown - 1);
+        // A page: the lines that show now, less one kept for context.
+        const int shown = static_cast<int>(std::count_if(p.texts.begin(), p.texts.end(), [](const PopText& t) { return t.body; }));
+        const int page = std::max(1, shown - 1);
         const bool onClose = p.cursor >= 0 && p.cursor < static_cast<int>(p.info.size()) &&
                              p.info[static_cast<size_t>(p.cursor)].list == HZ_CLOSE;
         switch (k) {
@@ -1405,6 +1460,15 @@ inline bool writeMenuMockups(const std::string& dir, std::string& error, int siz
             drawPopup(c, m.p);
             const std::string path = dir + "/chords-preset-menu" + sizeTag(size) + theme;
             if (!writeFile(path, encodePng(c, palette(w.light), 16))) { error = "could not write " + path; return false; }
+        }
+        {
+            // HELP as on a 1024 x 768 screen, at the cable steps (numbered steps, a heading, the web address).
+            const PopupMenu m = PopupMenu::helpWindow(leiahelp::H_CONNECT, Rect{0, 0, 1024, 728});
+            const Rect b = m.p.bounds();
+            Canvas c(b.w, b.h, R_BG);
+            drawPopup(c, m.p, -b.x, -b.y);
+            const std::string path = dir + "/chords-help" + sizeTag(size) + theme;
+            if (!writeFile(path, encodePng(c, palette(v.light), 16))) { error = "could not write " + path; return false; }
         }
         {
             TrayState s;

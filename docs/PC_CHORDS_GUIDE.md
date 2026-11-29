@@ -1,12 +1,12 @@
 # Leia: chords on the PC, for any music program
 
-The same things are in Leia itself: MENU > HELP (the last button, above QUIT); its part CONNECT TO A MUSIC PROGRAM has the cable steps. The text of that help window lives in `include\HelpText.h`; change this guide and that file together.
+The same help is in Leia itself: MENU > HELP, the last button, above QUIT. Its part "Connect to a music program" has the cable steps. The text of that help window lives in `include\HelpText.h`. When you change one, change the other to match.
 
 ![Leia window, sketch open, 1.2X](images/leia-app.png)
 
 ## 1. What Leia is
 
-Leia is a small Windows program (`Leia.exe`). It turns each key of your MIDI keyboard into a chord and sends the chords on to your music program. It only reads the keyboard and never sends anything back to it, so the keyboard keeps its own settings and firmware. Nothing in Leia is made for one particular music program: any program that can take MIDI input works. No plugin is needed.
+Leia is a small Windows program (`Leia.exe`). It turns each key of your MIDI keyboard into a chord and sends the chords on to your music program. It only reads the keyboard and never sends anything back to it, so the keyboard keeps its own settings and firmware (the program built into the keyboard). Any music program that can take MIDI input works with Leia. No plugin is needed.
 
 ```
 MIDI keyboard (USB)  ->  Leia  ->  virtual MIDI cable  ->  your music program
@@ -14,42 +14,44 @@ MIDI keyboard (USB)  ->  Leia  ->  virtual MIDI cable  ->  your music program
                          only       loopMIDI Port)          its MIDI input)
 ```
 
-Your music program reads the cable instead of the keyboard. That matters because Windows lets only one program at a time open a MIDI keyboard, and Leia has it.
+Your music program reads the cable instead of the keyboard. This matters because Windows lets only one program at a time use a MIDI keyboard, and Leia is using yours.
 
 ## 2. Make a virtual MIDI cable with loopMIDI
 
-A virtual MIDI cable is a MIDI port inside the PC: one program writes to it and another reads from it. Leia needs one to send its chords to. loopMIDI, by Tobias Erichsen, is free and makes such cables.
+Leia sends its chords through a virtual MIDI cable. This is a MIDI connection inside your PC: Leia writes to one end, and your music program reads from the other. You make the cable once, with a small free program called loopMIDI.
 
-1. Download loopMIDI from its maker's page: https://www.tobias-erichsen.de/software/loopmidi.html
-2. Run the installer and follow its steps. It installs a small driver.
-3. Open loopMIDI. Type a name for the cable in the box under the port list, or keep the name it offers, `loopMIDI Port`. Leia looks for `loopMIDI Port` by itself, so keeping that name saves a step later.
-4. Press the **+** button. The cable appears in the list.
-5. Leave loopMIDI running: the cable is there only while loopMIDI runs. To have it every time, open loopMIDI's tray menu and set it to start with Windows.
+1. Download loopMIDI from the website of its maker, Tobias Erichsen: https://www.tobias-erichsen.de/software/loopmidi.html
+2. Run the installer and follow its steps. It adds a small driver, the part of Windows that carries the MIDI.
+3. Open loopMIDI. Type a name in the box under the list of ports, or keep the one it offers, `loopMIDI Port`. Leia looks for `loopMIDI Port` by itself, so keeping that name saves you a step later.
+4. Press the **+** button. The new port appears in the list.
+5. Leave loopMIDI running. The port is only there while it runs. You can set loopMIDI to start with Windows from its icon by the clock.
 
-Leia can also send to its own cable, the **Leia** port, when the Leia MIDI driver is installed (see `D:\000 software projects\MPK225 OpenKlave\docs\LEIA_MIDI_DRIVER.md`). Then loopMIDI is not needed. When both are there, Leia uses the Leia port.
+Leia can also send to its own cable, the **Leia** port, when the Leia MIDI driver is installed (see `D:\000 software projects\MPK225 OpenKlave\docs\LEIA_MIDI_DRIVER.md`). Then you do not need loopMIDI. When both are there, Leia uses the Leia port.
 
 ## 3. Connect the keyboard
 
-1. Plug the MIDI keyboard into the PC, then start `Leia.exe`. Leia can live in any folder.
-2. **KEYBOARD IN** (top of the window): pick your keyboard. Until you pick one, Leia takes the first keyboard it finds and shows **(AUTO)** after its name; an MPK225 is always preferred. It keeps looking while ports come and go, so a keyboard plugged in later is found. A keyboard you pick yourself is remembered.
-3. **NONE (PLAY PAD ONLY)**, the last choice in KEYBOARD IN, is for a PC with no MIDI keyboard: then you play from the PC keyboard with the play pad (section 6).
+1. Plug your MIDI keyboard into the PC, then start `Leia.exe`. Leia can live in any folder.
+2. In **KEYBOARD IN**, at the top of the window, pick your keyboard. Until you do, Leia takes the first keyboard it finds and shows **(AUTO)** after its name. It always prefers an MPK225. It keeps looking while ports come and go, so it finds a keyboard you plug in later. Leia remembers a keyboard you pick yourself.
+3. If your PC has no MIDI keyboard, pick **NONE (PLAY PAD ONLY)**, the last choice in KEYBOARD IN. Then you play from the PC keyboard with the play pad (section 6).
 
-KEYBOARD IN never offers the cable Leia sends to, or Leia's own port, because reading back its own chords would make a loop.
+KEYBOARD IN never offers the cable Leia sends to, or Leia's own port. Reading back its own chords would make a loop.
 
 ## 4. SEND TO: where the chords go
 
-1. **SEND TO**: pick the cable, for example `loopMIDI Port`. Until you pick one, Leia uses the Leia port when it is installed, otherwise `loopMIDI Port`. A cable you pick yourself always wins and is remembered.
-2. **NEVER SEND TO THE INPUT KEYBOARD**, ticked at first, refuses any output with the same name as the keyboard, so chords can never go back into it. Leave it ticked.
-3. When all is well, the status line under these two boxes shows a tick and says `RUNNING: <your keyboard> -> CHORDS -> <the cable>`. If it shows a red cross instead, it says what is wrong; section 7 lists every message. A click on the status line opens the help at the part that matters.
+1. In **SEND TO**, pick the cable, for example `loopMIDI Port`. Until you do, Leia uses the Leia port if it is installed, or else `loopMIDI Port`. Your own choice always wins, and Leia remembers it.
+2. **NEVER SEND TO THE INPUT KEYBOARD** is ticked at first. It refuses any output with the same name as your keyboard, so chords never go back into it by mistake. Leave it ticked.
+3. When all is well, the status line under these two boxes shows a tick and says `RUNNING: <your keyboard> -> CHORDS -> <the cable>`. If it shows a red cross, it says what is wrong; section 7 lists every message. Click the status line and the help opens at the part you need.
 
 ## 5. The music program's MIDI input
 
 1. Open your music program's MIDI settings.
-2. Choose the cable (for example `loopMIDI Port`) as a MIDI input.
-3. Untick the keyboard itself as a MIDI input there, and as a clock source if it is one. If the program also has the keyboard open, one of the two programs cannot open it.
-4. Your music program may warn that the keyboard cannot be opened. That is expected, because Leia has it. If Leia does not connect within a few seconds, restart the music program.
+2. Choose the cable, for example `loopMIDI Port`, as a MIDI input.
+3. Untick the keyboard itself as an input. Untick it as a clock source too: the clock is the tempo signal some programs follow. If your music program also has the keyboard open, one of the two programs cannot open it.
+4. When the status line says RUNNING, then your keyboard, CHORDS and the cable, you are ready to play.
 
-Clock, start and stop, the pitch and mod wheels, the sustain pedal and all other knobs and buttons pass through Leia unchanged, so the music program still gets them. Only the keys that make chords are changed.
+Your music program may say it cannot open the keyboard. That is expected, because Leia is using it. If Leia does not connect within a few seconds, close your music program and open it again.
+
+Clock, start and stop, the pitch and mod wheels, the sustain pedal and all other knobs and buttons pass through Leia unchanged, so your music program still gets them. Only the keys that make chords are changed.
 
 ## 6. Every control, in window order
 
@@ -160,7 +162,7 @@ MENU, the tray menu, the preset panel and every drop-down list are drawn by Leia
 - **MIDI**: **KEYBOARD CHANNEL** (1 to 16, or ANY): only notes on this channel make chords; notes on other channels pass straight through, so drum pads on channel 10 keep playing drums. **SEND CHANNEL** (1 to 16, or SAME): the channel the chords go out on; SAME keeps the channel each note came in on.
 - **PEDALS AND KNOBS**: see below.
 - **APP**: **REMEMBER SETTINGS** (on at first) loads your settings at start and saves them as you go. **X HIDES TO TRAY** makes the window's X button hide Leia to the tray instead of quitting. **START WITH WINDOWS** starts Leia, hidden in the tray, when you log in.
-- **HELP**, always the last button, opens the help window at the part that matters now (the cable steps while the keyboard or the cable is not working). Pick a part on the left with a click, Up and Down, or Enter; the text on the right scrolls with the mouse wheel, Page Up, Page Down, Home and End. Esc or CLOSE closes it.
+- **HELP**, always the last button, opens the help window at the part that matters now (the cable steps while the keyboard or the cable is not working). The help is written in ordinary sentence case, about 66 letters to a line, with bold headings and numbered steps; button names stay in capitals, as on screen. Pick a part on the left with a click, Up and Down, or Enter. The text on the right scrolls with the mouse wheel, Page Up, Page Down, Home and End. Esc or CLOSE closes it.
 - **QUIT**, alone on the last row, quits.
 
 ### Pedals and knobs
@@ -208,7 +210,7 @@ The tray icon shows the mode by its shape: a chord with a sparkle for SMART, the
 
 ## 7. Messages on the status line
 
-The status line shows a tick when all is well and a red cross when Leia needs you. When there is more than one problem, the others follow after ALSO. A click on the status line opens the help; with no output it opens at CONNECT TO A MUSIC PROGRAM.
+The status line shows a tick when all is well and a red cross when Leia needs you. When there is more than one problem, the others follow after ALSO. A click on the status line opens the help; with no output it opens at "Connect to a music program".
 
 | The status line says | What it means and what to do |
 |---|---|

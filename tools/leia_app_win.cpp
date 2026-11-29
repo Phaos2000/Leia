@@ -4822,11 +4822,13 @@ int selftest() {
                     drawPopup(hc, hw.p, -hb.x, -hb.y);
                     bool ok = hb.x >= wa.x && hb.y >= wa.y && hb.x + hb.w <= wa.x + wa.w && hb.y + hb.h <= wa.y + wa.h &&
                               hw.p.cells.size() == 1 + static_cast<size_t>(leiahelp::H_COUNT) &&
-                              hw.p.listShown >= kHelpMinRows && hw.helpSection == s &&
+                              hw.p.listShown >= 1 && hw.p.listShown <= hw.p.listTotal && hw.helpSection == s &&
                               hw.p.cursor == hw.find(HZ_PARTS, s) && (hb.w - colsW(helpCols(wa))) == 2 * kMargin;
-                    for (const PopText& t : hw.p.texts) ok = ok && textW(t.s) <= t.w;
+                    for (const PopText& t : hw.p.texts) ok = ok && popTextW(t) <= t.w;
+                    for (const HelpLine& l : helpLines(s, helpTextW(wa))) ok = ok && !l.cut;
+                    ok = ok && hw.p.texts.size() > 1 && hw.p.texts[1].bold;
                     for (const Control& c : hw.p.cells) ok = ok && (c.r.x - hb.x - kMargin) % kColPitch == 0;
-                    if (!ok) return fail(14, "HELP should fit a 1024 x 768 screen at 1X, 1.2X and 1.5X, on its grid, every line in its slot");
+                    if (!ok) return fail(14, "HELP should fit a 1024 x 768 screen at 1X, 1.2X and 1.5X, on its grid, every line in its slot, no word cut, the title bold");
                 }
             }
             auto hwin = [&] { return PopupMenu::helpWindow(leiahelp::H_CONNECT, wa); };
@@ -4883,7 +4885,7 @@ int selftest() {
         g.view.outOk = false;
         const bool toConnect = helpPartNow() == leiahelp::H_CONNECT;
         refreshAll();
-        if (!toConnect) return fail(14, "with NO OUTPUT, HELP should open at CONNECT TO A MUSIC PROGRAM");
+        if (!toConnect) return fail(14, "with NO OUTPUT, HELP should open at Connect to a music program");
     }
     // The menus stay open on a setting: MENU > the other theme, then another size, then Esc. The pop-up is built
     // again after each pick (at the new scale after the size, the picked cell lit) and only Esc closes it. The

@@ -947,7 +947,7 @@ static void testHelpWindow() {
             CHECK(f.x >= wa.x && f.y >= wa.y && f.x + f.w <= wa.x + wa.w && f.y + f.h <= wa.y + wa.h);
             CHECK(f.w == colsW(helpCols(wa)) + 2 * kMargin);
             CHECK(p.cells.size() == static_cast<size_t>(leiahelp::H_COUNT + 1) && p.cells[0].label == "CLOSE");
-            CHECK(p.listShown >= kHelpMinRows && p.listShown <= kHelpRows && p.listFirst == 0);
+            CHECK(p.listFirst == 0 && p.listShown >= 1 && p.listShown <= p.listTotal && f.h == helpHeight(helpRows(wa)));
             CHECK(p.cursor >= 0 && p.info[static_cast<size_t>(p.cursor)].list == HZ_PARTS && p.info[static_cast<size_t>(p.cursor)].kid == s);
             const int dx = f.x - (colX(0) - kMargin);
             for (size_t i = 0; i < p.cells.size(); ++i) {
@@ -957,27 +957,28 @@ static void testHelpWindow() {
                                  textW(k.label) + 2 * gM.boxTextDx <= k.r.w);
             }
             // Every row fits its slot and lies in the frame; the text column starts on a column.
-            const int tx = colX(kHelpPartCols) + dx, tw = helpTextW(wa);
+            const int tx = colX(helpPartCols(helpCols(wa))) + dx, tw = helpTextW(wa);
             for (const PopText& t : p.texts) {
-                CHECK(textW(t.s) <= t.w && t.y >= f.y && t.y + kCtlH <= f.y + f.h);
+                CHECK(popTextW(t) <= t.w && t.y >= f.y && t.y + kCtlH <= f.y + f.h);
                 if (t.body) CHECK(t.x >= tx && t.x + t.w == tx + tw);
             }
             if (p.listTotal > p.listShown)
                 CHECK(p.track.w == scrollBarW() && p.track.x == tx + tw + kGap &&
-                      p.track.x + p.track.w == tx + colsW(helpCols(wa) - kHelpPartCols));  // right edge on the last column
+                      p.track.x + p.track.w == tx + colsW(helpCols(wa) - helpPartCols(helpCols(wa))));  // right edge on the last column
         }
         // Too small a screen: the fewest rows, still on it.
         {
             const Rect small{0, 0, 800, kHeadH + helpHeight(kHelpMinRows) - 40};
             const PopupMenu m = PopupMenu::helpWindow(H_START, small);
-            CHECK(m.p.listShown == kHelpMinRows && m.p.panels[0].y >= small.y && m.p.panels[0].x >= 0);
+            CHECK(m.p.panels[0].h == helpHeight(kHelpMinRows) && m.p.panels[0].y >= small.y && m.p.panels[0].x >= 0);
         }
         // Keys: Down and Up pick the next part from its top; PgDn, End and Home scroll; Right lights CLOSE and
         // Enter there closes; Esc closes.
         PopupMenu m = PopupMenu::helpWindow(H_START, wa);
         CHECK(m.key(PK_DOWN) == kPopNone && m.helpSection == H_CONNECT && m.p.listFirst == 0);
         const int total = m.p.listTotal, shown = m.p.listShown;
-        CHECK(m.key(PK_PGDN) == kPopNone && m.p.listFirst == (total > shown ? std::min(shown - 1, total - shown) : 0));
+        const int onScreen = static_cast<int>(std::count_if(m.p.texts.begin(), m.p.texts.end(), [](const PopText& t) { return t.body; }));
+        CHECK(m.key(PK_PGDN) == kPopNone && m.p.listFirst == std::min(std::max(1, onScreen - 1), total - shown));
         CHECK(m.key(PK_END) == kPopNone && m.p.listFirst == std::max(0, total - shown));
         CHECK(m.key(PK_HOME) == kPopNone && m.p.listFirst == 0);
         CHECK(m.key(PK_UP) == kPopNone && m.helpSection == H_START && m.key(PK_UP) == kPopNone && m.helpSection == H_START);
@@ -1008,16 +1009,60 @@ static void testHelpWindow() {
         CHECK(w.click(cl.x + 1, cl.y + 1) == kPopClose);
         CHECK(w.click(wf.x + wf.w + 1, wf.y + 1) == kPopClose);
     }
-    // The text: capitals, chord names kept, braces drawn as written; no line past its slot when wrapped.
-    CHECK(helpCaps("for example Dm7 {ii}.") == "FOR EXAMPLE Dm7 ii.");
+    // The text (M74): drawn as written, in sentence case; no line past its slot when wrapped, no word cut.
     for (int s = 0; s < leiahelp::H_COUNT; ++s) {
         const std::vector<HelpLine> ls = helpLines(s, colsW(4));
         CHECK(!ls.empty());
-        for (const HelpLine& l : ls) CHECK(l.indent * kFontAdvance + textW(l.s) <= colsW(4));
+        for (const HelpLine& l : ls) CHECK(l.indent * kFontAdvance + (l.head ? boldW(l.s) : textW(l.s)) <= colsW(4));
     }
     std::string sketch;
     for (const HelpLine& l : helpLines(H_SKETCH, colsW(8))) sketch += l.s + " ";
     CHECK(sketch.find("Dm7 ii.") != std::string::npos && sketch.find("ADD TO SKETCH") != std::string::npos);
+    // The readability audit (M74), at 1X, 1.2X and 1.5X on a 1024-wide screen: 60 to 75 letters to a line;
+    // a paragraph's lines 1.3 to 1.5 times the letter height apart, paragraphs a row apart, two rows above a
+    // heading; headings bold, nothing dim; the part names in sentence case; no word cut, the web address
+    // broken only after a '/', '-' or '.'; the loopMIDI steps numbered, their wrapped lines hanging.
+    for (int size = 0; size < kMetricsCount; ++size) {
+        const UseSize use(size);
+        const Rect wa{0, 0, 1024, 728};
+        const int tw = helpTextW(wa), per = (tw + kFontSpace()) / kFontAdvance;
+        CHECK(per >= 60 && per <= 75);
+        CHECK(10 * helpLineH() >= 13 * kFontH && 10 * helpLineH() <= 15 * kFontH);
+        for (int s = 0; s < leiahelp::H_COUNT; ++s) {
+            const std::string title = leiahelp::kHelpSections[s].title;
+            CHECK((title.size() > 2 && title[1] >= 'a' && title[1] <= 'z') || title.rfind("PC ", 0) == 0);
+            const std::vector<HelpLine> ls = helpLines(s, tw);
+            for (size_t i = 0; i < ls.size(); ++i) {
+                const HelpLine& l = ls[i];
+                CHECK(!l.cut && !l.s.empty() && l.s.back() != ' ' && l.s[0] != ' ');
+                CHECK(l.indent * kFontAdvance + (l.head ? boldW(l.s) : textW(l.s)) <= tw);
+                if (i == 0) { CHECK(l.y == 0); continue; }
+                const int gap = l.y - ls[i - 1].y;
+                CHECK(l.head ? gap == 2 * kPitch : gap == helpLineH() || gap == kPitch);
+                if (l.indent > 0) CHECK(gap == helpLineH() && !l.head);
+            }
+            const PopupMenu m = PopupMenu::helpWindow(s, wa);
+            for (const PopText& t : m.p.texts)
+                if (t.body) CHECK(!t.rule && (t.bold || !t.s.empty()));
+            CHECK(m.p.texts.size() > 1 && m.p.texts[1].bold && m.p.texts[1].s == title);
+        }
+        const std::vector<HelpLine> con = helpLines(H_CONNECT, tw);
+        bool step1 = false, url = false;
+        for (size_t i = 0; i < con.size(); ++i) {
+            if (con[i].s.rfind("1. Download", 0) == 0) {
+                step1 = true;
+                CHECK(i + 1 < con.size() && con[i + 1].indent == 3);
+            }
+            if (con[i].s.find("loopmidi.html") != std::string::npos) url = true;
+        }
+        CHECK(step1 && url);
+    }
+    // A word longer than the line breaks after '/', never in the middle of a word.
+    {
+        bool cut = false;
+        CHECK(helpLongBreak("tobias-erichsen.de/software/loopmidi.html", 20, cut) == 19 && !cut);
+        CHECK(helpLongBreak("abcdefghijklmnopqrstuvwxyz", 10, cut) == 10 && cut);
+    }
 }
 
 // PRESET's sub-type headings are bands (R_HEAD) the rows' width, never cells, their presets indented one step;
