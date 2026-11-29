@@ -317,10 +317,21 @@ struct ChordRouter {
     // 49-79 (not 64) means offset 64. Relearning or CLEAR starts again as absolute.
     int knobRel[4] = {0, 0, 0, 0};
     static constexpr int kRelStepSize = 2;  // relative clicks per step
-    // The last value from each learned control (CHORD SELECT, KEEP LAST, UNDO PIN), kept in OFF too,
-    // so the window can show the control arriving. -1 = nothing since it was learned.
-    int learnedSeen[3] = {-1, -1, -1};
-    // Chord memory (ChordTrail.h, ChordPins.h) and the learned KEEP LAST / UNDO PIN controls.
+    // The last value from each learned control (indexed by LearnTarget; a key or pad shows its velocity,
+    // 0 on release), kept in OFF too, so the window can show the control arriving. -1 = nothing since it
+    // was learned.
+    int learnedSeen[kLearnTargets] = {-1, -1, -1, -1, -1, -1, -1, -1};
+    // Presses of the learned saved-list buttons (STORE, NEXT, PREVIOUS, PAGE <, PAGE >) not yet run: one
+    // count per LearnTarget. The router does not own the saved list; the app takes them after each
+    // message (takeListPresses) and runs them in order of LearnTarget.
+    uint8_t listPresses[kLearnTargets]{};
+    // The presses waiting for target t, cleared.
+    unsigned takeListPresses(LearnTarget t) {
+        const unsigned n = listPresses[static_cast<int>(t)];
+        listPresses[static_cast<int>(t)] = 0;
+        return n;
+    }
+    // Chord memory (ChordTrail.h, ChordPins.h) and the learned PIN LAST / UNDO PIN controls.
     ChordTrail trail;
     ChordPins pins;
     MidiActions actions;
@@ -346,12 +357,12 @@ struct ChordRouter {
         }
         return true;
     }
-    // KEEP LAST: pins the newest Trail chord to its key (never unpins).
+    // PIN LAST: pins the newest Trail chord to its key (never unpins).
     void pinNewest() {
-        if (trail.empty()) { note("KEEP LAST: play a chord first"); return; }
+        if (trail.empty()) { note("PIN LAST: play a chord first"); return; }
         const TrailEntry& e = trail.newest(0);
         if (pins.holds(e.key, e.notes, e.count)) {
-            note("KEEP LAST: " + keyName(e.key) + " already keeps " + e.name);
+            note("PIN LAST: " + keyName(e.key) + " already keeps " + e.name);
             return;
         }
         (void)pinTrail(0);
@@ -902,11 +913,12 @@ struct ChordRouter {
         }
         const bool noteMsg = type == 0x90 || type == 0x80;
         const bool on = type == 0x90 && velocity != 0;
-        if (type == 0xB0) {
-            if (actions.keep.cc.is(channel, key)) learnedSeen[1] = velocity;
-            else if (actions.undo.cc.is(channel, key)) learnedSeen[2] = velocity;
-            else if (channel == controls.knobChannel && controls.knobs[0] == static_cast<int>(key)) learnedSeen[0] = velocity;
-        }
+        // A learned key or pad is the keyboard's; the PC keys and the play pad play notes as usual.
+        const bool learnable = type == 0xB0 || (noteMsg && src == KeySource::Midi);
+        const LearnTarget button = learnable ? actions.find(channel, key, noteMsg) : LearnTarget::ChordSelect;
+        if (button != LearnTarget::ChordSelect) learnedSeen[static_cast<int>(button)] = on || type == 0xB0 ? velocity : 0;
+        else if (type == 0xB0 && channel == controls.knobChannel && controls.knobs[0] == static_cast<int>(key))
+            learnedSeen[0] = velocity;
         if (bypass) {
             if (noteMsg) { rawNote(raw, s, channel, key, on, send); return; }
             if (src == KeySource::Midi) trackPassed(type, channel, key, velocity);
@@ -918,13 +930,14 @@ struct ChordRouter {
             rawNote(raw, s, channel, key, false, send);
             return;
         }
-        // Learned KEEP LAST and UNDO PIN: used here, never passed on.
-        if (type == 0xB0 && actions.keep.cc.is(channel, key)) {
-            if (actions.keep.press(velocity)) pinNewest();
-            return;
-        }
-        if (type == 0xB0 && actions.undo.cc.is(channel, key)) {
-            if (actions.undo.press(velocity)) undoNewest();
+        // Learned buttons: used here (PIN LAST, UNDO PIN) or by the app (the saved list's), never passed on.
+        if (button != LearnTarget::ChordSelect) {
+            const uint8_t value = type == 0xB0 ? velocity : (on ? 127 : 0);
+            if (actions.button(button).press(value)) {
+                if (button == LearnTarget::KeepLast) pinNewest();
+                else if (button == LearnTarget::UndoPin) undoNewest();
+                else if (listPresses[static_cast<int>(button)] < 255) ++listPresses[static_cast<int>(button)];
+            }
             return;
         }
         if (type == 0xB0 && channel == controls.knobChannel) {
@@ -1090,8 +1103,10 @@ inline std::string saveIni(const ChordRouter& r) {
         else o << r.controls.knobs[k];
     }
     o << "\n";
-    if (r.actions.keep.cc.valid()) o << "keepcc=" << r.actions.keep.cc.iniValue() << "\n";
-    if (r.actions.undo.cc.valid()) o << "undocc=" << r.actions.undo.cc.iniValue() << "\n";
+    for (int i = 0; i < kLearnButtons; ++i) {
+        const LearnTarget t = MidiActions::target(i);
+        if (r.actions.of(t).valid()) o << learnTargetKey(t) << "=" << r.actions.of(t).iniValue() << "\n";
+    }
     if (r.pins.countPinned()) {
         o << "# Pinned keys: key:notes (MIDI note numbers); that key always plays exactly these notes\n";
         o << r.pins.saveLines();
@@ -1200,8 +1215,8 @@ inline bool applySetting(ChordRouter& r, const std::string& key, const std::stri
         r.controls = c;
         return true;
     }
-    if (key == "keepcc") return r.actions.keep.cc.parse(lower(value));
-    if (key == "undocc") return r.actions.undo.cc.parse(lower(value));
+    for (int i = 0; i < kLearnButtons; ++i)
+        if (key == learnTargetKey(MidiActions::target(i))) return r.actions.of(MidiActions::target(i)).parse(lower(value));
     if (key == "pin") return r.pins.parsePin(value);
     if (key == "pinname") return r.pins.parseName(value);
     return false;

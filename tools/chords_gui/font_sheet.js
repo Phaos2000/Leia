@@ -16,7 +16,7 @@ function load(file, w, h) {
 }
 const samples = [
   "CHORD SELECT  KEY: C  SCALE: Major  VOICE: Close",
-  "SMART  FREE  OFF  LEARN  CLEAR  KEEP LAST  UNDO PIN",
+  "SMART  FREE  OFF  LEARN  CLEAR  PIN LAST  UNDO PIN",
   "Cmaj7  Am7b5  F#m9  Bbsus4  G7/B  Dadd9  E(b9)",
   "ABCDEFGHIJKLMNOPQRSTUVWXYZ 0123456789",
   "abcdefghijklmnopqrstuvwxyz !\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~",

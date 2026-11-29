@@ -1,7 +1,7 @@
 // Host tests for the PC chord router used with a music program: pass-through of everything
 // that is not a chord key, OFF bypass, the optional chord knob, settings file,
 // port-name matching, choosing a chord from the list, function labels, and chord memory (the Trail,
-// pins, KEEP LAST / UNDO PIN learned controls, CHORD SELECT from a switch pedal).
+// pins, PIN LAST / UNDO PIN learned controls, CHORD SELECT from a switch pedal).
 #include "PcChordRouter.h"
 #include "ChordFunctionLabel.h"
 #include <algorithm>
@@ -828,7 +828,7 @@ int main() {
         play(60);
         const std::vector<uint8_t> kept = got;
         CHECK(!kept.empty() && !r.pins.pinned(60));
-        r.pinNewest();  // KEEP LAST
+        r.pinNewest();  // PIN LAST
         CHECK(r.pins.pinned(60) && r.pins.holds(60, kept.data(), static_cast<uint8_t>(kept.size())));
         CHECK(r.pins.countPinned() == 1 && !r.pinLabel(60).empty());
         r.style = VoicingStyle::Wide;
@@ -869,7 +869,7 @@ int main() {
         const TrailEntry e = r.trail.newest(0);
         CHECK(!r.pins.canUndo[60]);
         CHECK(r.pinTrail(0) && r.pins.holds(60, e.notes, e.count) && r.pins.canUndo[60]);
-        r.pinNewest();  // KEEP LAST on an already-kept chord changes nothing
+        r.pinNewest();  // PIN LAST on an already-kept chord changes nothing
         CHECK(r.pins.holds(60, e.notes, e.count) && r.pins.canUndo[60]);
         CHECK(r.pinTrail(0) && !r.pins.pinned(60));  // a click on a pinned cell unpins
         r.undoNewest();                               // UNDO PIN: pinned again
@@ -920,7 +920,7 @@ int main() {
         CHECK(saveIni(appRouter()).find("pin=") == std::string::npos);  // nothing pinned, no pin lines
     }
 
-    // ---- Learned KEEP LAST and UNDO PIN: used, never passed on, except in OFF ----
+    // ---- Learned PIN LAST and UNDO PIN: used, never passed on, except in OFF ----
     {
         ChordRouter r = appRouter();
         CHECK(loadIni("mode=smart\ntonic=C\nscale=major\n", r) == 0);
@@ -943,6 +943,54 @@ int main() {
         CHECK(passesUnchanged(r, pack(0xB0, 20, 127)) && passesUnchanged(r, pack(0xB0, 21, 127)));
         CHECK(!r.pins.pinned(62));
     }
+
+    // ---- Buttons learned from a key or pad; the saved-list buttons are counted for the app ----
+    // (a lambda, so its routers live in their own stack frame, not main's)
+    [] {
+        ChordRouter r = appRouter();
+        CHECK(loadIni("mode=smart\ntonic=C\nscale=major\n", r) == 0);
+        r.actions.keep.cc = LearnedCc{36, 9, true};  // a pad on channel 10
+        r.actions.store.cc = LearnedCc{20, 0, false};
+        r.actions.next.cc = LearnedCc{48, 0, true};
+        Sink s;
+        r.consume(pack(0x90, 62, 100), 0, s);
+        r.consume(pack(0x80, 62, 0), 0, s);
+        Sink k;
+        r.consume(pack(0x99, 36, 100), 0, k);
+        r.consume(pack(0x89, 36, 0), 0, k);
+        CHECK(k.shortMsgs.empty() && r.pins.pinned(62));
+        r.consume(pack(0x99, 36, 90), 0, k);
+        r.consume(pack(0x99, 36, 0), 0, k);  // note on at velocity 0 is the release
+        CHECK(k.shortMsgs.empty() && r.takeListPresses(LearnTarget::Store) == 0);
+        r.consume(pack(0xB0, 20, 127), 0, k);
+        r.consume(pack(0xB0, 20, 0), 0, k);
+        r.consume(pack(0xB0, 20, 127), 0, k);
+        r.consume(pack(0x90, 48, 100), 0, k);
+        CHECK(k.shortMsgs.empty() && r.actions.next.down);
+        CHECK(r.takeListPresses(LearnTarget::Store) == 2 && r.takeListPresses(LearnTarget::Store) == 0);
+        CHECK(r.takeListPresses(LearnTarget::Next) == 1 && r.takeListPresses(LearnTarget::Previous) == 0);
+        r.consume(pack(0x80, 48, 0), 0, k);
+        CHECK(k.shortMsgs.empty() && !r.actions.next.down);
+        // A PC key or the play pad on note 48 plays it; only the keyboard input's notes are buttons.
+        Sink p;
+        r.consume(pack(0x90, 48, 100), 0, p, KeySource::Pc);
+        r.consume(pack(0x80, 48, 0), 0, p, KeySource::Pc);
+        CHECK(!p.shortMsgs.empty() && r.takeListPresses(LearnTarget::Next) == 0);
+        // Settings file: n<note>,<channel> for a key or pad, an older file with only keepcc= still loads.
+        const std::string text = saveIni(r);
+        CHECK(text.find("keepcc=n36,10\n") != std::string::npos && text.find("storecc=20,1\n") != std::string::npos &&
+              text.find("nextcc=n48,1\n") != std::string::npos && text.find("prevcc=") == std::string::npos);
+        ChordRouter c = appRouter();
+        CHECK(loadIni(text, c) == 0);
+        CHECK(c.actions.keep.cc.isNote(9, 36) && c.actions.store.cc.is(0, 20) && c.actions.next.cc.isNote(0, 48));
+        CHECK(saveIni(c) == text);
+        ChordRouter o = appRouter();
+        CHECK(loadIni("keepcc=64,1\n", o) == 0);
+        CHECK(o.actions.keep.cc.is(0, 64) && !o.actions.store.cc.valid() && !o.actions.pageLeft.cc.valid());
+        ChordRouter bad = appRouter();
+        CHECK(loadIni("nextcc=n128,1\nprevcc=n,1\npageleftcc=nx5,1\n", bad) == 3);
+        CHECK(!bad.actions.next.cc.valid() && !bad.actions.prev.cc.valid() && !bad.actions.pageLeft.cc.valid());
+    }();
 
     // ---- CHORD SELECT from a switch pedal: one step per press; a knob value switches to travel ----
     {

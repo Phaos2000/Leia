@@ -1,17 +1,22 @@
 // MidiLearn.h - the MIDI controls the user teaches the chord app, besides the keys.
 //
-// Three controls can be learned, each from any knob, slider, lever, wheel or pedal that sends a
-// control change (CC):
+// Eight jobs can be learned, CHORD SELECT from any knob, slider, lever, wheel or pedal that sends a
+// control change (CC), the seven buttons from a CC or from a key or pad (note on):
 //   CHORD SELECT  steps the last key's chord through its list (the old "chord knob")
-//   KEEP LAST     pins the newest chord in the Trail to its key (ChordPins.h)
+//   PIN LAST      pins the newest chord in the Trail to its key (ChordPins.h); keepcc= in the settings
 //   UNDO PIN      undoes the last pin change on the newest chord's key
-// Learn takes the next CC that moves. A learned CC is used by the app and never passed on to the
-// music program (except in OFF, where everything passes unchanged). CC 120-127 are channel-mode
-// messages (all notes off and the like) and cannot be learned.
+//   STORE         saves what was played last at the end of the saved list (the window's STORE)
+//   NEXT, PREVIOUS  play the saved chord after / before the current one
+//   PAGE <, PAGE >  show the saved list's page before / after the one in view
+// Learn takes the next CC that moves (or, for a button, the next key or pad pressed). A learned control
+// is used by the app and never passed on to the output (except in OFF, where everything passes
+// unchanged). CC 120-127 are channel-mode messages (all notes off and the like) and cannot be learned.
+// The app sends CC = 0 once for a CC it has just learned, so a pedal that was down when it was taken
+// does not leave the receiving program's sustain (or whatever that CC does there) on.
 //
-// KEEP LAST and UNDO PIN are momentary: a value above 63 is a press, and the control must go back to
-// 63 or below before the next press counts. A sustain pedal, a button sending CC or a knob turned past
-// half way all work.
+// The buttons are momentary: a value above 63 is a press, and the control must go back to 63 or below
+// before the next press counts. A note on is a press, its note off (or note on at velocity 0) the
+// release. A sustain pedal, a button sending CC, a pad or a knob turned past half way all work.
 //
 // CHORD SELECT and a switch pedal: an ordinary knob or slider steps one chord per eight values of
 // travel (ChordRouter::handleKnob). A switch pedal sends only 0 (up) and 127 (down); stepping by travel
@@ -20,42 +25,70 @@
 // it is a knob, and from then on it steps by travel. A knob that sits at an end and is first turned
 // from there counts as a switch for that one value, then as a knob.
 //
-// Settings file lines (never in presets): keepcc=<cc>,<channel 1-16> and undocc=<cc>,<channel 1-16>,
-// or =none. CHORD SELECT keeps its existing knobs= and knobchannel= lines.
+// Settings file lines (never in presets): keepcc=, undocc=, storecc=, nextcc=, prevcc=, pageleftcc= and
+// pagerightcc=, each <cc>,<channel 1-16>, n<note>,<channel 1-16> for a key or pad, or none. A missing line
+// means not learned, so an older settings file loads as before. CHORD SELECT keeps its existing knobs=
+// and knobchannel= lines.
 #pragma once
 
 #include <cstdint>
 #include <string>
 
-enum class LearnTarget : uint8_t { ChordSelect, KeepLast, UndoPin, Count };
+enum class LearnTarget : uint8_t { ChordSelect, KeepLast, UndoPin, Store, Next, Previous, PageLeft, PageRight, Count };
+inline constexpr int kLearnTargets = static_cast<int>(LearnTarget::Count);
+inline constexpr int kLearnButtons = kLearnTargets - 1;  // all but CHORD SELECT
 
 inline const char* learnTargetName(LearnTarget t) {
     switch (t) {
         case LearnTarget::ChordSelect: return "CHORD SELECT";
-        case LearnTarget::KeepLast: return "KEEP LAST";
+        case LearnTarget::KeepLast: return "PIN LAST";
         case LearnTarget::UndoPin: return "UNDO PIN";
+        case LearnTarget::Store: return "STORE";
+        case LearnTarget::Next: return "NEXT";
+        case LearnTarget::Previous: return "PREVIOUS";
+        case LearnTarget::PageLeft: return "PAGE <";
+        case LearnTarget::PageRight: return "PAGE >";
+        default: return "";
+    }
+}
+// The settings file key of a button target ("keepcc" ...), "" for CHORD SELECT.
+inline const char* learnTargetKey(LearnTarget t) {
+    switch (t) {
+        case LearnTarget::KeepLast: return "keepcc";
+        case LearnTarget::UndoPin: return "undocc";
+        case LearnTarget::Store: return "storecc";
+        case LearnTarget::Next: return "nextcc";
+        case LearnTarget::Previous: return "prevcc";
+        case LearnTarget::PageLeft: return "pageleftcc";
+        case LearnTarget::PageRight: return "pagerightcc";
         default: return "";
     }
 }
 
 inline bool learnableCc(int cc) { return cc >= 0 && cc < 120; }
 
+// A learned control: a CC (0-119) or, with note set, a key or pad (note 0-127).
 struct LearnedCc {
-    int cc = -1;          // -1 = not learned
+    int cc = -1;          // -1 = not learned; the CC number, or the note number when note is set
     uint8_t channel = 0;  // 0-based
-    bool valid() const { return learnableCc(cc) && channel < 16; }
-    bool is(uint8_t ch, uint8_t number) const { return valid() && channel == ch && cc == number; }
-    void clear() { cc = -1; channel = 0; }
-    // "CC 64 ch 1", or "None".
+    bool note = false;
+    bool valid() const { return (note ? cc >= 0 && cc < 128 : learnableCc(cc)) && channel < 16; }
+    bool is(uint8_t ch, uint8_t number) const { return valid() && !note && channel == ch && cc == number; }
+    bool isNote(uint8_t ch, uint8_t number) const { return valid() && note && channel == ch && cc == number; }
+    void clear() { cc = -1; channel = 0; note = false; }
+    // "CC 64 ch 1", "Note 36 ch 10", or "None".
     std::string text() const {
-        return valid() ? "CC " + std::to_string(cc) + " ch " + std::to_string(channel + 1u) : "None";
+        if (!valid()) return "None";
+        return std::string(note ? "Note " : "CC ") + std::to_string(cc) + " ch " + std::to_string(channel + 1u);
     }
     std::string iniValue() const {
-        return valid() ? std::to_string(cc) + "," + std::to_string(channel + 1u) : "none";
+        return valid() ? (note ? "n" : "") + std::to_string(cc) + "," + std::to_string(channel + 1u) : "none";
     }
-    // "<cc>,<channel 1-16>" or "none".
-    bool parse(const std::string& v) {
-        if (v == "none") { clear(); return true; }
+    // "<cc>,<channel 1-16>", "n<note>,<channel 1-16>" or "none".
+    bool parse(const std::string& value) {
+        if (value == "none") { clear(); return true; }
+        const bool isN = !value.empty() && value[0] == 'n';
+        const std::string v = isN ? value.substr(1) : value;
         const size_t comma = v.find(',');
         if (comma == std::string::npos || comma == 0 || comma + 1 >= v.size() || comma > 3 || v.size() - comma > 3)
             return false;
@@ -68,9 +101,10 @@ struct LearnedCc {
             if (v[i] < '0' || v[i] > '9') return false;
             ch = ch * 10 + (v[i] - '0');
         }
-        if (!learnableCc(n) || ch < 1 || ch > 16) return false;
+        if ((isN ? n > 127 : !learnableCc(n)) || ch < 1 || ch > 16) return false;
         cc = n;
         channel = static_cast<uint8_t>(ch - 1);
+        note = isN;
         return true;
     }
 };
@@ -108,9 +142,34 @@ struct SwitchPedal {
     void reset() { onlyEnds = true; down = false; }
 };
 
-// KEEP LAST and UNDO PIN, as learned.
+// The seven buttons, as learned. PIN LAST and UNDO PIN run in the router; the other five are the saved
+// list's, which the app runs (ChordRouter::takeListPresses).
 struct MidiActions {
-    MomentaryCc keep, undo;
-    LearnedCc& of(LearnTarget t) { return t == LearnTarget::KeepLast ? keep.cc : undo.cc; }
-    const LearnedCc& of(LearnTarget t) const { return t == LearnTarget::KeepLast ? keep.cc : undo.cc; }
+    MomentaryCc keep, undo, store, next, prev, pageLeft, pageRight;
+    MomentaryCc& button(LearnTarget t) {
+        switch (t) {
+            case LearnTarget::UndoPin: return undo;
+            case LearnTarget::Store: return store;
+            case LearnTarget::Next: return next;
+            case LearnTarget::Previous: return prev;
+            case LearnTarget::PageLeft: return pageLeft;
+            case LearnTarget::PageRight: return pageRight;
+            default: return keep;
+        }
+    }
+    const MomentaryCc& button(LearnTarget t) const { return const_cast<MidiActions*>(this)->button(t); }
+    LearnedCc& of(LearnTarget t) { return button(t).cc; }
+    const LearnedCc& of(LearnTarget t) const { return button(t).cc; }
+    static LearnTarget target(int i) { return static_cast<LearnTarget>(i + 1); }  // i = 0 .. kLearnButtons-1
+    // The button target a CC (note false) or a key (note true) is learned for, or ChordSelect for none.
+    LearnTarget find(uint8_t ch, uint8_t number, bool isNote) const {
+        for (int i = 0; i < kLearnButtons; ++i) {
+            const LearnedCc& c = of(target(i));
+            if (isNote ? c.isNote(ch, number) : c.is(ch, number)) return target(i);
+        }
+        return LearnTarget::ChordSelect;
+    }
+    void releaseAll() {
+        for (int i = 0; i < kLearnButtons; ++i) button(target(i)).down = false;
+    }
 };

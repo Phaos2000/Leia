@@ -217,12 +217,13 @@ inline std::string trayTip(const ChordRouter& r, bool inputOk, bool outputOk) {
     return t.size() > 120 ? t.substr(0, 120) : t;
 }
 
-// ---- MIDI learn: CHORD SELECT, KEEP LAST, UNDO PIN ------------------------------
+// ---- MIDI learn: CHORD SELECT and the seven buttons -----------------------------
 // The router holds what is learned: CHORD SELECT is controls.knobs[0] (CC number, -1 = none) and
-// controls.knobChannel; KEEP LAST and UNDO PIN are actions.keep / actions.undo (MidiLearn.h). The
-// window adds the learn step, the choice of which of the three LEARN and CLEAR act on, and a name.
-//   learning: LEARN was pressed, so the next control that moves (any CC 0-119, any channel) is taken
-//             for the chosen target.
+// controls.knobChannel; the buttons (PIN LAST, UNDO PIN, STORE, NEXT, PREVIOUS, PAGE <, PAGE >) are
+// actions (MidiLearn.h). The window adds the learn step, the choice of which one LEARN and CLEAR act on
+// (PEDAL OR KNOB FOR), and a name.
+//   learning: LEARN was pressed, so the next control that moves (any CC 0-119, any channel; for a
+//             button also a key or pad pressed) is taken for the chosen target.
 //   awaitK5:  the default for CHORD SELECT. The user wants K5, whose CC is not known, so the first move
 //             of a knob that is not K1-K4, the mod wheel, sustain or another standard controller is
 //             taken as K5. Only while the keyboard input is an MPK225 (k5Port): on any other keyboard
@@ -255,7 +256,34 @@ inline bool k5Candidate(uint8_t channel, uint8_t cc) {
 }
 
 inline bool isActionCc(const ChordRouter& r, uint8_t channel, uint8_t cc) {
-    return r.actions.keep.cc.is(channel, cc) || r.actions.undo.cc.is(channel, cc);
+    return r.actions.find(channel, cc, false) != LearnTarget::ChordSelect;
+}
+// Gives a button target its control (a CC, or a key / pad when note is set). One control does one job:
+// any other button that had it loses it, and so does CHORD SELECT.
+inline void learnButton(ChordRouter& r, KnobLearn& k, uint8_t channel, uint8_t number, bool note) {
+    for (int i = 0; i < kLearnButtons; ++i) {
+        LearnedCc& c = r.actions.of(MidiActions::target(i));
+        if (note ? c.isNote(channel, number) : c.is(channel, number)) c.clear();
+    }
+    LearnedCc& mine = r.actions.of(k.target);
+    mine.cc = number;
+    mine.channel = channel;
+    mine.note = note;
+    r.learnedSeen[static_cast<int>(k.target)] = -1;
+    if (!note && r.controls.knobs[0] == number && r.controls.knobChannel == channel) {
+        for (int& n : r.controls.knobs) n = -1;
+        k.name.clear();
+        k.awaitK5 = false;
+    }
+    r.actions.releaseAll();
+    k.learning = false;
+}
+// Offer a note on (channel 0-15, velocity above 0) to the learn step: taken only while LEARN waits for
+// one of the buttons. CHORD SELECT steps by travel, so it learns only a CC.
+inline bool knobLearnNote(ChordRouter& r, KnobLearn& k, uint8_t channel, uint8_t note) {
+    if (!k.learning || k.target == LearnTarget::ChordSelect || channel > 15 || note > 127) return false;
+    learnButton(r, k, channel, note, true);
+    return true;
 }
 // CHORD SELECT starts again from nothing: a new control may be a knob or a switch pedal.
 inline void resetSelectTravel(ChordRouter& r) {
@@ -273,20 +301,7 @@ inline bool knobLearnCc(ChordRouter& r, KnobLearn& k, uint8_t channel, uint8_t c
     if (k.learning) {
         if (!learnableCc(cc)) return false;
         if (k.target != LearnTarget::ChordSelect) {
-            LearnedCc& mine = r.actions.of(k.target);
-            LearnedCc& other =
-                r.actions.of(k.target == LearnTarget::KeepLast ? LearnTarget::UndoPin : LearnTarget::KeepLast);
-            mine.cc = cc;
-            mine.channel = channel;
-            r.learnedSeen[static_cast<int>(k.target)] = -1;
-            if (other.is(channel, cc)) other.clear();
-            if (r.controls.knobs[0] == cc && r.controls.knobChannel == channel) {
-                for (int& n : r.controls.knobs) n = -1;
-                k.name.clear();
-                k.awaitK5 = false;
-            }
-            r.actions.keep.down = r.actions.undo.down = false;
-            k.learning = false;
+            learnButton(r, k, channel, cc, false);
             return true;
         }
         k.name.clear();
@@ -294,8 +309,8 @@ inline bool knobLearnCc(ChordRouter& r, KnobLearn& k, uint8_t channel, uint8_t c
         if (!k5Candidate(channel, cc) || isActionCc(r, channel, cc)) return false;
         k.name = "K5";
     }
-    if (r.actions.keep.cc.is(channel, cc)) r.actions.keep.cc.clear();
-    if (r.actions.undo.cc.is(channel, cc)) r.actions.undo.cc.clear();
+    for (int i = 0; i < kLearnButtons; ++i)
+        if (r.actions.of(MidiActions::target(i)).is(channel, cc)) r.actions.of(MidiActions::target(i)).clear();
     for (int& n : r.controls.knobs) n = -1;
     r.controls.knobs[0] = cc;
     r.controls.knobChannel = channel;
@@ -360,16 +375,17 @@ inline bool learnHasControl(const ChordRouter& r, const KnobLearn& k) {
 }
 // The same two texts for the chosen target: "CHORD SELECT: K5 (CC 16, ch 1), last value 100" for the
 // FOCUS line, the short form ("CC 64 CH 1 =127", "LEARNING", "NONE", "OFF: PASSES") for the readout.
-// The last value shows the control arriving. In OFF every control passes through to the music program,
+// The last value shows the control arriving. In OFF every control passes through to the output,
 // the learned ones too, and both texts say so.
 inline std::string learnText(const ChordRouter& r, const KnobLearn& k) {
     const std::string t = learnTargetName(k.target);
     std::string s = k.target == LearnTarget::ChordSelect
                         ? knobText(r, k)
-                        : (k.learning ? std::string("Learning: move a control") : r.actions.of(k.target).text());
+                        : (k.learning ? std::string("Learning: move a control or press a pad or key")
+                                      : r.actions.of(k.target).text());
     if (learnHasControl(r, k)) {
         const int seen = r.learnedSeen[static_cast<int>(k.target)];
-        if (r.bypass) s += ". Chords are OFF, so this control goes straight to your music program";
+        if (r.bypass) s += ". Chords are OFF, so this control goes straight to the output";
         else if (seen >= 0) s += ", last value " + std::to_string(seen);
     }
     return t + ": " + s;
@@ -380,7 +396,8 @@ inline std::string learnShortText(const ChordRouter& r, const KnobLearn& k) {
     else if (k.learning) s = "LEARNING";
     else {
         const LearnedCc& c = r.actions.of(k.target);
-        s = c.valid() ? "CC " + std::to_string(c.cc) + " CH " + std::to_string(c.channel + 1u) : std::string("NONE");
+        s = c.valid() ? std::string(c.note ? "NOTE " : "CC ") + std::to_string(c.cc) + " CH " + std::to_string(c.channel + 1u)
+                      : std::string("NONE");
     }
     if (learnHasControl(r, k)) {
         const int seen = r.learnedSeen[static_cast<int>(k.target)];

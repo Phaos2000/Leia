@@ -334,7 +334,7 @@ inline const int& kTileY = gM.tileY;                      // 219
 inline const int& kRowListTitle = gM.rowListTitle;        // 276, slot
 inline const int& kListY = gM.listY;                      // 295
 inline const int& kListH = gM.listH;                      // 148 tall: 13 rows of 11 px, 3 px top, 2 bottom
-inline const int& kRowActions = gM.rowActions;            // 447: RESET NOTE ... KEEP LAST, UNDO PIN, CLEAR PINS
+inline const int& kRowActions = gM.rowActions;            // 447: RESET NOTE ... PIN LAST, UNDO PIN, CLEAR PINS
 inline const int& kRowTrailCaption = gM.rowTrailCaption;  // 466, slot: the Trail caption and the pinned keys
 inline const int& kRowTrail = gM.rowTrail;                // 485: the last six chords, newest left
 inline const int& kRowMidi = gM.rowMidi;                  // 504: what LEARN / CLEAR act on, the readout, LEARN, CLEAR
@@ -597,7 +597,7 @@ enum Ctl : int {
     C_COLOUR, C_RANGE, C_TARGET, C_FAMILY, C_SNAP,               // mode row: SMART half, FREE half
     C_TILE0, C_LIST = C_TILE0 + 12,                              // tiles, chord list
     C_RESET_NOTE, C_RESET_ALL, C_PANIC, C_KEEP, C_UNDO, C_CLEAR_PINS,  // actions
-    C_TRAIL0, C_LT_SELECT = C_TRAIL0 + 6, C_LT_KEEP, C_LT_UNDO,  // Trail; what LEARN / CLEAR act on
+    C_TRAIL0, C_LEARN_FOR = C_TRAIL0 + 6,                        // Trail; what LEARN / CLEAR act on
     C_LEARN, C_CLEAR,                                            // MIDI learn
     C_PRESET, C_PRESET_NAME, C_SAVE, C_DELETE,                   // presets
     C_DRAWER,                                                    // SAVED LIST: opens and closes the drawer
@@ -714,7 +714,7 @@ struct View {
     // knobShort: the MIDI readout and knobText the FOCUS line, both for the target LEARN and CLEAR act on.
     std::string lastLine, knobText, knobShort;
     bool learning = false;
-    int learnTarget = 0;  // LearnTarget: 0 CHORD SELECT, 1 KEEP LAST, 2 UNDO PIN
+    int learnTarget = 0;  // LearnTarget: 0 CHORD SELECT, 1 PIN LAST, 2 UNDO PIN, 3 STORE ... 7 PAGE >
     // The Trail row, newest left: the cell text ("C4 Am7"), the FOCUS text ("C4 plays Am7: A3 C4 E4"),
     // whether there is a chord in the cell and whether its key is pinned to exactly that chord.
     std::string trail[kTrailCells], trailFull[kTrailCells];
@@ -875,9 +875,7 @@ inline Layout buildLayout(bool inside, bool open = true) {
     row(g.rowTrail);
     for (int i = 0; i < kTrailCells; ++i) g.r[C_TRAIL0 + i] = cellRect(i, 1, g.rowTrail);
     row(g.rowMidi);
-    g.r[C_LT_SELECT] = cellRect(0, 1, g.rowMidi);
-    g.r[C_LT_KEEP] = cellRect(1, 1, g.rowMidi);
-    g.r[C_LT_UNDO] = cellRect(2, 1, g.rowMidi);
+    g.r[C_LEARN_FOR] = cellRect(0, 3, g.rowMidi);
     g.knob = cellRect(3, 1, g.rowMidi);
     g.r[C_LEARN] = cellRect(4, 1, g.rowMidi);
     g.r[C_CLEAR] = cellRect(5, 1, g.rowMidi);
@@ -983,9 +981,7 @@ inline std::vector<Control> controls(const View& v) {
         t.enabled = v.trailSet[i];
         t.on = v.trailOn[i];
     }
-    put(C_LT_SELECT, Kind::Radio, "CHORD SELECT").on = v.learnTarget == 0;
-    put(C_LT_KEEP, Kind::Radio, "PIN LAST").on = v.learnTarget == 1;
-    put(C_LT_UNDO, Kind::Radio, "UNDO PIN").on = v.learnTarget == 2;
+    put(C_LEARN_FOR, Kind::Picker, "PEDAL OR KNOB FOR").value = learnTargetName(static_cast<LearnTarget>(v.learnTarget));
     put(C_LEARN, Kind::Button, "LEARN").on = v.learning;
     put(C_CLEAR, Kind::Button, "CLEAR");
     put(C_BASS, Kind::Toggle, "BASS").on = v.bass;
@@ -1072,11 +1068,11 @@ inline const char* controlHelp(int id) {
         case C_KEEP: return "Pin the newest chord to its key: that key then always plays exactly it";
         case C_UNDO: return "Undo the last pin change on the newest chord's key; UNDO LOAD: the chords from before the preset";
         case C_CLEAR_PINS: return "Unpin every key: press once, then CONFIRM";
-        case C_LT_SELECT: return "LEARN and CLEAR set CHORD SELECT: the control that steps the last note's chord";
-        case C_LT_KEEP: return "LEARN and CLEAR set the control that does PIN LAST";
-        case C_LT_UNDO: return "LEARN and CLEAR set the control that does UNDO PIN";
+        case C_LEARN_FOR:
+            return "Pick the job LEARN and CLEAR set up: CHORD SELECT, PIN LAST, UNDO PIN or a saved-list button. "
+                   "Mouse wheel steps through them";
         case C_LEARN: return "Press, then move any knob, slider, lever or pedal; Esc or LEARN again cancels";
-        case C_CLEAR: return "Forget the control: it goes to your music program again";
+        case C_CLEAR: return "Forget the control: it reaches the output again";
         case C_BASS: return "Add the lowest chord note again, an octave lower";
         case C_LATCH: return "Chords keep sounding after you let go, until the next one";
         case C_STRUM: return "Play chord notes one after another, low to high";
@@ -1407,7 +1403,7 @@ inline void render(const View& v, Canvas& c) {
     drawText(c, kFootValueX, lay.foot, v.lastLine, R_TEXT, kW - kMargin - kFootValueX);
     drawText(c, kMargin, lay.foot + kFootPitch, "FOCUS", R_TEXT_DIM);
     std::string help = controlHelp(v.focus);
-    if (v.focus == C_LEARN || v.focus == C_CLEAR || (v.focus >= C_LT_SELECT && v.focus <= C_LT_UNDO))
+    if (v.focus == C_LEARN || v.focus == C_CLEAR || v.focus == C_LEARN_FOR)
         help = v.knobText + ".  " + help;
     else if (v.focus >= C_TRAIL0 && v.focus < C_TRAIL0 + kTrailCells && v.trailSet[v.focus - C_TRAIL0])
         help = v.trailFull[v.focus - C_TRAIL0] + ".  " + help;
@@ -1541,10 +1537,14 @@ inline std::vector<std::string> choicesFor(int ctl, const ChordRouter* r = nullp
                     out.push_back(t);
                 }
             break;
+        case C_LEARN_FOR:
+            for (int t = 0; t < kLearnTargets; ++t) out.push_back(learnTargetName(static_cast<LearnTarget>(t)));
+            break;
         default: break;
     }
     return out;
 }
+// The picked choice; C_LEARN_FOR's lives in the window (KnobLearn::target), so it is -1 here.
 inline int currentChoice(int ctl, const ChordRouter& r) {
     const SmartChordSettings& s = r.map.settings();
     switch (ctl) {
@@ -2085,7 +2085,7 @@ inline constexpr const char* kDemoStates[kDemoCount] = {"smart-list", "free",   
 inline constexpr const char* kDemoTitles[kDemoCount] = {
     "SMART, chord list for A", "FREE, minor shapes", "OFF: everything passes through", "Keyboard focus in the chord list",
     "A note playing",          "Keyboard disconnected", "CHORD SELECT: learning",
-    "Preset name typed that is already saved: OVERWRITE", "Last chords, two keys pinned, KEEP LAST on CC 64",
+    "Preset name typed that is already saved: OVERWRITE", "Last chords, two keys pinned, PIN LAST on CC 64",
     "Eleven saved items on two pages, item 3 held, what fits next"};
 
 inline void buildDemo(int state, bool light, View& v, bool drawerOpen = true) {

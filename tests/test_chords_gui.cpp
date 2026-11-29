@@ -232,7 +232,11 @@ static void checkGrid(bool inside, int t, bool open) {
                 }
                 [[fallthrough]];
             case Kind::Radio: CHECK(c.r.w == cellsW(1) && c.r.h == kCtlH && (c.r.x - kMargin) % (2 * kColPitch) == 0); break;
-            case Kind::Picker: CHECK((c.r.w == cellsW(1) || c.r.w == cellsW(2)) && c.r.h == kCtlH); break;
+            // Exception 17: PEDAL OR KNOB FOR fills cells 0-2 of the MIDI row, so its caption and longest value fit.
+            case Kind::Picker:
+                CHECK((c.r.w == cellsW(1) || c.r.w == cellsW(2) || (c.id == C_LEARN_FOR && c.r.w == cellsW(3))) &&
+                      c.r.h == kCtlH);
+                break;
             case Kind::Edit: CHECK(c.r.w == cellsW(2) && c.r.h == kCtlH); break;
             case Kind::Tile: CHECK(c.r.w == kTileW && c.r.h == kTileH); break;
             default: break;
@@ -724,9 +728,9 @@ static void testFocus() {
     CHECK(tabNext(cs, C_MENU, false) == C_INPUT && tabNext(cs, C_OUTPUT, false) == C_NEVER_SEND &&
           tabNext(cs, C_NEVER_SEND, false) == C_KEY);
     CHECK(tabNext(cs, C_FREE, false) == C_VOICING && tabNext(cs, C_STRUM, false) == C_COLOUR);
-    // With nothing played, KEEP LAST, UNDO PIN, CLEAR PINS and the Trail are off and Tab skips them.
-    CHECK(tabNext(cs, C_PANIC, false) == C_LT_SELECT && tabNext(cs, C_CLEAR, false) == C_PRESET);
-    CHECK(tabNext(cs, C_LT_SELECT, false) == C_LT_KEEP && tabNext(cs, C_LT_UNDO, false) == C_LEARN);
+    // With nothing played, PIN LAST, UNDO PIN, CLEAR PINS and the Trail are off and Tab skips them.
+    CHECK(tabNext(cs, C_PANIC, false) == C_LEARN_FOR && tabNext(cs, C_CLEAR, false) == C_PRESET);
+    CHECK(tabNext(cs, C_LEARN_FOR, false) == C_LEARN);
     // Arrows go to the neighbour on screen.
     CHECK(arrowNext(cs, C_OFF, 1, 0) == C_SMART);
     CHECK(arrowNext(cs, C_SMART, -1, 0) == C_OFF);
@@ -740,8 +744,8 @@ static void testFocus() {
     CHECK(arrowNext(cs, C_LIST, 0, 1) == C_RESET_NOTE || arrowNext(cs, C_LIST, 0, 1) == C_RESET_ALL ||
           arrowNext(cs, C_LIST, 0, 1) == C_PANIC);
     CHECK(arrowNext(cs, C_STRUM, 1, 0) == C_STRUM);  // nothing further right
-    CHECK(arrowNext(cs, C_LT_UNDO, 1, 0) == C_LEARN);  // the MIDI readout between them is not a control
-    CHECK(arrowNext(cs, C_RESET_NOTE, 0, 1) == C_LT_SELECT && arrowNext(cs, C_LT_SELECT, 0, 1) == C_PRESET);
+    CHECK(arrowNext(cs, C_LEARN_FOR, 1, 0) == C_LEARN);  // the MIDI readout between them is not a control
+    CHECK(arrowNext(cs, C_RESET_NOTE, 0, 1) == C_LEARN_FOR && arrowNext(cs, C_LEARN_FOR, 0, 1) == C_PRESET);
     {
         // With chords played and a key pinned, the actions row and the Trail join in.
         View pv;
@@ -749,15 +753,17 @@ static void testFocus() {
         for (bool& b : pv.trailSet) b = true;
         const std::vector<Control> pc = controls(pv);
         CHECK(tabNext(pc, C_PANIC, false) == C_KEEP && tabNext(pc, C_CLEAR_PINS, false) == C_TRAIL0);
-        CHECK(tabNext(pc, C_TRAIL0 + 5, false) == C_LT_SELECT);
+        CHECK(tabNext(pc, C_TRAIL0 + 5, false) == C_LEARN_FOR);
         CHECK(arrowNext(pc, C_PANIC, 1, 0) == C_KEEP && arrowNext(pc, C_RESET_NOTE, 0, 1) == C_TRAIL0);
-        CHECK(arrowNext(pc, C_TRAIL0, 0, 1) == C_LT_SELECT && arrowNext(pc, C_TRAIL0 + 3, 0, -1) == C_KEEP);
+        CHECK(arrowNext(pc, C_TRAIL0, 0, 1) == C_LEARN_FOR && arrowNext(pc, C_TRAIL0 + 3, 0, -1) == C_KEEP);
         CHECK(arrowNext(pc, C_TRAIL0 + 1, 1, 0) == C_TRAIL0 + 2);
         CHECK(pc[C_CLEAR_PINS].label == "CLEAR PINS" && !pc[C_CLEAR_PINS].on);
         pv.clearPinsArmed = true;
         CHECK(controls(pv)[C_CLEAR_PINS].label == "CONFIRM" && controls(pv)[C_CLEAR_PINS].on);
         pv.learnTarget = 1;
-        CHECK(!controls(pv)[C_LT_SELECT].on && controls(pv)[C_LT_KEEP].on && !controls(pv)[C_LT_UNDO].on);
+        CHECK(controls(pv)[C_LEARN_FOR].kind == Kind::Picker && controls(pv)[C_LEARN_FOR].label == "PEDAL OR KNOB FOR" &&
+              controls(pv)[C_LEARN_FOR].value == "PIN LAST");
+        CHECK(choicesFor(C_LEARN_FOR, nullptr).size() == 8 && choicesFor(C_LEARN_FOR, nullptr)[7] == "PAGE >");
     }
     {
         View fv;
@@ -844,7 +850,7 @@ static void testKnobLearn() {
     CHECK(learnShortText(r, k) == "K2 =100" && learnText(r, k) == "CHORD SELECT: K2 (CC 8, ch 1), last value 100");
     r.bypass = true;  // OFF passes every control through, the learned one too, and says so
     CHECK(learnShortText(r, k) == "OFF: PASSES" &&
-          learnText(r, k) == "CHORD SELECT: K2 (CC 8, ch 1). Chords are OFF, so this control goes straight to your music program");
+          learnText(r, k) == "CHORD SELECT: K2 (CC 8, ch 1). Chords are OFF, so this control goes straight to the output");
     r.bypass = false;
     // CLEAR: no chord knob, every knob passes through, nothing waits.
     knobClear(r, k);
@@ -859,16 +865,17 @@ static void testKnobLearn() {
         CHECK(s.msgs.size() == 1);
     }
     CHECK(!knobLearnCc(r, k, 0, 16));
-    // KEEP LAST and UNDO PIN learn any control, a pedal too; one control does one job.
+    // PIN LAST and UNDO PIN learn any control, a pedal too; one control does one job.
     k.target = LearnTarget::KeepLast;
     knobStartLearn(k);
-    CHECK(learnText(r, k) == "KEEP LAST: Learning: move a control" && learnShortText(r, k) == "LEARNING");
+    CHECK(learnText(r, k) == "PIN LAST: Learning: move a control or press a pad or key" &&
+          learnShortText(r, k) == "LEARNING");
     CHECK(!knobLearnCc(r, k, 0, 121));  // channel mode messages are not controls
     CHECK(knobLearnCc(r, k, 0, 8));     // K2, CHORD SELECT until now
     CHECK(r.actions.keep.cc.is(0, 8) && r.controls.knobs[0] < 0 && !k.learning);
-    CHECK(learnText(r, k) == "KEEP LAST: CC 8 ch 1" && learnShortText(r, k) == "CC 8 CH 1");
+    CHECK(learnText(r, k) == "PIN LAST: CC 8 ch 1" && learnShortText(r, k) == "CC 8 CH 1");
     {
-        Sink s;  // a learned KEEP LAST is not passed through
+        Sink s;  // a learned PIN LAST is not passed through
         r.consume(cc(0, 8, 127), 0, s);
         r.consume(cc(0, 8, 0), 0, s);
         CHECK(s.msgs.empty());
@@ -892,13 +899,39 @@ static void testKnobLearn() {
     CHECK(!knobLearnCc(r, k, 3, 20) && r.actions.keep.cc.is(3, 64));
     // CLEAR acts on the chosen one only.
     learnClear(r, k);
-    CHECK(!r.actions.keep.cc.valid() && r.controls.knobs[0] == 8 && learnText(r, k) == "KEEP LAST: None");
+    CHECK(!r.actions.keep.cc.valid() && r.controls.knobs[0] == 8 && learnText(r, k) == "PIN LAST: None");
     k.target = LearnTarget::ChordSelect;
     learnClear(r, k);
     CHECK(r.controls.knobs[0] < 0 && learnText(r, k) == "CHORD SELECT: None");
     CHECK(std::string(learnTargetName(LearnTarget::UndoPin)) == "UNDO PIN");
-    for (int id : {C_KEEP, C_UNDO, C_CLEAR_PINS, C_LT_SELECT, C_LT_KEEP, C_LT_UNDO, C_TRAIL0})
+    for (int id : {C_KEEP, C_UNDO, C_CLEAR_PINS, C_LEARN_FOR, C_TRAIL0})
         CHECK(std::string(controlHelp(id)).size() > 20);
+    // A key or pad (note on) learns a button, never CHORD SELECT; one control, CC or note, does one job.
+    knobStartLearn(k);  // CHORD SELECT
+    CHECK(!knobLearnNote(r, k, 9, 36) && k.learning);
+    k.learning = false;
+    k.target = LearnTarget::Store;
+    knobStartLearn(k);
+    CHECK(learnShortText(r, k) == "LEARNING");
+    CHECK(knobLearnNote(r, k, 9, 36) && !k.learning);
+    CHECK(r.actions.store.cc.isNote(9, 36) && !r.actions.store.cc.is(9, 36));
+    CHECK(learnText(r, k) == "STORE: Note 36 ch 10" && learnShortText(r, k) == "NOTE 36 CH 10");
+    k.target = LearnTarget::Next;
+    knobStartLearn(k);
+    CHECK(knobLearnNote(r, k, 9, 36));
+    CHECK(r.actions.next.cc.isNote(9, 36) && !r.actions.store.cc.valid());
+    k.target = LearnTarget::PageRight;
+    knobStartLearn(k);
+    CHECK(knobLearnCc(r, k, 0, 30));
+    CHECK(r.actions.pageRight.cc.is(0, 30) && r.actions.next.cc.isNote(9, 36));
+    CHECK(r.actions.find(0, 30, false) == LearnTarget::PageRight && r.actions.find(9, 36, true) == LearnTarget::Next &&
+          r.actions.find(9, 36, false) == LearnTarget::ChordSelect);
+    k.target = LearnTarget::ChordSelect;  // CHORD SELECT takes the CC back from PAGE >
+    knobStartLearn(k);
+    CHECK(knobLearnCc(r, k, 0, 30));
+    CHECK(!r.actions.pageRight.cc.valid() && r.controls.knobs[0] == 30);
+    for (int t = 0; t < kLearnTargets; ++t)
+        CHECK(choicesFor(C_LEARN_FOR, nullptr)[static_cast<size_t>(t)] == learnTargetName(static_cast<LearnTarget>(t)));
 }
 
 // Every line of the settings text except the ports and OFF.
@@ -965,7 +998,7 @@ static void testPresets() {
     }
     a.inputPort = "Keys A";
     a.outputPort = "Out A";
-    {  // a pin and a learned KEEP LAST belong to the settings, not to a preset
+    {  // a pin and a learned PIN LAST belong to the settings, not to a preset
         const uint8_t pin[3] = {60, 64, 67};
         a.pins.set(60, pin, 3, "C");
         a.actions.keep.cc.cc = 64;
@@ -1003,8 +1036,8 @@ static void testPresets() {
     b.middleC = a.middleC;
     CHECK(knobText(b, kb) == knobBefore && knobBefore != knobText(a, ka));
     CHECK(sameControls(b.controls, controlsBefore));
-    CHECK(!b.pins.pinned(60) && !b.actions.keep.cc.valid());  // a's pin and KEEP LAST did not come along
-    b.controls = a.controls;  // with the same knob, pins and KEEP LAST, the rest of the setup matches a's
+    CHECK(!b.pins.pinned(60) && !b.actions.keep.cc.valid());  // a's pin and PIN LAST did not come along
+    b.controls = a.controls;  // with the same knob, pins and PIN LAST, the rest of the setup matches a's
     b.pins = a.pins;
     b.actions = a.actions;
     CHECK(withoutPorts(saveIni(b)) == withoutPorts(saveIni(a)));
@@ -1446,7 +1479,7 @@ static void testRender() {
         int marks = 0;
         for (bool b : v.tilePinned) marks += b;
         CHECK(marks == 2);
-        CHECK(v.knobText == "KEEP LAST: CC 64 ch 1" && v.knobShort == "CC 64 CH 1" && v.learnTarget == 1);
+        CHECK(v.knobText == "PIN LAST: CC 64 ch 1" && v.knobShort == "CC 64 CH 1" && v.learnTarget == 1);
         // Exception 15: the pinned tiles show the 3 x 3 mark, the others do not.
         Canvas pc;
         render(v, pc);
