@@ -43,9 +43,9 @@ inline const char* learnTargetName(LearnTarget t) {
         case LearnTarget::ChordSelect: return "CHORD SELECT";
         case LearnTarget::KeepLast: return "PIN LAST";
         case LearnTarget::UndoPin: return "UNDO PIN";
-        case LearnTarget::Store: return "STORE";
-        case LearnTarget::Next: return "NEXT";
-        case LearnTarget::Previous: return "PREVIOUS";
+        case LearnTarget::Store: return "ADD TO SKETCH";
+        case LearnTarget::Next: return "PLAY NEXT";
+        case LearnTarget::Previous: return "PLAY PREVIOUS";
         case LearnTarget::PageLeft: return "PAGE <";
         case LearnTarget::PageRight: return "PAGE >";
         default: return "";

@@ -241,14 +241,14 @@ struct App {
     int padPressed = -1;      // pad control held down by the mouse
     bool padWanted = false;   // keys=pad: open the pad at start
 
-    // Chord memory (docs/CHORD_MEMORY_STAGES_2_4.md): the saved list, and what is sounding from it. A memory
-    // cell, a WHAT FITS NEXT cell, PREVIOUS or NEXT sounds while the mouse button or key is held (holdId);
+    // Chord memory (docs/CHORD_MEMORY_STAGES_2_4.md): the sketch, and what is sounding from it. A memory
+    // cell, a FITS NEXT cell, PREVIOUS or NEXT sounds while the mouse button or key is held (holdId);
     // keys 1-8 likewise (holdKey: the virtual key that started it).
     ChordMemory memory;
     int holdId = -1;
     WPARAM holdKey = 0;
     LearnTarget holdButton = LearnTarget::ChordSelect;  // the learned NEXT / PREVIOUS holding it, if one is
-    // The saved list's drawer (Q136, View::drawerOpen). chosenTop: the window top the player last put the
+    // The sketch's drawer (Q136, View::drawerOpen). chosenTop: the window top the player last put the
     // window at, kept while opening the drawer pushes the window up to stay on the screen, so shutting it
     // again puts the window back (cleared when the player moves the window). drawerToggledAt: when the
     // drawer last opened or shut, so the second click of a double click does not shut it again.
@@ -263,6 +263,12 @@ struct App {
     bool startup = false;
     bool fakeStartup = false;
     int startupWrites = 0;
+
+    std::string statusRest;  // the problems after the first, last sent to the LATEST line (statusText)
+    // The size the player picked (MENU > ZOOM, an edge drag), saved as zoom=. zoom is the size shown: 1X
+    // while the picked one fits the screen only with the sketch shut and the sketch is open.
+    int zoomChosen = kZoomDefault;
+    bool zoomPicked = false;  // false until a zoom= line is read or a size is picked: then the biggest that fits
 };
 
 App g;
@@ -495,45 +501,73 @@ void rescan() {
     g.router.dirty = true;
 }
 
+// The status line: at most kStatusMax characters, all capitals, the first problem only; any other problem
+// goes to the LATEST line once, when the set of problems changes. Names no other program (audit item 1).
+constexpr size_t kStatusMax = 115;
+std::string fitStatus(const std::string& longer, const std::string& shorter) {
+    const std::string& s = longer.size() <= kStatusMax ? longer : shorter;
+    return s.size() <= kStatusMax ? s : s.substr(0, kStatusMax - 3) + "...";
+}
+std::string zoomOverflow();
 std::string statusText(bool& ok) {
-    std::string problems;
-    auto add = [&](const std::string& s) { problems += (problems.empty() ? "" : "   |   ") + s; };
-    const std::string& inN = g.router.inputPort;
-    const std::string& outN = g.router.outputPort;
+    std::vector<std::string> problems;
+    auto add = [&](const std::string& longer, const std::string& shorter) { problems.push_back(fitStatus(longer, shorter)); };
+    const std::string over = zoomOverflow();  // a size picked that is too big for this screen: by how much
+    if (!over.empty()) add(over, over.substr(0, over.find(" FOR THIS SCREEN")));
+    const std::string inN = upper(g.router.inputPort);
+    const std::string outN = upper(g.router.outputPort);
     const bool noInput = g.router.inputChosen && inN.empty();  // KEYBOARD IN: NONE (PLAY PAD ONLY)
     switch (g.inState) {
         case PortState::Open: break;
         case PortState::Missing:
             if (noInput) break;
-            add(inN.empty() ? std::string("KEYBOARD IN MISSING: plug a MIDI keyboard in, or pick NONE (PLAY PAD ONLY)")
-                            : "KEYBOARD IN MISSING: " + inN + " not found: plug it in, or pick another in KEYBOARD IN");
+            if (inN.empty()) add("KEYBOARD IN MISSING: PLUG A MIDI KEYBOARD IN, OR PICK NONE (PLAY PAD ONLY) IN KEYBOARD IN", "");
+            else add("KEYBOARD IN MISSING: " + inN + " NOT FOUND. PLUG IT IN, OR PICK ANOTHER IN KEYBOARD IN",
+                     "KEYBOARD IN MISSING: " + inN + " NOT FOUND");
             break;
         case PortState::Busy:
-            add("KEYBOARD IN IN USE: " + inN + " is open in another program: in your music program, untick it as a MIDI input");
+            add("KEYBOARD IN IN USE: " + inN + " IS OPEN IN ANOTHER PROGRAM. UNTICK IT THERE AS A MIDI INPUT",
+                "KEYBOARD IN IN USE: " + inN + " IS OPEN IN ANOTHER PROGRAM");
             break;
-        default: add("KEYBOARD IN REFUSED: " + inN + " could not be opened: unplug it and plug it in again"); break;
+        default:
+            add("KEYBOARD IN REFUSED: " + inN + " COULD NOT BE OPENED. UNPLUG IT AND PLUG IT IN AGAIN",
+                "KEYBOARD IN REFUSED: " + inN + " COULD NOT BE OPENED");
+            break;
     }
     switch (g.outState) {
         case PortState::Open: break;
         case PortState::Missing:
-            add("SEND TO MISSING: " + outN +
-                (isLeiaPort(outN) ? " not found: pick another port in SEND TO"
-                                  : " not found: start loopMIDI (a free program that makes a virtual MIDI cable), "
-                                    "or pick another port in SEND TO"));
+            if (isLeiaPort(outN)) add("NO OUTPUT: " + outN + " NOT FOUND. PICK ANOTHER IN SEND TO", "");
+            else add("NO OUTPUT: " + outN + " NOT FOUND. INSTALL A VIRTUAL MIDI CABLE (MENU > HELP) OR PICK ANOTHER IN SEND TO",
+                     "NO OUTPUT: " + outN + " NOT FOUND. INSTALL A VIRTUAL MIDI CABLE OR PICK ANOTHER IN SEND TO");
             break;
-        case PortState::Busy: add("SEND TO IN USE: " + outN + " is open in another program: close it there, or pick another"); break;
+        case PortState::Busy:
+            add("SEND TO IN USE: " + outN + " IS OPEN IN ANOTHER PROGRAM. CLOSE IT THERE, OR PICK ANOTHER IN SEND TO",
+                "SEND TO IN USE: " + outN + " IS OPEN IN ANOTHER PROGRAM");
+            break;
         case PortState::Refused:
-            add("SEND TO REFUSED: " + outN + " is the keyboard itself (NEVER SEND TO THE INPUT KEYBOARD): pick a virtual "
-                "port such as loopMIDI in SEND TO");
+            add("SEND TO REFUSED: " + outN + " IS THE INPUT KEYBOARD (NEVER SEND TO THE INPUT KEYBOARD). PICK ANOTHER",
+                "SEND TO REFUSED: " + outN + " IS THE INPUT KEYBOARD (NEVER SEND)");
             break;
-        case PortState::Lost: add(outN + " stopped working: reconnecting"); break;
-        default: add("SEND TO REFUSED: " + outN + " could not be opened: pick another port in SEND TO"); break;
+        case PortState::Lost: add("SEND TO LOST: " + outN + " STOPPED WORKING. RECONNECTING", ""); break;
+        default:
+            add("SEND TO REFUSED: " + outN + " COULD NOT BE OPENED. PICK ANOTHER IN SEND TO",
+                "SEND TO REFUSED: " + outN + " COULD NOT BE OPENED");
+            break;
     }
     ok = problems.empty();
-    if (ok)
-        return "Running: " + (noInput ? std::string("PLAY PAD") : g.inName) + "  ->  chords  ->  " + g.outName +
-               ".  In your music program, use " + g.outName + " as the MIDI input.";
-    return problems;
+    std::string rest;
+    for (size_t i = 1; i < problems.size(); ++i) rest += (rest.empty() ? "ALSO: " : "  |  ") + problems[i];
+    if (rest != g.statusRest) {
+        g.statusRest = rest;
+        if (!rest.empty()) g.router.note(rest);
+    }
+    if (ok) {
+        const std::string in = noInput ? std::string("PLAY PAD") : upper(g.inName), out = upper(g.outName);
+        return fitStatus("RUNNING: " + in + "  ->  CHORDS  ->  " + out + ".  IN YOUR MUSIC PROGRAM, USE " + out + " AS THE MIDI INPUT.",
+                         "RUNNING: " + in + "  ->  CHORDS  ->  " + out);
+    }
+    return problems.front();
 }
 
 // ---- settings ----------------------------------------------------------------
@@ -568,12 +602,12 @@ KeysPrefs currentKeysPrefs() {
 }
 
 std::string settingsText() {
-    return saveIni(g.router) + guiIni(g.light, g.zoom, g.knob, g.view.preset, g.view.drawerOpen) +
+    return saveIni(g.router) + guiIni(g.light, g.zoomPicked ? g.zoomChosen : -1, g.knob, g.view.preset, g.view.drawerOpen) +
            placesIni(g.winSet, g.winX, g.winY, g.padSet, g.padX, g.padY) + keysIni(currentKeysPrefs()) +
            exportIni(g.exportPrefs) + optionsIni(g.remember, g.trayOnClose) + g.memory.saveLines();
 }
 
-// With Remember settings off only the option lines and the saved list are written: the saved list is the
+// With Remember settings off only the option lines and the sketch are written: the sketch is the
 // player's work, not a setting, so it is kept whatever Remember settings says.
 void saveIfChanged() {
     if (g.iniPath.empty()) return;
@@ -607,8 +641,8 @@ bool loadSettings(const std::string& ini, const std::string& oldIni) {
     g.trayOnClose = p.trayOnClose;
     if (!p.remember) {  // start from the defaults; the file is kept as it is apart from the option lines
         g.keptIni = g.savedIni = text;
-        g.memory.loadText(text);  // the saved list is loaded either way
-        g.router.note("Settings not loaded: Remember settings is off (MENU); the saved list is loaded");
+        g.memory.loadText(text);  // the sketch is loaded either way
+        g.router.note("Settings not loaded: Remember settings is off (MENU); the sketch is loaded");
         return true;
     }
     g.knob = knob;
@@ -617,11 +651,15 @@ bool loadSettings(const std::string& ini, const std::string& oldIni) {
     g.keys.accent = p.keys.accent;
     g.keys.panicKey = p.keys.panic;
     g.keys.panicKey2 = p.keys.panic2;
+    if (p.keys.droppedScrollLock)  // bug 10: Scroll Lock is never a panic key
+        g.router.note("Scroll Lock is no longer a panic key: the settings line was dropped (Pause and Escape still are)");
     g.padWanted = p.keys.pad;
     const unsigned bad = loadIni(rest, g.router) + g.memory.loadText(text);
     finishKnobLoad(g.router, g.knob, p);
     if (p.themeSet) g.light = p.light;
     g.zoom = p.zoom;
+    g.zoomChosen = p.zoom;  // the size picked; the size shown follows it (shownZoom)
+    g.zoomPicked = p.zoomSet;
     g.view.drawerOpen = p.drawerOpen;
     g.exportPrefs = p.exportPrefs;
     g.winSet = p.winSet;
@@ -817,8 +855,8 @@ void onChar(unsigned ch) {
     refreshAll();
 }
 
-// SAVE / OVERWRITE. A preset is only replaced when the button already read OVERWRITE: a file of that
-// name that appeared since (saved by another copy, copied in by hand) turns the button to OVERWRITE first.
+// SAVE PRESET / REPLACE PRESET. A preset is only replaced when the row already read REPLACE PRESET: a file of that
+// name that appeared since (saved by another copy, copied in by hand) turns the row to REPLACE PRESET first.
 // withKey false leaves the KEY out, so the preset plays in whatever KEY is set when it is loaded.
 void savePressed(bool withKey) {
     View& v = g.view;
@@ -833,7 +871,7 @@ void savePressed(bool withKey) {
     if (exists && !v.presetExists) {
         v.presetName = name;
         v.presetExists = true;
-        r.note("A preset named " + name + " is already saved: press OVERWRITE to replace it");
+        r.note("A preset named " + name + " is already saved: pick REPLACE PRESET to replace it");
         return;
     }
     if (!savePreset(folder, name, presetText(r, withKey))) {
@@ -842,7 +880,9 @@ void savePressed(bool withKey) {
     }
     v.preset = v.presetName = name;
     presetNameChanged();
-    r.note(std::string(exists ? "Preset replaced: " : "Preset saved: ") + name + (withKey ? "" : " (no KEY)"));
+    // Says what a preset does not keep (Q155, audit item 10).
+    r.note(std::string(exists ? "Preset replaced: " : "Preset saved: ") + name + (withKey ? "" : " (no KEY)") +
+           ". Pins and the sketch are not kept");
     saveIfChanged();
 }
 
@@ -861,8 +901,9 @@ std::vector<std::string> saveChoices() {
     return {"With KEY " + key + ": always plays in " + key, "Without KEY: plays in the KEY that is set when loaded"};
 }
 
-// A preset load can be undone (C27): the chord setup from before it is kept, and UNDO PIN reads UNDO LOAD
-// until anything else changes (refreshAll compares the settings text with the one right after the load).
+// A preset load can be undone (C27): the chord setup from before it is kept, and the PRESET drop-down offers
+// UNDO PRESET LOAD until anything else changes (refreshAll compares the settings text with the one right
+// after the load). UNDO PIN only ever undoes pins (audit bug 8).
 void keepBeforeLoad() {
     g.loadUndo.before = presetText(g.router, true);
     g.loadUndo.preset = g.view.preset;
@@ -939,7 +980,7 @@ void deletePressed() {
     }
     if (!v.deleteArmed) {
         v.deleteArmed = true;
-        r.note("Press CONFIRM to delete preset " + name + " (any other button keeps it)");
+        r.note("Pick CONFIRM DELETE to delete preset " + name + " (anything else keeps it)");
         return;
     }
     const bool ok = deletePreset(presetsFolder(), name);
@@ -952,10 +993,10 @@ void deletePressed() {
 void runLearnedButtons();
 
 // One short MIDI message from the keyboard. A control the learn step wants becomes the job picked under
-// PEDAL OR KNOB FOR: a CC for any job, a key or pad (note on) for a button. The learned message itself never
+// MENU > MIDI > PEDALS AND KNOBS: a CC for any job, a key or pad (note on) for a button. The learned message itself never
 // reaches the output; for a CC the app sends that CC at 0 once instead, so a pedal that was down when it was
 // learned does not leave the receiving program's sustain on. Everything else goes to the router as before,
-// then the learned saved-list buttons it saw are run.
+// then the learned sketch buttons it saw are run.
 void onShortIn(uint32_t m) {
     ChordRouter& r = g.router;
     const uint8_t status = static_cast<uint8_t>(m & 0xFFu);
@@ -991,7 +1032,7 @@ int zoomMult() { return kZoomMult[zoomIndex(g.zoom)]; }
 // Called before anything is laid out or drawn, so a change of g.zoom can never leave the two apart.
 void syncSize() { useMetrics(kZoomMetrics[zoomIndex(g.zoom)]); }
 
-// The window's outer size at a ZOOM size, with the saved list as it is now (open = 1: open, 0: shut).
+// The window's outer size at a ZOOM size, with the sketch as it is now (open = 1: open, 0: shut).
 RECT frameFor(int zoom, int open = -1) {
     RECT rc{0, 0, zoomW(zoom), zoomH(zoom, open < 0 ? g.view.drawerOpen : open == 1)};
     AdjustWindowRect(&rc, kStyle, FALSE);
@@ -1031,11 +1072,41 @@ POINT padPlace(const RECT& main, const RECT& work, int fw, int fh) {
     return POINT{clampX(main.left), clampY(main.bottom)};
 }
 
-// Judged with the saved list open, so opening it never needs a smaller size and shutting it never a bigger one.
-bool zoomFits(int zoom) {
+// Whether a size fits this screen with the sketch open (open true) or shut; 1X always counts as fitting.
+bool fitsAt(int zoom, bool open) {
     if (zoom == 0) return true;
-    const RECT f = frameFor(zoom, 1), w = workArea();
+    const RECT f = frameFor(zoom, open ? 1 : 0), w = workArea();
     return f.right - f.left <= w.right - w.left && f.bottom - f.top <= w.bottom - w.top;
+}
+// The open and the shut heights are judged apart: zoomFits with the sketch open, zoomFitsShut with it shut.
+bool zoomFits(int zoom) { return fitsAt(zoom, true); }
+bool zoomFitsShut(int zoom) { return fitsAt(zoom, false); }
+
+// The size shown for the size picked (g.zoomChosen): the picked one, except 1X while the sketch is open and
+// the picked size fits only with it shut. A size too big even shut is shown anyway (the status line says by
+// how much); the title bar stays on the screen (sizeWindowAt).
+int shownZoom() {
+    if (!g.zoomPicked) {  // never picked (no zoom= line): the biggest size that fits as the sketch is now
+        for (int z = kZoomCount - 1; z > 0; --z)
+            if (fitsAt(z, g.view.drawerOpen)) return z;
+        return 0;
+    }
+    const int z = zoomIndex(g.zoomChosen);
+    if (g.view.drawerOpen && !zoomFits(z) && zoomFitsShut(z)) return 0;
+    return z;
+}
+
+// "" when the window fits this screen, else by how many pixels it does not (for the status line).
+std::string zoomOverflow() {
+    if (!g.hwnd) return std::string();
+    const RECT f = frameFor(g.zoom), w = workArea();
+    const long dh = (f.bottom - f.top) - (w.bottom - w.top), dw = (f.right - f.left) - (w.right - w.left);
+    if (dh <= 0 && dw <= 0) return std::string();
+    std::string s = std::string("ZOOM ") + kZoomNames[zoomIndex(g.zoom)] + " IS ";
+    if (dh > 0) s += std::to_string(dh) + " PX TOO TALL";
+    if (dh > 0 && dw > 0) s += " AND ";
+    if (dw > 0) s += std::to_string(dw) + " PX TOO WIDE";
+    return s + " FOR THIS SCREEN. PICK A SMALLER SIZE IN MENU > ZOOM";
 }
 
 // Sizes the main window for the current ZOOM with its top left at (x, y), kept on the screen, then the pad.
@@ -1059,20 +1130,29 @@ void sizeWindow() {
     sizeWindowAt(now.left, now.top);
 }
 
-// MENU > ZOOM > a size (and the edge drag): that size, if it fits this screen.
-void setZoom(int z) {
-    z = zoomIndex(z);
-    if (z == zoomIndex(g.zoom) || !zoomFits(z)) return;
+// The size shown follows the size picked and the sketch (shownZoom); the window is sized again if it changed.
+void applyZoom() {
+    const int z = shownZoom();
+    if (z == zoomIndex(g.zoom)) return;
     g.zoom = z;
     sizeWindow();
-    g.router.note(std::string("ZOOM ") + kZoomNames[z]);
 }
 
-// MENU > a size: that size if it fits this screen. It always says what it did, so a pick never looks dead.
+// MENU > ZOOM > a size: any size can be picked (audit size fixes). It always says what it did, so a pick
+// never looks dead: 1X while the sketch is open when the size fits only with it shut.
+void setZoom(int z) {
+    z = zoomIndex(z);
+    g.zoomChosen = z;
+    g.zoomPicked = true;
+    g.zoom = shownZoom();
+    sizeWindow();
+    g.router.note(g.zoom == z ? std::string("ZOOM ") + kZoomNames[z]
+                              : std::string("ZOOM ") + kZoomNames[z] + ": 1X WHILE THE SKETCH IS OPEN (IT FITS ONLY SHUT)");
+}
+
 void pickZoom(int z) {
     z = zoomIndex(z);
-    if (z == zoomIndex(g.zoom)) g.router.note(std::string("ZOOM stays at ") + kZoomNames[z]);
-    else if (!zoomFits(z)) g.router.note(std::string("ZOOM ") + kZoomNames[z] + " does not fit this screen");
+    if (g.zoomPicked && z == zoomIndex(g.zoomChosen)) g.router.note(std::string("ZOOM STAYS AT ") + kZoomNames[z]);
     else setZoom(z);
 }
 
@@ -1169,17 +1249,17 @@ void refreshAll() {
     const bool noInput = r.inputChosen && r.inputPort.empty();
     v.input = noInput ? std::string(kNoInputItem)
               : r.inputPort.empty() ? std::string("(NONE FOUND)")
-                                    : r.inputPort + (g.in ? "" : " (MISSING)") + (r.inputChosen ? "" : " (AUTO)");
-    v.output = r.outputPort + (outRunning() ? "" : " (NOT RUNNING)");
+                                    : upper(r.inputPort) + (g.in ? "" : " (MISSING)") + (r.inputChosen ? "" : " (AUTO)");
+    v.output = upper(r.outputPort) + (outRunning() ? "" : " (NOT RUNNING)");
     v.inOk = g.in != nullptr || noInput;
     v.outOk = outRunning();
     bool ok = false;
     const std::string st = statusText(ok);
     v.statusOk = g.selftest || ok;
-    v.status = g.selftest ? std::string("Self-test") : st;
-    if (g.sysexDropped) v.lastLine += "   (SysEx messages dropped: " + std::to_string(g.sysexDropped) + ")";
+    v.status = g.selftest ? std::string("SELF-TEST") : st;
+    if (g.sysexDropped) v.lastLine += "   (SYSEX MESSAGES DROPPED: " + std::to_string(g.sysexDropped) + ")";
     v.light = g.light;
-    v.zoom = g.zoom;
+    v.zoom = g.zoomPicked ? g.zoomChosen : g.zoom;  // MENU lights the size picked (shown as 1X while it fits only with the sketch shut)
     v.remember = g.remember;
     v.trayOnClose = g.trayOnClose;
     v.playPad = g.padHwnd != nullptr;
@@ -1191,7 +1271,7 @@ void refreshAll() {
     if (v.focus < 0 || v.focus >= C_COUNT || !canFocus(cs[static_cast<size_t>(v.focus)]))
         v.focus = tabNext(cs, v.focus < 0 || v.focus >= C_COUNT ? 0 : v.focus, false);
 
-    Canvas next(kW, layout(v).h);  // shorter with the saved list shut
+    Canvas next(kW, layout(v).h);  // shorter with the sketch shut
     render(v, next);
     const bool all = !g.painted || g.drawnLight != v.light || next.w != g.canvas.w || next.h != g.canvas.h;
     int x0 = next.w, y0 = next.h, x1 = -1, y1 = -1;
@@ -1326,6 +1406,18 @@ void act(int id);
 void memoryHoldEnd();
 WPARAM memoryHoldKeyOf(WPARAM key, LPARAM lp, bool digits);
 bool memoryKey(WPARAM key, LPARAM lp, bool repeat, bool digits);
+// Ctrl+Z and Ctrl+Y undo and redo the sketch only while the focus is in the sketch group (bug 9, P253);
+// anywhere else the status line says so and nothing changes.
+void sketchUndoKey(bool redo) {
+    if (g.view.focus >= C_DRAWER && g.view.focus <= C_MEM_REDO) {
+        act(redo ? C_MEM_REDO : C_MEM_UNDO);
+        return;
+    }
+    g.router.note(std::string(redo ? "Ctrl+Y" : "Ctrl+Z") + " acts on the sketch: Tab to the SKETCH row first, or use " +
+                  (redo ? "REDO SKETCH" : "UNDO SKETCH"));
+    g.router.dirty = true;
+    refreshAll();
+}
 bool padKey(UINT msg, WPARAM wp, LPARAM lp) {
     QwertyKeyEvent e;
     e.scan = static_cast<uint8_t>((lp >> 16) & 0xFF);
@@ -1337,13 +1429,17 @@ bool padKey(UINT msg, WPARAM wp, LPARAM lp) {
     e.alt = ((lp >> 29) & 1) != 0;  // the context bit, not the message: F10 alone comes as WM_SYSKEYDOWN
     e.ctrl = g.selftest ? g.padCtrl : GetKeyState(VK_CONTROL) < 0;  // the self-test sets its own Ctrl
     ChordRouter& r = g.router;
+    // Escape cancels a CONFIRM, a learn or name typing first (item 7); only with nothing to cancel is it a panic key.
+    if (e.down && !e.repeat && e.vkey == VK_ESCAPE &&
+        (g.view.deleteArmed || g.view.clearPinsArmed || g.knob.learning || g.view.focus == C_PRESET_NAME))
+        return false;
     if (!e.down) {  // a number pad key 1-8 held for a saved chord stops it
         if (g.holdId >= 0 && g.holdKey && g.holdKey == memoryHoldKeyOf(wp, lp, false)) {
             memoryHoldEnd();
             refreshAll();
             return true;
         }
-    } else if (!e.alt && !e.ctrl && memoryHoldKeyOf(wp, lp, false)) {  // number pad 1-8: the saved list, in front or not
+    } else if (!e.alt && !e.ctrl && memoryHoldKeyOf(wp, lp, false)) {  // number pad 1-8: the sketch, in front or not
         return memoryKey(wp, lp, e.repeat, false);
     }
     if (e.down && !(g.padOn && g.padActive)) {
@@ -1370,8 +1466,8 @@ bool padKey(UINT msg, WPARAM wp, LPARAM lp) {
             saveIfChanged();
             return true;
         case QwertyAction::Store: act(C_STORE); return true;
-        case QwertyAction::UndoList: act(C_MEM_UNDO); return true;
-        case QwertyAction::RedoList: act(C_MEM_REDO); return true;
+        case QwertyAction::UndoList: sketchUndoKey(false); return true;
+        case QwertyAction::RedoList: sketchUndoKey(true); return true;
         case QwertyAction::SelectUp: case QwertyAction::SelectDown: {
             ShortSender s;
             r.selectStep(a == QwertyAction::SelectUp ? -1 : 1, nowMs(), s);
@@ -1531,7 +1627,7 @@ int zoomNearest(double scale, bool pad, bool wide) {
     };
     int best = 0;
     for (int z = 1; z < kZoomCount; ++z)
-        if (zoomFits(z) && std::abs(of(z) - scale) < std::abs(of(best) - scale)) best = z;
+        if ((pad ? zoomFits(z) : fitsAt(z, g.view.drawerOpen)) && std::abs(of(z) - scale) < std::abs(of(best) - scale)) best = z;
     return best;
 }
 // WM_MOUSEMOVE while dragging: snap to a size, keeping the opposite edge (and the top) where it was.
@@ -1543,13 +1639,15 @@ void edgeDragMove() {
     const bool fromLeft = e == HTLEFT || e == HTBOTTOMLEFT, sideways = e != HTBOTTOM, down = e == HTBOTTOM || e == HTBOTTOMLEFT || e == HTBOTTOMRIGHT;
     const LONG dx = fromLeft ? g.dragStart.x - p.x : p.x - g.dragStart.x, dy = p.y - g.dragStart.y;
     const bool pad = g.dragWnd == g.padHwnd;
-    // The 1X height of the main window as it is now (saved list open or shut), so a drag means the same either way.
+    // The 1X height of the main window as it is now (sketch open or shut), so a drag means the same either way.
     const double baseW = pad ? zoomPadW(0) : zoomW(0), baseH = pad ? zoomPadH(0) : zoomH(0, g.view.drawerOpen);
     const double sw = (g.dragClient.cx + dx) / baseW, sh = (g.dragClient.cy + dy) / baseH;
     const double s = sideways && down ? std::max(sw, sh) : sideways ? sw : sh;
     const int z = zoomNearest(s, pad, sideways);
     if (z == zoomIndex(g.zoom)) return;
     g.zoom = z;
+    g.zoomChosen = z;  // a size dragged to is a size picked (saved as zoom=)
+    g.zoomPicked = true;
     const RECT f = pad ? padFrame() : frameFor(z);
     const int x = fromLeft ? static_cast<int>(g.dragRect.right - (f.right - f.left)) : static_cast<int>(g.dragRect.left);
     if (pad) {
@@ -1735,7 +1833,15 @@ struct MenuRun {
     std::function<void(int)> apply;
     std::function<void(MenuRun&)> again;
     int kept = kPopNone;      // a setting picked, applied by runMenu's loop outside any UseSize
+    // A row that takes typing (PRESET's NAME: row): while typeCmd is lit, letters and Backspace go to typed(ch),
+    // and Enter picks typeEnter instead.
+    int typeCmd = kPopNone, typeEnter = kPopNone;
+    std::function<void(MenuRun&, unsigned)> typed;
 };
+int litCommand(const MenuRun& m) {
+    const int c = m.menu.p.cursor;
+    return c >= 0 && c < static_cast<int>(m.menu.p.info.size()) ? m.menu.p.info[static_cast<size_t>(c)].cmd : kPopNone;
+}
 MenuRun* g_menu = nullptr;
 
 int floorDiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
@@ -1880,6 +1986,21 @@ int runMenu(MenuRun& m) {
             if (got == 0) PostQuitMessage(static_cast<int>(msg.wParam));  // for the main loop
             break;
         }
+        const bool typing = m.typed && m.typeCmd != kPopNone && litCommand(m) == m.typeCmd;
+        if (typing && msg.message == WM_KEYDOWN && msg.wParam == VK_RETURN) {
+            if (m.typeEnter != kPopNone) m.result = m.typeEnter, m.done = true;
+            continue;
+        }
+        if (typing && msg.message == WM_KEYDOWN && msg.wParam != VK_UP && msg.wParam != VK_DOWN &&
+            msg.wParam != VK_ESCAPE && msg.wParam != VK_LEFT && msg.wParam != VK_RIGHT) {
+            TranslateMessage(&msg);  // letters, digits, Space and Backspace come back as WM_CHAR
+            continue;
+        }
+        if (typing && msg.message == WM_CHAR) {
+            m.typed(m, static_cast<unsigned>(msg.wParam));
+            InvalidateRect(m.hwnd, nullptr, FALSE);
+            continue;
+        }
         if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) {
             int k = -1;
             switch (msg.wParam) {
@@ -1961,13 +2082,13 @@ std::string exportDefaultPath(bool sheet) {
     char stamp[32];
     std::snprintf(stamp, sizeof(stamp), "%04u%02u%02u-%02u%02u%02u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute,
                   t.wSecond);
-    std::string path = folder + "\\saved-list-" + stamp + (sheet ? ".txt" : ".mid");
+    std::string path = folder + "\\sketch-" + stamp + (sheet ? ".txt" : ".mid");
     for (int n = 2; std::filesystem::exists(u8p(path), ec) && n < 100; ++n)  // two exports in one second
-        path = folder + "\\saved-list-" + stamp + "-" + std::to_string(n) + (sheet ? ".txt" : ".mid");
+        path = folder + "\\sketch-" + stamp + "-" + std::to_string(n) + (sheet ? ".txt" : ".mid");
     return path;
 }
 
-// Writes the whole saved list to path as a standard MIDI file (sheet false) or a chord sheet text file, with
+// Writes the whole sketch to path as a standard MIDI file (sheet false) or a chord sheet text file, with
 // the EXPORT panel's options. Returns whether it was written; the status line says where.
 bool writeExport(bool sheet, const std::string& path) {
     ChordRouter& r = g.router;
@@ -2006,13 +2127,13 @@ std::string askExportPath(bool sheet, const std::string& suggested) {
     return narrow(buf.data());
 }
 
-// MENU > SAVED LIST > EXPORT .MID or EXPORT SHEET: the EXPORT panel (exportPopup) in MENU's place; its options
+// MENU > SKETCH > EXPORT .MID or EXPORT SHEET: the EXPORT panel (exportPopup) in MENU's place; its options
 // stay open and are saved at once, SAVE AS... asks where (Windows' save dialog) and writes. The self-test writes
 // straight to the new name in the exports folder. Returns the path written, or empty.
 std::string exportMemory(bool sheet) {
     ChordRouter& r = g.router;
     if (g.memory.empty()) {
-        r.note("The saved list is empty: nothing to export");
+        r.note("The sketch is empty: nothing to export");
         return std::string();
     }
     std::string path = exportDefaultPath(sheet);
@@ -2050,7 +2171,7 @@ std::string exportMemory(bool sheet) {
     return writeExport(sheet, path) ? path : std::string();
 }
 
-// Sounds a saved item (or a suggestion) until memoryHoldEnd: the press of a memory cell, a WHAT FITS NEXT
+// Sounds a saved item (or a suggestion) until memoryHoldEnd: the press of a memory cell, a FITS NEXT
 // cell, PREVIOUS or NEXT, or a key 1-8. Returns whether id is one of those.
 bool memoryHoldStart(int id, WPARAM key = 0) {
     ChordRouter& r = g.router;
@@ -2088,7 +2209,7 @@ void memoryHoldEnd() {
     g.router.dirty = true;
 }
 
-// Which saved-list key a key message is: '1'-'8' for the digit row (when digits counts), 0x100 + scan code
+// Which sketch key a key message is: '1'-'8' for the digit row (when digits counts), 0x100 + scan code
 // for number pad 1-8 (by scan code, so Num Lock on or off is the same key), else 0. The key-up must name
 // the same key as its key-down, so this is what g.holdKey keeps.
 WPARAM memoryHoldKeyOf(WPARAM key, LPARAM lp, bool digits = true) {
@@ -2166,7 +2287,7 @@ bool writeStartup(bool on) {
     return e == ERROR_SUCCESS;
 }
 
-// MENU > SAVED LIST > OPEN EXPORTS FOLDER: makes the folder when needed and opens it in Explorer (not in
+// MENU > SKETCH > OPEN EXPORTS FOLDER: makes the folder when needed and opens it in Explorer (not in
 // the self-test, which only checks the folder is made).
 void openExportsFolder() {
     const std::string folder = exportsFolder();
@@ -2207,15 +2328,19 @@ void applyTitleMenu(int pick) {
         case MC_PLAY_PAD: togglePad(); break;
         case MC_MEM_WRAP:
             g.memory.setWrap(!g.memory.wrap());
-            g.router.note(g.memory.wrap() ? "Saved list wraps: NEXT after the last chord plays the first again"
-                                          : "Saved list stops at the ends: NEXT after the last chord does nothing");
+            g.router.note(g.memory.wrap() ? "Sketch wraps: PLAY NEXT after the last chord plays the first again"
+                                          : "Sketch stops at the ends: PLAY NEXT after the last chord does nothing");
             saveIfChanged();
             break;
         case MC_MEM_CLEAR:
             memoryHoldEnd();
-            if (g.memory.clear()) g.router.note("List cleared - Ctrl+Z or UNDO LIST brings it back");
+            if (g.memory.clear()) g.router.note("Sketch cleared: UNDO SKETCH brings it back");
             saveIfChanged();
             break;
+        case MC_LEARN_PREV: setChoice(C_LEARN_FOR, static_cast<int>(g.knob.target) - 1); break;
+        case MC_LEARN_NEXT: setChoice(C_LEARN_FOR, static_cast<int>(g.knob.target) + 1); break;
+        case MC_LEARN: act(C_LEARN); break;
+        case MC_LEARN_CLEAR: act(C_CLEAR); break;
         case MC_EXPORT_MID: exportMemory(false); break;
         case MC_EXPORT_SHEET: exportMemory(true); break;
         case MC_OPEN_EXPORTS: openExportsFolder(); break;
@@ -2253,23 +2378,24 @@ void applyTitleMenu(int pick) {
     }
 }
 
-// The MENU cells that stay open when picked: the theme, the sizes and the two options. PLAY PAD closes it.
+// The MENU cells that stay open when picked: the theme, the sizes, the options, the channels and PEDALS AND
+// KNOBS. PLAY PAD closes it.
 bool titleMenuKeeps(int pick) {
     return pick == MC_DARK || pick == MC_LIGHT || (pick >= MC_ZOOM0 && pick < MC_ZOOM0 + kZoomCount) ||
            pick == MC_REMEMBER || pick == MC_TRAY_ON_CLOSE || pick == MC_MEM_WRAP || pick == MC_STARTUP ||
-           pick == MC_KEYS_CH_DOWN || pick == MC_KEYS_CH_UP || pick == MC_SEND_CH_DOWN || pick == MC_SEND_CH_UP;
+           pick == MC_KEYS_CH_DOWN || pick == MC_KEYS_CH_UP || pick == MC_SEND_CH_DOWN || pick == MC_SEND_CH_UP ||
+           pick == MC_LEARN_PREV || pick == MC_LEARN_NEXT || pick == MC_LEARN || pick == MC_LEARN_CLEAR;
 }
 
-// The MENU pop-up at the window's size now, canvas (0, 0) at its client corner, the sizes too big greyed.
+// The MENU pop-up at the window's size now, canvas (0, 0) at its client corner. No size is greyed: one too
+// big for this screen says so on the status line when picked.
 void titleMenuBuild(MenuRun& m) {
     m.size = kZoomMetrics[zoomIndex(g.zoom)];
     m.k = zoomMult();
     m.origin = POINT{0, 0};
     if (g.hwnd) ClientToScreen(g.hwnd, &m.origin);
-    bool fits[kZoomCount];
-    for (int z = 0; z < kZoomCount; ++z) fits[z] = zoomFits(z);
     const UseSize use(m.size);
-    m.menu = PopupMenu::flat(titleMenuPopup(g.view, fits));
+    m.menu = PopupMenu::flat(titleMenuPopup(g.view));
 }
 
 void titleMenuKeepOpen(MenuRun& m) {
@@ -2281,8 +2407,8 @@ void titleMenuKeepOpen(MenuRun& m) {
     m.again = titleMenuBuild;
 }
 
-// MENU: the drawn pop-up (titleMenuPopup) under the title bar at the window's right edge, the sizes too big
-// for this screen greyed. A setting cell is applied at once and the pop-up stays open (titleMenuKeeps); returns
+// MENU: the drawn pop-up (titleMenuPopup) under the title bar at the window's right edge. A setting cell is
+// applied at once and the pop-up stays open (titleMenuKeeps); returns
 // the command that closed it (PLAY PAD) or -1. The self-test picks with g.testPick.
 int popupTitleMenu() {
     if (g.selftest || !g.hwnd) {
@@ -2307,6 +2433,8 @@ void loadPresetRef(const std::vector<std::string>& names, const PresetRef& p) {
     else loadPresetNamed(names[p.index]);
 }
 
+void runPresetMenu(MenuRun& m, std::vector<std::string> names, std::vector<PresetRef> order, Rect anchor, Rect area);
+
 // The PRESET picker: USER (saved presets) and a list per built-in group (include\PresetMenu.h builds the tree),
 // drawn as cascading lists (presetPopup) kept on this screen.
 void pickPreset(const Control& c) {
@@ -2322,9 +2450,46 @@ void pickPreset(const Control& c) {
     area.w = floorDiv(wa.right - o.x, k) - area.x;
     area.h = floorDiv(wa.bottom - o.y, k) - area.y;
     MenuRun m;
-    m.menu = PopupMenu::presets(std::move(pm), c.r, area);
+    m.menu = PopupMenu::presets(std::move(pm), c.r, area, presetActs(g.view));
+    runPresetMenu(m, names, order, c.r, area);
+}
+
+// The PRESET drop-down (Q157): the presets plus UNDO PRESET LOAD, NAME: (typed into while lit), SAVE PRESET /
+// REPLACE PRESET and DELETE PRESET / CONFIRM DELETE. NAME and DELETE keep the drop-down open; the others close it.
+// One character typed while NAME: is lit in the PRESET drop-down (8 is Backspace). False when it was refused.
+bool typePresetName(unsigned ch) {
+    if (!presetNameKey(g.view.presetName, ch)) return false;
+    presetNameChanged();
+    return true;
+}
+
+// SAVE PRESET / REPLACE PRESET picked, or Enter while NAME: is lit (the drop-down returns PA_SAVE for both).
+void presetSavePicked() {
+    if (g.view.presetNameOk) savePressed(saveWithKeyDefault());
+    else g.router.note(presetsFolder().empty() ? "No settings file, so no presets" : "Type a preset name first: NAME: in the PRESET list");
+}
+
+void runPresetMenu(MenuRun& m, std::vector<std::string> names, std::vector<PresetRef> order, Rect anchor, Rect area) {
+    m.keeps = [](int cmd) { return cmd == PA_NAME || cmd == PA_DELETE; };
+    m.apply = [](int cmd) { if (cmd == PA_DELETE) deletePressed(); };
+    m.again = [&](MenuRun& mm) {
+        names = listPresets(presetsFolder());
+        PresetMenu pm = presetMenu(names, g.view.preset);
+        order = pm.order;
+        mm.menu = PopupMenu::presets(std::move(pm), anchor, area, presetActs(g.view));
+    };
+    m.typeCmd = PA_NAME;
+    m.typeEnter = PA_SAVE;
+    m.typed = [](MenuRun& mm, unsigned ch) {
+        if (!typePresetName(ch)) return;
+        mm.menu.setActs(presetActs(g.view));
+    };
     const int pick = windowMenu(m, C_PRESET);
-    if (pick >= 0 && pick < static_cast<int>(order.size())) loadPresetRef(names, order[static_cast<size_t>(pick)]);
+    g.view.deleteArmed = false;  // CONFIRM DELETE must be the very next pick
+    if (pick == PA_UNDO_LOAD) undoPresetLoad();
+    else if (pick == PA_SAVE) presetSavePicked();
+    else if (pick >= 0 && pick < static_cast<int>(order.size())) loadPresetRef(names, order[static_cast<size_t>(pick)]);
+    refreshAll();
 }
 
 // Mouse wheel over PRESET: the previous (wheel up) or next preset in menu order, loaded at once.
@@ -2373,12 +2538,12 @@ void applyCursorRow() {
     applyRow(g.router, static_cast<uint8_t>(v.selKey), v.rows[static_cast<size_t>(v.listCursor)]);
 }
 
-// Opens or shuts the saved list's drawer (SAVED LIST at the bottom; Q136). A saved chord held by the mouse
-// stops, the focus leaves the hidden part, the window grows or shrinks at the bottom with its top where
-// the player put it (moved up only as far as the screen needs), a play pad hanging under it follows, and
-// the state is saved. The zoom never changes: a size is offered only if it fits with the drawer open.
-// Not during an edge drag (the size is the drag's then). Keys 1-8, number pad 1-8, Insert (STORE),
-// Ctrl+Z / Ctrl+Y and the pedals keep working while it is shut; the mouse cannot reach hidden cells.
+// Opens or shuts the sketch (its header row; Q157). A sketch chord held by the mouse stops, the focus
+// leaves the hidden part, the window grows or shrinks at the bottom with its top where the player put it
+// (moved up only as far as the screen needs), a play pad hanging under it follows, and the state is saved.
+// A size picked that fits only with the sketch shut shows as 1X while it is open and comes back when it
+// shuts (shownZoom). Not during an edge drag (the size is the drag's then). Keys 1-8, number pad 1-8,
+// Insert (ADD TO SKETCH), Ctrl+Z / Ctrl+Y and the pedals keep working while it is shut.
 void setDrawer(bool open) {
     View& v = g.view;
     if (open == v.drawerOpen || g.dragWnd) return;
@@ -2393,6 +2558,9 @@ void setDrawer(bool open) {
     v.drawerFlash = false;
     if (!open && inDrawer(v.focus)) v.focus = C_DRAWER;
     g.drawerToggledAt = GetTickCount();
+    const int zoomWas = zoomIndex(g.zoom);
+    g.zoom = shownZoom();
+    if (!placed) syncSize();
     if (placed) {
         if (!g.hasChosenTop) { g.chosenTop = before.top; g.hasChosenTop = true; }
         sizeWindowAt(before.left, g.chosenTop);
@@ -2404,8 +2572,12 @@ void setDrawer(bool open) {
             SetWindowPos(g.padHwnd, nullptr, pad.left, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
     }
-    g.router.note(open ? "Saved list shown: click SAVED LIST to hide it"
-                       : "Saved list hidden: keys 1-8, Insert (STORE) and Ctrl+Z still work; click SAVED LIST to show it");
+    std::string said = open ? "SKETCH SHOWN: CLICK ITS HEADER TO HIDE IT"
+                            : "SKETCH HIDDEN: KEYS 1-8, INSERT (ADD TO SKETCH) AND CTRL+Z STILL WORK";
+    if (zoomIndex(g.zoom) != zoomWas)
+        said += open ? std::string(". ZOOM 1X WHILE IT IS OPEN: ") + kZoomNames[zoomIndex(g.zoomChosen)] + " FITS ONLY SHUT"
+                     : std::string(". ZOOM BACK TO ") + kZoomNames[zoomIndex(g.zoom)];
+    g.router.note(said);
     g.router.dirty = true;
     refreshAll();
     if (g.hwnd) UpdateWindow(g.hwnd);
@@ -2455,14 +2627,11 @@ void act(int id) {
         case C_RESET_ALL: r.resetAll(); break;
         case C_PANIC: r.panic(send); break;
         case C_KEEP: r.pinNewest(); break;
-        case C_UNDO:
-            if (g.view.undoLoad) undoPresetLoad();
-            else r.undoNewest();
-            break;
+        case C_UNDO: r.undoNewest(); break;  // pins only; a preset load is undone in the PRESET drop-down (bug 8)
         case C_CLEAR_PINS:
             if (!g.view.clearPinsArmed) {
                 g.view.clearPinsArmed = true;
-                r.note("Press CONFIRM to unpin every key (any other button keeps them)");
+                r.note("Press CONFIRM UNPIN to unpin every key (any other button keeps them)");
             } else {
                 g.view.clearPinsArmed = false;
                 r.clearPins();
@@ -2503,9 +2672,9 @@ void act(int id) {
         case C_MEM_RIGHT: g.memory.pageRight(); break;
         case C_STORE: {
             const int i = g.memory.store(r.lastPlayed);
-            if (i < 0) r.note("Nothing stored: play a chord or a note first");
-            else r.note("Stored as " + std::to_string(i + 1) + " of " + std::to_string(g.memory.size()) + ": " + itemLabel(r.lastPlayed, r.middleC));
-            if (i >= 0 && !g.view.drawerOpen && g.hwnd) {  // shut: SAVED LIST lights for a second to show it went in
+            if (i < 0) r.note("Nothing added: play a chord or a note first");
+            else r.note("Added to the sketch as " + std::to_string(i + 1) + " of " + std::to_string(g.memory.size()) + ": " + itemLabel(r.lastPlayed, r.middleC));
+            if (i >= 0 && !g.view.drawerOpen && g.hwnd) {  // shut: the SKETCH header lights for a second to show it went in
                 g.view.drawerFlash = true;
                 SetTimer(g.hwnd, TIMER_FLASH, 1000, nullptr);
             }
@@ -2515,19 +2684,19 @@ void act(int id) {
         case C_MEM_UNDO:
             memoryHoldEnd();
             if (g.memory.undo()) {
-                r.note("Saved list: change undone, " + std::to_string(g.memory.size()) + " saved (REDO LIST or Ctrl+Y puts it back)");
+                r.note("Sketch: change undone, " + std::to_string(g.memory.size()) + " in it (REDO SKETCH or Ctrl+Y puts it back)");
                 saveIfChanged();
             } else {
-                r.note("Saved list: nothing to undo");
+                r.note("Sketch: nothing to undo");
             }
             break;
         case C_MEM_REDO:
             memoryHoldEnd();
-            if (g.memory.redo()) { r.note("Saved list: change redone, " + std::to_string(g.memory.size()) + " saved"); saveIfChanged(); }
-            else r.note("Saved list: nothing to redo");
+            if (g.memory.redo()) { r.note("Sketch: change redone, " + std::to_string(g.memory.size()) + " in it"); saveIfChanged(); }
+            else r.note("Sketch: nothing to redo");
             break;
         default:
-            // A memory or WHAT FITS NEXT cell, PREVIOUS or NEXT pressed and let go (the self-test, a click
+            // A memory or FITS NEXT cell, PREVIOUS or NEXT pressed and let go (the self-test, a click
             // whose press the mouse code did not see): a short tap.
             if (memoryHoldStart(id)) { memoryHoldEnd(); break; }
             return;
@@ -2536,7 +2705,7 @@ void act(int id) {
     refreshAll();
 }
 
-// The learned saved-list buttons the router saw in the last message: STORE, PAGE < and PAGE > run as
+// The learned sketch buttons the router saw in the last message: ADD TO SKETCH, PAGE < and PAGE > run as
 // their window buttons do; NEXT and PREVIOUS sound their chord while the control is held, as the window's
 // buttons do while the mouse is held on them.
 void runLearnedButtons() {
@@ -2635,7 +2804,7 @@ SavedCellState savedCellState(int index) {
     return s;
 }
 
-// One pick from the saved cell menu on item index. Every edit can be undone (UNDO LIST, Ctrl+Z).
+// One pick from the saved cell menu on item index. Every edit can be undone (UNDO SKETCH, Ctrl+Z).
 // Returns whether the list changed.
 bool savedCellCommand(int index, int cmd) {
     ChordRouter& r = g.router;
@@ -2648,11 +2817,11 @@ bool savedCellCommand(int index, int cmd) {
     switch (cmd) {
         case SC_INSERT:
             changed = g.memory.insert(index, r.lastPlayed);
-            if (changed) r.note(itemLabel(r.lastPlayed, r.middleC) + " put in as " + where + " of " + std::to_string(g.memory.size()) + ": Ctrl+Z or UNDO LIST takes it out");
+            if (changed) r.note(itemLabel(r.lastPlayed, r.middleC) + " put in as " + where + " of " + std::to_string(g.memory.size()) + ": Ctrl+Z or UNDO SKETCH takes it out");
             break;
         case SC_REPLACE:
             changed = g.memory.replace(index, r.lastPlayed);
-            if (changed) r.note(where + " (" + label + ") is now " + itemLabel(r.lastPlayed, r.middleC) + ": Ctrl+Z or UNDO LIST brings it back");
+            if (changed) r.note(where + " (" + label + ") is now " + itemLabel(r.lastPlayed, r.middleC) + ": Ctrl+Z or UNDO SKETCH brings it back");
             break;
         case SC_LEFT:
         case SC_RIGHT: {
@@ -2669,7 +2838,7 @@ bool savedCellCommand(int index, int cmd) {
             changed = g.memory.remove(index);
             if (changed) {
                 r.note(where + " of " + std::to_string(g.memory.size() + 1) + " (" + label + ") removed, " + std::to_string(g.memory.size()) +
-                       " left: Ctrl+Z or UNDO LIST brings it back");
+                       " left: Ctrl+Z or UNDO SKETCH brings it back");
                 if (g.view.focus >= C_MEM0 && g.view.focus < C_MEM0 + kMemCells && g.memory.cellIndex(g.view.focus - C_MEM0) < 0)
                     g.view.focus = C_STORE;
             }
@@ -2726,15 +2895,25 @@ POINT toCanvas(int x, int y) {
     return POINT{x / k, y / k};
 }
 
+// The pointer moved to canvas point x, y (-1, -1: it left the window): the HINT line follows the control
+// under it, else the focus (bug 6, P253). Redraws only when the control under the pointer changes.
+void onMouseMove(int x, int y) {
+    const int id = x < 0 ? -1 : hitTest(controls(g.view), x, y);
+    if (id == g.view.hover) return;
+    g.view.hover = id;
+    g.router.dirty = true;
+    refreshAll();
+}
+
 // second: the press is the second half of a double click (WM_LBUTTONDBLCLK).
 void onMouseDown(int x, int y, bool second = false) {
     const std::vector<Control> cs = controls(g.view);
     const int id = hitTest(cs, x, y);
     if (id < 0 || !cs[static_cast<size_t>(id)].enabled) return;
-    // Just after SAVED LIST opened or shut, the window has changed under the pointer: the second press of a
+    // Just after SKETCH opened or shut, the window has changed under the pointer: the second press of a
     // double click would land on whatever is there now (or shut the drawer again), so it is ignored. Only
     // that second press: a plain click always counts, however soon it comes (M40: a time window that ate
-    // every press for half a second made SAVED LIST feel as if it needed two clicks).
+    // every press for half a second made SKETCH feel as if it needed two clicks).
     if (second && GetTickCount() - g.drawerToggledAt < GetDoubleClickTime()) return;
     View& v = g.view;
     if (canFocus(cs[static_cast<size_t>(id)])) v.focus = id;
@@ -2823,8 +3002,14 @@ void onKey(WPARAM key, LPARAM lp) {
         v.listTop = listTopFor(v.listTop, v.listCursor, n);
     };
     if (memoryKey(key, lp, repeat)) return;
-    if (v.focus != C_PRESET_NAME && !repeat && GetKeyState(VK_CONTROL) < 0 && (key == 'Z' || key == 'Y')) {
-        act(key == 'Z' ? C_MEM_UNDO : C_MEM_REDO);  // the memory's UNDO and REDO
+    const bool ctrl = g.selftest ? g.padCtrl : GetKeyState(VK_CONTROL) < 0;  // the self-test sets its own Ctrl
+    // Insert or Ctrl+Enter: ADD TO SKETCH, wherever the focus is (bug 5).
+    if (!repeat && (key == VK_INSERT || (ctrl && key == VK_RETURN)) && (g.selftest || GetKeyState(VK_MENU) >= 0)) {
+        act(C_STORE);
+        return;
+    }
+    if (v.focus != C_PRESET_NAME && !repeat && ctrl && (key == 'Z' || key == 'Y')) {
+        sketchUndoKey(key == 'Y');
         return;
     }
     const bool onMemCell = v.focus >= C_MEM0 && v.focus < C_MEM0 + kMemCells;
@@ -2833,7 +3018,7 @@ void onKey(WPARAM key, LPARAM lp) {
         memoryHoldEnd();
         const std::string label = itemLabel(*g.memory.at(memIndex), g.router.middleC);
         if (g.memory.remove(memIndex)) g.router.note(std::to_string(memIndex + 1) + " of " + std::to_string(g.memory.size() + 1) + " (" + label +
-                                                     ") removed, " + std::to_string(g.memory.size()) + " left: Ctrl+Z or UNDO LIST brings it back");
+                                                     ") removed, " + std::to_string(g.memory.size()) + " left: Ctrl+Z or UNDO SKETCH brings it back");
         saveIfChanged();
         if (g.memory.cellIndex(v.focus - C_MEM0) < 0) v.focus = C_STORE;  // the last one went: focus stays near
         g.router.dirty = true;
@@ -2877,11 +3062,17 @@ void onKey(WPARAM key, LPARAM lp) {
     }
     switch (key) {
         case VK_TAB: v.focus = tabNext(cs, v.focus, GetKeyState(VK_SHIFT) < 0); break;
-        case VK_ESCAPE:
-            if (!g.knob.learning) return;
-            g.knob.learning = false;
-            g.router.note("Learn cancelled");
+        case VK_ESCAPE: {  // cancels a CONFIRM, a learn and name typing (section 5 item 7)
+            std::string what;
+            if (v.deleteArmed) { v.deleteArmed = false; what = "CONFIRM DELETE cancelled: the preset is kept"; }
+            if (v.clearPinsArmed) { v.clearPinsArmed = false; what = "CONFIRM UNPIN cancelled: the pins are kept"; }
+            if (g.knob.learning) { g.knob.learning = false; what = "Learn cancelled"; }
+            if (v.focus == C_PRESET_NAME) { v.focus = C_PRESET; if (what.empty()) what = "Name typing stopped"; }
+            if (what.empty()) return;
+            g.router.note(what);
+            g.router.dirty = true;
             break;
+        }
         case VK_UP: if (inList) moveCursor(listMove(v.rows, v.listCursor, -1)); else v.focus = arrowNext(cs, v.focus, 0, -1); break;
         case VK_DOWN: if (inList) moveCursor(listMove(v.rows, v.listCursor, 1)); else v.focus = arrowNext(cs, v.focus, 0, 1); break;
         case VK_LEFT: v.focus = arrowNext(cs, v.focus, -1, 0); break;
@@ -2992,7 +3183,7 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_EXITSIZEMOVE:  // moved by its title bar: that top is the one to keep; still on a screen?
             g.hasChosenTop = false;
-            if (!zoomFits(g.zoom)) { while (g.zoom > 0 && !zoomFits(g.zoom)) --g.zoom; }
+            g.zoom = shownZoom();  // the size picked is kept (zoomChosen); never dropped for a move
             sizeWindow();
             saveIfChanged();  // the new place
             return 0;
@@ -3001,7 +3192,7 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             break;
         case WM_DISPLAYCHANGE: case WM_SETTINGCHANGE:  // a screen or the taskbar changed: keep a size that fits
             if (msg == WM_SETTINGCHANGE && wp != SPI_SETWORKAREA) break;
-            while (g.zoom > 0 && !zoomFits(g.zoom)) --g.zoom;
+            g.zoom = shownZoom();  // the size picked stays; the status line says if it is now too big
             sizeWindow();
             break;
         case WM_SIZE:
@@ -3051,8 +3242,18 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_NCLBUTTONDOWN:
             if (edgeDragStart(h, static_cast<int>(wp))) return 0;
             break;
-        case WM_MOUSEMOVE:
-            if (g.dragWnd == h) { edgeDragMove(); refreshAll(); }
+        case WM_MOUSEMOVE: {
+            if (g.dragWnd == h) { edgeDragMove(); refreshAll(); return 0; }
+            const POINT p = toCanvas(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+            if (g.view.hover < 0) {  // ask for WM_MOUSELEAVE, so the hint goes back to the focus
+                TRACKMOUSEEVENT t{sizeof t, TME_LEAVE, h, 0};
+                TrackMouseEvent(&t);
+            }
+            onMouseMove(p.x, p.y);
+            return 0;
+        }
+        case WM_MOUSELEAVE:
+            onMouseMove(-1, -1);
             return 0;
         case WM_CAPTURECHANGED:
             edgeDragEnd();
@@ -3133,14 +3334,14 @@ bool createMainWindow(bool visible) {
     mc.lpfnWndProc = menuWndProc;
     mc.lpszClassName = kMenuClassName;
     RegisterClassExW(&mc);
-    while (g.zoom > 0 && !zoomFits(g.zoom)) --g.zoom;
+    g.zoom = shownZoom();  // reopens at the size picked (zoomChosen, never rewritten to 1X)
     const RECT f = frameFor(g.zoom);
     // Where it was last put (sizeWindow below keeps it on the nearest screen), else where Windows puts it.
     g.hwnd = CreateWindowExW(0, kClassName, L"Leia", kStyle, g.winSet ? g.winX : CW_USEDEFAULT,
                              g.winSet ? g.winY : CW_USEDEFAULT, f.right - f.left,
                              f.bottom - f.top, nullptr, nullptr, g.inst, nullptr);
     if (!g.hwnd) return false;
-    while (g.zoom > 0 && !zoomFits(g.zoom)) --g.zoom;  // now against the monitor the window landed on
+    g.zoom = shownZoom();  // now against the monitor the window landed on
     sizeWindow();
     applyTitleBar();
     g.taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
@@ -3284,7 +3485,7 @@ int selftest() {
     if (v.selKey != 0) return fail(4, "last played key C should be selected");
     // 19. The notes sent show with the chord and on the LAST line.
     if (v.sent != chordNames || v.sent.find("C4") == std::string::npos) return fail(19, "sent notes not shown with the chord");
-    if (v.lastLine.find("notes: " + chordNames) == std::string::npos) return fail(19, "sent notes missing from the LAST line");
+    if (v.lastLine.find(capsKeepChords("notes: " + chordNames)) == std::string::npos) return fail(19, "sent notes missing from the LAST line");
     // 19b. The tray's "Middle C name" renames the notes shown, nothing else; back to C4 after.
     onTrayCommand(T_MIDDLEC0 + 2);
     if (g.router.middleC != 5u || v.sent != noteNamesText(chordOns.data(), static_cast<unsigned>(chordOns.size()), 5) ||
@@ -3341,7 +3542,7 @@ int selftest() {
         if (v.target != "vi (Am)") return fail(21, "LEAD TO not shown");
         int leadRow = -1;
         for (size_t i = 0; i < v.rows.size(); ++i)
-            if (!v.rows[i].header && v.rows[i].numeral == "V7b9/vi" && v.rows[i].purpose == "pulls into Am")
+            if (!v.rows[i].header && v.rows[i].numeral == "V7b9/vi" && v.rows[i].purpose == capsKeepChords("pulls into Am"))
                 leadRow = static_cast<int>(i);
         if (leadRow < 0) return fail(21, "E's list has no V7b9/vi");
         g.view.listCursor = leadRow;
@@ -3363,8 +3564,8 @@ int selftest() {
         sent.clear();
     }
     // 22. Presets, in a temporary folder (never the real presets): names made file-safe, typing in the
-    //     NAME field, Enter saves, OVERWRITE shows before a preset is replaced, loading releases every
-    //     sounding note and keeps ports and OFF, DELETE needs CONFIRM as the very next press.
+    //     NAME field, Enter saves, REPLACE PRESET shows before a preset is replaced, loading releases every
+    //     sounding note and keeps ports and OFF, DELETE PRESET needs CONFIRM DELETE as the very next press.
     {
         wchar_t tmp[MAX_PATH];
         const DWORD tn = GetTempPathW(MAX_PATH, tmp);
@@ -3385,24 +3586,25 @@ int selftest() {
         g.view.preset.clear();
         g.view.presetName.clear();
         presetNameChanged();
-        g.view.focus = C_PRESET_NAME;
-        for (char ch : std::string("Song/1x")) onChar(static_cast<unsigned char>(ch));
-        onChar(8);
-        onChar(9);
-        if (v.presetName != "Song1") return failP("typing the preset name");
-        onKey(VK_SPACE, 0);  // Space types a space (as WM_CHAR); it must not press anything
-        if (v.focus != C_PRESET_NAME || presetExists(g.presetDir, "Song1")) return failP("Space in NAME pressed a button");
+        // Typed into NAME: in the PRESET drop-down: / and Tab are refused, Backspace takes the x off.
+        for (char ch : std::string("Song/1x")) typePresetName(static_cast<unsigned char>(ch));
+        typePresetName(8);
+        if (typePresetName(9) || v.presetName != "Song1") return failP("typing the preset name");
+        if (presetExists(g.presetDir, "Song1")) return failP("typing the name saved a preset");
+        if (presetNameRow(v.presetName) != "NAME: SONG1" || presetNameRow("") != "NAME: TYPE ONE")
+            return failP("the NAME: row does not show the typed name");
         {
             const std::vector<Control> cs = controls(v);
-            if (cs[C_SAVE].label != "SAVE" || !cs[C_SAVE].enabled || cs[C_DELETE].enabled)
+            if (cs[C_SAVE].label != "SAVE PRESET" || !cs[C_SAVE].enabled || cs[C_DELETE].enabled)
                 return failP("SAVE should be ready and DELETE off for a new name");
         }
         const std::string inPort = r.inputPort, outPort = r.outputPort;
         const bool wasBypass = r.bypass, wasLatch = r.latch;
         const unsigned savedTonic = r.map.settings().tonic;
-        onKey(VK_RETURN, 0);
+        presetSavePicked();  // Enter on NAME: returns PA_SAVE, the same as picking SAVE PRESET
+        refreshAll();
         if (!presetExists(g.presetDir, "Song1") || v.preset != "Song1") return failP("Enter did not save the preset");
-        if (controls(v)[C_SAVE].label != "OVERWRITE") return failP("SAVE should read OVERWRITE for a saved name");
+        if (controls(v)[C_SAVE].label != "REPLACE PRESET") return failP("SAVE should read REPLACE PRESET for a saved name");
         if (settingsText().find("\npreset=Song1\n") == std::string::npos) return failP("last preset not in the settings file");
         // Change the setup, latch one chord and hold another key, then load: everything sounding stops.
         setTonic((savedTonic + 2) % 12);
@@ -3433,30 +3635,30 @@ int selftest() {
         if (r.map.settings().tonic != savedTonic || r.latch != wasLatch) return failP("preset did not bring back key and latch");
         if (r.inputPort != inPort || r.outputPort != outPort || r.bypass != wasBypass) return failP("preset changed the ports or OFF");
         refreshAll();
-        if (v.preset != "Song1" || v.lastLine.find("Preset loaded: Song1") == std::string::npos) return failP("loaded preset not shown");
-        // A file of the typed name that appeared after the name was typed: SAVE turns into OVERWRITE first.
+        if (v.preset != "Song1" || v.lastLine.find(capsKeepChords("Preset loaded: Song1")) == std::string::npos) return failP("loaded preset not shown");
+        // A file of the typed name that appeared after the name was typed: SAVE turns into REPLACE PRESET first.
         g.view.presetName = "Other";
         presetNameChanged();
         if (!savePreset(g.presetDir, "Other", "# made by hand\n")) return failP("could not write the test file");
         g.testPick = 0;
         act(C_SAVE);
         std::string text;
-        if (!loadPresetFile(g.presetDir, "Other", text) || text != "# made by hand\n" || controls(v)[C_SAVE].label != "OVERWRITE")
-            return failP("SAVE replaced a preset without showing OVERWRITE");
+        if (!loadPresetFile(g.presetDir, "Other", text) || text != "# made by hand\n" || controls(v)[C_SAVE].label != "REPLACE PRESET")
+            return failP("SAVE replaced a preset without showing REPLACE PRESET");
         g.testPick = 0;
         act(C_SAVE);
-        if (!loadPresetFile(g.presetDir, "Other", text) || text == "# made by hand\n") return failP("OVERWRITE did not replace it");
+        if (!loadPresetFile(g.presetDir, "Other", text) || text == "# made by hand\n") return failP("REPLACE PRESET did not replace it");
         if (listPresets(g.presetDir) != std::vector<std::string>{"Other", "Song1"}) return failP("preset list wrong");
         // DELETE, CONFIRM; any other button in between keeps the preset.
         act(C_DELETE);
-        if (!v.deleteArmed || controls(v)[C_DELETE].label != "CONFIRM" || !presetExists(g.presetDir, "Other"))
+        if (!v.deleteArmed || controls(v)[C_DELETE].label != "CONFIRM DELETE" || !presetExists(g.presetDir, "Other"))
             return failP("DELETE should ask for CONFIRM first");
         act(C_BASS);
         act(C_BASS);
         if (v.deleteArmed || !presetExists(g.presetDir, "Other")) return failP("another button should cancel DELETE");
         act(C_DELETE);
         act(C_DELETE);
-        if (presetExists(g.presetDir, "Other") || controls(v)[C_DELETE].enabled || controls(v)[C_SAVE].label != "SAVE")
+        if (presetExists(g.presetDir, "Other") || controls(v)[C_DELETE].enabled || controls(v)[C_SAVE].label != "SAVE PRESET")
             return failP("CONFIRM did not delete the preset");
         if (listPresets(g.presetDir) != std::vector<std::string>{"Song1"}) return failP("preset list after delete");
         // A built-in: the KEY stays, it plays, nothing is written to the folder, and it cannot be deleted.
@@ -3467,7 +3669,7 @@ int selftest() {
             loadBuiltin(b);
             refreshAll();
             if (r.map.settings().tonic != 5u) return failP("a built-in preset changed the KEY");
-            if (v.preset != b.name || v.lastLine.find("Built-in preset loaded: " + builtinLabel(b)) == std::string::npos)
+            if (v.preset != b.name || v.lastLine.find(capsKeepChords("Built-in preset loaded: " + builtinLabel(b))) == std::string::npos)
                 return failP("loaded built-in not shown");
             if (listPresets(g.presetDir) != std::vector<std::string>{"Song1"}) return failP("a built-in was written to the folder");
             if (settingsText().find("\npreset=" + std::string(b.name) + "\n") == std::string::npos)
@@ -3480,7 +3682,7 @@ int selftest() {
             deletePressed();
             deletePressed();
             refreshAll();
-            if (v.deleteArmed || v.lastLine.find("Built-in presets cannot be deleted") == std::string::npos)
+            if (v.deleteArmed || v.lastLine.find(capsKeepChords("Built-in presets cannot be deleted")) == std::string::npos)
                 return failP("deleting a built-in was not refused");
             sent.clear();
             applyPresetText(setup, r);
@@ -3506,9 +3708,8 @@ int selftest() {
             if (!loadPresetNamed("Any key")) return failP("preset without KEY did not load");
             refreshAll();
             if (r.map.settings().tonic != other) return failP("a preset without KEY changed the KEY");
-            if (v.lastLine.find("(no KEY: plays in ") == std::string::npos) return failP("no-KEY load not shown");
-            g.view.focus = C_PRESET_NAME;
-            onKey(VK_RETURN, 0);
+            if (v.lastLine.find(capsKeepChords("(no KEY: plays in ")) == std::string::npos) return failP("no-KEY load not shown");
+            presetSavePicked();
             if (!loadPresetFile(g.presetDir, "Any key", nk) || presetTextHasKey(nk)) return failP("Enter put a KEY into a no-KEY preset");
             setTonic(before);
             if (!deletePreset(g.presetDir, "Any key")) return failP("could not remove the no-KEY test preset");
@@ -3533,30 +3734,35 @@ int selftest() {
             if (v.preset != "Song1") return failP("a wheel tick over PRESET without focus loaded a preset");
             g.view.focus = C_PRESET;
             onWheel(cx, cy, -1);
-            if (v.preset != first.name || v.lastLine.find("Built-in preset loaded: " + builtinLabel(first)) == std::string::npos ||
+            if (v.preset != first.name || v.lastLine.find(capsKeepChords("Built-in preset loaded: " + builtinLabel(first))) == std::string::npos ||
                 controls(v)[C_PRESET].value != first.name)
                 return failP("wheel down over PRESET did not load the next preset");
             onWheel(cx, cy, 1);
-            if (v.preset != "Song1" || v.lastLine.find("Preset loaded: Song1") == std::string::npos)
+            if (v.preset != "Song1" || v.lastLine.find(capsKeepChords("Preset loaded: Song1")) == std::string::npos)
                 return failP("wheel up over PRESET did not go back");
             onWheel(cx, cy, 1);
             if (v.preset != last.name) return failP("wheel up from the first preset did not wrap to the last");
             onWheel(cx, cy, -1);
             if (v.preset != "Song1") return failP("wheel down from the last preset did not wrap to the first");
-            // UNDO covers a preset load (C27): UNDO PIN reads UNDO LOAD and puts the previous preset back.
+            // A preset load can be undone (C27) from the PRESET drop-down's UNDO PRESET LOAD row (Q157). UNDO PIN
+            // keeps its name and only undoes pins (bug 8): pressing it after a load leaves the load alone.
             const std::string song1 = presetText(r);
             onWheel(cx, cy, -1);
             refreshAll();
-            if (!v.undoLoad || controls(v)[C_UNDO].label != "UNDO LOAD" || !controls(v)[C_UNDO].enabled)
-                return failP("after a preset load UNDO should read UNDO LOAD");
+            if (!v.undoLoad || !presetActs(v).undoLoad || controls(v)[C_UNDO].label != "UNDO PIN")
+                return failP("after a preset load UNDO PRESET LOAD should be ready and UNDO PIN keep its name");
             act(C_UNDO);
             refreshAll();
-            if (v.preset != "Song1" || presetText(r) != song1 || v.undoLoad || v.lastLine.find("Preset load undone") == std::string::npos)
-                return failP("UNDO LOAD did not put the previous preset back");
+            if (!v.undoLoad || v.preset == "Song1" || controls(v)[C_UNDO].label != "UNDO PIN")
+                return failP("UNDO PIN undid a preset load");
+            undoPresetLoad();
+            refreshAll();
+            if (v.preset != "Song1" || presetText(r) != song1 || v.undoLoad || v.lastLine.find(capsKeepChords("Preset load undone")) == std::string::npos)
+                return failP("UNDO PRESET LOAD did not put the previous preset back");
             onWheel(cx, cy, -1);
             setTonic((r.map.settings().tonic + 1) % 12);
             refreshAll();
-            if (v.undoLoad) return failP("a change after a preset load should end UNDO LOAD");
+            if (v.undoLoad) return failP("a change after a preset load should end UNDO PRESET LOAD");
             g.view.focus = C_SMART;
             sent.clear();
             applyPresetText(setup, r);
@@ -3692,7 +3898,7 @@ int selftest() {
             pm.cells[MC_REMEMBER].label != "REMEMBER SETTINGS" || pm.cells[MC_TRAY_ON_CLOSE].label != "X HIDES TO TRAY" ||
             pm.cells[MC_STARTUP].label != "START WITH WINDOWS" || pm.cells[MC_QUIT].label != "QUIT" ||
             pm.cells[MC_OPEN_EXPORTS].label != "OPEN EXPORTS FOLDER")
-            return fail(14, "MENU should hold DARK, LIGHT, the sizes, PLAY PAD, the SAVED LIST, MIDI and APP groups");
+            return fail(14, "MENU should hold DARK, LIGHT, the sizes, PLAY PAD, the SKETCH, MIDI and APP groups");
         if (!g.remember || g.trayOnClose || !menuOn(MC_REMEMBER) || menuOn(MC_TRAY_ON_CLOSE))
             return fail(14, "Remember settings should start on and Stay in tray when closed off");
     }
@@ -3703,14 +3909,16 @@ int selftest() {
     act(C_LOGO);
     if (g.light != wasLight) return fail(14, "the logo should switch the theme back");
     {
-        const int zoomWas = g.zoom;
+        const int zoomWas = g.zoomPicked ? g.zoomChosen : g.zoom;  // the size picked (the shown size may be 1X)
+        const bool pickedWas = g.zoomPicked;
         const int zoomTo = nextZoom(zoomWas, zoomFits);
         menuPick(MC_ZOOM0 + zoomTo);
-        if (g.zoom != zoomTo || r.log.empty() || r.log.back().rfind("ZOOM ", 0) != 0)
+        if (g.zoomChosen != zoomTo || g.zoom != shownZoom() || r.log.empty() || r.log.back().rfind("ZOOM ", 0) != 0)
             return fail(14, "MENU > a size should pick it and say so");
-        if (!menuOn(MC_ZOOM0 + g.zoom)) return fail(14, "MENU should light the size in use");
-        g.zoom = zoomWas;
-        sizeWindow();
+        if (!menuOn(MC_ZOOM0 + g.zoomChosen)) return fail(14, "MENU should light the size in use");
+        g.zoomChosen = zoomWas;
+        g.zoomPicked = pickedWas;
+        applyZoom();
         const unsigned hidesWas = g.hides;
         if (closeToTray() || g.hides != hidesWas) return fail(14, "the close button should quit while Stay in tray is off");
         menuPick(MC_TRAY_ON_CLOSE);
@@ -3806,9 +4014,8 @@ int selftest() {
         bool onlyOne[kZoomCount] = {true};
         const Popup tz = titleMenuPopup(v, onlyOne);
         const Rect zr = tz.cells[MC_ZOOM0 + kZoomCount - 1].r;
-        if (zoomIndex(g.zoom) != kZoomCount - 1 &&
-            runWith(PopupMenu::flat(tz), {mouse(WM_LBUTTONUP, tb, zr.x + 1, zr.y + 1), key(VK_ESCAPE)}) != kPopClose)
-            return fail(14, "MENU: a size too big for the screen should not be picked");
+        if (runWith(PopupMenu::flat(tz), {mouse(WM_LBUTTONUP, tb, zr.x + 1, zr.y + 1)}) != MC_ZOOM0 + kZoomCount - 1)
+            return fail(14, "MENU: every size can be picked, even one too big for the screen");
         const std::vector<Control> cs = controls(v);
         Rect anchor;
         for (const Control& c : cs)
@@ -3872,7 +4079,8 @@ int selftest() {
             out.push_back(x);
         };
         const POINT away{-30000, -30000};
-        const int zoomWas = g.zoom, zoomTo = nextZoom(zoomWas, zoomFits);
+        const int zoomWas = g.zoomPicked ? g.zoomChosen : g.zoom, zoomTo = nextZoom(zoomWas, zoomFits);
+        const bool pickedWas = g.zoomPicked;
         const bool lightWas = g.light;
         const int theme = lightWas ? MC_DARK : MC_LIGHT;
         int agains = 0;
@@ -3891,13 +4099,14 @@ int selftest() {
         const int last = zoomTo != zoomWas ? MC_ZOOM0 + zoomTo : theme;
         if (runMenu(m) != kPopClose || agains != (zoomTo != zoomWas ? 2 : 1))
             return fail(14, "MENU: a theme or size pick should keep the pop-up open until Esc");
-        if (g.light == lightWas || g.zoom != zoomTo) return fail(14, "MENU: a theme or size picked in the open pop-up should apply at once");
+        if (g.light == lightWas || g.zoomChosen != zoomTo) return fail(14, "MENU: a theme or size picked in the open pop-up should apply at once");
         if (m.size != kZoomMetrics[zoomIndex(g.zoom)] || m.k != zoomMult() || !m.menu.p.cells[static_cast<size_t>(theme)].on ||
             !m.menu.p.cells[static_cast<size_t>(MC_ZOOM0 + zoomTo)].on || m.menu.p.cursor != last)
             return fail(14, "MENU: the open pop-up should be built again at the new scale, the new state and the picked cell lit");
         setTheme(lightWas);
-        g.zoom = zoomWas;
-        sizeWindow();
+        g.zoomChosen = zoomWas;
+        g.zoomPicked = pickedWas;
+        applyZoom();
         refreshAll();
         const int modeWas = modeIndex(r), modeTo = modeWas == 1 ? 2 : 1;
         agains = 0;
@@ -3991,7 +4200,7 @@ int selftest() {
         g.router.consumeSysex(idReq, sizeof(idReq), LongSender{});
         if (fk.outSends != 1) return fail(23, "kept sending to a dead output");
         refreshAll();
-        if (statusText(ok).find("stopped working") == std::string::npos || ok || v.outOk ||
+        if (statusText(ok).find("STOPPED WORKING") == std::string::npos || ok || v.outOk ||
             v.output.find("NOT RUNNING") == std::string::npos ||
             std::none_of(r.log.begin(), r.log.end(), [](const std::string& l) { return l.find("stopped working") != std::string::npos; }))
             return fail(23, "a dead output should show in the status line and the port box");
@@ -4089,7 +4298,7 @@ int selftest() {
         const int savedZoom = g.zoom;
         const bool savedOpen = g.view.drawerOpen;
         const char* bad = nullptr;
-        for (int run = 0; run < 2 * kZoomCount && !bad; ++run) {  // every size with the saved list open, then shut
+        for (int run = 0; run < 2 * kZoomCount && !bad; ++run) {  // every size with the sketch open, then shut
             const int z = run % kZoomCount;
             const bool open = run < kZoomCount;
             g.zoom = z;
@@ -4290,7 +4499,7 @@ int selftest() {
         r.outputPort = "Leia";
         fk.outNames = {};
         rescan();
-        if (statusText(ok).find("start loopMIDI") == std::string::npos) return fail(30, "a missing output should say what to do");
+        if (statusText(ok).find("NO OUTPUT") == std::string::npos || statusText(ok).find("loopMIDI") != std::string::npos) return fail(30, "a missing output should say what to do");
         g.knob = keepLearn;
         g.knob.k5Port = true;  // later tests use the default
         r.controls.knobs[0] = keepKnob;
@@ -4459,7 +4668,7 @@ int selftest() {
         act(C_KEEP);
         act(C_CLEAR_PINS);
         refreshAll();
-        if (!v.clearPinsArmed || controls(v)[C_CLEAR_PINS].label != "CONFIRM" || !r.pins.pinned(60))
+        if (!v.clearPinsArmed || controls(v)[C_CLEAR_PINS].label != "CONFIRM UNPIN" || !r.pins.pinned(60))
             return fail(32, "CLEAR PINS should ask for CONFIRM first");
         act(C_BASS);
         act(C_BASS);
@@ -4480,7 +4689,7 @@ int selftest() {
         onShortIn(pack(0xB0, 64, 127));
         if (fk.sent.size() != 1 || fk.sent[0] != pack(0xB0, 64, 127)) return fail(32, "a cleared pedal should pass through");
         onShortIn(pack(0xB0, 64, 0));
-        // A pad (note 36 on channel 10) learned for STORE, a key for NEXT: neither reaches the output, the
+        // A pad (note 36 on channel 10) learned for ADD TO SKETCH, a key for PLAY NEXT: neither reaches the output, the
         // pad stores the last chord, the key sounds the next saved chord while held. CHORD SELECT takes no note.
         {
             g.memory = ChordMemory{};
@@ -4499,8 +4708,8 @@ int selftest() {
             onShortIn(pack(0x89, 36, 0));
             refreshAll();
             if (g.knob.learning || !r.actions.store.cc.isNote(9, 36) || !fk.sent.empty() || g.memory.size() != 0 ||
-                v.knobText != "STORE: Note 36 ch 10, last value 0")  // the release, after the learn
-                return fail(32, "STORE should learn the pad without storing or passing it on");
+                v.knobText != "ADD TO SKETCH: Note 36 ch 10, last value 0")  // the release, after the learn
+                return fail(32, "ADD TO SKETCH should learn the pad without storing or passing it on");
             onShortIn(pack(0x99, 36, 100));
             onShortIn(pack(0x89, 36, 0));
             if (g.memory.size() != 1 || !fk.sent.empty()) return fail(32, "the learned pad should store, silently");
@@ -4633,7 +4842,19 @@ int selftest() {
             const int listBefore = g.memory.size();
             press('Z', kZ);
             lift('Z', kZ);
-            if (!press(VK_INSERT, 0x52, true) || g.memory.size() != listBefore + 1) return fail(33, "Insert should STORE");
+            if (!press(VK_INSERT, 0x52, true) || g.memory.size() != listBefore + 1) return fail(33, "Insert should ADD TO SKETCH");
+            // Ctrl+Z / Ctrl+Y (bug 9): outside the sketch group they change nothing and the status line says why.
+            const int focusWas = v.focus;
+            g.view.focus = C_SMART;
+            sent.clear();
+            g.padCtrl = true;
+            const bool outside = press('Z', kZ);
+            g.padCtrl = false;
+            refreshAll();
+            if (!outside || noteOns() || g.memory.size() != listBefore + 1 ||
+                v.lastLine.find(capsKeepChords("ACTS ON THE SKETCH")) == std::string::npos && v.lastLine.find(capsKeepChords("acts on the sketch")) == std::string::npos)
+                return fail(33, "Ctrl+Z outside the sketch group should change nothing and say why");
+            g.view.focus = C_MEM_UNDO;
             sent.clear();
             g.padCtrl = true;
             const bool undo = press('Z', kZ);
@@ -4643,6 +4864,7 @@ int selftest() {
             press('Y', 0x15);
             g.padCtrl = false;
             if (g.memory.size() != listBefore + 1) return fail(33, "Ctrl+Y should redo the store");
+            g.view.focus = focusWas;
             g.memory.setPage(static_cast<int>(listBefore) / ChordMemory::kCells);  // the page that shows the new chord
             const int cell = static_cast<int>(listBefore) % ChordMemory::kCells + 1;
             const uint8_t kNum[9] = {0, 0x4F, 0x50, 0x51, 0x4B, 0x4C, 0x4D, 0x47, 0x48};
@@ -4692,10 +4914,10 @@ int selftest() {
         if (!press(VK_PAUSE, 0x45) || g.keys.soundingCount() || !sentCc(123)) return fail(33, "Pause should end all notes");
         sent.clear();
         if (!lift('Z', kZ) || !sent.empty()) return fail(33, "the key-up after Pause sent something");
-        g.keys.panicKey2 = 0x91;  // Scroll Lock
+        g.keys.panicKey2 = 0x7A;  // F11 (Scroll Lock is never a panic key: bug 10)
         press('Z', kZ);
         sent.clear();
-        if (!press(0x91, 0x46) || g.keys.soundingCount() || !sentCc(123)) return fail(33, "the second panic key");
+        if (!press(0x7A, 0x57) || g.keys.soundingCount() || !sentCc(123)) return fail(33, "the second panic key");
         lift('Z', kZ);
         setMode(0);
         sent.clear();
@@ -4720,9 +4942,9 @@ int selftest() {
             applyAppDefaults(copy);
             if (loadIni(splitGuiIni(withoutMemLines(text), gp, k), copy) != 0)
                 return fail(33, "settings with keys lines have bad lines");
-            if (text.find("\nkeys=pad\n") == std::string::npos || text.find("\nkeyspanic2=scrolllock\n") == std::string::npos ||
+            if (text.find("\nkeys=pad\n") == std::string::npos || text.find("\nkeyspanic2=f11\n") == std::string::npos ||
                 !gp.keys.pad || gp.keys.octave != 5 || gp.keys.velocity != 90 || gp.keys.accent != 0 ||
-                gp.keys.panic != vk::kPause || gp.keys.panic2 != 0x91)
+                gp.keys.panic != vk::kPause || gp.keys.panic2 != 0x7A)
                 return fail(33, "keys lines did not round-trip");
             const std::string pt = "\n" + presetText(r);
             if (pt.find("\nkeys") != std::string::npos) return fail(33, "a preset should not keep the keys lines");
@@ -4742,9 +4964,9 @@ int selftest() {
         if (g.padHwnd || g.padWanted) return fail(33, "PLAY PAD twice should close the pad again");
         sent.clear();
     }
-    // 34. The saved list (docs\CHORD_MEMORY_STAGES_2_4.md): STORE keeps what was played; nine items page
+    // 34. The sketch (docs\CHORD_MEMORY_STAGES_2_4.md): ADD TO SKETCH keeps what was played; nine items page
     //     as 8 + 1; a cell, PREVIOUS/NEXT and keys 1-8 sound only while held; NEXT wraps unless MENU >
-    //     MEMORY: WRAP AT THE ENDS is off; UNDO/REDO, Delete and CLEAR LIST then UNDO; WHAT FITS NEXT
+    //     MEMORY: WRAP AT THE ENDS is off; UNDO/REDO, Delete and CLEAR SKETCH then UNDO; FITS NEXT
     //     fills and plays; the settings file keeps the list and a preset does not; both exports are
     //     written to a temporary folder named with the process id.
     {
@@ -4779,22 +5001,22 @@ int selftest() {
         g.memory = ChordMemory{};  // an empty list with no history
         setDrawer(false);
         refreshAll();
-        if (v.memState != "SAVED LIST EMPTY: CLICK TO OPEN" || controls(v)[C_STORE].visible)
-            return fail(34, "SAVED LIST shut and empty: its own text, STORE hidden");
+        if (v.memState != "SKETCH EMPTY: CLICK TO SHOW" || !controls(v)[C_STORE].visible || controls(v)[C_MEM0].visible)
+            return fail(34, "SKETCH shut and empty: its own text, the header row shown, the cells hidden");
         setDrawer(true);
         refreshAll();
-        if (!v.drawerOpen || !controls(v)[C_STORE].visible) return fail(34, "SAVED LIST should open");
-        if (v.memAny || v.memState != "SAVED LIST EMPTY: PLAY, THEN STORE" || controls(v)[C_MEM0].enabled ||
+        if (!v.drawerOpen || !controls(v)[C_MEM0].visible) return fail(34, "SKETCH should open");
+        if (v.memAny || v.memState != "SKETCH EMPTY: PLAY, THEN ADD" || controls(v)[C_MEM0].enabled ||
             controls(v)[C_MEM_NEXT].enabled || controls(v)[C_MEM_UNDO].enabled || menuEnabled(MC_MEM_CLEAR) ||
             menuEnabled(MC_EXPORT_MID) || !menuOn(MC_MEM_WRAP))
-            return fail(34, "the empty list: cells, NEXT, UNDO, CLEAR LIST and EXPORT off, WRAP on");
+            return fail(34, "the empty list: cells, NEXT, UNDO, CLEAR SKETCH and EXPORT off, WRAP on");
         uint8_t firstNotes[6]{};
         uint8_t firstCount = 0;
         for (int k = 0; k < 9; ++k) {
             onShortIn(pack(0x90, static_cast<uint8_t>(60 + k), 100));
             onShortIn(pack(0x80, static_cast<uint8_t>(60 + k), 0));
             refreshAll();
-            if (!controls(v)[C_STORE].enabled) return fail(34, "STORE should be on after a chord");
+            if (!controls(v)[C_STORE].enabled) return fail(34, "ADD TO SKETCH should be on after a chord");
             if (k == 0) {
                 firstCount = r.lastPlayed.count;
                 for (int i = 0; i < 6; ++i) firstNotes[i] = r.lastPlayed.notes[i];
@@ -4802,7 +5024,7 @@ int selftest() {
             act(C_STORE);
         }
         refreshAll();
-        // STORE keeps the page being played: nine stored items still show page 1, item 9 is current.
+        // ADD TO SKETCH keeps the page being played: nine stored items still show page 1, item 9 is current.
         if (g.memory.size() != 9 || g.memory.page() != 0 || g.memory.cursor() != 8 || !v.memSet[7] ||
             !v.memCanRight)
             return fail(34, "nine stored items should stay on page 1 with item 9 current");
@@ -4823,7 +5045,7 @@ int selftest() {
         sent.clear();
         onMouseDown(x, y);
         if (noteOns() != firstCount || noteOffs() || g.memory.cursor() != 0 || !v.memOn[0] ||
-            v.memState != "SAVED LIST 1/9: " + v.mem[0] + ", PAGE 1/2")
+            v.memState != "SKETCH 1/9: " + v.mem[0] + ", PAGE 1/2")
             return fail(34, "pressing cell 1 should select and sound item 1");
         onMouseUp(x, y);
         if (noteOffs() != firstCount) return fail(34, "letting go of cell 1 should end its notes");
@@ -4854,9 +5076,9 @@ int selftest() {
         if (g.memory.cursor() != 0) return fail(34, "with WRAP off PREVIOUS should stay on item 1");
         menuPick(MC_MEM_WRAP);
         if (!g.memory.wrap()) return fail(34, "WRAP should turn back on");
-        // SAVED LIST shut (Q136): shutting it while a cell sounds ends the notes; the cells are hidden and
-        // cannot be clicked; keys 1-8, number pad 1-8, STORE (Insert) and UNDO LIST (Ctrl+Z) still work;
-        // a click on SAVED LIST opens it again.
+        // SKETCH shut (Q136): shutting it while a cell sounds ends the notes; the cells are hidden and
+        // cannot be clicked; keys 1-8, number pad 1-8, ADD TO SKETCH (Insert) and UNDO SKETCH (Ctrl+Z) still work;
+        // a click on SKETCH opens it again.
         {
             g.memory.setPage(0);
             refreshAll();
@@ -4867,36 +5089,36 @@ int selftest() {
             setDrawer(false);
             refreshAll();
             if (!held || noteOffs() != held || g.pressed >= 0 || g.holdId >= 0)
-                return fail(34, "shutting SAVED LIST while a cell sounds should end its notes");
+                return fail(34, "shutting SKETCH while a cell sounds should end its notes");
             onMouseUp(x, y);
             if (v.drawerOpen || controls(v)[C_MEM0].visible || hitTest(controls(v), x, y) == C_MEM0 ||
                 !controls(v)[C_MEM_PREV].visible || !controls(v)[C_MEM_NEXT].visible ||
-                !controls(v)[C_MEM_UNDO].visible || !controls(v)[C_MEM_REDO].visible ||
+                !controls(v)[C_MEM_UNDO].visible || !controls(v)[C_STORE].visible || controls(v)[C_MEM_REDO].visible ||
                 v.memState.find(", PAGE ") == std::string::npos)
-                return fail(34, "SAVED LIST shut: cells hidden; PREVIOUS, NEXT, UNDO LIST, REDO LIST and the page shown");
+                return fail(34, "SKETCH shut: cells and REDO SKETCH hidden; ADD TO SKETCH, PLAY PREVIOUS, PLAY NEXT, UNDO SKETCH and the page shown");
             g.view.focus = C_DRAWER;
             sent.clear();
             mainKey(WM_KEYDOWN, '2');
             const unsigned on2 = noteOns();
             mainKey(WM_KEYUP, '2');
-            if (!on2 || noteOffs() != on2 || g.memory.cursor() != 1) return fail(34, "key 2 should hold item 2 with SAVED LIST shut");
+            if (!on2 || noteOffs() != on2 || g.memory.cursor() != 1) return fail(34, "key 2 should hold item 2 with SKETCH shut");
             sent.clear();
             SendMessageW(g.hwnd, WM_KEYDOWN, VK_NUMPAD4, static_cast<LPARAM>(1 | (0x4B << 16)));
             const unsigned on4 = noteOns();
             SendMessageW(g.hwnd, WM_KEYUP, VK_NUMPAD4, static_cast<LPARAM>(1 | (0x4B << 16) | (1u << 30) | (1u << 31)));
-            if (!on4 || noteOffs() != on4 || g.memory.cursor() != 3) return fail(34, "number pad 4 should hold item 4 with SAVED LIST shut");
-            const size_t listWas = g.memory.size();
+            if (!on4 || noteOffs() != on4 || g.memory.cursor() != 3) return fail(34, "number pad 4 should hold item 4 with SKETCH shut");
+            const auto listWas = g.memory.size();
             onShortIn(pack(0x90, 72, 100));
             onShortIn(pack(0x80, 72, 0));
             act(C_STORE);
-            if (g.memory.size() != listWas + 1 || !v.drawerFlash) return fail(34, "STORE with SAVED LIST shut should store and light SAVED LIST");
+            if (g.memory.size() != listWas + 1 || !v.drawerFlash) return fail(34, "ADD TO SKETCH with SKETCH shut should store and light SKETCH");
             act(C_MEM_UNDO);
-            if (g.memory.size() != listWas) return fail(34, "UNDO LIST with SAVED LIST shut");
-            if (!centre(C_DRAWER, x, y)) return fail(34, "SAVED LIST should be on");
+            if (g.memory.size() != listWas) return fail(34, "UNDO SKETCH with SKETCH shut");
+            if (!centre(C_DRAWER, x, y)) return fail(34, "SKETCH should be on");
             onMouseDown(x, y);
             onMouseUp(x, y);
             refreshAll();
-            if (!v.drawerOpen || !controls(v)[C_MEM0].visible || v.drawerFlash) return fail(34, "a click on SAVED LIST should open it");
+            if (!v.drawerOpen || !controls(v)[C_MEM0].visible || v.drawerFlash) return fail(34, "a click on SKETCH should open it");
             // M40: the window's own mouse messages, as Windows sends them. One click shuts it and one click
             // opens it, even right after a toggle; only a double click's second press then is ignored.
             auto click = [&](UINT down) {
@@ -4906,20 +5128,20 @@ int selftest() {
                 SendMessageW(g.hwnd, WM_LBUTTONUP, 0, at);
                 refreshAll();
             };
-            if (!centre(C_DRAWER, x, y)) return fail(34, "SAVED LIST should be on");
+            if (!centre(C_DRAWER, x, y)) return fail(34, "SKETCH should be on");
             click(WM_LBUTTONDOWN);
-            if (v.drawerOpen) return fail(34, "one click on SAVED LIST, just after it opened, should shut it");
-            if (!centre(C_DRAWER, x, y)) return fail(34, "SAVED LIST should be on");
+            if (v.drawerOpen) return fail(34, "one click on SKETCH, just after it opened, should shut it");
+            if (!centre(C_DRAWER, x, y)) return fail(34, "SKETCH should be on");
             click(WM_LBUTTONDBLCLK);
             if (v.drawerOpen) return fail(34, "a double click's second press just after a toggle should be ignored");
             click(WM_LBUTTONDOWN);
-            if (!v.drawerOpen) return fail(34, "one click on SAVED LIST should open it");
+            if (!v.drawerOpen) return fail(34, "one click on SKETCH should open it");
             g.drawerToggledAt = GetTickCount() - 2 * GetDoubleClickTime();
             click(WM_LBUTTONDOWN);
             click(WM_LBUTTONDBLCLK);
             if (v.drawerOpen) return fail(34, "a double click long after a toggle: one shut, then a second toggle");
             click(WM_LBUTTONDOWN);
-            if (!v.drawerOpen) return fail(34, "one click on SAVED LIST should open it again");
+            if (!v.drawerOpen) return fail(34, "one click on SKETCH should open it again");
         }
         // Delete on a focused cell, then UNDO and REDO.
         g.memory.setPage(0);
@@ -4932,7 +5154,7 @@ int selftest() {
         act(C_MEM_REDO);
         act(C_MEM_UNDO);
         if (g.memory.size() != 9) return fail(34, "REDO then UNDO");
-        // Q126: the saved cell menu: insert, replace, move and delete, each undone by UNDO LIST.
+        // Q126: the saved cell menu: insert, replace, move and delete, each undone by UNDO SKETCH.
         {
             const MemoryItem one = *g.memory.at(1), two = *g.memory.at(2), played = r.lastPlayed;
             if (!savedCellMenuAt(C_MEM0 + 1, POINT{}) || savedCellMenuAt(C_STORE, POINT{}))
@@ -4940,17 +5162,17 @@ int selftest() {
             const Popup first = savedCellPopup(savedCellState(0)), last = savedCellPopup(savedCellState(8));
             if (first.cells[SC_LEFT].enabled || !first.cells[SC_RIGHT].enabled || last.cells[SC_RIGHT].enabled ||
                 !first.cells[SC_INSERT].enabled || !first.cells[SC_REPLACE].enabled || first.texts.empty() ||
-                first.texts[0].s.rfind("1 OF 9: ", 0) != 0)
+                first.texts[0].s.rfind("SKETCH 1/9: ", 0) != 0)
                 return fail(34, "the saved cell menu: MOVE LEFT off on the first, MOVE RIGHT off on the last");
             if (!savedCellCommand(1, SC_INSERT) || g.memory.size() != 10 || !(*g.memory.at(1) == played) || !(*g.memory.at(2) == one))
                 return fail(34, "INSERT LAST PLAYED HERE should put the last chord before the cell");
             act(C_MEM_UNDO);
-            if (g.memory.size() != 9 || !(*g.memory.at(1) == one)) return fail(34, "UNDO LIST should take the insert out");
+            if (g.memory.size() != 9 || !(*g.memory.at(1) == one)) return fail(34, "UNDO SKETCH should take the insert out");
             if (!(one == played)) {
                 if (!savedCellCommand(1, SC_REPLACE) || !(*g.memory.at(1) == played) || g.memory.size() != 9)
                     return fail(34, "REPLACE WITH LAST PLAYED should swap the cell's chord");
                 act(C_MEM_UNDO);
-                if (!(*g.memory.at(1) == one)) return fail(34, "UNDO LIST should bring the replaced chord back");
+                if (!(*g.memory.at(1) == one)) return fail(34, "UNDO SKETCH should bring the replaced chord back");
             }
             if (!savedCellCommand(1, SC_RIGHT) || !(*g.memory.at(2) == one) || !(*g.memory.at(1) == two))
                 return fail(34, "MOVE RIGHT should swap the cell with the next");
@@ -4962,13 +5184,13 @@ int selftest() {
                 return fail(34, "DELETE should remove the cell");
             act(C_MEM_UNDO);
             if (g.memory.size() != 9 || !(*g.memory.at(1) == one) || !(*g.memory.at(2) == two))
-                return fail(34, "UNDO LIST should bring the deleted chord back");
+                return fail(34, "UNDO SKETCH should bring the deleted chord back");
             refreshAll();
         }
-        // WHAT FITS NEXT: filled from the current item; a fit cell sounds while held.
+        // FITS NEXT: filled from the current item; a fit cell sounds while held.
         g.memory.select(0);
         refreshAll();
-        if (!v.fitSet[0] || v.fit[0].empty() || !controls(v)[C_FIT0].enabled) return fail(34, "WHAT FITS NEXT is empty");
+        if (!v.fitSet[0] || v.fit[0].empty() || !controls(v)[C_FIT0].enabled) return fail(34, "FITS NEXT is empty");
         const MemoryItem fit0 = v.fitItem[0];
         if (!centre(C_FIT0, x, y)) return fail(34, "the first fit cell should be on");
         sent.clear();
@@ -5038,12 +5260,134 @@ int selftest() {
             std::filesystem::remove_all(u8p(top), ec);
             g.exportDir.clear();
         }
-        // CLEAR LIST, then UNDO brings the list back.
+        // CLEAR SKETCH, then UNDO brings the list back.
         menuPick(MC_MEM_CLEAR);
-        if (!g.memory.empty() || !controls(v)[C_MEM_UNDO].enabled) return fail(34, "CLEAR LIST");
+        if (!g.memory.empty() || !controls(v)[C_MEM_UNDO].enabled) return fail(34, "CLEAR SKETCH");
         act(C_MEM_UNDO);
-        if (g.memory.size() != 9) return fail(34, "UNDO after CLEAR LIST should bring the list back");
+        if (g.memory.size() != 9) return fail(34, "UNDO after CLEAR SKETCH should bring the list back");
         g.memory = ChordMemory{};
+        refreshAll();
+        sent.clear();
+    }
+    // 35. The audit fixes (layout B, .goal\audit2\MERGED.md sections 2 and 5), with the fake MIDI ports above.
+    {
+        auto has = [](const std::string& s, const std::string& what) { return upper(s).find(upper(what)) != std::string::npos; };
+        auto tap = [&](uint8_t key) {
+            onShortIn(pack(0x90, key, 100));
+            onShortIn(pack(0x80, key, 0));
+        };
+        setMode(1);
+        r.pins.clearAll();
+        g.memory = ChordMemory{};
+        g.view.focus = C_SMART;
+        refreshAll();
+        // Bug 1: C4 pinned, then C3 played: the C tile shows no pin mark; C4 again shows it.
+        tap(60);
+        act(C_KEEP);
+        tap(48);
+        refreshAll();
+        const unsigned pcC = r.targetKey(48) % 12u;
+        if (!r.pins.pinned(60) || v.tilePinned[pcC]) return fail(35, "bug 1: a pin on C4 marked the C tile after C3 played");
+        tap(60);
+        refreshAll();
+        if (!v.tilePinned[pcC]) return fail(35, "bug 1: C4 pinned and played should mark the C tile");
+        // Bug 8: UNDO PIN keeps its name and undoes the pin.
+        if (controls(v)[C_UNDO].label != "UNDO PIN") return fail(35, "bug 8: UNDO PIN should keep its name");
+        act(C_UNDO);
+        refreshAll();
+        if (r.pins.pinned(60)) return fail(35, "bug 8: UNDO PIN did not undo the pin");
+        // Item 7: Escape cancels CONFIRM UNPIN, keeps the pins, and the play pad's panic key lets it through.
+        act(C_KEEP);
+        act(C_CLEAR_PINS);
+        refreshAll();
+        if (!v.clearPinsArmed) return fail(35, "CLEAR PINS did not arm");
+        if (padKey(WM_KEYDOWN, VK_ESCAPE, 0x00010001)) return fail(35, "item 7: the panic key took the Escape that cancels CONFIRM");
+        onKey(VK_ESCAPE, 0x00010001);
+        refreshAll();
+        if (v.clearPinsArmed || !r.pins.pinned(60) || !has(v.lastLine, "CONFIRM UNPIN cancelled"))
+            return fail(35, "item 7: Escape should cancel CONFIRM UNPIN and keep the pins");
+        r.pins.clearAll();
+        // Bug 5: Insert and Ctrl+Enter add to the sketch from the main window, wherever the focus is.
+        tap(64);
+        const int n0 = g.memory.size();
+        onKey(VK_INSERT, 0);
+        g.padCtrl = true;
+        onKey(VK_RETURN, 0);
+        g.padCtrl = false;
+        if (g.memory.size() != n0 + 2) return fail(35, "bug 5: Insert and Ctrl+Enter should ADD TO SKETCH");
+        // Bug 9: Ctrl+Z outside the sketch group changes nothing and says so; inside it undoes.
+        g.view.focus = C_SMART;
+        g.padCtrl = true;
+        onKey('Z', 0);
+        g.padCtrl = false;
+        refreshAll();
+        if (g.memory.size() != n0 + 2 || !has(v.lastLine, "acts on the sketch")) return fail(35, "bug 9: Ctrl+Z outside the sketch changed it");
+        g.view.focus = C_MEM_UNDO;
+        g.padCtrl = true;
+        onKey('Z', 0);
+        g.padCtrl = false;
+        if (g.memory.size() != n0 + 1) return fail(35, "bug 9: Ctrl+Z in the sketch group should undo");
+        // Bug 6, item 3: the HINT follows the mouse, else the focus.
+        g.view.focus = C_SMART;
+        refreshAll();
+        {
+            const Control b = controls(v)[C_BASS];
+            onMouseMove(b.r.x + b.r.w / 2, b.r.y + b.r.h / 2);
+            if (v.hover != C_BASS || hintText(v, controls(v)) != upper(controlHelp(C_BASS)))
+                return fail(35, "bug 6: the HINT should name the control under the mouse");
+            onMouseMove(-1, -1);
+            if (v.hover != -1 || hintText(v, controls(v)) != upper(controlHelp(C_SMART)))
+                return fail(35, "bug 6: with the mouse gone the HINT should follow the focus");
+        }
+        // Bug 4, item 2: a control that greys out keeps the focus and the HINT says why.
+        g.memory = ChordMemory{};
+        g.view.focus = C_MEM_NEXT;
+        refreshAll();
+        if (v.focus != C_MEM_NEXT || controls(v)[C_MEM_NEXT].enabled || hintText(v, controls(v)) != greyReason(C_MEM_NEXT))
+            return fail(35, "bug 4: a greyed control lost the focus or did not say why");
+        // Bug 2: a chord only heard is not ranked from, so FITS NEXT stays where it was.
+        g.view.focus = C_SMART;
+        tap(62);
+        refreshAll();
+        std::vector<std::string> fits(std::begin(v.fitFull), std::end(v.fitFull));
+        {
+            const MemoryItem was = r.lastPlayed;
+            r.lastPlayed.notes[0] = static_cast<uint8_t>(r.lastPlayed.notes[0] + 5);
+            ++r.lastPlayedCount;
+            r.lastHeard = true;
+            refreshAll();
+            if (std::vector<std::string>(std::begin(v.fitFull), std::end(v.fitFull)) != fits)
+                return fail(35, "bug 2: FITS NEXT re-ranked from a chord only heard");
+            r.lastHeard = false;
+            r.lastPlayed = was;
+        }
+        // Bug 3: the sketch cell menu keeps the chord name's case.
+        {
+            SavedCellState s;
+            s.count = 1;
+            s.label = "Dm7";
+            if (savedCellPopup(s).texts.empty() || savedCellPopup(s).texts[0].s.find("Dm7") == std::string::npos)
+                return fail(35, "bug 3: the sketch cell menu upper-cased the chord name");
+        }
+        // Bug 7, item 1: a missing output says so in at most 115 characters and names no other program.
+        {
+            const PortState inWas = g.inState, outWas = g.outState;
+            const std::string portWas = r.outputPort;
+            g.inState = PortState::Open;
+            g.outState = PortState::Missing;
+            r.outputPort = "A VERY LONG NAME FOR A VIRTUAL MIDI CABLE THAT IS NOT THERE 1";
+            bool ok = true;
+            const std::string st = statusText(ok);
+            g.inState = inWas;
+            g.outState = outWas;
+            r.outputPort = portWas;
+            if (ok || st.size() > kStatusMax || has(st, "loopMIDI") || !has(st, "NO OUTPUT"))
+                return fail(35, "bug 7: the missing-output status is too long or names another program");
+        }
+        // Bugs 10 and 11 are checked in tests\test_chords_gui.cpp (settings reader, help lengths).
+        g.memory = ChordMemory{};
+        r.pins.clearAll();
+        g.view.focus = C_SMART;
         refreshAll();
         sent.clear();
     }
@@ -5054,7 +5398,8 @@ int selftest() {
                 "CHORD SELECT learn/clear, settings, keyboard, theme, tray text, icons, many chords, presets, "
                 "never send to the input, first input, old settings file, "
                 "chord memory: Trail, pins, PIN LAST, UNDO PIN, CLEAR PINS, play pad keys, "
-                "saved list: STORE, pages, held cells and keys 1-8, WRAP, UNDO, WHAT FITS NEXT, export)\n");
+                "sketch: ADD TO SKETCH, pages, held cells and keys 1-8, WRAP, UNDO, FITS NEXT, export, "
+                "audit fixes: pins per key, UNDO PIN, Escape, Insert, Ctrl+Z scope, HINT, greyed focus, status)\n");
     return 0;
 }
 

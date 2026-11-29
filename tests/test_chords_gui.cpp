@@ -161,9 +161,8 @@ static void testLayout() {
     }
     CHECK(hitTest(cs, cellX(4) + 20, kRowPorts + 5) == C_NEVER_SEND);  // the NEVER SEND tick box is a control
     CHECK(hitTest(cs, cellX(3) + 20, kRowActions + 5) == C_KEEP);
-    CHECK(hitTest(cs, cellX(3) + 20, kRowMidi + 5) == -1);  // nor the MIDI readout
-    CHECK(hitTest(cs, cellX(2) + 20, kRowTrail + 5) == C_TRAIL0 + 2);
-    CHECK(hitTest(cs, cellX(1) + 20, kRowTrailCaption + 5) == -1);  // nor the Trail caption
+    CHECK(hitTest(cs, cellX(0) + 20, kRowTrail + 5) == -1);  // nor the LAST PLAYED label
+    CHECK(hitTest(cs, cellX(2) + 20, kRowTrail + 5) == C_TRAIL0 + 1);  // the five cells start in cell 1
     // FREE disables colour and range, enables family and snap.
     v.mode = 2;
     const std::vector<Control> fs = controls(v);
@@ -195,10 +194,9 @@ static void checkGrid(bool inside, int t, bool open) {
     // are not drawn and take no room.
     std::vector<Rect> boxes;
     for (const Control& c : cs) {
-        CHECK(c.visible == (open || !inDrawer(c.id)));
+        CHECK(c.visible == (!offCanvas(c.id) && (open || !inDrawer(c.id))));
         if (c.kind != Kind::Logo && c.visible) boxes.push_back(c.r);
     }
-    boxes.push_back(lay.knob);
     boxes.push_back(lay.vfd);
     for (const Rect& r : boxes) {
         if (!onColumnLeft(r.x) || !onColumnRight(r.x + r.w)) printf("off grid x: %d..%d\n", r.x, r.x + r.w);
@@ -232,10 +230,9 @@ static void checkGrid(bool inside, int t, bool open) {
                 }
                 [[fallthrough]];
             case Kind::Radio: CHECK(c.r.w == cellsW(1) && c.r.h == kCtlH && (c.r.x - kMargin) % (2 * kColPitch) == 0); break;
-            // Exception 17: PEDAL OR KNOB FOR fills cells 0-2 of the MIDI row, so its caption and longest value fit.
+            // Pickers are one or two cells (the PRESET picker in the title bar is two).
             case Kind::Picker:
-                CHECK((c.r.w == cellsW(1) || c.r.w == cellsW(2) || (c.id == C_LEARN_FOR && c.r.w == cellsW(3))) &&
-                      c.r.h == kCtlH);
+                CHECK((c.r.w == cellsW(1) || c.r.w == cellsW(2)) && c.r.h == kCtlH);
                 break;
             case Kind::Edit: CHECK(c.r.w == cellsW(2) && c.r.h == kCtlH); break;
             case Kind::Tile: CHECK(c.r.w == kTileW && c.r.h == kTileH); break;
@@ -251,11 +248,11 @@ static void checkGrid(bool inside, int t, bool open) {
     if (gM.id == 0) CHECK(lay.r[C_MENU].y == 4 && kHeadH == 24);
     CHECK(lay.r[C_MENU].x == cellX(5) && lay.r[C_MENU].w == cellsW(1) && lay.r[C_MENU].x + lay.r[C_MENU].w == kMargin + kContentW);
     for (int c = 0; c < C_COUNT; ++c)
-        if (c != C_LOGO && c != C_MENU && (open || !inDrawer(c))) CHECK(lay.r[c].y >= kHeadH);
+        if (c != C_LOGO && c != C_PRESET && c != C_MENU && !offCanvas(c) && (open || !inDrawer(c))) CHECK(lay.r[c].y >= kHeadH);
     CHECK(lay.r[C_LOGO].x + lay.r[C_LOGO].w <= cellX(2));
     // Every row of boxes fills all six cells, from the left margin to the right margin, with kGap between.
     std::vector<int> rowTops = {lay.rowPorts, lay.rowKey,  lay.rowPlay,    lay.rowMode,
-                                lay.rowActions, lay.rowTrail, lay.rowMidi, lay.rowPresets, lay.rowMemActions};
+                                lay.rowActions, lay.rowTrail, lay.rowMemActions};
     if (open) rowTops.insert(rowTops.end(), {lay.rowMem, lay.rowFit});
     else CHECK(lay.rowMem == 0 && lay.rowFit == 0);
     for (int y : rowTops) {
@@ -263,13 +260,14 @@ static void checkGrid(bool inside, int t, bool open) {
         for (const Rect& r : boxes)
             if (r.y == y && r.h == kCtlH) row.push_back(r);
         std::sort(row.begin(), row.end(), [](const Rect& a, const Rect& b) { return a.x < b.x; });
-        CHECK(!row.empty() && row.front().x == kMargin && row.back().x + row.back().w == kW - kMargin);
+        const bool labelled = y == lay.rowTrail || (open && y == lay.rowFit);  // label in cell 0, boxes in 1-5
+        CHECK(!row.empty() && row.front().x == (labelled ? cellX(1) : kMargin) && row.back().x + row.back().w == kW - kMargin);
         int cells = 0;
         for (size_t i = 0; i < row.size(); ++i) {
             cells += row[i].w == kTileW ? 0 : (row[i].w + kGap) / (cellsW(1) + kGap);
             if (i) CHECK(row[i].x - (row[i - 1].x + row[i - 1].w) == kGap);
         }
-        const int want = open && y == lay.rowMem ? 1 : 6;  // the memory row: ten one-column boxes and STORE
+        const int want = open && y == lay.rowMem ? 1 : labelled ? 5 : 6;  // the memory row: ten one-column boxes and STORE
         if (open && y == lay.rowMem) CHECK(row.size() == 11);
         if (cells != want) printf("row y=%d fills %d cells\n", y, cells);
         CHECK(cells == want);
@@ -291,9 +289,7 @@ static void checkGrid(bool inside, int t, bool open) {
     CHECK(lay.rowCaption == lay.rowMode + kPitch);
     CHECK(lay.rowTiles == lay.rowCaption + kPitch && lay.rowListTitle == lay.rowTiles + kTileH + kGap);
     CHECK(lay.list.y == lay.rowListTitle + kPitch && lay.rowActions == lay.list.y + kListH + kGap);
-    CHECK(lay.rowTrailCaption == lay.rowActions + kPitch && lay.rowTrail == lay.rowTrailCaption + kPitch);
-    CHECK(lay.rowMidi == lay.rowTrail + kPitch && lay.rowPresets == lay.rowMidi + (inside ? 1 : 2) * kPitch);
-    CHECK(lay.rowMemActions == lay.rowPresets + kPitch);
+    CHECK(lay.rowTrail == lay.rowActions + kPitch && lay.rowMemActions == lay.rowTrail + kPitch);
     if (open) {
         CHECK(lay.rowMem == lay.rowMemActions + kPitch);
         CHECK(lay.rowFit == lay.rowMem + kPitch && lay.foot == lay.rowFit + kPitch);
@@ -303,7 +299,7 @@ static void checkGrid(bool inside, int t, bool open) {
         CHECK(layout(inside, true).foot - lay.foot == 2 * kPitch);
     }
     // Labels sit flush with the left edge of the box one row below them, and fit inside it.
-    CHECK(inside ? lay.labels.empty() : lay.labels.size() == 14);
+    CHECK(inside ? lay.labels.empty() : lay.labels.size() == 12);
     for (const LayoutLabel& l : lay.labels) {
         bool found = false;
         for (const Rect& r : boxes)
@@ -316,30 +312,27 @@ static void checkGrid(bool inside, int t, bool open) {
     if (!open) {
         CHECK(lay.h == (inside ? gM.HClosed : gM.HAboveClosed));
         if (inside) CHECK(lay.foot == gM.footYClosed && lay.rowMemActions == kRowMemActions);
-        if (gM.id == 0) CHECK(lay.h == (inside ? 602 : 697));
+        if (gM.id == 0) CHECK(lay.h == (inside ? 533 : 609));
     } else if (inside) {
         CHECK(lay.rowPorts == kRowPorts && lay.rowStatus == kRowStatus && lay.vfd.y == kVfdY && lay.rowKey == kRowKey);
         CHECK(lay.rowPlay == kRowPlay && lay.rowMode == kRowMode && lay.rowCaption == kRowCaption && lay.rowTiles == kTileY);
         CHECK(lay.rowListTitle == kRowListTitle && lay.list.y == kListY && lay.rowActions == kRowActions);
-        CHECK(lay.rowTrailCaption == kRowTrailCaption && lay.rowTrail == kRowTrail && lay.rowMidi == kRowMidi);
+        CHECK(lay.rowTrail == kRowTrail);
         CHECK(lay.rowMemActions == kRowMemActions && lay.rowMem == kRowMem && lay.rowFit == kRowFit);
-        const int wantH[kMetricsCount] = {640, 741, 975};
-        CHECK(lay.rowPresets == kRowPresets && lay.foot == kFootY && lay.h == kH && lay.h == wantH[gM.id]);
+        const int wantH[kMetricsCount] = {571, 661, 870};
+        CHECK(lay.foot == kFootY && lay.h == kH && lay.h == wantH[gM.id]);
         CHECK(lay.listRow0 == kListRow0 && lay.list.h == kListRect.h && lay.vfd.h == kVfdRect.h);
         CHECK(lay.list.y == kListRect.y && lay.vfd.y == kVfdRect.y);
     } else if (gM.id == 0) {
-        const int want[] = {48, 67, 86, 181, 219, 257, 276, 295, 352, 371, 523, 542, 561, 580, 618, 637, 656, 675, 694};
-        const int got[] = {lay.rowPorts,   lay.rowStatus,     lay.vfd.y,   lay.rowKey,     lay.rowPlay,
-                           lay.rowMode,    lay.rowCaption,    lay.rowTiles, lay.rowListTitle, lay.list.y,
-                           lay.rowActions, lay.rowTrailCaption, lay.rowTrail, lay.rowMidi,  lay.rowPresets, lay.rowMemActions,
-                           lay.rowMem,     lay.rowFit,        lay.foot};
-        for (size_t i = 0; i < sizeof(want) / sizeof(want[0]); ++i) CHECK(got[i] == want[i]);
-        CHECK(lay.h == kHAbove && lay.h == 735);
+        // Variant F at 1X: the lower rows follow one pitch apart, as in layout B.
+        CHECK(lay.rowTrail == lay.rowActions + kPitch && lay.rowMemActions == lay.rowTrail + kPitch);
+        CHECK(lay.rowMem == lay.rowMemActions + kPitch && lay.rowFit == lay.rowMem + kPitch && lay.foot == lay.rowFit + kPitch);
+        CHECK(lay.h == kHAbove && lay.h == 647);
     } else {
-        CHECK(lay.h == kHAbove && lay.h == kH + 5 * kPitch);
+        CHECK(lay.h == kHAbove && lay.h == kH + 4 * kPitch);  // four label rows: ports, key, play, mode
     }
     // The bottom margin equals the side margins (exception 4: the footer has its own pitch, 12 px at 1X).
-    CHECK(sc(lay.h) - sc(lay.foot + 2 * kFootPitch + kFontH) == sc(kMargin));
+    CHECK(sc(lay.h) - sc(lay.foot + (kFootLines - 1) * kFootPitch + kFontH) == sc(kMargin));
     // Exception 9: 13 list rows (11 px each at 1X) fill the eight-row list box.
     CHECK(kListRows == 13 && kListPadTop + kListRows * kListRowH + gM.listPadBottom == lay.list.h);
 }
@@ -358,7 +351,7 @@ static void testDrawer() {
         const Layout& open = layout(inside, true);
         const Layout& shut = layout(inside, false);
         CHECK(cs[C_DRAWER].visible && canFocus(cs[C_DRAWER]) && !cs[C_DRAWER].on);
-        for (int id : {C_DRAWER, C_MEM_PREV, C_MEM_NEXT, C_MEM_UNDO, C_MEM_REDO}) {
+        for (int id : {C_DRAWER, C_STORE, C_MEM_PREV, C_MEM_NEXT, C_MEM_UNDO}) {
             const Rect& a = open.r[id];
             const Rect& b = shut.r[id];
             CHECK(!inDrawer(id) && cs[static_cast<size_t>(id)].visible && canFocus(cs[static_cast<size_t>(id)]));
@@ -385,7 +378,7 @@ static void testDrawer() {
         CHECK(c.h == open.h - 2 * kPitch);
         v.drawerOpen = true;
         const std::vector<Control> os = controls(v);
-        for (const Control& k : os) CHECK(k.visible);
+        for (const Control& k : os) CHECK(k.visible == !offCanvas(k.id));
         CHECK(os[C_DRAWER].on);
     }
     View shut, opened;
@@ -400,10 +393,10 @@ static void testDrawer() {
     ChordMemory m;
     View e;
     fillMemory(e, m, r);
-    CHECK(e.memState == "SAVED LIST EMPTY: CLICK TO OPEN");
+    CHECK(e.memState == "SKETCH EMPTY: CLICK TO SHOW");
     e.drawerOpen = true;
     fillMemory(e, m, r);
-    CHECK(e.memState == "SAVED LIST EMPTY: PLAY, THEN STORE");
+    CHECK(e.memState == "SKETCH EMPTY: PLAY, THEN ADD");
 }
 
 // Every piece of left-aligned text starts on the text grid: a column edge, the box text inset (4 px at 1X)
@@ -459,7 +452,7 @@ static void testCentred() {
             Canvas c(kW, layout(v).h);
             render(v, c);
             for (const Control& k : controls(v)) {
-                if (!k.enabled || (k.kind == Kind::Button && k.on) || k.id == C_DRAWER) continue;  // the header is left-aligned
+                if (!k.visible || !k.enabled || (k.kind == Kind::Button && k.on) || k.id == C_DRAWER) continue;  // the header is left-aligned
                 Rect in;
                 if (k.kind == Kind::Button || k.kind == Kind::Toggle || k.kind == Kind::Radio) in = inset(k.r, 2);
                 else if (k.kind == Kind::Picker) in = inset(Rect{k.r.x + k.r.w - gM.arrowW, k.r.y, gM.arrowW, k.r.h}, 2);
@@ -526,7 +519,7 @@ static void testPopups() {
         for (const PopText& t : p.texts) CHECK(onColumnLeft(t.x) && onRow(t.y));
         CHECK(p.panels[0].y == kHeadH && p.panels[0].x + p.panels[0].w == kW && p.panels[0].x == colX(6) - kMargin);
         CHECK(p.panels[0].y + p.panels[0].h == p.cells[EX_SAVE].r.y + kCtlH + kMargin && p.panels[0].y + p.panels[0].h <= kH);
-        CHECK(p.texts[0].s == (sheet ? "EXPORT SHEET" : "EXPORT .MID") && p.cells[EX_SAVE].label == "SAVE AS...");
+        CHECK(p.texts[0].s == (sheet ? "EXPORT SKETCH SHEET" : "EXPORT SKETCH .MID") && p.cells[EX_SAVE].label == "SAVE AS...");
         CHECK(p.cells[EX_SAVE].r.y == p.cells[EX_CANCEL].r.y && p.cells[EX_CANCEL].r.x == colX(9));
         CHECK(p.cells[EX_BPM_DOWN10].r.y == p.cells[EX_BPM_UP10].r.y && p.cells[EX_BPM_UP10].r.x == colX(11));
         for (int i = 0; i < kExportSteps; ++i)
@@ -551,7 +544,7 @@ static void testPopups() {
         for (int i = 0; i < 20; ++i) applyExportCmd(e, EX_CH_UP);
         CHECK(e.channel == 15 && !applyExportCmd(e, EX_SAVE));
     }
-    // MENU: VIEW (DARK, LIGHT, the six sizes), TOOLS (PLAY PAD), SAVED LIST (WRAP AT THE ENDS, CLEAR LIST,
+    // MENU: VIEW (DARK, LIGHT, the six sizes), TOOLS (PLAY PAD), SKETCH (WRAP AT THE ENDS, CLEAR SKETCH,
     // EXPORT .MID, EXPORT SHEET, OPEN EXPORTS FOLDER), MIDI (the two channels), APP (REMEMBER SETTINGS,
     // X HIDES TO TRAY, START WITH WINDOWS, QUIT).
     {
@@ -559,14 +552,14 @@ static void testPopups() {
         checkPopupCells(p, "MENU");
         CHECK(p.cells.size() == MC_COUNT && p.info.size() == MC_COUNT && p.panels.size() == 1);
         const char* const labels[MC_COUNT] = {"DARK", "LIGHT", "1X", "1.2X", "1.5X", "2X", "3X", "4X",
-                                              "PLAY PAD", "WRAP AT THE ENDS", "CLEAR LIST", "EXPORT .MID",
-                                              "EXPORT SHEET", "OPEN EXPORTS FOLDER", "-", "+", "-", "+",
+                                              "PLAY PAD", "WRAP AT THE ENDS", "CLEAR SKETCH", "EXPORT SKETCH .MID",
+                                              "EXPORT SKETCH SHEET", "OPEN EXPORTS FOLDER", "-", "+", "-", "+", "<", ">", "LEARN", "CLEAR",
                                               "REMEMBER SETTINGS", "X HIDES TO TRAY", "START WITH WINDOWS", "QUIT"};
         for (int i = 0; i < MC_COUNT; ++i)
             CHECK(p.cells[static_cast<size_t>(i)].label == labels[i] && p.info[static_cast<size_t>(i)].cmd == i);
-        CHECK(p.texts.size() == 7 && p.texts[0].s == "VIEW" && p.texts[1].s == "TOOLS" && p.texts[2].s == "SAVED LIST" &&
+        CHECK(p.texts.size() == 10 && p.texts[0].s == "VIEW" && p.texts[1].s == "TOOLS" && p.texts[2].s == "SKETCH" &&
               p.texts[3].s == "MIDI" && p.texts[4].s == "KEYBOARD CHANNEL 1" && p.texts[5].s == "SEND CHANNEL SAME" &&
-              p.texts[6].s == "APP");
+              p.texts[6].s == "PEDALS AND KNOBS" && p.texts[7].s == "CHORD SELECT" && p.texts[9].s == "APP");
         // MIDI: each readout sits between its - and + on the same row; - is greyed at channel 1, + at ANY / SAME.
         CHECK(p.texts[4].value && p.texts[4].y == p.cells[MC_KEYS_CH_DOWN].r.y && p.texts[4].x == colX(7) &&
               p.texts[4].w == colsW(4) && p.cells[MC_KEYS_CH_UP].r.x == colX(11));
@@ -578,7 +571,7 @@ static void testPopups() {
         // MEMORY: WRAP ticked while on; the other three greyed while the memory is empty.
         CHECK(p.cells[MC_MEM_WRAP].on == v.memWrap && p.cells[MC_MEM_WRAP].enabled);
         for (int c : {MC_MEM_CLEAR, MC_EXPORT_MID, MC_EXPORT_SHEET}) CHECK(p.cells[static_cast<size_t>(c)].enabled == v.memAny);
-        for (const PopText& t : p.texts) CHECK(t.value || (t.rule && t.w == colsW(6)));
+        for (const PopText& t : p.texts) CHECK(t.value || ((t.rule || t.s == "PEDALS AND KNOBS") && t.w == colsW(6)));
         // The ticks: the theme and size in use, PLAY PAD while open, the two options while on.
         CHECK(!p.cells[MC_DARK].on && p.cells[MC_LIGHT].on && p.cells[MC_ZOOM0 + 1].on && !p.cells[MC_ZOOM0].on);
         CHECK(!p.cells[MC_PLAY_PAD].on && p.cells[MC_REMEMBER].on && !p.cells[MC_TRAY_ON_CLOSE].on && !p.cells[MC_STARTUP].on);
@@ -604,14 +597,14 @@ static void testPopups() {
         CHECK(p.panels[0].y == kHeadH && p.panels[0].x + p.panels[0].w == kW && p.panels[0].x == colX(6) - kMargin);
         CHECK(p.panels[0].y + p.panels[0].h == p.cells[MC_QUIT].r.y + kCtlH + kMargin);
         CHECK(p.cells[MC_STARTUP].r.y == p.cells[MC_QUIT].r.y && p.cells[MC_QUIT].r.y > p.cells[MC_TRAY_ON_CLOSE].r.y);
-        // A size too big for the screen is greyed (the one in use never is) and the keys skip it.
+        // Every size can be picked, even one too big for the screen (the status line then says by how much).
         const bool fits[kZoomCount] = {true, false, false, false, false, false};
         PopupMenu m = PopupMenu::flat(titleMenuPopup(v, fits));
-        CHECK(m.p.cells[MC_ZOOM0].enabled && m.p.cells[MC_ZOOM0 + 1].enabled && !m.p.cells[MC_ZOOM0 + 2].enabled);
+        for (int z = 0; z < kZoomCount; ++z) CHECK(m.p.cells[static_cast<size_t>(MC_ZOOM0 + z)].enabled);
         // Keys: the first arrow lights DARK, Right LIGHT, Enter picks it; Esc closes.
         CHECK(m.key(PK_RIGHT) == kPopNone && m.p.cursor == MC_DARK);
         CHECK(m.key(PK_RIGHT) == kPopNone && m.p.cursor == MC_LIGHT && m.key(PK_ENTER) == MC_LIGHT);
-        // Down from LIGHT: the sizes under it are greyed, so it goes on to the next cell in its columns.
+        // Down from LIGHT: a size under it.
         {
             const Rect li = m.p.cells[MC_LIGHT].r;
             CHECK(m.key(PK_DOWN) == kPopNone && m.p.cursor > MC_LIGHT);
@@ -633,7 +626,7 @@ static void testPopups() {
         m.hover(pp.x + pp.w, pp.y);
         CHECK(m.p.cursor == -1);
         CHECK(m.click(pp.x + pp.w - 1, pp.y + pp.h - 1) == MC_PLAY_PAD);
-        CHECK(m.click(z3.x, z3.y) == kPopNone && m.click(f.x + 1, f.y + 1) == kPopNone);
+        CHECK(m.click(z3.x, z3.y) == MC_ZOOM0 + 3 && m.click(f.x + 1, f.y + 1) == kPopNone);
         CHECK(m.click(f.x - 1, f.y + 1) == kPopClose && m.click(f.x + f.w, f.y + 1) == kPopClose);
     }
     // Tray: MODE (with what OFF does), MUSIC (KEY, SCALE, MIDDLE C NAME), TOOLS, APP; built at (0, 0).
@@ -656,7 +649,7 @@ static void testPopups() {
         CHECK(p.cells[T_MODE0].label == "OFF" && p.cells[T_MODE0 + 2].on && !p.cells[T_MODE0 + 1].on);
         CHECK(p.cells[T_KEY0 + 3].on && p.cells[T_KEY0 + 3].label == kTonicNames[3] && p.cells[T_SCALE0 + 1].on);
         CHECK(p.cells[T_MIDDLEC0].label == "C3" && p.cells[T_MIDDLEC0].on && p.cells[T_PLAY_PAD].on);
-        CHECK(p.cells[T_PANIC].label == "PANIC" && p.cells[T_SHOW].label == "SHOW WINDOW" && p.cells[T_QUIT].label == "QUIT");
+        CHECK(p.cells[T_PANIC].label == "ALL NOTES OFF" && p.cells[T_SHOW].label == "SHOW WINDOW" && p.cells[T_QUIT].label == "QUIT");
         for (const Control& k : p.cells)
             CHECK((k.r.x - kMargin) % kColPitch == 0 && (k.r.x + k.r.w + kGap - kMargin) % kColPitch == 0 &&
                   (k.r.y - kMargin) % kPitch == 0);
@@ -674,7 +667,7 @@ static void testPopups() {
         const Rect area{-4000, -4000, 8000, 8000};
         PopupMenu m = PopupMenu::presets(pm, anchor, area);
         checkPopupCells(m.p, "PRESET");
-        CHECK(m.p.panels.size() == 1 && m.p.panels[0].x == 0 && m.p.panels[0].y == anchor.y + kCtlH - 1);
+        CHECK(m.p.panels.size() == 1 && m.p.panels[0].x == anchor.x - kMargin && m.p.panels[0].y == anchor.y + kCtlH - 1);
         CHECK(m.p.cells[0].label == "USER (2)" && m.p.info[0].group && m.p.cells[0].on);
         bool builtIn = false;
         for (const PopText& t : m.p.texts) builtIn = builtIn || (t.rule && t.s == "BUILT-IN");
@@ -706,7 +699,7 @@ static void testPopups() {
         CHECK(h.click(sr.x + sr.w - 1, sr.y + sr.h - 1) == songCmd);
         CHECK(h.click(h.p.bounds().x - 1, u.y) == kPopClose);
         // A list whose right side would leave the screen opens to the left of its group instead.
-        const Rect narrow{-m.p.panels[0].w, 0, 2 * m.p.panels[0].w + m.p.panels[0].w / 2, 8000};
+        const Rect narrow{m.p.panels[0].x - m.p.panels[0].w, 0, 2 * m.p.panels[0].w + m.p.panels[0].w / 2, 8000};
         PopupMenu n = PopupMenu::presets(pm, anchor, narrow);
         n.hover(u.x + 1, u.y + 1);
         CHECK(n.p.panels.size() == 2 && n.p.panels[1].x + n.p.panels[1].w - 1 == n.p.panels[0].x);
@@ -767,18 +760,21 @@ static void testFocus() {
     } while (f != C_MENU && ++steps < C_COUNT);
     CHECK(f == C_MENU);
     CHECK(seen.count(C_LOGO) == 0 && seen.count(C_MENU) == 1);
-    CHECK(seen.count(C_FAMILY) == 0);  // disabled in SMART
-    CHECK(seen.count(C_LIST) == 1 && seen.count(C_LEARN) == 1 && seen.count(C_TILE0 + 11) == 1);
-    // The saved list starts shut: SAVED LIST is the last stop; SAVE and DELETE are off until a name is typed.
-    CHECK(tabNext(cs, C_MENU, true) == C_DRAWER && tabNext(cs, C_DRAWER, true) == C_PRESET_NAME);
+    CHECK(seen.count(C_FAMILY) == 1);  // greyed in SMART but still takes the focus (item 2)
+    CHECK(seen.count(C_LIST) == 1 && seen.count(C_PRESET) == 1 && seen.count(C_TILE0 + 11) == 1);
+    for (int id = 0; id < C_COUNT; ++id)
+        if (offCanvas(id)) CHECK(seen.count(id) == 0);  // in the PRESET drop-down or MENU > MIDI only
+    // PRESET is the first stop and MENU the second; the sketch starts shut, so UNDO SKETCH is the last.
+    CHECK(tabNext(cs, C_MENU, true) == C_PRESET && tabNext(cs, C_PRESET, true) == C_MEM_UNDO &&
+          tabNext(cs, C_MEM_UNDO, false) == C_PRESET);
     CHECK(tabNext(cs, tabNext(cs, C_SCALE, false), true) == C_SCALE);
     // Exception 13: Tab runs row by row, left to right, in the new rows: MENU first, then the ports.
     CHECK(tabNext(cs, C_MENU, false) == C_INPUT && tabNext(cs, C_OUTPUT, false) == C_NEVER_SEND &&
           tabNext(cs, C_NEVER_SEND, false) == C_KEY);
     CHECK(tabNext(cs, C_FREE, false) == C_VOICING && tabNext(cs, C_STRUM, false) == C_COLOUR);
-    // With nothing played, PIN LAST, UNDO PIN, CLEAR PINS and the Trail are off and Tab skips them.
-    CHECK(tabNext(cs, C_PANIC, false) == C_LEARN_FOR && tabNext(cs, C_CLEAR, false) == C_PRESET);
-    CHECK(tabNext(cs, C_LEARN_FOR, false) == C_LEARN);
+    // With nothing played, PIN LAST, UNDO PIN, UNPIN ALL and LAST PLAYED are greyed but still take the focus.
+    CHECK(tabNext(cs, C_PANIC, false) == C_KEEP && tabNext(cs, C_CLEAR_PINS, false) == C_TRAIL0);
+    CHECK(tabNext(cs, C_TRAIL0 + 4, false) == C_DRAWER);
     // Arrows go to the neighbour on screen.
     CHECK(arrowNext(cs, C_OFF, 1, 0) == C_SMART);
     CHECK(arrowNext(cs, C_SMART, -1, 0) == C_OFF);
@@ -792,8 +788,8 @@ static void testFocus() {
     CHECK(arrowNext(cs, C_LIST, 0, 1) == C_RESET_NOTE || arrowNext(cs, C_LIST, 0, 1) == C_RESET_ALL ||
           arrowNext(cs, C_LIST, 0, 1) == C_PANIC);
     CHECK(arrowNext(cs, C_STRUM, 1, 0) == C_STRUM);  // nothing further right
-    CHECK(arrowNext(cs, C_LEARN_FOR, 1, 0) == C_LEARN);  // the MIDI readout between them is not a control
-    CHECK(arrowNext(cs, C_RESET_NOTE, 0, 1) == C_LEARN_FOR && arrowNext(cs, C_LEARN_FOR, 0, 1) == C_PRESET);
+    // Down from RESET NOTE passes the LAST PLAYED label (not a control) to the sketch header.
+    CHECK(arrowNext(cs, C_RESET_NOTE, 0, 1) == C_DRAWER);
     {
         // With chords played and a key pinned, the actions row and the Trail join in.
         View pv;
@@ -801,13 +797,13 @@ static void testFocus() {
         for (bool& b : pv.trailSet) b = true;
         const std::vector<Control> pc = controls(pv);
         CHECK(tabNext(pc, C_PANIC, false) == C_KEEP && tabNext(pc, C_CLEAR_PINS, false) == C_TRAIL0);
-        CHECK(tabNext(pc, C_TRAIL0 + 5, false) == C_LEARN_FOR);
-        CHECK(arrowNext(pc, C_PANIC, 1, 0) == C_KEEP && arrowNext(pc, C_RESET_NOTE, 0, 1) == C_TRAIL0);
-        CHECK(arrowNext(pc, C_TRAIL0, 0, 1) == C_LEARN_FOR && arrowNext(pc, C_TRAIL0 + 3, 0, -1) == C_KEEP);
+        CHECK(tabNext(pc, C_TRAIL0 + 4, false) == C_DRAWER);
+        CHECK(arrowNext(pc, C_PANIC, 1, 0) == C_KEEP && arrowNext(pc, C_RESET_NOTE, 0, 1) == C_DRAWER);
+        CHECK(arrowNext(pc, C_TRAIL0, 0, 1) == C_DRAWER && arrowNext(pc, C_TRAIL0 + 3, 0, -1) == C_UNDO);
         CHECK(arrowNext(pc, C_TRAIL0 + 1, 1, 0) == C_TRAIL0 + 2);
-        CHECK(pc[C_CLEAR_PINS].label == "CLEAR PINS" && !pc[C_CLEAR_PINS].on);
+        CHECK(pc[C_CLEAR_PINS].label == "UNPIN ALL" && !pc[C_CLEAR_PINS].on);
         pv.clearPinsArmed = true;
-        CHECK(controls(pv)[C_CLEAR_PINS].label == "CONFIRM" && controls(pv)[C_CLEAR_PINS].on);
+        CHECK(controls(pv)[C_CLEAR_PINS].label == "CONFIRM UNPIN" && controls(pv)[C_CLEAR_PINS].on);
         pv.learnTarget = 1;
         CHECK(controls(pv)[C_LEARN_FOR].kind == Kind::Picker && controls(pv)[C_LEARN_FOR].label == "PEDAL OR KNOB FOR" &&
               controls(pv)[C_LEARN_FOR].value == "PIN LAST");
@@ -817,11 +813,10 @@ static void testFocus() {
         View fv;
         fv.mode = 2;
         const std::vector<Control> fc = controls(fv);
-        // In FREE the SMART half of the mode row is off, so Left from FAMILY and Right from SNAP find the
-        // nearest control within 45 degrees of the arrow: BASS in the play row just above (one gap away;
-        // the tiles are a caption row further), and the last tile below.
+        // In FREE the SMART half of the mode row is greyed but still takes the focus, so Left from FAMILY
+        // goes to LEAD TO beside it; Right from SNAP (nothing further right) finds the last tile below.
         CHECK(arrowNext(fc, C_FAMILY, 1, 0) == C_SNAP);
-        CHECK(arrowNext(fc, C_SNAP, 1, 0) == C_TILE0 + 11 && arrowNext(fc, C_FAMILY, -1, 0) == C_BASS);
+        CHECK(arrowNext(fc, C_SNAP, 1, 0) == C_TILE0 + 11 && arrowNext(fc, C_FAMILY, -1, 0) == C_TARGET);  // greyed LEAD TO still takes it
     }
     // List cursor skips headers.
     ChordRouter r = appRouter();
@@ -906,7 +901,7 @@ static void testKnobLearn() {
     CHECK(knobText(r, k) == "None" && knobShortText(r, k) == "NONE");
     // Exception 10: every short text fits the MIDI readout.
     for (const char* t : {"TURN K5", "LEARNING", "CC 127 CH 16 =127", "NONE", "OFF: PASSES", "K5 =127"})
-        CHECK(textW(t) <= layout().knob.w - 8);
+        CHECK(textW(t) <= colsW(4) - 8);  // the readout in MENU > MIDI > PEDALS AND KNOBS
     {
         Sink s;
         r.consume(cc(0, 8, 70), 0, s);
@@ -963,7 +958,7 @@ static void testKnobLearn() {
     CHECK(learnShortText(r, k) == "LEARNING");
     CHECK(knobLearnNote(r, k, 9, 36) && !k.learning);
     CHECK(r.actions.store.cc.isNote(9, 36) && !r.actions.store.cc.is(9, 36));
-    CHECK(learnText(r, k) == "STORE: Note 36 ch 10" && learnShortText(r, k) == "NOTE 36 CH 10");
+    CHECK(learnText(r, k) == "ADD TO SKETCH: Note 36 ch 10" && learnShortText(r, k) == "NOTE 36 CH 10");
     k.target = LearnTarget::Next;
     knobStartLearn(k);
     CHECK(knobLearnNote(r, k, 9, 36));
@@ -1132,31 +1127,46 @@ static void testPresets() {
     // The preset row: labels and what may be pressed.
     View v;
     std::vector<Control> cs = controls(v);
-    CHECK(cs[C_PRESET].value == "(none)" && !cs[C_SAVE].enabled && !cs[C_DELETE].enabled && cs[C_SAVE].label == "SAVE");
-    CHECK(cs[C_PRESET_NAME].kind == Kind::Edit && canFocus(cs[C_PRESET_NAME]));
+    CHECK(cs[C_PRESET].value == "NONE" && !cs[C_SAVE].enabled && !cs[C_DELETE].enabled && cs[C_SAVE].label == "SAVE PRESET");
+    CHECK(cs[C_PRESET_NAME].kind == Kind::Edit && !canFocus(cs[C_PRESET_NAME]) && offCanvas(C_PRESET_NAME));  // typed in the PRESET drop-down
     v.preset = v.presetName = "Ballad in A";
     v.presetNameOk = true;
     cs = controls(v);
-    CHECK(cs[C_PRESET].value == "Ballad in A" && cs[C_SAVE].enabled && cs[C_SAVE].label == "SAVE" && !cs[C_DELETE].enabled);
+    CHECK(cs[C_PRESET].value == "Ballad in A" && cs[C_SAVE].enabled && cs[C_SAVE].label == "SAVE PRESET" && !cs[C_DELETE].enabled);
     v.presetExists = true;
     cs = controls(v);
-    CHECK(cs[C_SAVE].label == "OVERWRITE" && cs[C_DELETE].enabled && cs[C_DELETE].label == "DELETE" && !cs[C_DELETE].on);
+    CHECK(cs[C_SAVE].label == "REPLACE PRESET" && cs[C_DELETE].enabled && cs[C_DELETE].label == "DELETE PRESET" && !cs[C_DELETE].on);
     v.deleteArmed = true;
     cs = controls(v);
-    CHECK(cs[C_DELETE].label == "CONFIRM" && cs[C_DELETE].on);
-    CHECK(tabNext(cs, C_CLEAR, false) == C_PRESET && tabNext(cs, C_PRESET, false) == C_PRESET_NAME &&
-          tabNext(cs, C_PRESET_NAME, false) == C_SAVE && tabNext(cs, C_SAVE, false) == C_DELETE);
-    CHECK(arrowNext(cs, C_LEARN, 0, 1) == C_SAVE && arrowNext(cs, C_SAVE, 0, -1) == C_LEARN);
-    // Grid: SAVE and DELETE line up with LEARN and CLEAR above (the row is the next row below them), and
-    // DELETE, CLEAR, CLEAR PINS and STRUM all sit under MENU in the title bar: one right-hand column.
-    const Rect sv = cs[C_SAVE].r, dl = cs[C_DELETE].r;
-    CHECK(sv.x == cs[C_LEARN].r.x && dl.x == cs[C_CLEAR].r.x);
-    for (int id : {C_DELETE, C_CLEAR, C_CLEAR_PINS, C_STRUM, C_SNAP, C_FREE})
+    CHECK(cs[C_DELETE].label == "CONFIRM DELETE" && cs[C_DELETE].on);
+    // Layout B: the name, SAVE PRESET and DELETE PRESET live in the PRESET drop-down and the pedal-or-knob
+    // row in MENU > MIDI, so none of them is on the canvas or a Tab stop there.
+    for (int id : {C_PRESET_NAME, C_SAVE, C_DELETE, C_LEARN_FOR, C_LEARN, C_CLEAR}) {
+        CHECK(offCanvas(id) && !cs[id].visible);
+        for (int from = 0; from < C_COUNT; ++from) CHECK(tabNext(cs, from, false) != id && tabNext(cs, from, true) != id);
+    }
+    // Title bar: the logo in cells 0-1, PRESET: <NAME> in cells 3-4, MENU in cell 5; CLEAR PINS, STRUM,
+    // SNAP and FREE sit under MENU: one right-hand column.
+    CHECK(cs[C_PRESET].r.x == colX(6) && cs[C_PRESET].r.w == colsW(4) && cs[C_MENU].r.x == colX(10));
+    CHECK(cs[C_PRESET].r.y == cs[C_MENU].r.y && cs[C_PRESET].r.h == cs[C_MENU].r.h);
+    for (int id : {C_CLEAR_PINS, C_STRUM, C_SNAP, C_FREE})
         CHECK(cs[id].r.x == cs[C_MENU].r.x && cs[id].r.w == cs[C_MENU].r.w);
+    // Bug 10: Scroll Lock is never a panic key; an older settings line naming it is dropped and said so.
+    {
+        GuiPrefs gp;
+        KnobLearn gk;
+        splitGuiIni("keyspanic2=scrolllock\n", gp, gk);
+        CHECK(gp.keys.droppedScrollLock && gp.keys.panic2 == mpk225::vk::kEscape);
+        uint8_t code = 0;
+        CHECK(!mpk225::panicKeyFromName("scrolllock", code) && mpk225::panicKeyFromName("escape", code) &&
+              code == mpk225::vk::kEscape);
+    }
+    // Bug 11 / item 6: every help line fits the HINT line (107 characters at most).
+    for (int id = 0; id < C_COUNT; ++id) CHECK(std::string(controlHelp(id)).size() <= 107);
     // MENU (the pop-up itself is tested in testPopups): the button and its help line.
     {
         View mv;
-        CHECK(controls(mv)[C_MENU].label == "MENU" && std::string(controlHelp(C_MENU)).find("tray") != std::string::npos);
+        CHECK(controls(mv)[C_MENU].label == "MENU" && std::string(controlHelp(C_MENU)).find("APP") != std::string::npos);
         CHECK(std::string(controlHelp(C_MENU)).find("HIDE") == std::string::npos);
     }
     // The two options in the settings file: on by default / off by default, read back, and with Remember
@@ -1174,8 +1184,6 @@ static void testPresets() {
         CHECK(replaceOptionsIni(now, false, true) == now);
         CHECK(replaceOptionsIni("", true, false) == optionsIni(true, false));
     }
-    CHECK(sv.y - cs[C_LEARN].r.y == kPitch);
-    CHECK(textW("OVERWRITE") <= sv.w - 6 && textW("CONFIRM") <= dl.w - 6);
     // Help text for each new control, in plain words.
     for (int id : {C_PRESET, C_PRESET_NAME, C_SAVE, C_DELETE}) CHECK(std::string(controlHelp(id)).size() > 20);
 }
@@ -1228,6 +1236,14 @@ static void testIni() {
     KnobLearn k6;
     splitGuiIni("zoom=97\ntheme=purple\n", p6, k6);
     CHECK(p6.zoom == kZoomDefault && !p6.themeSet && !p6.drawerOpen);  // no drawer line: the saved list shut
+    CHECK(!p6.zoomSet);  // no zoom= line: never picked, so the app shows the biggest size that fits
+    {   // size fixes: zoom= is written only for a size picked (-1: never picked) and read back as picked
+        GuiPrefs pz;
+        KnobLearn kz;
+        CHECK(guiIni(false, -1, kz).find("\nzoom=") == std::string::npos);  // the header comment names zoom=
+        splitGuiIni(guiIni(false, kZoomCount - 1, kz), pz, kz);
+        CHECK(pz.zoomSet && pz.zoom == kZoomCount - 1);
+    }
     // drawer=open|closed round trip; anything else is shut. A preset never carries it.
     for (bool open : {false, true}) {
         GuiPrefs pd;
@@ -1326,7 +1342,7 @@ static void testPlayPad() {
     }
     // Key help: every key with its colon ends a label gap before its description, every description
     // fits its column, and both columns fill the content width; the longest panic key name too.
-    for (const char* panic : {"pause", "scrolllock", "pagedown", "f12"}) {
+    for (const char* panic : {"pause", "escape", "pagedown", "f12"}) {
         PadView hv;
         hv.panicName = panic;
         const std::vector<PadHelp> help = padHelp(hv);
@@ -1475,7 +1491,7 @@ static void testZoomSteps() {
     }
     // A 1024 x 768 screen (the picture may be 699 high): only 1X fits, so ZOOM stays at 1X.
     auto xga = [](int z) { return zoomW(z) <= 1008 && zoomH(z) <= 699; };
-    CHECK(nextZoom(0, xga) == 0 && xga(0) && !xga(1));
+    CHECK(nextZoom(0, xga) == 1 && nextZoom(1, xga) == 0 && xga(1) && !xga(2));  // layout B: 1X and 1.2X fit
     // Everything fits: every size is visited in order, then back to 1X.
     auto all = [](int) { return true; };
     int z = 0, steps = 0;
@@ -1517,13 +1533,13 @@ static void testRender() {
             CHECK(used.count(R_HEAD) && used.count(R_DISP_BG) && used.count(R_TEXT));
             // Focus ring is drawn (accent pixels just outside the focused control).
             const Control k = controls(v)[static_cast<size_t>(v.focus)];
-            CHECK(c.at(k.r.x - 2, k.r.y - 2) == R_ACCENT);
+            CHECK(c.at(k.r.x - gM.focusOut, k.r.y - gM.focusOut) == R_TEXT);  // item 8: a TEXT ring
             // Variant F renders too, at its own height.
             v.labelsInside = false;
             Canvas d(kW, layout(false).h);
             render(v, d);
             const Control kd = controls(v)[static_cast<size_t>(v.focus)];
-            CHECK(d.at(kd.r.x - 2, kd.r.y - 2) == R_ACCENT);
+            CHECK(d.at(kd.r.x - gM.focusOut, kd.r.y - gM.focusOut) == R_TEXT);
             // C32: an "on" button shows "on" with one ACCENT lamp (or none, when lamp and label do not fit);
             // its letters keep the normal text colour. Working pickers and name fields are FACE_HI inside.
             for (const Control& b : controls(v)) {
@@ -1581,7 +1597,7 @@ static void testRender() {
     {
         CHECK(v.trailSet[5] && v.trailOn[0] && !v.trailOn[1] && v.trailOn[2] && !v.trailOn[3]);
         CHECK(v.anyPinned && v.pinned.rfind("PINNED: ", 0) == 0 && v.canKeep && v.canUndo);
-        CHECK(v.trailFull[0].find(" plays ") != std::string::npos && v.trail[0].size() <= 17);
+        CHECK(v.trailFull[0].find(" PLAYS ") != std::string::npos && v.trail[0].size() <= 17);
         int marks = 0;
         for (bool b : v.tilePinned) marks += b;
         CHECK(marks == 2);

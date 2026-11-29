@@ -299,6 +299,9 @@ struct ChordRouter {
     // fallback, or one note sent raw on the chord channel), so STORE saves it; lastPlayedCount counts them.
     MemoryItem lastPlayed{};
     unsigned lastPlayedCount = 0;
+    // lastHeard: the last played was only heard (auditionOn: a sketch cell or a FITS NEXT suggestion held),
+    // so FITS NEXT does not rank from it and does not re-rank under the pointer on release (bug 2).
+    bool lastHeard = false;
     // The audition voice: the notes a memory cell or a WHAT FITS cell is sounding, on the chord channel.
     uint8_t auditionNotes[MemoryItem::kMaxNotes]{};
     uint8_t auditionCount = 0;
@@ -549,6 +552,7 @@ struct ChordRouter {
             lastPlayed = makeMemoryItem(v.notes, vels, v.count,
                                         pinned ? pinned->name : fallback ? std::string() : std::string(name));
             ++lastPlayedCount;
+            lastHeard = false;
         }
         if (!fallback) {
             entry.count = v.count;
@@ -742,6 +746,7 @@ struct ChordRouter {
         }
         lastPlayed = m;
         ++lastPlayedCount;
+        lastHeard = true;
     }
     template <typename Send>
     void auditionOff(Send& send) {
@@ -888,6 +893,7 @@ struct ChordRouter {
         if (on && chordInput(channel)) {  // a key passed through on the keyboard channel: STORE saves it
             lastPlayed = makeMemoryNote(key, static_cast<uint8_t>((raw >> 16) & 0x7Fu));
             ++lastPlayedCount;
+            lastHeard = false;
         }
         if (on ? was : outOn(channel, key)) return;  // another holder keeps the note as it is
         send(raw & 0x00FFFFFFu);

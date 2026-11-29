@@ -60,7 +60,7 @@ struct QwertyKeyName {
     uint8_t vk;
 };
 inline constexpr QwertyKeyName kPanicKeyNames[] = {
-    {"none", 0},          {"pause", vk::kPause},   {"scrolllock", vk::kScroll}, {"escape", vk::kEscape},
+    {"none", 0},          {"pause", vk::kPause},   {"escape", vk::kEscape},  // never Scroll Lock (bug 10)
     {"insert", vk::kInsert}, {"delete", vk::kDelete}, {"home", vk::kHome},        {"end", vk::kEnd},
     {"pageup", vk::kPrior}, {"pagedown", vk::kNext}, {"f1", 0x70},              {"f2", 0x71},
     {"f3", 0x72},         {"f4", 0x73},            {"f5", 0x74},                {"f6", 0x75},

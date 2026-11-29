@@ -98,16 +98,18 @@ struct PopRows {
 // ---- MENU ------------------------------------------------------------------------------------------
 // Under the title bar, flush with the window's right edge, six columns wide (the last six of the window),
 // so its rows and columns are the window's own. Picking closes it, except the ticks, sizes and channels.
-//   VIEW       DARK | LIGHT, then the six sizes (those too big for the screen greyed)
+//   VIEW       DARK | LIGHT, then the six sizes (every one can be picked; one too big for the screen says by
+//              how many pixels on the status line)
 //   TOOLS      PLAY PAD (ticked while the pad is open)
-//   SAVED LIST WRAP AT THE ENDS (ticked while on) | CLEAR LIST, then EXPORT .MID | EXPORT SHEET (greyed while
-//              the saved list is empty), then OPEN EXPORTS FOLDER
-//   MIDI       [-] KEYBOARD CHANNEL 1-16 / ANY [+], then [-] SEND CHANNEL 1-16 / SAME [+]
+//   SKETCH     WRAP AT THE ENDS (ticked while on) | CLEAR SKETCH, then EXPORT SKETCH .MID | EXPORT SKETCH SHEET
+//              (greyed while the sketch is empty), then OPEN EXPORTS FOLDER
+//   MIDI       [-] KEYBOARD CHANNEL 1-16 / ANY [+], then [-] SEND CHANNEL 1-16 / SAME [+], then PEDALS AND
+//              KNOBS: [<] the job [>], then what it is set to | LEARN | CLEAR
 //   APP        REMEMBER SETTINGS | X HIDES TO TRAY, then START WITH WINDOWS | QUIT
 enum TitleMenuCmd : int {
     MC_DARK, MC_LIGHT, MC_ZOOM0, MC_PLAY_PAD = MC_ZOOM0 + kZoomCount, MC_MEM_WRAP, MC_MEM_CLEAR, MC_EXPORT_MID,
-    MC_EXPORT_SHEET, MC_OPEN_EXPORTS, MC_KEYS_CH_DOWN, MC_KEYS_CH_UP, MC_SEND_CH_DOWN, MC_SEND_CH_UP, MC_REMEMBER,
-    MC_TRAY_ON_CLOSE, MC_STARTUP, MC_QUIT, MC_COUNT
+    MC_EXPORT_SHEET, MC_OPEN_EXPORTS, MC_KEYS_CH_DOWN, MC_KEYS_CH_UP, MC_SEND_CH_DOWN, MC_SEND_CH_UP, MC_LEARN_PREV,
+    MC_LEARN_NEXT, MC_LEARN, MC_LEARN_CLEAR, MC_REMEMBER, MC_TRAY_ON_CLOSE, MC_STARTUP, MC_QUIT, MC_COUNT
 };
 // The readouts: channel 0-15 as 1-16, 16 as ANY (keyboard) or SAME (send).
 inline std::string keysChannelText(int ch) { return "KEYBOARD CHANNEL " + (ch >= 0 && ch < 16 ? std::to_string(ch + 1) : std::string("ANY")); }
@@ -127,17 +129,18 @@ inline Popup titleMenuPopup(const View& v, const bool* fits = nullptr) {
     r.next();
     const int zoom = zoomIndex(v.zoom);
     for (int z = 0; z < kZoomCount; ++z)
-        r.cell(z, 1, Kind::Radio, kZoomNames[z], MC_ZOOM0 + z, z == zoom, z == zoom || !fits || fits[z]);
+        r.cell(z, 1, Kind::Radio, kZoomNames[z], MC_ZOOM0 + z, z == zoom);  // never greyed
+    (void)fits;  // kept for callers; a size too big says so on the status line instead
     r.next();
     r.label("TOOLS");
     r.cell(0, 3, Kind::Toggle, "PLAY PAD", MC_PLAY_PAD, v.playPad);
     r.next();
-    r.label("SAVED LIST");
+    r.label("SKETCH");
     r.cell(0, 3, Kind::Toggle, "WRAP AT THE ENDS", MC_MEM_WRAP, v.memWrap);
-    r.cell(3, 3, Kind::Button, "CLEAR LIST", MC_MEM_CLEAR, false, v.memAny);
+    r.cell(3, 3, Kind::Button, "CLEAR SKETCH", MC_MEM_CLEAR, false, v.memAny);
     r.next();
-    r.cell(0, 3, Kind::Button, "EXPORT .MID", MC_EXPORT_MID, false, v.memAny);
-    r.cell(3, 3, Kind::Button, "EXPORT SHEET", MC_EXPORT_SHEET, false, v.memAny);
+    r.cell(0, 3, Kind::Button, "EXPORT SKETCH .MID", MC_EXPORT_MID, false, v.memAny);
+    r.cell(3, 3, Kind::Button, "EXPORT SKETCH SHEET", MC_EXPORT_SHEET, false, v.memAny);
     r.next();
     r.cell(0, 3, Kind::Button, "OPEN EXPORTS FOLDER", MC_OPEN_EXPORTS, false);
     r.next();
@@ -149,6 +152,17 @@ inline Popup titleMenuPopup(const View& v, const bool* fits = nullptr) {
     r.cell(0, 1, Kind::Button, "-", MC_SEND_CH_DOWN, false, v.sendChannel > 0);
     r.readout(1, 4, sendChannelText(v.sendChannel));
     r.cell(5, 1, Kind::Button, "+", MC_SEND_CH_UP, false, v.sendChannel < 16);
+    r.next();
+    // PEDALS AND KNOBS (was the main window's pedal-or-knob row): the job LEARN and CLEAR act on, what it is
+    // set to, and the two buttons. LEARN reads CANCEL while it waits for a control to move.
+    r.caption("PEDALS AND KNOBS");
+    r.cell(0, 1, Kind::Button, "<", MC_LEARN_PREV, false, v.learnTarget > 0);
+    r.readout(1, 4, learnTargetName(static_cast<LearnTarget>(v.learnTarget)));
+    r.cell(5, 1, Kind::Button, ">", MC_LEARN_NEXT, false, v.learnTarget + 1 < kLearnTargets);
+    r.next();
+    r.readout(0, 4, v.knobShort);
+    r.cell(4, 1, Kind::Button, v.learning ? "CANCEL" : "LEARN", MC_LEARN, v.learning);
+    r.cell(5, 1, Kind::Button, "CLEAR", MC_LEARN_CLEAR, false);
     r.next();
     r.label("APP");
     r.cell(0, 3, Kind::Toggle, "REMEMBER SETTINGS", MC_REMEMBER, v.remember);
@@ -162,10 +176,10 @@ inline Popup titleMenuPopup(const View& v, const bool* fits = nullptr) {
 }
 
 // ---- EXPORT ----------------------------------------------------------------------------------------
-// MENU > SAVED LIST > EXPORT .MID or EXPORT SHEET opens this in MENU's place (the same six columns under
+// MENU > SKETCH > EXPORT SKETCH .MID or EXPORT SKETCH SHEET opens this in MENU's place (the same six columns under
 // the title bar). The options stay open when picked; SAVE AS... opens Windows' save dialog in the exports
-// folder, CANCEL (or Esc, or a click outside) closes it. Every saved chord is one step.
-//   EXPORT .MID (or EXPORT SHEET)
+// folder, CANCEL (or Esc, or a click outside) closes it. Every sketch chord is one step.
+//   EXPORT SKETCH .MID (or EXPORT SKETCH SHEET)
 //   TEMPO        [-10] [-1] 120 BPM [+1] [+10]          20-300
 //   STEP         1 BEAT | 2 BEATS | 3 BEATS, then 1 BAR | 2 BARS | 4 BARS
 //   MIDI CHANNEL [-] CHANNEL 1 [+]                      1-16 (greyed for the sheet, which has no notes)
@@ -190,7 +204,7 @@ inline Popup exportPopup(const ExportPrefs& e, bool sheet) {
     Popup p;
     const int top = kHeadH;  // where MENU was
     PopRows r{p, colX(6), top + 1 + kGap, colsW(6)};
-    r.label(sheet ? "EXPORT SHEET" : "EXPORT .MID");
+    r.label(sheet ? "EXPORT SKETCH SHEET" : "EXPORT SKETCH .MID");
     r.caption("TEMPO");
     r.cell(0, 1, Kind::Button, "-10", EX_BPM_DOWN10, false, e.bpm > 20);
     r.cell(1, 1, Kind::Button, "-1", EX_BPM_DOWN, false, e.bpm > 20);
@@ -198,7 +212,7 @@ inline Popup exportPopup(const ExportPrefs& e, bool sheet) {
     r.cell(4, 1, Kind::Button, "+1", EX_BPM_UP, false, e.bpm < 300);
     r.cell(5, 1, Kind::Button, "+10", EX_BPM_UP10, false, e.bpm < 300);
     r.next();
-    r.caption("STEP (EACH SAVED CHORD)");
+    r.caption("STEP (EACH SKETCH CHORD)");
     for (int i = 0; i < kExportSteps; ++i) {
         r.cell(2 * (i % 3), 2, Kind::Radio, kExportStepNames[i], EX_STEP0 + i, e.beats == kExportStepBeats[i]);
         if (i % 3 == 2) r.next();
@@ -219,7 +233,7 @@ inline Popup exportPopup(const ExportPrefs& e, bool sheet) {
 // The tray icon's right-click menu, six columns wide, built at (0, 0); the app places it at the icon.
 //   MODE   OFF | SMART | FREE, and what OFF does
 //   MUSIC  KEY: the twelve notes; SCALE: the twelve scales; MIDDLE C NAME: C3 | C4 | C5
-//   TOOLS  PLAY PAD (ticked while open) | PANIC
+//   TOOLS  PLAY PAD (ticked while open) | ALL NOTES OFF
 //   APP    SHOW WINDOW | QUIT
 inline constexpr int kScaleCount = static_cast<int>(ScaleMode::Count);
 enum TrayCmd : int {
@@ -261,7 +275,7 @@ inline Popup trayPopup(const TrayState& s) {
     r.next();
     r.label("TOOLS");
     r.cell(0, 3, Kind::Toggle, "PLAY PAD", T_PLAY_PAD, s.playPad);
-    r.cell(3, 3, Kind::Button, "PANIC", T_PANIC, false);
+    r.cell(3, 3, Kind::Button, "ALL NOTES OFF", T_PANIC, false);
     r.next();
     r.label("APP");
     r.cell(0, 3, Kind::Button, "SHOW WINDOW", T_SHOW, false);
@@ -271,24 +285,26 @@ inline Popup trayPopup(const TrayState& s) {
     return p;
 }
 
-// ---- saved cell menu -----------------------------------------------------------------------------------
-// A right-click on a saved chord (or the menu key on a focused one): six columns wide, built at (0, 0); the
-// app places it at the mouse. Every edit can be undone (UNDO LIST, Ctrl+Z); none asks first.
-//   <n> OF <count>: <chord>
+// ---- sketch cell menu ----------------------------------------------------------------------------------
+// A right-click on a sketch chord (or the menu key on a focused one): six columns wide, built at (0, 0); the
+// app places it at the mouse. Every edit can be undone (UNDO SKETCH, Ctrl+Z); none asks first.
+//   SKETCH <n>/<count>: <chord>       (the chord name keeps its case: Am7, not AM7)
 //   INSERT LAST PLAYED HERE | REPLACE WITH LAST PLAYED   (greyed with nothing played; INSERT also when full)
 //   MOVE LEFT | MOVE RIGHT                               (greyed at the ends)
-//   DELETE
+//   REMOVE FROM SKETCH
 enum SavedCellCmd : int { SC_INSERT, SC_REPLACE, SC_LEFT, SC_RIGHT, SC_DELETE, SC_COUNT };
 struct SavedCellState {
-    int index = 0, count = 0;  // the item (0 = first) and how many are saved
+    int index = 0, count = 0;  // the chord (0 = first) and how many the sketch holds
     std::string label;         // the chord's name, as the cell shows it
     bool played = false;       // something was played since start (the last played chord exists)
-    bool full = false;         // the list holds as many as it can
+    bool full = false;         // the sketch holds as many as it can
 };
 inline Popup savedCellPopup(const SavedCellState& s) {
     Popup p;
     PopRows r{p, kMargin, kMargin, colsW(6)};
-    r.label(std::to_string(s.index + 1) + " OF " + std::to_string(s.count) + ": " + s.label);
+    // Bug 3: not through label(), which upper-cases: the chord name keeps its case.
+    p.texts.push_back(PopText{r.x, r.y, r.w, "SKETCH " + std::to_string(s.index + 1) + "/" + std::to_string(s.count) + ": " + s.label, true});
+    r.next();
     r.cell(0, 6, Kind::Button, "INSERT LAST PLAYED HERE", SC_INSERT, false, s.played && !s.full);
     r.next();
     r.cell(0, 6, Kind::Button, "REPLACE WITH LAST PLAYED", SC_REPLACE, false, s.played);
@@ -296,7 +312,7 @@ inline Popup savedCellPopup(const SavedCellState& s) {
     r.cell(0, 3, Kind::Button, "MOVE LEFT", SC_LEFT, false, s.index > 0);
     r.cell(3, 3, Kind::Button, "MOVE RIGHT", SC_RIGHT, false, s.index + 1 < s.count);
     r.next();
-    r.cell(0, 6, Kind::Button, "DELETE", SC_DELETE, false);
+    r.cell(0, 6, Kind::Button, "REMOVE FROM SKETCH", SC_DELETE, false);
     r.next();
     r.close(0);
     return p;
@@ -310,6 +326,28 @@ inline Popup savedCellPopup(const SavedCellState& s) {
 // BUILT-IN label. A group's list opens beside it (right, or left when the screen ends), sharing the
 // frame line, its first row level with the group's row; moved up by whole rows to stay on the screen.
 // path: the open group in each list, in order.
+// With acts.on (the title bar's PRESET), the first list starts with UNDO PRESET LOAD, NAME: <typed>, SAVE
+// PRESET (REPLACE PRESET when the name is saved) and DELETE PRESET (CONFIRM DELETE), then a dim PRESETS
+// label, and every list is six columns wide (the window's last six, as MENU).
+struct PresetActs {
+    bool on = false;
+    std::string name;  // typed so far
+    bool undoLoad = false, nameOk = false, exists = false, deleteArmed = false;
+};
+inline PresetActs presetActs(const View& v) {
+    PresetActs a;
+    a.on = true;
+    a.name = v.presetName;
+    a.undoLoad = v.undoLoad;
+    a.nameOk = v.presetNameOk;
+    a.exists = v.presetExists;
+    a.deleteArmed = v.deleteArmed && v.presetExists;
+    return a;
+}
+enum PresetActCmd : int { PA_UNDO_LOAD = 1 << 20, PA_NAME, PA_SAVE, PA_DELETE };
+inline constexpr int kPresetActRows = 4;
+inline bool isPresetAct(int cmd) { return cmd >= PA_UNDO_LOAD && cmd <= PA_DELETE; }
+inline std::string presetNameRow(const std::string& name) { return "NAME: " + (name.empty() ? std::string("TYPE ONE") : upper(name)); }
 inline const PresetMenuNode* presetList(const PresetMenu& m, const std::vector<int>& path, size_t level) {
     const PresetMenuNode* n = &m.root;
     for (size_t i = 0; i < level; ++i) {
@@ -320,9 +358,10 @@ inline const PresetMenuNode* presetList(const PresetMenu& m, const std::vector<i
     return n;
 }
 // anchor: the PRESET button; area: the screen's work area, both in window canvas pixels.
-inline Popup presetPopup(const PresetMenu& m, const std::vector<int>& path, Rect anchor, Rect area) {
+inline Popup presetPopup(const PresetMenu& m, const std::vector<int>& path, Rect anchor, Rect area,
+                         const PresetActs& acts = PresetActs{}) {
     Popup p;
-    const int w = anchor.w, fw = w + 2 * kMargin;
+    const int w = acts.on ? colsW(6) : anchor.w, fw = w + 2 * kMargin;
     const int areaBottom = area.y + area.h, areaRight = area.x + area.w;
     Rect parent;
     int openerY = 0, dir = 1;
@@ -330,16 +369,40 @@ inline Popup presetPopup(const PresetMenu& m, const std::vector<int>& path, Rect
         const PresetMenuNode* list = presetList(m, path, level);
         if (!list || list->kids.empty()) break;
         const int n = static_cast<int>(list->kids.size());
+        const int extra = level == 0 && acts.on ? kPresetActRows + 1 : 0;  // the action rows and the PRESETS label
+        const int rows = n + extra;
         Rect f{0, 0, fw, 0};
         int top = 0;  // the first row
         if (level == 0) {
             f.x = anchor.x - kMargin;
-            const int hBelow = 1 + kGap + n * kPitch - kGap + kMargin, hAbove = kMargin + n * kPitch + 1;
+            const int hBelow = 1 + kGap + rows * kPitch - kGap + kMargin, hAbove = kMargin + rows * kPitch + 1;
             const int yBelow = anchor.y + kCtlH - 1, yAbove = anchor.y - hAbove + 1;
             const bool below = yBelow + hBelow <= areaBottom || areaBottom - yBelow >= anchor.y - area.y;
             f.y = below ? yBelow : yAbove;
             f.h = below ? hBelow : hAbove;
             top = below ? f.y + 1 + kGap : f.y + kMargin;
+            for (int j = 0; j < (extra ? kPresetActRows : 0); ++j) {
+                Control c;
+                c.id = static_cast<int>(p.cells.size());
+                c.kind = Kind::Button;
+                c.r = Rect{f.x + kMargin, top + j * kPitch, w, kCtlH};
+                c.label = j == 0   ? std::string("UNDO PRESET LOAD")
+                          : j == 1 ? presetNameRow(acts.name)
+                          : j == 2 ? std::string(acts.exists ? "REPLACE PRESET" : "SAVE PRESET")
+                                   : std::string(acts.deleteArmed ? "CONFIRM DELETE" : "DELETE PRESET");
+                c.enabled = j == 0 ? acts.undoLoad : j == 1 ? true : j == 2 ? acts.nameOk : acts.exists;
+                c.on = j == 3 && acts.deleteArmed;
+                PopInfo in;
+                in.list = 0;
+                in.kid = -100 - j;
+                in.cmd = PA_UNDO_LOAD + j;
+                p.cells.push_back(c);
+                p.info.push_back(in);
+            }
+            if (extra) {
+                p.texts.push_back(PopText{f.x + kMargin, top + kPresetActRows * kPitch, w, "PRESETS", true});
+                top += extra * kPitch;
+            }
         } else {
             f.h = 2 * kMargin + n * kPitch - kGap;
             f.y = openerY - kMargin;
@@ -458,16 +521,23 @@ struct PopupMenu {
     PresetMenu menu;
     std::vector<int> path;
     Rect anchor, area;
+    PresetActs acts;
+    // The action rows changed (a letter typed, DELETE armed): rebuild with the cursor kept.
+    void setActs(PresetActs a) {
+        acts = std::move(a);
+        rebuild();
+    }
 
     static PopupMenu flat(Popup pp) {
         PopupMenu m;
         m.p = std::move(pp);
         return m;
     }
-    static PopupMenu presets(PresetMenu pm, Rect anchor, Rect area) {
+    static PopupMenu presets(PresetMenu pm, Rect anchor, Rect area, PresetActs acts = PresetActs{}) {
         PopupMenu m;
         m.cascade = true;
         m.menu = std::move(pm);
+        m.acts = std::move(acts);
         m.anchor = anchor;
         m.area = area;
         m.rebuild();
@@ -481,7 +551,7 @@ struct PopupMenu {
     void rebuild() {
         const int list = p.cursor >= 0 ? p.info[static_cast<size_t>(p.cursor)].list : -1;
         const int kid = p.cursor >= 0 ? p.info[static_cast<size_t>(p.cursor)].kid : -1;
-        p = presetPopup(menu, path, anchor, area);
+        p = presetPopup(menu, path, anchor, area, acts);
         p.cursor = list >= 0 ? find(list, kid) : -1;
     }
     void setPath(std::vector<int> np) {
@@ -597,6 +667,7 @@ inline bool writeMenuMockups(const std::string& dir, std::string& error, int siz
         {
             View w = v;
             w.pressed = C_MENU;
+            w.knobShort = "CC 64";
             w.zoom = size;  // the size being drawn is the one lit
             Canvas c(kW, h);
             render(w, c);
@@ -613,7 +684,7 @@ inline bool writeMenuMockups(const std::string& dir, std::string& error, int siz
             Canvas c(kW, h);
             render(w, c);
             PopupMenu m = PopupMenu::presets(presetMenu({"My song", "Verse ideas"}, w.preset), controls(w)[C_PRESET].r,
-                                             Rect{0, 0, kW, h});
+                                             Rect{0, 0, kW, h}, presetActs(w));
             // Open the first built-in group that is split into smaller lists and light its second list.
             std::vector<int> open;
             const auto& top = m.menu.root.kids;
