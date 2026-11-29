@@ -57,6 +57,7 @@ static ChordCandidate cand(uint8_t root, uint8_t bass, ChordType t, CandidateKin
 #endif
 TEST_NOINLINE static void testTwoSources();
 TEST_NOINLINE static void testAuditFixes();
+TEST_NOINLINE static void testRenamedWords();
 // main's frame is already near the 1 MB stack, so these routers live on the heap.
 static std::unique_ptr<ChordRouter> newRouter() {
     auto r = std::make_unique<ChordRouter>();
@@ -667,11 +668,14 @@ int main() {
         auto num = [&](const ChordCandidate& x) { return describeFunction(c, x).numeral; };
         auto why = [&](const ChordCandidate& x) { return describeFunction(c, x).purpose; };
         CHECK(num(cand(0, 0, ChordType::Major)) == "I");
-        CHECK(why(cand(0, 0, ChordType::Major)) == "home");
+        CHECK(why(cand(0, 0, ChordType::Major)) == "tonic");
         CHECK(num(cand(7, 7, ChordType::Dominant7)) == "V7");
-        CHECK(why(cand(7, 7, ChordType::Dominant7)) == "tension, leads home");
+        CHECK(why(cand(7, 7, ChordType::Dominant7)) == "dominant");
         CHECK(num(cand(2, 2, ChordType::Minor7)) == "ii7");
-        CHECK(why(cand(2, 2, ChordType::Minor7)) == "lead-in to V");
+        CHECK(why(cand(2, 2, ChordType::Minor7)) == "supertonic (predominant)");
+        CHECK(why(cand(5, 5, ChordType::Major7)) == "subdominant");
+        CHECK(why(cand(9, 9, ChordType::Minor)) == "relative minor (tonic substitute)");
+        CHECK(why(cand(11, 11, ChordType::HalfDiminished7)) == "leading-tone chord");
         CHECK(num(cand(5, 5, ChordType::Major7)) == "IVmaj7");
         CHECK(num(cand(11, 11, ChordType::HalfDiminished7)) == "vii\xC3\xB8" "7");
         CHECK(num(cand(9, 9, ChordType::Minor)) == "vi");
@@ -683,16 +687,18 @@ int main() {
         CHECK(describeFunction(c, cand(5, 2, ChordType::Major, CandidateKind::Slash)).group == "Bass");
         const ChordCandidate sec = cand(4, 4, ChordType::Dominant7, CandidateKind::Spice, SpiceTag::Secondary);
         CHECK(num(sec) == "V7/vi");
-        CHECK(why(sec) == "points to vi");
-        CHECK(describeFunction(c, sec).group == "Spice");
+        CHECK(why(sec) == "secondary dominant (V of vi)");
+        CHECK(describeFunction(c, sec).group == "Chromatic");
+        CHECK(why(cand(1, 1, ChordType::Dominant7, CandidateKind::Spice, SpiceTag::TritoneSub)) == "tritone substitute (into I)");
+        CHECK(why(cand(1, 1, ChordType::Diminished7, CandidateKind::Spice, SpiceTag::Passing)) == "passing diminished (into ii)");
         CHECK(num(cand(2, 2, ChordType::Dominant7, CandidateKind::Spice, SpiceTag::Secondary)) == "V7/V");
         CHECK(num(cand(9, 1, ChordType::Dominant7, CandidateKind::Spice, SpiceTag::Secondary)) == "V7/ii, 3rd in bass");
         CHECK(num(cand(1, 1, ChordType::Dominant7, CandidateKind::Spice, SpiceTag::TritoneSub)) == "subV7/I");
         CHECK(num(cand(1, 1, ChordType::Diminished7, CandidateKind::Spice, SpiceTag::Passing)) == "\xC2\xB0" "7 to ii");
         CHECK(num(cand(1, 1, ChordType::Major, CandidateKind::Spice, SpiceTag::Neapolitan)) == "bII");
-        CHECK(why(cand(1, 1, ChordType::Major, CandidateKind::Spice, SpiceTag::Neapolitan)) == "dark lead-in to V");
+        CHECK(why(cand(1, 1, ChordType::Major, CandidateKind::Spice, SpiceTag::Neapolitan)) == "Neapolitan");
         CHECK(num(cand(10, 10, ChordType::Major, CandidateKind::Spice, SpiceTag::Borrowed)) == "bVII");
-        CHECK(why(cand(10, 10, ChordType::Major, CandidateKind::Spice, SpiceTag::Borrowed)).find("borrowed") == 0);
+        CHECK(why(cand(10, 10, ChordType::Major, CandidateKind::Spice, SpiceTag::Borrowed)) == "borrowed chord (from the parallel key)");
 
         SmartChordSettings a;  // A natural minor
         a.tonic = 9;
@@ -1032,6 +1038,7 @@ int main() {
 
     testTwoSources();
     testAuditFixes();
+    testRenamedWords();
 
     if (failures) { printf("pc chord router: %d failures\n", failures); return 1; }
     printf("pc chord router: ok\n");
@@ -1376,4 +1383,28 @@ TEST_NOINLINE static void testAuditFixes() {
         CHECK(sp->map.choice(0).custom && !sp->map.choice(1).custom);
         CHECK(loadIni("choicekeys=maybe\n", *sp) == 1);
     }
+}
+
+// Renamed words: files write the new ones; older files (colour=, lush, open, smooth, spice) still read.
+TEST_NOINLINE static void testRenamedWords() {
+    auto op = newRouter(), np = newRouter(), pp = newRouter();
+    ChordRouter& o = *op;
+    ChordRouter& n = *np;
+    ChordRouter& p = *pp;
+    CHECK(loadIni("colour=lush\nvoicing=smooth\nrange=spice\n", o) == 0);
+    CHECK(o.map.settings().colour == ChordColour::Lush && o.style == VoicingStyle::Smooth &&
+          o.map.settings().range == ChordRange::InKeyPlusSpice);
+    const std::string text = saveIni(o);
+    CHECK(text.find("\nextensions=11ths-13ths\n") != std::string::npos);
+    CHECK(text.find("\nvoicing=voice-leading\n") != std::string::npos);
+    CHECK(text.find("\nrange=chromatic\n") != std::string::npos);
+    CHECK(text.find("colour=") == std::string::npos && text.find("lush") == std::string::npos &&
+          text.find("smooth") == std::string::npos && text.find("spice") == std::string::npos);
+    CHECK(loadIni(text, n) == 0 && saveIni(n) == text);
+    CHECK(loadIni("color=9ths\nvoicing=open\n", p) == 0 && p.map.settings().colour == ChordColour::Ninths &&
+          p.style == VoicingStyle::Open);
+    CHECK(saveIni(p).find("\nvoicing=drop-2-and-4\n") != std::string::npos);
+    CHECK(loadIni("extensions=7ths\nvoicing=Drop-2-and-4\nrange=Chromatic\n", p) == 0 &&
+          p.map.settings().colour == ChordColour::Sevenths && p.style == VoicingStyle::Open);
+    CHECK(loadIni("extensions=lusher\n", p) == 1 && p.map.settings().colour == ChordColour::Sevenths);
 }

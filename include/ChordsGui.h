@@ -1,4 +1,4 @@
-// Leia window, drawn pixel by pixel on a 720 x 571 canvas at 1X (533 with the sketch shut) of 16 palette colours (no Windows code).
+// Leia window, drawn pixel by pixel on a 720 x 590 canvas at 1X (552 with the sketch shut) of 16 palette colours (no Windows code).
 // The Windows app (tools/leia_app_win.cpp) fills a View from the router, renders it here and
 // copies the canvas to the window pixel for pixel at the ZOOM size (kZoomNames: 1X to 4X). tests/test_chords_gui.cpp renders the same View on the host and
 // writes the PNG mockups. Design notes: design/chords-gui/DESIGN.md.
@@ -105,8 +105,8 @@ struct Metrics {
     // Derived by finishMetrics.
     int fontW = 0, fontH = 0, advance = 0, contentW = 0, pitch = 0, tileH = 0, colW = 0, colPitch = 0, cellW = 0,
         row0 = 0;
-    int rowPorts = 0, rowStatus = 0, vfdY = 0, vfdH = 0, rowKey = 0, rowPlay = 0, rowMode = 0, rowCaption = 0,
-        tileY = 0, rowListTitle = 0, listY = 0, listH = 0, rowActions = 0, rowTrail = 0, rowMemActions = 0,
+    int rowPorts = 0, rowStatus = 0, vfdY = 0, vfdH = 0, rowKey = 0, rowPlay = 0, rowMode = 0, rowFree = 0,
+        rowCaption = 0, tileY = 0, rowListTitle = 0, listY = 0, listH = 0, rowActions = 0, rowTrail = 0, rowMemActions = 0,
         rowMem = 0, rowFit = 0, footY = 0, footValueX = 0, H = 0, HAbove = 0, listRow0 = 0, titleBtnY = 0, titleX = 0;
     // The sketch shut (the drawer shut): its two rows (the sketch cells, FITS NEXT) are gone and the
     // foot moves up two row pitches. H and HAbove are the open heights.
@@ -136,21 +136,22 @@ inline constexpr Metrics finishMetrics(Metrics m) {
     m.rowKey = row(6);
     m.rowPlay = row(7);
     m.rowMode = row(8);
-    m.rowCaption = row(9);
-    m.tileY = row(10);
-    m.rowListTitle = row(13);
-    m.listY = row(14);
+    m.rowFree = row(9);         // Q206 A: the FREE row, FAMILY and SNAP TO KEY
+    m.rowCaption = row(10);
+    m.tileY = row(11);
+    m.rowListTitle = row(14);
+    m.listY = row(15);
     m.listH = 8 * m.pitch - m.gap;
-    m.rowActions = row(22);
-    m.rowTrail = row(23);       // LAST PLAYED: and the last five chords
-    m.rowMemActions = row(24);  // the sketch header and its buttons
-    m.rowMem = row(25);         // the sketch cells (open only)
-    m.rowFit = row(26);         // FITS NEXT: (open only)
-    m.footY = row(27);
+    m.rowActions = row(23);
+    m.rowTrail = row(24);       // LAST PLAYED: and the last five chords
+    m.rowMemActions = row(25);  // the sketch header and its buttons
+    m.rowMem = row(26);         // the sketch cells (open only)
+    m.rowFit = row(27);         // FITS NEXT: (open only)
+    m.footY = row(28);
     m.footValueX = m.margin + m.colPitch;
     m.H = m.footY + (kFootLines - 1) * m.footPitch + m.fontH + m.margin;
-    m.HAbove = m.H + 4 * m.pitch;
-    m.footYClosed = row(25);
+    m.HAbove = m.H + 5 * m.pitch;  // five label rows: ports, key, play, mode, FREE
+    m.footYClosed = row(26);
     m.HClosed = m.H - 2 * m.pitch;
     m.HAboveClosed = m.HAbove - 2 * m.pitch;
     m.listRow0 = m.listY + m.listPadTop;
@@ -170,7 +171,7 @@ inline constexpr Metrics finishMetrics(Metrics m) {
     return m;
 }
 
-// 1X: the original grid. Column k starts at x 8 + 59k, rows at 29 + 19k; canvas 720 x 571 (533 with the sketch shut).
+// 1X: the original grid. Column k starts at x 8 + 59k, rows at 29 + 19k; canvas 720 x 590 (552 with the sketch shut).
 inline constexpr Metrics metrics1x() {
     Metrics m;
     m.id = 0, m.name = "1X", m.font = &kFont5x9;
@@ -194,7 +195,7 @@ inline constexpr Metrics metrics1x() {
     return finishMetrics(m);
 }
 // 1.2X: redrawn, not stretched. The 6 x 10 font keeps the 1X letter shape (capitals 6 wide and 8 tall
-// against 5 and 7, 7 px a letter); column k starts at x 10 + 69k, rows at 33 + 22k; canvas 844 x 661 (617 with the sketch shut).
+// against 5 and 7, 7 px a letter); column k starts at x 10 + 69k, rows at 33 + 22k; canvas 844 x 683 (639 with the sketch shut).
 // Rules that carry over from 1X: a lamp is the capital height less 2 and centred on the capitals; a tick
 // box is the capital height plus 2; the status lamp is the capital height; a value starts one whole letter
 // step after its "NAME:". A control is 18 px and its 8 px capitals have 5 px above and 5 below.
@@ -221,7 +222,7 @@ inline constexpr Metrics metrics12x() {
     return finishMetrics(m);
 }
 // 1.5X: redrawn, not stretched. The 7 x 13 font keeps the 1X letter shape (capitals 7 wide and 10 tall,
-// 9 px a letter); column k starts at x 13 + 89k, rows at 43 + 29k; canvas 1088 x 870 (812 with the sketch shut). Every 1X number
+// 9 px a letter); column k starts at x 13 + 89k, rows at 43 + 29k; canvas 1088 x 899 (841 with the sketch shut). Every 1X number
 // times one and a half, to the nearest pixel that keeps the grid. A control is 23 px, an odd number, so
 // its 10 px capitals have 6 px above and 7 below (a spare pixel always goes below the text).
 inline constexpr Metrics metrics15x() {
@@ -285,12 +286,13 @@ static_assert(gridOk(kMetrics[1]), "1.2X grid");
 static_assert(gridOk(kMetrics[2]), "1.5X grid");
 // Layout B (presets in the title bar, the pedal-or-knob row in MENU > MIDI, no caption above the last
 // chords, two foot lines) made every size three row pitches and one foot line shorter than layout D.
-static_assert(kMetrics[1].H == 661 && kMetrics[1].padW == 448 && kMetrics[1].padH == 347, "1.2X: canvas heights");
-static_assert(kMetrics[2].H == 870 && kMetrics[2].padW == 548 && kMetrics[2].padH == 454, "1.5X: canvas heights");
-static_assert(kMetrics[0].H == 571 && kMetrics[0].HAbove == 647 && kMetrics[0].padW == 372 && kMetrics[0].padH == 298,
-              "1X window heights of layout B and variant F, and the play pad");
-static_assert(kMetrics[0].HClosed == 533 && kMetrics[1].HClosed == 617 && kMetrics[2].HClosed == 812 &&
-                  kMetrics[0].HAboveClosed == 609,
+// Q206 A (the long names VOICING, EXTENSIONS and RANGE in two-cell pickers) added the FREE row: one pitch taller.
+static_assert(kMetrics[1].H == 683 && kMetrics[1].padW == 448 && kMetrics[1].padH == 347, "1.2X: canvas heights");
+static_assert(kMetrics[2].H == 899 && kMetrics[2].padW == 548 && kMetrics[2].padH == 454, "1.5X: canvas heights");
+static_assert(kMetrics[0].H == 590 && kMetrics[0].HAbove == 685 && kMetrics[0].padW == 372 && kMetrics[0].padH == 298,
+              "1X window heights of the app's layout and variant F, and the play pad");
+static_assert(kMetrics[0].HClosed == 552 && kMetrics[1].HClosed == 639 && kMetrics[2].HClosed == 841 &&
+                  kMetrics[0].HAboveClosed == 647,
               "the sketch shut: two row pitches shorter at every size");
 // Exception 5: one- and two-cell boxes are 114 and 232 px, even widths, while text is always odd, so
 // centred text cannot be exactly centred. The rule: the spare pixel goes to the right of the text
@@ -333,21 +335,22 @@ inline const int& kVfdY = gM.vfdY;                        // 67
 inline const int& kVfdH = gM.vfdH;                        // 72 tall
 inline const int& kRowKey = gM.rowKey;                    // 143
 inline const int& kRowPlay = gM.rowPlay;                  // 162
-inline const int& kRowMode = gM.rowMode;                  // 181
-inline const int& kRowCaption = gM.rowCaption;            // 200, slot
-inline const int& kTileY = gM.tileY;                      // 219
-inline const int& kRowListTitle = gM.rowListTitle;        // 276, slot
-inline const int& kListY = gM.listY;                      // 295
+inline const int& kRowMode = gM.rowMode;                  // 181: EXTENSIONS, RANGE, LEAD TO, STRUM
+inline const int& kRowFree = gM.rowFree;                  // 200: FAMILY, SNAP TO KEY
+inline const int& kRowCaption = gM.rowCaption;            // 219, slot
+inline const int& kTileY = gM.tileY;                      // 238
+inline const int& kRowListTitle = gM.rowListTitle;        // 295, slot
+inline const int& kListY = gM.listY;                      // 314
 inline const int& kListH = gM.listH;                      // 148 tall: 13 rows of 11 px, 3 px top, 2 bottom
-inline const int& kRowActions = gM.rowActions;            // 447: RESET NOTE ... PIN LAST, UNDO PIN, UNPIN ALL
-inline const int& kRowTrail = gM.rowTrail;                // 466: LAST PLAYED: and the last five chords, newest left
-inline const int& kRowMemActions = gM.rowMemActions;      // 485: the sketch header; ADD, PLAY PREVIOUS, PLAY NEXT, UNDO
-inline const int& kRowMem = gM.rowMem;                    // 504: PAGE <, eight sketch cells, PAGE >, REDO SKETCH
-inline const int& kRowFit = gM.rowFit;                    // 523: FITS NEXT: and five suggestions
-inline const int& kFootY = gM.footY;                      // 542: two text lines on the foot pitch
+inline const int& kRowActions = gM.rowActions;            // 466: RESET NOTE ... PIN LAST, UNDO PIN, UNPIN ALL
+inline const int& kRowTrail = gM.rowTrail;                // 485: LAST PLAYED: and the last five chords, newest left
+inline const int& kRowMemActions = gM.rowMemActions;      // 504: the sketch header; ADD, PLAY PREVIOUS, PLAY NEXT, UNDO
+inline const int& kRowMem = gM.rowMem;                    // 523: PAGE <, eight sketch cells, PAGE >, REDO SKETCH
+inline const int& kRowFit = gM.rowFit;                    // 542: FITS NEXT: and five suggestions
+inline const int& kFootY = gM.footY;                      // 561: two text lines on the foot pitch
 inline const int& kFootValueX = gM.footValueX;            // 67: footer values after their labels
-inline const int& kH = gM.H;                              // 571: the bottom margin is kMargin too
-inline const int& kHAbove = gM.HAbove;                    // 647: variant F, four label rows more
+inline const int& kH = gM.H;                              // 590: the bottom margin is kMargin too
+inline const int& kHAbove = gM.HAbove;                    // 685: variant F, five label rows more
 
 // ---- palettes ------------------------------------------------------------------------------------
 // Sixteen roles; each theme gives every role one colour, and nothing else is ever drawn.
@@ -654,7 +657,8 @@ inline void drawIcon(Canvas& c, int x, int y, int mode, int size, int scale = 1,
 
 // ---- controls ------------------------------------------------------------------------------------
 // In reading order, row by row: Tab follows this order. Exception 13: the order follows the new rows,
-// so MENU (the title bar) comes first and LEAD TO is in the mode row.
+// so MENU (the title bar) comes first, LEAD TO and STRUM are in the SMART row and FAMILY and SNAP TO KEY
+// in the FREE row under it (Q206 A).
 // Layout B: the presets sit in the title bar and the pedal-or-knob row in MENU > MIDI > PEDALS AND KNOBS.
 // Their controls stay here, hidden (visible = false: never drawn on the canvas), so the drop-down and the
 // panel act through the same ids.
@@ -663,8 +667,9 @@ enum Ctl : int {
     C_PRESET_NAME, C_SAVE, C_DELETE,                             // in the PRESET drop-down only
     C_INPUT, C_OUTPUT, C_NEVER_SEND,                             // ports
     C_KEY, C_SCALE, C_OFF, C_SMART, C_FREE,                      // key row
-    C_VOICING, C_LAYOUT, C_BASS, C_LATCH, C_STRUM,               // play row
-    C_COLOUR, C_RANGE, C_TARGET, C_FAMILY, C_SNAP,               // mode row: SMART half, FREE half
+    C_VOICING, C_LAYOUT, C_BASS, C_LATCH,                        // play row
+    C_COLOUR, C_RANGE, C_TARGET, C_STRUM,                        // SMART row, STRUM at its end
+    C_FAMILY, C_SNAP,                                            // FREE row
     C_TILE0, C_LIST = C_TILE0 + 12,                              // tiles, chord list
     C_RESET_NOTE, C_RESET_ALL, C_PANIC, C_KEEP, C_UNDO, C_CLEAR_PINS,  // actions
     C_TRAIL0, C_LEARN_FOR = C_TRAIL0 + 5,                        // LAST PLAYED; what LEARN / CLEAR act on
@@ -862,7 +867,7 @@ struct Layout {
     bool inside = false, open = true;
     Rect r[C_COUNT];
     Rect knob, vfd, list;
-    int rowPorts = 0, rowStatus = 0, rowKey = 0, rowPlay = 0, rowMode = 0, rowCaption = 0, rowTiles = 0;
+    int rowPorts = 0, rowStatus = 0, rowKey = 0, rowPlay = 0, rowMode = 0, rowFree = 0, rowCaption = 0, rowTiles = 0;
     int rowListTitle = 0, rowActions = 0, rowTrail = 0, foot = 0, h = 0, listRow0 = 0;
     int rowMemActions = 0, rowMem = 0, rowFit = 0;  // rowMem and rowFit: 0 while the drawer is closed
     std::vector<int> rows;             // the top of every row used (label rows too), for the test and the overlay
@@ -918,27 +923,31 @@ inline Layout buildLayout(bool inside, bool open = true) {
     g.r[C_OFF] = cellRect(3, 1, g.rowKey);
     g.r[C_SMART] = cellRect(4, 1, g.rowKey);
     g.r[C_FREE] = cellRect(5, 1, g.rowKey);
+    // Q206 A: the pickers with long names (VOICING, EXTENSIONS, RANGE) are two cells, so the play row and the
+    // SMART row each hold two two-cell pickers and two one-cell boxes, and FREE's two controls get their own row.
     labelRow();
     label(0, "VOICING");
-    label(1, "KEYS");
-    label(3, "PLAY");
+    label(2, "KEYS");
+    label(4, "PLAY");
     row(g.rowPlay);
-    g.r[C_VOICING] = cellRect(0, 1, g.rowPlay);
-    g.r[C_LAYOUT] = cellRect(1, 2, g.rowPlay);
-    g.r[C_BASS] = cellRect(3, 1, g.rowPlay);
-    g.r[C_LATCH] = cellRect(4, 1, g.rowPlay);
-    g.r[C_STRUM] = cellRect(5, 1, g.rowPlay);
+    g.r[C_VOICING] = cellRect(0, 2, g.rowPlay);
+    g.r[C_LAYOUT] = cellRect(2, 2, g.rowPlay);
+    g.r[C_BASS] = cellRect(4, 1, g.rowPlay);
+    g.r[C_LATCH] = cellRect(5, 1, g.rowPlay);
     labelRow();
-    label(0, "COLOUR");
-    label(1, "RANGE");
-    label(2, "LEAD TO");
-    label(3, "FAMILY");
+    label(0, "EXTENSIONS");
+    label(2, "RANGE");
+    label(4, "LEAD TO");
     row(g.rowMode);
-    g.r[C_COLOUR] = cellRect(0, 1, g.rowMode);
-    g.r[C_RANGE] = cellRect(1, 1, g.rowMode);
-    g.r[C_TARGET] = cellRect(2, 1, g.rowMode);
-    g.r[C_FAMILY] = cellRect(3, 2, g.rowMode);
-    g.r[C_SNAP] = cellRect(5, 1, g.rowMode);
+    g.r[C_COLOUR] = cellRect(0, 2, g.rowMode);
+    g.r[C_RANGE] = cellRect(2, 2, g.rowMode);
+    g.r[C_TARGET] = cellRect(4, 1, g.rowMode);
+    g.r[C_STRUM] = cellRect(5, 1, g.rowMode);
+    labelRow();
+    label(0, "FAMILY");
+    row(g.rowFree);
+    g.r[C_FAMILY] = cellRect(0, 2, g.rowFree);
+    g.r[C_SNAP] = cellRect(2, 1, g.rowFree);
     row(g.rowCaption);
     row(g.rowTiles);
     k += 2;  // the tiles are three rows tall
@@ -1020,7 +1029,7 @@ inline std::vector<Control> controls(const View& v) {
     put(C_KEY, Kind::Picker, "KEY").value = v.tonic;
     put(C_SCALE, Kind::Picker, "SCALE").value = v.scale;
     put(C_LAYOUT, Kind::Picker, "KEYS").value = v.layout;
-    Control& colour = put(C_COLOUR, Kind::Picker, "COLOUR");
+    Control& colour = put(C_COLOUR, Kind::Picker, "EXTENSIONS");
     colour.value = v.colour;
     colour.enabled = !free;
     Control& range = put(C_RANGE, Kind::Picker, "RANGE");
@@ -1098,7 +1107,7 @@ inline std::string greyReason(int id) {
     if (id >= C_MEM0 && id < C_MEM0 + kMemCells) return "SKETCH: THIS CELL IS EMPTY. ADD TO SKETCH FILLS THE NEXT ONE";
     if (id >= C_FIT0 && id < C_FIT0 + kFitCells) return "FITS NEXT: PLAY A CHORD FIRST";
     switch (id) {
-        case C_COLOUR: return "COLOUR: SMART MODE ONLY";
+        case C_COLOUR: return "EXTENSIONS: SMART MODE ONLY";
         case C_RANGE: return "RANGE: SMART MODE ONLY";
         case C_TARGET: return "LEAD TO: SMART MODE ONLY";
         case C_FAMILY: return "FAMILY: FREE MODE ONLY";
@@ -1157,9 +1166,9 @@ inline const char* controlHelp(int id) {
         case C_FREE: return "FREE: every key plays the same chord shape on its own note";
         case C_KEY: return "Home note of the key";
         case C_SCALE: return "Scale the SMART chords come from";
-        case C_LAYOUT: return "Every key plays its own note, or the white keys play the scale";
-        case C_COLOUR: return "How rich SMART chords are: triads, 7ths, 9ths or lush";
-        case C_RANGE: return "Which chords SMART offers: in key, with spice, or anything";
+        case C_LAYOUT: return "All keys play their own note, or the white keys play the scale";
+        case C_COLOUR: return "How rich SMART chords are: triads, 7ths, 9ths, or 11ths and 13ths";
+        case C_RANGE: return "Which chords SMART offers: in key, in key plus chromatic chords, or anything";
         case C_VOICING: return "How the chord notes are spread";
         case C_FAMILY: return "FREE: the family of chord shapes";
         case C_SNAP: return "FREE: move notes outside the key onto the nearest key note";
@@ -1188,13 +1197,13 @@ inline const char* controlHelp(int id) {
 // The old HELP foot line (the tray icon's look, Tab and the arrows) now lives in the help window's text:
 // include/HelpText.h, parts TRAY ICON and PC KEYBOARD KEYS.
 // Exception 14: in the app's layout a picker shows "NAME: value" in one or two cells, so three values have
-// a short form in the box; their menus keep the full text. VOICING is named "VOICE" in its box, RANGE
-// "In key + spice" shows "Spice", and LEAD TO shows only the numeral ("III" for "III (F#quartal)").
+// a short form in the box; their menus keep the full text. EXTENSIONS "11ths & 13ths" shows "11/13", RANGE
+// "In key + chromatic" shows "Chromatic", and LEAD TO shows only the numeral ("III" for "III (F#quartal)").
 // tests/test_chords_gui.cpp testPickerFit checks every value of every picker over all keys and scales.
-inline const char* boxName(const Control& k) { return k.id == C_VOICING ? "VOICE" : k.label.c_str(); }
+inline const char* boxName(const Control& k) { return k.label.c_str(); }
 inline std::string boxText(const Control& k, bool inside) {
     if (!inside) return k.value;
-    if (k.id == C_RANGE && k.value == "In key + spice") return "Spice";
+    if (k.id == C_RANGE && k.value == "In key + chromatic") return "Chromatic";
     if (k.id == C_TARGET) {
         const size_t p = k.value.find(" (");
         if (p != std::string::npos) return k.value.substr(0, p);
@@ -2397,7 +2406,8 @@ inline void buildDemo(int state, bool light, View& v, bool drawerOpen = true) {
     v.drawerOpen = drawerOpen;  // the pictures show the sketch open; writeMockups adds -closed ones
     v.input = "USB MIDI Keyboard";
     v.output = "Leia";
-    v.status = "RUNNING: IN  ->  CHORDS  ->  OUT.  IN YOUR MUSIC PROGRAM, USE OUT AS THE MIDI INPUT.";
+    // The words the app writes (tools/leia_app_win.cpp, the RUNNING line) with these two ports.
+    v.status = "RUNNING: USB MIDI KEYBOARD  ->  CHORDS  ->  LEIA.  IN YOUR MUSIC PROGRAM, USE LEIA AS THE MIDI INPUT.";
     int sel = 0;
     switch (state) {
         case 0: sel = 9; break;

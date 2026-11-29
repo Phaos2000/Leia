@@ -77,13 +77,14 @@ inline constexpr const char* const kModeWords[] = {"fixed", "smart", "free"};
 inline constexpr const char* const kScaleWords[] = {
     "major", "dorian", "phrygian", "lydian", "mixolydian", "minor", "locrian",
     "harmonic-minor", "melodic-minor", "major-pentatonic", "minor-pentatonic", "chromatic"};
-inline constexpr const char* const kColourWords[] = {"triads", "7ths", "9ths", "lush"};
-inline constexpr const char* const kVoicingWords[] = {"close", "open", "wide", "smooth", "drop2", "rootless"};
-inline constexpr const char* const kRangeWords[] = {"in-key", "spice", "anything"};
+// File words. Older files used colour=, lush, open, smooth and spice: those still read (see the parsers).
+inline constexpr const char* const kColourWords[] = {"triads", "7ths", "9ths", "11ths-13ths"};
+inline constexpr const char* const kVoicingWords[] = {"close", "drop-2-and-4", "wide", "voice-leading", "drop2", "rootless"};
+inline constexpr const char* const kRangeWords[] = {"in-key", "chromatic", "anything"};
 inline constexpr const char* const kLayoutWords[] = {"chromatic", "degrees"};
 inline constexpr const char* const kFamilyWords[] = {
     "major", "minor", "dominant", "altered", "sus", "dim", "sixths", "quartal"};
-inline constexpr const char* const kKnobNames[] = {"K1 CHORD", "K2 COLOUR/FAMILY", "K3 VOICING", "K4 SCALE"};
+inline constexpr const char* const kKnobNames[] = {"K1 CHORD", "K2 EXTENSIONS/FAMILY", "K3 VOICING", "K4 SCALE"};
 static_assert(sizeof(kVoicingWords) / sizeof(kVoicingWords[0]) == static_cast<unsigned>(VoicingStyle::Count),
               "voicing words");
 static_assert(sizeof(kScaleWords) / sizeof(kScaleWords[0]) ==
@@ -124,22 +125,25 @@ inline bool tryParseColour(const std::string& name, ChordColour& out) {
     const std::string n = lower(name);
     if (n == "sevenths") i = 1;
     else if (n == "ninths") i = 2;
+    else if (n == "lush") i = 3;  // older files
     else if (!findWord(kColourWords, n, i)) return false;
     out = static_cast<ChordColour>(i);
     return true;
 }
 inline bool tryParseVoicing(const std::string& name, VoicingStyle& out) {
     unsigned i = 0;
-    if (!findWord(kVoicingWords, name, i)) {
-        if (lower(name) != "drop-2") return false;
-        i = static_cast<unsigned>(VoicingStyle::Drop2);
-    }
+    const std::string n = lower(name);
+    if (n == "drop-2") i = static_cast<unsigned>(VoicingStyle::Drop2);
+    else if (n == "open") i = static_cast<unsigned>(VoicingStyle::Open);      // older files
+    else if (n == "smooth") i = static_cast<unsigned>(VoicingStyle::Smooth);  // older files
+    else if (!findWord(kVoicingWords, n, i)) return false;
     out = static_cast<VoicingStyle>(i);
     return true;
 }
 inline bool tryParseRange(const std::string& name, ChordRange& out) {
     unsigned i = 0;
-    if (!findWord(kRangeWords, name, i)) return false;
+    if (lower(name) == "spice") i = static_cast<unsigned>(ChordRange::InKeyPlusSpice);  // older files
+    else if (!findWord(kRangeWords, name, i)) return false;
     out = static_cast<ChordRange>(i);
     return true;
 }
@@ -1079,7 +1083,7 @@ inline std::string saveIni(const ChordRouter& r) {
     o << "chord=" << kChords[static_cast<unsigned>(r.engine.chordType())].name << "\n";
     o << "tonic=" << kTonicNames[s.tonic] << "\n";
     o << "scale=" << kScaleWords[static_cast<unsigned>(s.scale)] << "\n";
-    o << "colour=" << kColourWords[static_cast<unsigned>(s.colour)] << "\n";
+    o << "extensions=" << kColourWords[static_cast<unsigned>(s.colour)] << "\n";
     o << "voicing=" << kVoicingWords[static_cast<unsigned>(r.style)] << "\n";
     o << "range=" << kRangeWords[static_cast<unsigned>(s.range)] << "\n";
     if (s.target == kNoLeadTarget) o << "target=off\n";
@@ -1173,7 +1177,8 @@ inline bool applySetting(ChordRouter& r, const std::string& key, const std::stri
         (void)r.map.setScale(m);
         return true;
     }
-    if (key == "colour" || key == "color") { ChordColour c; return tryParseColour(value, c) && r.map.setColour(c); }
+    // colour= and color=: older files.
+    if (key == "extensions" || key == "colour" || key == "color") { ChordColour c; return tryParseColour(value, c) && r.map.setColour(c); }
     if (key == "voicing") return tryParseVoicing(value, r.style);
     if (key == "range") {
         ChordRange g;

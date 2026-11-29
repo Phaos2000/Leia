@@ -4,7 +4,7 @@
 // Numeral: Roman numeral of the chord root measured from the tonic against the
 // MAJOR scale (so minor keys read i, bIII, bVI, bVII), lower case when the chord
 // has a minor third, with a short suffix from the chord type (7, maj7, 9, sus4...).
-// Purpose: what the chord usually does in the key, in a few everyday words.
+// Purpose: the chord's standard function name in the key (tonic, dominant, secondary dominant ...).
 // Our own wording and rules; nothing here is taken from another product.
 #include "ChordEngine.h"
 #include "SmartChordDisplay.h"
@@ -16,8 +16,8 @@ namespace mpk225 {
 
 struct ChordFunctionText {
     std::string numeral;  // e.g. "V7/vi", "IV, 3rd in bass", "bVII (borrowed)"
-    std::string purpose;  // e.g. "points to vi", "lead-in to V"
-    std::string group;    // "Main", "Bass", "Spice", "Other"
+    std::string purpose;  // e.g. "secondary dominant (V of vi)", "subdominant"
+    std::string group;    // "Main", "Bass", "Chromatic", "Lead", "Other"
 };
 
 namespace function_detail {
@@ -100,23 +100,23 @@ inline std::string chordNumeral(const SmartChordSettings& s, uint8_t root, Chord
     return numeralText(interval, lowerCase(qualityOf(t))) + suffixOf(t);
 }
 
+// The standard function name of an in-key chord, by its step above the tonic (Q197).
 inline const char* purposeOf(unsigned interval, Quality q) {
     switch (interval % 12u) {
-        case 0: return "home";
-        case 1: return "dark lead-in to V";
-        case 2: return "lead-in to V";
-        case 3: return "relative, soft home";
-        case 4: return "soft stand-in for home";
-        case 5: return "lead-in to V";
-        case 6: return q == Quality::Major ? "bright, floating" : "lead-in to V";
-        case 7: return "tension, leads home";
-        case 8: return "lead-in to V";
-        case 9: return "soft stand-in for home";
-        case 10: return "modal way home";
-        default: return q == Quality::Major ? "bright, unsettled" : "tension, leads home";
+        case 0: return "tonic";
+        case 1: return q == Quality::Major ? "Neapolitan" : "supertonic";
+        case 2: return "supertonic (predominant)";
+        case 3: return q == Quality::Major ? "relative major" : "mediant";
+        case 4: return "mediant (tonic substitute)";
+        case 5: return "subdominant";
+        case 6: return q == Quality::Major ? "raised fourth (Lydian)" : "raised fourth, leads to V";
+        case 7: return "dominant";
+        case 8: return "submediant";
+        case 9: return q == Quality::Minor ? "relative minor (tonic substitute)" : "submediant";
+        case 10: return "subtonic";
+        default: return "leading-tone chord";
     }
 }
-
 inline std::string bassText(uint8_t root, uint8_t bass, ChordType t) {
     const unsigned iv = (bass + 12u - root) % 12u;
     const Quality q = qualityOf(t);
@@ -134,7 +134,7 @@ inline const char* candidateGroupName(CandidateKind k) {
     switch (k) {
         case CandidateKind::Root: return "Main";
         case CandidateKind::Slash: return "Bass";
-        case CandidateKind::Spice: return "Spice";
+        case CandidateKind::Spice: return "Chromatic";
         case CandidateKind::Lead: return "Lead";
         default: return "Other";
     }
@@ -152,19 +152,19 @@ inline ChordFunctionText describeFunction(const SmartChordSettings& s, const Cho
             case SpiceTag::Secondary: {
                 const uint8_t target = static_cast<uint8_t>((c.root + 5u) % 12u);
                 out.numeral = "V" + suffixOf(c.type) + "/" + targetNumeral(s, target) + slash;
-                out.purpose = "pulls into " + targetChordName(s, target);
+                out.purpose = "secondary dominant (V of " + targetChordName(s, target) + ")";
                 return out;
             }
             case SpiceTag::TritoneSub: {
                 const uint8_t target = static_cast<uint8_t>((c.root + 11u) % 12u);
                 out.numeral = "subV" + suffixOf(c.type) + "/" + targetNumeral(s, target) + slash;
-                out.purpose = "slides down into " + targetChordName(s, target);
+                out.purpose = "tritone substitute (into " + targetChordName(s, target) + ")";
                 return out;
             }
             case SpiceTag::Passing: {
                 const uint8_t target = static_cast<uint8_t>((c.root + 1u) % 12u);
                 out.numeral = "vii" + suffixOf(c.type) + "/" + targetNumeral(s, target) + slash;
-                out.purpose = "steps up into " + targetChordName(s, target);
+                out.purpose = "leading-tone chord (into " + targetChordName(s, target) + ")";
                 return out;
             }
             default: break;
@@ -176,34 +176,34 @@ inline ChordFunctionText describeFunction(const SmartChordSettings& s, const Cho
                 const uint8_t target = static_cast<uint8_t>((c.root + 5u) % 12u);
                 const std::string x = targetNumeral(s, target);
                 out.numeral = "V" + suffixOf(c.type) + "/" + x + slash;
-                out.purpose = "points to " + x;
+                out.purpose = "secondary dominant (V of " + x + ")";
                 return out;
             }
             case SpiceTag::TritoneSub: {
                 const uint8_t target = static_cast<uint8_t>((c.root + 11u) % 12u);
                 const std::string x = targetNumeral(s, target);
                 out.numeral = "subV" + suffixOf(c.type) + "/" + x + slash;
-                out.purpose = "smooth slide to " + x;
+                out.purpose = "tritone substitute (into " + x + ")";
                 return out;
             }
             case SpiceTag::Neapolitan:
                 out.numeral = chordNumeral(s, c.root, c.type) + slash;
-                out.purpose = "dark lead-in to V";
+                out.purpose = "Neapolitan";
                 return out;
             case SpiceTag::Passing: {
                 const uint8_t target = static_cast<uint8_t>((c.root + 1u) % 12u);
                 const std::string x = targetNumeral(s, target);
                 out.numeral = suffixOf(c.type) + " to " + x + slash;
-                out.purpose = "passing step to " + x;
+                out.purpose = "passing diminished (into " + x + ")";
                 return out;
             }
             case SpiceTag::Borrowed:
                 out.numeral = chordNumeral(s, c.root, c.type) + slash;
-                out.purpose = "borrowed colour (from the parallel key)";
+                out.purpose = "borrowed chord (from the parallel key)";
                 return out;
             default:
                 out.numeral = chordNumeral(s, c.root, c.type) + slash;
-                out.purpose = "outside colour";
+                out.purpose = "chromatic chord";
                 return out;
         }
     }

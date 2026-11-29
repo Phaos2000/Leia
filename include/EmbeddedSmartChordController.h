@@ -182,7 +182,7 @@ public:
                                                style_, anchor, previous_, low, high, voiced);
         } else {
             // SMART map: every key owns a chord whose bass is that key (scale
-            // keys: diatonic default; off-scale keys: rule-based "spice").
+            // keys: diatonic default; off-scale keys: rule-based chromatic chords).
             // Rule-based scale fit + curated table, not inferred musical function.
             SmartChordMap::Selection sel;
             found = map_.select(static_cast<uint8_t>(key % 12u), sel);

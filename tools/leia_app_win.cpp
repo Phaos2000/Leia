@@ -4264,7 +4264,7 @@ int selftest() {
         if (v.target != "vi (Am)") return fail(21, "LEAD TO not shown");
         int leadRow = -1;
         for (size_t i = 0; i < v.rows.size(); ++i)
-            if (!v.rows[i].header && v.rows[i].numeral == "V7b9/vi" && v.rows[i].purpose == capsKeepChords("pulls into Am"))
+            if (!v.rows[i].header && v.rows[i].numeral == "V7b9/vi" && v.rows[i].purpose == capsKeepChords("secondary dominant (V of Am)"))
                 leadRow = static_cast<int>(i);
         if (leadRow < 0) return fail(21, "E's list has no V7b9/vi");
         g.view.listCursor = leadRow;

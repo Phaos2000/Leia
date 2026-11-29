@@ -10,7 +10,7 @@
 // Controls (lab build):
 //   data encoder  CHORD: SMART = step the last-touched key's chord; FREE = shape
 //   K1            CHORD (same as the encoder)
-//   K2            SMART colour (Triads..Lush) / FREE family (shape back to 0)
+//   K2            SMART extensions (Triads..11ths & 13ths) / FREE family (shape back to 0)
 //   K3            voicing style
 //   K4            scale
 //   Pad 1 / 2     SMART / FREE; pressing the pad of the mode already on turns

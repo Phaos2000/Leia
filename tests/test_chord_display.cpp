@@ -55,7 +55,7 @@ int main() {
 
     char line[160];
     formatChordStatusLine(line, sizeof(line), s);
-    CHECK(strcmp(line, "SMART  C Major  7ths  In key + spice  Smooth   E: Em9 (3/14)") == 0);
+    CHECK(strcmp(line, "SMART  C Major  7ths  In key + chromatic  Voice leading   E: Em9 (3/14)") == 0);
     s.extraBass = true;
     s.latch = true;
     formatChordStatusLine(line, sizeof(line), s);
@@ -70,7 +70,7 @@ int main() {
     s.scale = ScaleMode::HarmonicMinor;
     s.colour = ChordColour::Lush;
     formatChordLcd(l1, l2, s);
-    CHECK(strcmp(l2, "Bb HMIN SM   LSH") == 0);
+    CHECK(strcmp(l2, "Bb HMIN SM 11/13") == 0);
 
     // FREE shows the family; SNAP only in FREE.
     s = ChordDisplayState{};
@@ -85,7 +85,7 @@ int main() {
     s.index = 3;
     s.count = 8;
     formatChordStatusLine(line, sizeof(line), s);
-    CHECK(strstr(line, "FREE  C Major  Dominant  Smooth") == line);
+    CHECK(strstr(line, "FREE  C Major  Dominant  Voice leading") == line);
     CHECK(strstr(line, "D: D9 (4/8)  [SNAP]") != nullptr);
     formatChordLcd(l1, l2, s);
     CHECK(strcmp(l1, "D  D9        4/8") == 0);

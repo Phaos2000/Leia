@@ -576,7 +576,7 @@ inline Popup presetPanelPopup(const PresetMenu& m, const PresetView& s, Rect are
 }
 
 // ---- drop-down lists -------------------------------------------------------------------------------
-// Every drop-down (KEY, SCALE, VOICE, KEYS, COLOUR, RANGE, LEAD TO, FAMILY, KEYBOARD IN, SEND TO, SAVE and
+// Every drop-down (KEY, SCALE, VOICING, KEYS, EXTENSIONS, RANGE, LEAD TO, FAMILY, KEYBOARD IN, SEND TO, SAVE and
 // MENU's KEYBOARD CHANNEL, SEND CHANNEL and CONTROL) opens this list, a list you pick from (Q175): a screen
 // with CHORDS FOR's plain rows (the current choice bright with ">", the lit one a bright band), exactly as
 // wide as the drop-down box (Q161), moved sideways only where the screen ends. It

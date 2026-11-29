@@ -13,7 +13,7 @@ engine (phase 1). Researched progressions are phase 2 and use the same format.
 - **No KEY.** A built-in has no `tonic=` line, so it plays in whatever KEY the window is set to.
   It also has no FIXED chord line (`chord=`). Saved user presets and old presets still carry their
   KEY line and load exactly as before.
-- **Every setting is written.** A built-in sets scale, colour, range, voicing, LEAD TO, mode, family,
+- **Every setting is written.** A built-in sets scale, extensions, range, voicing, LEAD TO, mode, family,
   shape, snap, keys layout, bass, latch and strum, so nothing from the last preset stays behind.
   Like any preset, it leaves the ports, OFF, the window, the chord knob and the pads alone.
 - **Read-only.** Built-ins are never written to the presets folder. DELETE is greyed out for them,
@@ -32,9 +32,9 @@ A built-in is the ordinary preset text minus comment lines, `tonic=` and `chord=
 ```
 mode=smart
 scale=dorian
-colour=9ths
-voicing=open
-range=spice
+extensions=9ths
+voicing=drop-2-and-4
+range=chromatic
 target=off
 family=major
 shape=0
@@ -58,14 +58,21 @@ too-similar rule). Nothing in the app changes.
 ## The rules (phase 1)
 
 Each group is a small grid of the engine's own settings. Names say what you get in plain musician words:
-scale or mode, colour, then voicing.
+scale or mode, extensions, then voicing.
+
+**Old words in preset names.** The window now says EXTENSIONS (was COLOUR), "11ths & 13ths" (was
+lush), "Voice leading" (was smooth), "Drop-2-and-4" (was open) and "In key + chromatic" (was "In key +
+spice"); the descriptions and the files use the new words (`extensions=`, `11ths-13ths`,
+`drop-2-and-4`, `voice-leading`, `chromatic`). Older files still load: `colour=` and `color=`, `lush`,
+`open`, `smooth` and `spice` are read as the new words. Only the preset names and the "Sad" name
+prefix keep the old words for now: renaming single presets waits for the preset audit.
 
 | Group | How it is built | Kept |
 |---|---|---|
 | Jazz | 6 scales (major, Dorian, Mixolydian, Lydian, melodic minor, minor) x 9ths / lush x rootless / drop 2 / smooth / open; 7ths in rootless and drop 2; a few LEAD TO and tritone-sub presets; FREE planing with one shape on every key (maj7 ... quartal) | 85 |
 | Gospel | major, Mixolydian, minor, Dorian x 7ths / 9ths / lush x smooth / open / drop 2, bass on; passing diminished, walk-up, 2-5-1 | 33 |
-| Sad | minor, Dorian, Phrygian, harmonic minor, minor pentatonic x triads / 7ths / 9ths x wide / open / smooth, in key only | 45 |
-| Dream | named after song titles and coined words (see below); Lydian, Mixolydian, major, Dorian, minor, sus, open and wide | 30 |
+| Melancholy | minor, Dorian, Phrygian, harmonic minor, minor pentatonic x triads / 7ths / 9ths x wide / open / smooth, in key only | 45 |
+| Dream pop | named after song titles and coined words (see below); Lydian, Mixolydian, major, Dorian, minor, sus, open and wide | 30 |
 | Hymn | major, minor, Dorian, harmonic minor in close parts; an Amen (IV-I) cadence; V of V | 7 |
 | Chant | organum in fifths and fourths; church-mode triads (Dorian, Phrygian, Lydian, Mixolydian) | 9 |
 | Byzantine | chromatic mode, ison-like drone fifths (approx.) | 2 |
@@ -87,8 +94,9 @@ not the real intervals.
 **Engine limits worth knowing.**
 - A true pedal bass (one held note under changing chords) is not possible: BASS follows each chord's
   root. Drones are made from open fifths ("5") or sus chords on the home note instead.
-- With BASS on, smooth voicing equals close, so those pairs merge.
-- For triads and 7ths, drop 2 gives the same notes as open, so those pairs merge too.
+- With BASS on, smooth (voice-leading) voicing equals close, so those pairs merge.
+- For triads, drop 2 gives the same notes as open (drop-2-and-4 has no fourth voice to drop in a
+  triad); for four-note chords the two differ.
 
 ## Too similar (no near-duplicates)
 
@@ -105,21 +113,23 @@ player hears that.
 
 When a preset is too similar to one already kept, the generator keeps the first and adds
 "Also: <group> (<name>)" to its description, so both traditions stay listed. The tests check every
-pair of the 253 against this rule. The 21 merges:
+pair of the 253 against this rule. The 15 merges:
 
 - Tritone subs to I, rootless = Major 9ths, rootless
 - Parallel 13, rootless = Parallel 9, rootless
-- Gospel drop 2 7ths (major, Mixolydian, minor, Dorian) = the same in open (4 merges)
 - Gospel drop 2 lush (major, Mixolydian, minor, Dorian) = the same in 9ths drop 2 (4 merges)
 - Hymn, major, smooth = Hymn, major, close
 - Chorale, harmonic minor, smooth = Chorale, harmonic minor
 - Chorale 7ths, close = Gospel major 7ths, smooth
 - Organum fifths, Mixolydian = Organum fifths, Dorian
-- Hijaz 7ths (approx.) = Byzantine chromatic (approx.)
-- Ajam (approx.) = Amen cadence, open
 - Slendro fifths (approx.) = Organum fifths, Lydian
 - Freygish (approx.) = Hijaz (approx.) (all three are the Phrygian dominant scale)
 - Celtic fifths, Dorian / Mixolydian / major = Organum fifths, Dorian / Dorian / Lydian (3 merges)
+
+**Held out.** Six specs used to merge and no longer do since Open became drop-2-and-4: Gospel 7ths,
+drop 2 (major, Mixolydian, minor, Dorian), Hijaz 7ths (approx.) and Ajam (approx.). Adding them
+would be six new presets, so they are left out of the catalogue until the user decides (the preset
+audit). The 253 names are unchanged.
 
 ## Moods
 
@@ -129,13 +139,13 @@ Moods are worked out from the settings, not hand-picked:
 - **ethereal**: open or wide voicing, and Lydian, 9ths or lush colour, or a colour chord (maj7, 9, sus,
   6/9 ...) at home. In FREE mode: a colour chord as the shape.
 
-Counts: 54 sad, 46 ethereal, 29 both, 124 neither. Every Sad preset is sad and every Dream preset is
-ethereal; many Jazz, Gospel and world presets carry one or both (the `mood` field in
+Counts: 54 sad, 46 ethereal, 29 both, 124 neither. Every Melancholy preset is sad and every Dream pop preset
+is ethereal; many Jazz, Gospel and world presets carry one or both (the `mood` field in
 `include\BuiltinPresets.h` lists each).
 
-## Dream presets and the band
+## Dream pop presets and the band
 
-The Dream group is in the spirit of 1980s and 1990s dream pop, with the Cocteau Twins as the
+The Dream pop group is in the spirit of 1980s and 1990s dream pop, with the Cocteau Twins as the
 inspiration (the band may be named here, in the doc only). Names are song titles checked against discography sources, or coined dreamlike words
 (Halo Drift, Glassbloom, Lantern Tide, Velvet Undertow, Mirrorlake, Snowglow, Moth Choir, Velvet Rain,
 Amber Veil, Frostlight). The band's name never appears in a preset name or in the window.
@@ -159,7 +169,7 @@ Each claim is in our own words. Pages were read, nothing downloaded; no tab site
 | Jazz rootless | Bill Evans-style A and B voicings: 3-5-7-9 and 7-9-3-5, 3-7-9-13 | thejazzpianosite.com, rootless voicings |
 | Jazz quartal | So What chord: three fourths and a third (Evans, Tyner) | Wikipedia "So What chord"; "Modal jazz" |
 | Gospel | 2-5-1 endings, walk-ups to IV, diminished passing chords, low bass | pianote.com; hearandplay.com; pianogroove.com gospel lessons |
-| Sad | Minor mode and slow tempo are heard as sad (not universal) | Hunter, Schellenberg, Schimmack 2010, PMC3682130 |
+| Melancholy | Minor mode and slow tempo are heard as sad (not universal) | Hunter, Schellenberg, Schimmack 2010, PMC3682130 |
 | Ethereal | The raised 4th of Lydian sounds dreamy; maj7#11 | fachords.com Lydian scale; splice.com blog, Lydian mode |
 | Dream pop | Blurred chords, texture as important as notes | Wikipedia "Dream pop"; "Cocteau Twins" |
 | Dream (band) | Harmony from single notes layered with effects; nothing on chord shapes | Sound On Sound, July 1989 interview (muzines.co.uk article 5611) |
@@ -195,7 +205,7 @@ Pictures: `design\chords-gui\mockups\chords-preset-menu-light.png` and `-dark.pn
 
 - **Top menu**: `USER (n)`, the saved presets, which appear only inside this list ("(NONE YET)",
   greyed, when there are none); a dim BUILT-IN label; then one list per built-in group in the table's order,
-  each labelled with its count: Jazz (85), Gospel (33), Sad (45), Dream (30), Hymn (7) ... Celtic (4).
+  each labelled with its count: Jazz (85), Gospel (33), Melancholy (45), Dream pop (30), Hymn (7) ... Celtic (4).
 - **At most 24 entries per list**, so no list runs off the screen or needs scroll arrows. A
   bigger group splits by musical sub-type: its scale (in the SCALE picker's order), then "Lead-ins"
   (presets with LEAD TO set), then "Parallel chords" (FREE mode). Jazz: Major 10, Dorian 10,

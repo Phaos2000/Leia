@@ -113,7 +113,7 @@ inline std::vector<Row> computeRows(ChordRouter& r, uint8_t pc, std::string& tit
                                            CandidateKind::Spice, CandidateKind::Other};
     static const char* const kHeaders[] = {"Main: chords built on this note",
                                            "Bass: other chords with this note in the bass", "",
-                                           "Spice: borrowed and leading chords", "Other: outside the key"};
+                                           "Chromatic chords", "Other: outside the key"};
     auto addRow = [&](size_t i, const ChordFunctionText& f) {
         Row row;
         formatChordName(name, sizeof(name), list[i].root, list[i].type, list[i].bass);
@@ -144,7 +144,7 @@ inline std::vector<Row> computeRows(ChordRouter& r, uint8_t pc, std::string& tit
                         Row h;
                         h.header = true;
                         h.name = "Lead to " + function_detail::targetNumeral(s, x) + " (" +
-                                 function_detail::targetChordName(s, x) + "): chords that move into it";
+                                 function_detail::targetChordName(s, x) + "): its secondary dominants and approach chords";
                         rows.push_back(h);
                         anyLead = true;
                     }
@@ -407,7 +407,7 @@ inline std::string learnShortText(const ChordRouter& r, const KnobLearn& k) {
     return s;
 }
 
-inline constexpr const char* kLayoutNames[] = {"Every key plays its own note", "White keys play the scale"};
-inline constexpr const char* kLayoutShort[] = {"ALL KEYS", "WHITE = SCALE"};
+inline constexpr const char* kLayoutNames[] = {"All keys play their own note", "White keys play the scale"};
+inline constexpr const char* kLayoutShort[] = {"ALL KEYS", "WHITE KEYS"};
 
 }  // namespace chordsgui

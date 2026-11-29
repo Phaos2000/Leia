@@ -287,7 +287,11 @@ static void checkGrid(bool inside, int t, bool open) {
     CHECK((kVfdH + kGap) % kPitch == 0 && (kTileH + kGap) % kPitch == 0 && (kListH + kGap) % kPitch == 0);
     CHECK(lay.rowStatus == lay.rowPorts + kPitch && lay.vfd.y == lay.rowStatus + kPitch);
     CHECK(lay.rowKey == lay.vfd.y + kVfdH + kGap + (inside ? 0 : kPitch));
-    CHECK(lay.rowCaption == lay.rowMode + kPitch);
+    // Q206 A: the FREE row (FAMILY in cells 0-1, SNAP TO KEY in cell 2) under the SMART row; cells 3-5 stay empty.
+    CHECK(lay.rowFree == lay.rowMode + (inside ? 1 : 2) * kPitch && lay.rowCaption == lay.rowFree + kPitch);
+    CHECK(lay.r[C_FAMILY].x == cellX(0) && lay.r[C_FAMILY].w == cellsW(2) && lay.r[C_FAMILY].y == lay.rowFree);
+    CHECK(lay.r[C_SNAP].x == cellX(2) && lay.r[C_SNAP].w == cellsW(1) && lay.r[C_SNAP].y == lay.rowFree);
+    for (int c : {C_VOICING, C_LAYOUT, C_COLOUR, C_RANGE}) CHECK(lay.r[c].w == cellsW(2));
     CHECK(lay.rowTiles == lay.rowCaption + kPitch && lay.rowListTitle == lay.rowTiles + kTileH + kGap);
     CHECK(lay.list.y == lay.rowListTitle + kPitch && lay.rowActions == lay.list.y + kListH + kGap);
     CHECK(lay.rowTrail == lay.rowActions + kPitch && lay.rowMemActions == lay.rowTrail + kPitch);
@@ -313,14 +317,15 @@ static void checkGrid(bool inside, int t, bool open) {
     if (!open) {
         CHECK(lay.h == (inside ? gM.HClosed : gM.HAboveClosed));
         if (inside) CHECK(lay.foot == gM.footYClosed && lay.rowMemActions == kRowMemActions);
-        if (gM.id == 0) CHECK(lay.h == (inside ? 533 : 609));
+        if (gM.id == 0) CHECK(lay.h == (inside ? 552 : 647));
     } else if (inside) {
         CHECK(lay.rowPorts == kRowPorts && lay.rowStatus == kRowStatus && lay.vfd.y == kVfdY && lay.rowKey == kRowKey);
-        CHECK(lay.rowPlay == kRowPlay && lay.rowMode == kRowMode && lay.rowCaption == kRowCaption && lay.rowTiles == kTileY);
+        CHECK(lay.rowPlay == kRowPlay && lay.rowMode == kRowMode && lay.rowFree == kRowFree && lay.rowCaption == kRowCaption &&
+              lay.rowTiles == kTileY);
         CHECK(lay.rowListTitle == kRowListTitle && lay.list.y == kListY && lay.rowActions == kRowActions);
         CHECK(lay.rowTrail == kRowTrail);
         CHECK(lay.rowMemActions == kRowMemActions && lay.rowMem == kRowMem && lay.rowFit == kRowFit);
-        const int wantH[kMetricsCount] = {571, 661, 870};
+        const int wantH[kMetricsCount] = {590, 683, 899};
         CHECK(lay.foot == kFootY && lay.h == kH && lay.h == wantH[gM.id]);
         CHECK(lay.listRow0 == kListRow0 && lay.list.h == kListRect.h && lay.vfd.h == kVfdRect.h);
         CHECK(lay.list.y == kListRect.y && lay.vfd.y == kVfdRect.y);
@@ -328,9 +333,9 @@ static void checkGrid(bool inside, int t, bool open) {
         // Variant F at 1X: the lower rows follow one pitch apart, as in layout B.
         CHECK(lay.rowTrail == lay.rowActions + kPitch && lay.rowMemActions == lay.rowTrail + kPitch);
         CHECK(lay.rowMem == lay.rowMemActions + kPitch && lay.rowFit == lay.rowMem + kPitch && lay.foot == lay.rowFit + kPitch);
-        CHECK(lay.h == kHAbove && lay.h == 647);
+        CHECK(lay.h == kHAbove && lay.h == 685);
     } else {
-        CHECK(lay.h == kHAbove && lay.h == kH + 4 * kPitch);  // four label rows: ports, key, play, mode
+        CHECK(lay.h == kHAbove && lay.h == kH + 5 * kPitch);  // five label rows: ports, key, play, mode, FREE
     }
     // The bottom margin equals the side margins (exception 4: the footer has its own pitch, 12 px at 1X).
     CHECK(sc(lay.h) - sc(lay.foot + (kFootLines - 1) * kFootPitch + kFontH) == sc(kMargin));
@@ -910,19 +915,19 @@ static void testPickerFit() {
     View v;
     std::vector<Control> cs = controls(v);
     Control range = cs[C_RANGE], target = cs[C_TARGET];
-    range.value = "In key + spice";
+    range.value = "In key + chromatic";
     target.value = "III (F#quartal)";
-    CHECK(boxText(range, true) == "Spice" && boxText(range, false) == "In key + spice");
+    CHECK(boxText(range, true) == "Chromatic" && boxText(range, false) == "In key + chromatic");
     CHECK(boxText(target, true) == "III" && boxText(target, false) == "III (F#quartal)");
-    CHECK(std::string(boxName(cs[C_VOICING])) == "VOICE" && cs[C_VOICING].label == "VOICING");
+    CHECK(std::string(boxName(cs[C_VOICING])) == "VOICING" && std::string(boxName(cs[C_COLOUR])) == "EXTENSIONS");
     const std::vector<std::string> ranges = choicesFor(C_RANGE);
-    CHECK(std::find(ranges.begin(), ranges.end(), "In key + spice") != ranges.end());
+    CHECK(std::find(ranges.begin(), ranges.end(), "In key + chromatic") != ranges.end());
 }
 
 // Q159 A: every drop-down value in capitals, in the box and in its list; chord and note names keep their
 // case; device names all capitals.
 static void testChoiceCaps() {
-    CHECK(choiceCaps(C_SCALE, "Major") == "MAJOR" && choiceCaps(C_RANGE, "In key + spice") == "IN KEY + SPICE");
+    CHECK(choiceCaps(C_SCALE, "Major") == "MAJOR" && choiceCaps(C_RANGE, "In key + chromatic") == "IN KEY + CHROMATIC");
     CHECK(choiceCaps(C_TARGET, "Off") == "OFF" && choiceCaps(C_TARGET, "III (F#quartal)") == "III (F#quartal)");
     CHECK(choiceCaps(C_TARGET, "vi (Am7)") == "VI (Am7)" && choiceCaps(C_KEY, "Db") == "Db");
     CHECK(choiceCaps(C_INPUT, "MPK225 Port A") == "MPK225 PORT A" && choiceCaps(C_OUTPUT, "Am Synth") == "AM SYNTH");
@@ -1792,7 +1797,8 @@ static void testFocus() {
     // Exception 13: Tab runs row by row, left to right, in the new rows: MENU first, then the ports.
     CHECK(tabNext(cs, C_MENU, false) == C_INPUT && tabNext(cs, C_OUTPUT, false) == C_NEVER_SEND &&
           tabNext(cs, C_NEVER_SEND, false) == C_KEY);
-    CHECK(tabNext(cs, C_FREE, false) == C_VOICING && tabNext(cs, C_STRUM, false) == C_COLOUR);
+    CHECK(tabNext(cs, C_FREE, false) == C_VOICING && tabNext(cs, C_LATCH, false) == C_COLOUR);
+    CHECK(tabNext(cs, C_TARGET, false) == C_STRUM && tabNext(cs, C_STRUM, false) == C_FAMILY);
     // With nothing played, PIN LAST, UNDO PIN, UNPIN ALL and LAST PLAYED are greyed but still take the focus.
     CHECK(tabNext(cs, C_PANIC, false) == C_KEEP && tabNext(cs, C_CLEAR_PINS, false) == C_TRAIL0);
     CHECK(tabNext(cs, C_TRAIL0 + 4, false) == C_DRAWER);
@@ -1801,8 +1807,9 @@ static void testFocus() {
     CHECK(arrowNext(cs, C_SMART, -1, 0) == C_OFF);
     CHECK(arrowNext(cs, C_SCALE, 1, 0) == C_OFF);
     CHECK(arrowNext(cs, C_KEY, 0, 1) == C_VOICING && arrowNext(cs, C_VOICING, 0, 1) == C_COLOUR);
-    CHECK(arrowNext(cs, C_SCALE, 0, 1) == C_LAYOUT && arrowNext(cs, C_FREE, 0, 1) == C_STRUM);
-    CHECK(arrowNext(cs, C_STRUM, 0, -1) == C_FREE);
+    CHECK(arrowNext(cs, C_OFF, 0, 1) == C_LAYOUT && arrowNext(cs, C_FREE, 0, 1) == C_LATCH);
+    CHECK(arrowNext(cs, C_LATCH, 0, -1) == C_FREE && arrowNext(cs, C_LATCH, 0, 1) == C_STRUM);
+    CHECK(arrowNext(cs, C_COLOUR, 0, 1) == C_FAMILY && arrowNext(cs, C_FAMILY, 0, -1) == C_COLOUR);
     CHECK(arrowNext(cs, C_TARGET, -1, 0) == C_RANGE);
     CHECK(arrowNext(cs, C_TILE0 + 4, 1, 0) == C_TILE0 + 5);
     CHECK(arrowNext(cs, C_TILE0, 0, 1) == C_LIST);
@@ -1834,10 +1841,10 @@ static void testFocus() {
         View fv;
         fv.mode = 2;
         const std::vector<Control> fc = controls(fv);
-        // In FREE the SMART half of the mode row is greyed but still takes the focus, so Left from FAMILY
-        // goes to LEAD TO beside it; Right from SNAP (nothing further right) finds the last tile below.
-        CHECK(arrowNext(fc, C_FAMILY, 1, 0) == C_SNAP);
-        CHECK(arrowNext(fc, C_SNAP, 1, 0) == C_TILE0 + 11 && arrowNext(fc, C_FAMILY, -1, 0) == C_TARGET);  // greyed LEAD TO still takes it
+        // In FREE the SMART row is greyed but still takes the focus, so Up from FAMILY goes to EXTENSIONS and
+        // Up from SNAP to RANGE; Right from FAMILY reaches SNAP beside it.
+        CHECK(arrowNext(fc, C_FAMILY, 1, 0) == C_SNAP && arrowNext(fc, C_SNAP, -1, 0) == C_FAMILY);
+        CHECK(arrowNext(fc, C_FAMILY, 0, -1) == C_COLOUR && arrowNext(fc, C_SNAP, 0, -1) == C_RANGE);  // greyed, still takes it
     }
     // List cursor skips headers.
     ChordRouter r = appRouter();
@@ -2167,10 +2174,10 @@ static void testPresets() {
         for (int from = 0; from < C_COUNT; ++from) CHECK(tabNext(cs, from, false) != id && tabNext(cs, from, true) != id);
     }
     // Title bar: the logo in cells 0-1, PRESET: <NAME> in cells 3-4, MENU in cell 5; CLEAR PINS, STRUM,
-    // SNAP and FREE sit under MENU: one right-hand column.
+    // LATCH and FREE sit under MENU: one right-hand column (Q206 A: SNAP TO KEY is in cell 2 of the FREE row).
     CHECK(cs[C_PRESET].r.x == colX(6) && cs[C_PRESET].r.w == colsW(4) && cs[C_MENU].r.x == colX(10));
     CHECK(cs[C_PRESET].r.y == cs[C_MENU].r.y && cs[C_PRESET].r.h == cs[C_MENU].r.h);
-    for (int id : {C_CLEAR_PINS, C_STRUM, C_SNAP, C_FREE})
+    for (int id : {C_CLEAR_PINS, C_STRUM, C_LATCH, C_FREE})
         CHECK(cs[id].r.x == cs[C_MENU].r.x && cs[id].r.w == cs[C_MENU].r.w);
     // Bug 10: Scroll Lock is never a panic key; an older settings line naming it is dropped and said so.
     {
@@ -2683,17 +2690,17 @@ static void testRender() {
         bool header = false, e7 = false, e7b9 = false;
         for (const Row& row : rows) {
             header = header || (row.header && row.name.find("Lead to vi (Am)") == 0);
-            e7 = e7 || (!row.header && row.name == "E7" && row.numeral == "V7/vi" && row.purpose == "pulls into Am");
-            e7b9 = e7b9 || (!row.header && row.numeral == "V7b9/vi" && row.purpose == "pulls into Am");
+            e7 = e7 || (!row.header && row.name == "E7" && row.numeral == "V7/vi" && row.purpose == "secondary dominant (V of Am)");
+            e7b9 = e7b9 || (!row.header && row.numeral == "V7b9/vi" && row.purpose == "secondary dominant (V of Am)");
         }
         CHECK(header && e7 && e7b9 && rows.size() > before.size());
         bool sub = false;
         for (const Row& row : computeRows(t, 10, title))
-            sub = sub || (row.numeral == "subV7/vi" && row.purpose == "slides down into Am");
+            sub = sub || (row.numeral == "subV7/vi" && row.purpose == "tritone substitute (into Am)");
         CHECK(sub);
         bool dim = false;
         for (const Row& row : computeRows(t, 8, title))
-            dim = dim || (row.numeral.find("vii\xC2\xB0" "7/vi") == 0 && row.purpose == "steps up into Am");
+            dim = dim || (row.numeral.find("vii\xC2\xB0" "7/vi") == 0 && row.purpose == "leading-tone chord (into Am)");
         CHECK(dim);
         View tv;
         KnobLearn k;
@@ -2813,7 +2820,7 @@ static void testPresetMenu() {
         const PresetMenu m = presetMenu({}, "");
         CHECK(m.groups.size() == 1 + 17);
         CHECK(m.groups[0].label == "USER" && m.groups[0].count == 0 && m.groups[0].rows.empty());
-        const char* const kGroups[] = {"Jazz", "Gospel", "Sad", "Dream", "Hymn", "Chant", "Byzantine", "Maqam", "Raga",
+        const char* const kGroups[] = {"Jazz", "Gospel", "Melancholy", "Dream pop", "Hymn", "Chant", "Byzantine", "Maqam", "Raga",
                                        "Gamelan", "Japanese", "Flamenco", "Klezmer", "Ethiopian", "Highlife", "Bossa", "Celtic"};
         const size_t kCounts[] = {85, 33, 45, 30, 7, 9, 2, 3, 6, 4, 3, 4, 5, 1, 3, 9, 4};
         for (size_t i = 0; i < 17; ++i) CHECK(m.groups[1 + i].label == kGroups[i] && m.groups[1 + i].count == kCounts[i]);

@@ -17,7 +17,7 @@ namespace chordsgui {
 namespace presetgen {
 
 struct Spec {
-    std::string group;                 // picker group ("Jazz", "Dream" ...)
+    std::string group;                 // picker group ("Jazz", "Dream pop" ...)
     std::string name;                  // at most kPresetNameMax characters, a valid preset name
     std::string tradition;             // first sentence of the description
     std::string settings;              // "key=value key=value", applied on top of kBase
@@ -76,7 +76,15 @@ inline std::string scaleName(const std::string& w) {
     if (w == "minor-pentatonic") return "minor pentatonic";
     return w;  // major, minor, chromatic
 }
+// voicingName is for preset names, which keep their words until the preset audit; voicingPhrase is for
+// descriptions and uses the words on screen.
 inline std::string voicingName(const std::string& w) { return w == "drop2" ? std::string("drop 2") : w; }
+inline std::string voicingPhrase(const std::string& w) {
+    if (w == "drop2") return "drop-2";
+    if (w == "open") return "drop-2-and-4";
+    if (w == "smooth") return "voice-leading";
+    return w;
+}
 inline std::string cap(std::string s) {
     if (!s.empty() && s[0] >= 'a' && s[0] <= 'z') s[0] = static_cast<char>(s[0] - 'a' + 'A');
     return s;
@@ -92,7 +100,7 @@ inline const char* colourPhrase(const std::string& c) {
     if (c == "triads") return "three-note chords";
     if (c == "7ths") return "seventh chords";
     if (c == "9ths") return "ninth chords";
-    return "rich extended chords";
+    return "11th and 13th chords";
 }
 inline const char* const kStepNames[12] = {"1", "b2", "2", "b3", "3", "4", "#4", "5", "b6", "6", "b7", "7"};
 
@@ -114,7 +122,7 @@ inline std::string choicePhrase(const std::string& c) {
 inline std::string describe(const Spec& sp) {
     std::string d = sp.tradition;
     const std::string mode = settingOf(sp, "mode"), scale = scaleName(settingOf(sp, "scale"));
-    const std::string voicing = voicingName(settingOf(sp, "voicing"));
+    const std::string voicing = voicingPhrase(settingOf(sp, "voicing"));
     if (mode == "free") {
         const ChordType t = ChordFamilies::shape([&] {
             ChordFamily f = ChordFamily::Major;
@@ -128,7 +136,7 @@ inline std::string describe(const Spec& sp) {
         d += " " + cap(scale) + " scale, " + colourPhrase(settingOf(sp, "colour")) + ", " + voicing + " voicing.";
         const std::string range = settingOf(sp, "range");
         if (range == "in-key") d += " Keys outside the scale play the nearest scale chord.";
-        else if (range == "spice") d += " Keys outside the scale play passing and borrowed chords.";
+        else if (range == "spice") d += " Keys outside the scale play chromatic chords: passing and borrowed.";
         else d += " Every chord type is offered on every key.";
         const std::string target = settingOf(sp, "target");
         if (target != "off") d += " Passing chords lead to the chord on scale step " + target + ".";
@@ -155,9 +163,9 @@ inline std::vector<Spec> catalogue() {
     const char* const tPlane =
         "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony.";
     const char* const tGospel = "Gospel: church piano colour with a low bass note and passing chords.";
-    const char* const tSad = "Sad: minor-key chords, spread voicings, nothing from outside the scale.";
+    const char* const tSad = "Melancholy: minor-key chords, spread voicings, nothing from outside the scale.";
     const char* const tDream =
-        "Dream: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name "
+        "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name "
         "says nothing about that song's chords.";
     const char* const tHymn = "Hymn and chorale: plain church harmony in close parts.";
     const char* const tChant = "Plainchant and organum: church modes, parallel fifths and fourths.";
@@ -215,26 +223,30 @@ inline std::vector<Spec> catalogue() {
     // Gospel.
     for (const char* s : {"major", "mixolydian", "minor", "dorian"})
         for (const char* col : {"7ths", "9ths", "lush"})
-            for (const char* voi : {"smooth", "open", "drop2"})
+            for (const char* voi : {"smooth", "open", "drop2"}) {
+                // Held (M96: no added presets): since open became drop-2-and-4, 7ths in drop 2 no longer
+                // merge into 7ths in open and would be 4 new presets. Left out until the user decides.
+                if (std::string(col) == "7ths" && std::string(voi) == "drop2") continue;
                 add("Gospel", "Gospel " + scaleName(s) + " " + col + ", " + voicingName(voi), tGospel,
                     std::string("bass=on scale=") + s + " colour=" + col + " voicing=" + voi);
+            }
     add("Gospel", "Gospel passing dim to ii", tGospel, "bass=on colour=7ths voicing=smooth target=2", {"1:dim7:0"});
     add("Gospel", "Gospel walk-up to IV", tGospel, "bass=on colour=7ths voicing=smooth target=4", {"4:7:8"});
     add("Gospel", "Gospel 2-5-1 to V", tGospel, "bass=on colour=9ths voicing=open target=5", {"2:9:0"});
     add("Gospel", "Gospel minor 9ths, wide", tGospel, "bass=on scale=minor colour=9ths voicing=wide");
     add("Gospel", "Sunday six-nine, wide", tGospel, "bass=on colour=lush voicing=wide");
 
-    // Sad.
+    // Melancholy (the preset names keep their "Sad" prefix until the preset audit decides them).
     for (const char* s : {"minor", "dorian", "phrygian", "harmonic-minor", "minor-pentatonic"})
         for (const char* voi : {"wide", "open", "smooth"})
             for (const char* col : {"triads", "7ths", "9ths"}) {
                 const std::string sc = std::string(s) == "minor-pentatonic" ? std::string("pentatonic") : scaleName(s);
                 std::string name = "Sad " + sc + " " + col + ", " + voicingName(voi);
                 if (name.size() > kPresetNameMax) name = cap(sc) + " " + col + ", " + voicingName(voi);
-                add("Sad", name, tSad, std::string("range=in-key scale=") + s + " colour=" + col + " voicing=" + voi);
+                add("Melancholy", name, tSad, std::string("range=in-key scale=") + s + " colour=" + col + " voicing=" + voi);
             }
 
-    // Dream: names from song titles (checked against the discography sources in the doc) and coined words.
+    // Dream pop: names from song titles (checked against the discography sources in the doc) and coined words.
     struct Dream { const char* name; const char* scale; const char* colour; const char* voicing; bool bass; const char* choice; };
     const Dream dreams[] = {
         {"Four-Calendar Cafe", "lydian", "lush", "wide", false, "0:maj7#11:0"},
@@ -270,7 +282,7 @@ inline std::vector<Spec> catalogue() {
     for (const Dream& d : dreams) {
         std::vector<std::string> ch;
         if (d.choice) ch.push_back(d.choice);
-        add("Dream", d.name, tDream,
+        add("Dream pop", d.name, tDream,
             std::string("range=in-key scale=") + d.scale + " colour=" + d.colour + " voicing=" + d.voicing +
                 (d.bass ? " bass=on" : ""),
             ch);
@@ -306,10 +318,12 @@ inline std::vector<Spec> catalogue() {
 
     // Maqam.
     add("Maqam", "Hijaz (approx.)", tMaqam, "bass=on scale=phrygian colour=triads voicing=close", {"0:maj:0"});
-    add("Maqam", "Hijaz 7ths (approx.)", tMaqam, "bass=on scale=phrygian colour=7ths voicing=drop2", {"0:7:0"});
+    // Held (M96: no added presets): these two used to merge into Byzantine chromatic and Amen cadence, open;
+    // since open became drop-2-and-4 they no longer do and would be 2 new presets. Left out until decided:
+    //   add("Maqam", "Hijaz 7ths (approx.)", tMaqam, "bass=on scale=phrygian colour=7ths voicing=drop2", {"0:7:0"});
+    //   add("Maqam", "Ajam (approx.)", tMaqam, "bass=on scale=major colour=triads voicing=drop2");
     add("Maqam", "Nahawand (approx.)", tMaqam, "bass=on scale=harmonic-minor colour=7ths voicing=drop2");
     add("Maqam", "Kurd (approx.)", tMaqam, "bass=on scale=phrygian colour=7ths voicing=close");
-    add("Maqam", "Ajam (approx.)", tMaqam, "bass=on scale=major colour=triads voicing=drop2");
 
     // Raga: thaat over a Sa-Pa drone (bass plus an open fifth on the home note).
     struct Thaat { const char* name; const char* scale; };

@@ -18,13 +18,13 @@ struct BuiltinPreset {
 
 inline constexpr BuiltinPreset kBuiltinPresets[] = {
     {"Major 9ths, rootless", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Major scale, ninth chords, rootless voicing. Keys outside the scale play passing and borrowed chords. Also: Jazz (Tritone subs to I, rootless).",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Major scale, ninth chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed. Also: Jazz (Tritone subs to I, rootless).",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -35,13 +35,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Major lush, rootless", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Major scale, rich extended chords, rootless voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Major scale, 11th and 13th chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=lush\n"
+     "extensions=11ths-13ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -52,13 +52,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Major 9ths, drop 2", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Major scale, ninth chords, drop 2 voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Major scale, ninth chords, drop-2 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=drop2\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -69,13 +69,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Major lush, drop 2", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Major scale, rich extended chords, drop 2 voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Major scale, 11th and 13th chords, drop-2 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=lush\n"
+     "extensions=11ths-13ths\n"
      "voicing=drop2\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -86,13 +86,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Major 9ths, smooth", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Major scale, ninth chords, smooth voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Major scale, ninth chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=9ths\n"
-     "voicing=smooth\n"
-     "range=spice\n"
+     "extensions=9ths\n"
+     "voicing=voice-leading\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -103,13 +103,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Major lush, smooth", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Major scale, rich extended chords, smooth voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Major scale, 11th and 13th chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=lush\n"
-     "voicing=smooth\n"
-     "range=spice\n"
+     "extensions=11ths-13ths\n"
+     "voicing=voice-leading\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -120,13 +120,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Major 9ths, open", "Jazz", "ethereal",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Major scale, ninth chords, open voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Major scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=9ths\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=9ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -137,13 +137,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Major lush, open", "Jazz", "ethereal",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Major scale, rich extended chords, open voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Major scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=lush\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=11ths-13ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -154,13 +154,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Dorian 9ths, rootless", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Dorian scale, ninth chords, rootless voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Dorian scale, ninth chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -171,13 +171,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Dorian lush, rootless", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Dorian scale, rich extended chords, rootless voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Dorian scale, 11th and 13th chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=lush\n"
+     "extensions=11ths-13ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -188,13 +188,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Dorian 9ths, drop 2", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Dorian scale, ninth chords, drop 2 voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Dorian scale, ninth chords, drop-2 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=drop2\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -205,13 +205,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Dorian lush, drop 2", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Dorian scale, rich extended chords, drop 2 voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Dorian scale, 11th and 13th chords, drop-2 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=lush\n"
+     "extensions=11ths-13ths\n"
      "voicing=drop2\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -222,13 +222,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Dorian 9ths, smooth", "Jazz", "sad",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Dorian scale, ninth chords, smooth voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Dorian scale, ninth chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=9ths\n"
-     "voicing=smooth\n"
-     "range=spice\n"
+     "extensions=9ths\n"
+     "voicing=voice-leading\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -239,13 +239,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Dorian lush, smooth", "Jazz", "sad",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Dorian scale, rich extended chords, smooth voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Dorian scale, 11th and 13th chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=lush\n"
-     "voicing=smooth\n"
-     "range=spice\n"
+     "extensions=11ths-13ths\n"
+     "voicing=voice-leading\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -256,13 +256,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Dorian 9ths, open", "Jazz", "sad, ethereal",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Dorian scale, ninth chords, open voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Dorian scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=9ths\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=9ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -273,13 +273,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Dorian lush, open", "Jazz", "sad, ethereal",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Dorian scale, rich extended chords, open voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Dorian scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=lush\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=11ths-13ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -290,13 +290,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Mixolydian 9ths, rootless", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Mixolydian scale, ninth chords, rootless voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Mixolydian scale, ninth chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -307,13 +307,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Mixolydian lush, rootless", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Mixolydian scale, rich extended chords, rootless voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Mixolydian scale, 11th and 13th chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
-     "colour=lush\n"
+     "extensions=11ths-13ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -324,13 +324,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Mixolydian 9ths, drop 2", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Mixolydian scale, ninth chords, drop 2 voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Mixolydian scale, ninth chords, drop-2 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=drop2\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -341,13 +341,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Mixolydian lush, drop 2", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Mixolydian scale, rich extended chords, drop 2 voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Mixolydian scale, 11th and 13th chords, drop-2 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
-     "colour=lush\n"
+     "extensions=11ths-13ths\n"
      "voicing=drop2\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -358,13 +358,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Mixolydian 9ths, smooth", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Mixolydian scale, ninth chords, smooth voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Mixolydian scale, ninth chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
-     "colour=9ths\n"
-     "voicing=smooth\n"
-     "range=spice\n"
+     "extensions=9ths\n"
+     "voicing=voice-leading\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -375,13 +375,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Mixolydian lush, smooth", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Mixolydian scale, rich extended chords, smooth voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Mixolydian scale, 11th and 13th chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
-     "colour=lush\n"
-     "voicing=smooth\n"
-     "range=spice\n"
+     "extensions=11ths-13ths\n"
+     "voicing=voice-leading\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -392,13 +392,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Mixolydian 9ths, open", "Jazz", "ethereal",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Mixolydian scale, ninth chords, open voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Mixolydian scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
-     "colour=9ths\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=9ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -409,13 +409,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Mixolydian lush, open", "Jazz", "ethereal",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Mixolydian scale, rich extended chords, open voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Mixolydian scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
-     "colour=lush\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=11ths-13ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -426,13 +426,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Lydian 9ths, rootless", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Lydian scale, ninth chords, rootless voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Lydian scale, ninth chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=lydian\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -443,13 +443,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Lydian lush, rootless", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Lydian scale, rich extended chords, rootless voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Lydian scale, 11th and 13th chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=lydian\n"
-     "colour=lush\n"
+     "extensions=11ths-13ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -460,13 +460,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Lydian 9ths, drop 2", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Lydian scale, ninth chords, drop 2 voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Lydian scale, ninth chords, drop-2 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=lydian\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=drop2\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -477,13 +477,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Lydian lush, drop 2", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Lydian scale, rich extended chords, drop 2 voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Lydian scale, 11th and 13th chords, drop-2 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=lydian\n"
-     "colour=lush\n"
+     "extensions=11ths-13ths\n"
      "voicing=drop2\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -494,13 +494,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Lydian 9ths, smooth", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Lydian scale, ninth chords, smooth voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Lydian scale, ninth chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=lydian\n"
-     "colour=9ths\n"
-     "voicing=smooth\n"
-     "range=spice\n"
+     "extensions=9ths\n"
+     "voicing=voice-leading\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -511,13 +511,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Lydian lush, smooth", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Lydian scale, rich extended chords, smooth voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Lydian scale, 11th and 13th chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=lydian\n"
-     "colour=lush\n"
-     "voicing=smooth\n"
-     "range=spice\n"
+     "extensions=11ths-13ths\n"
+     "voicing=voice-leading\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -528,13 +528,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Lydian 9ths, open", "Jazz", "ethereal",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Lydian scale, ninth chords, open voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Lydian scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=lydian\n"
-     "colour=9ths\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=9ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -545,13 +545,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Lydian lush, open", "Jazz", "ethereal",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Lydian scale, rich extended chords, open voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Lydian scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=lydian\n"
-     "colour=lush\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=11ths-13ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -562,13 +562,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Melodic minor 9ths, rootless", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Melodic minor scale, ninth chords, rootless voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Melodic minor scale, ninth chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=melodic-minor\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -579,13 +579,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Melodic minor lush, rootless", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Melodic minor scale, rich extended chords, rootless voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Melodic minor scale, 11th and 13th chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=melodic-minor\n"
-     "colour=lush\n"
+     "extensions=11ths-13ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -596,13 +596,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Melodic minor 9ths, drop 2", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Melodic minor scale, ninth chords, drop 2 voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Melodic minor scale, ninth chords, drop-2 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=melodic-minor\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=drop2\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -613,13 +613,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Melodic minor lush, drop 2", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Melodic minor scale, rich extended chords, drop 2 voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Melodic minor scale, 11th and 13th chords, drop-2 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=melodic-minor\n"
-     "colour=lush\n"
+     "extensions=11ths-13ths\n"
      "voicing=drop2\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -630,13 +630,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Melodic minor 9ths, smooth", "Jazz", "sad",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Melodic minor scale, ninth chords, smooth voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Melodic minor scale, ninth chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=melodic-minor\n"
-     "colour=9ths\n"
-     "voicing=smooth\n"
-     "range=spice\n"
+     "extensions=9ths\n"
+     "voicing=voice-leading\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -647,13 +647,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Melodic minor lush, smooth", "Jazz", "sad",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Melodic minor scale, rich extended chords, smooth voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Melodic minor scale, 11th and 13th chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=melodic-minor\n"
-     "colour=lush\n"
-     "voicing=smooth\n"
-     "range=spice\n"
+     "extensions=11ths-13ths\n"
+     "voicing=voice-leading\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -664,13 +664,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Melodic minor 9ths, open", "Jazz", "sad, ethereal",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Melodic minor scale, ninth chords, open voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Melodic minor scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=melodic-minor\n"
-     "colour=9ths\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=9ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -681,13 +681,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Melodic minor lush, open", "Jazz", "sad, ethereal",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Melodic minor scale, rich extended chords, open voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Melodic minor scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=melodic-minor\n"
-     "colour=lush\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=11ths-13ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -698,13 +698,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Minor 9ths, rootless", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Minor scale, ninth chords, rootless voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Minor scale, ninth chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -715,13 +715,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Minor lush, rootless", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Minor scale, rich extended chords, rootless voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Minor scale, 11th and 13th chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=lush\n"
+     "extensions=11ths-13ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -732,13 +732,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Minor 9ths, drop 2", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Minor scale, ninth chords, drop 2 voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Minor scale, ninth chords, drop-2 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=drop2\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -749,13 +749,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Minor lush, drop 2", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Minor scale, rich extended chords, drop 2 voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Minor scale, 11th and 13th chords, drop-2 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=lush\n"
+     "extensions=11ths-13ths\n"
      "voicing=drop2\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -766,13 +766,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Minor 9ths, smooth", "Jazz", "sad",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Minor scale, ninth chords, smooth voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Minor scale, ninth chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=9ths\n"
-     "voicing=smooth\n"
-     "range=spice\n"
+     "extensions=9ths\n"
+     "voicing=voice-leading\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -783,13 +783,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Minor lush, smooth", "Jazz", "sad",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Minor scale, rich extended chords, smooth voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Minor scale, 11th and 13th chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=lush\n"
-     "voicing=smooth\n"
-     "range=spice\n"
+     "extensions=11ths-13ths\n"
+     "voicing=voice-leading\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -800,13 +800,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Minor 9ths, open", "Jazz", "sad, ethereal",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Minor scale, ninth chords, open voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Minor scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=9ths\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=9ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -817,13 +817,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Minor lush, open", "Jazz", "sad, ethereal",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Minor scale, rich extended chords, open voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Minor scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=lush\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=11ths-13ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -834,13 +834,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Major 7ths, rootless", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Major scale, seventh chords, rootless voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Major scale, seventh chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -851,13 +851,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Major 7ths, drop 2", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Major scale, seventh chords, drop 2 voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Major scale, seventh chords, drop-2 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=drop2\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -868,13 +868,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Dorian 7ths, rootless", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Dorian scale, seventh chords, rootless voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Dorian scale, seventh chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -885,13 +885,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Dorian 7ths, drop 2", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Dorian scale, seventh chords, drop 2 voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Dorian scale, seventh chords, drop-2 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=drop2\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -902,13 +902,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Mixolydian 7ths, rootless", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Mixolydian scale, seventh chords, rootless voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Mixolydian scale, seventh chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -919,13 +919,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Mixolydian 7ths, drop 2", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Mixolydian scale, seventh chords, drop 2 voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Mixolydian scale, seventh chords, drop-2 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=drop2\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -936,13 +936,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Lydian 7ths, rootless", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Lydian scale, seventh chords, rootless voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Lydian scale, seventh chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=lydian\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -953,13 +953,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Lydian 7ths, drop 2", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Lydian scale, seventh chords, drop 2 voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Lydian scale, seventh chords, drop-2 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=lydian\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=drop2\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -970,13 +970,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Melodic minor 7ths, rootless", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Melodic minor scale, seventh chords, rootless voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Melodic minor scale, seventh chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=melodic-minor\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -987,13 +987,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Melodic minor 7ths, drop 2", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Melodic minor scale, seventh chords, drop 2 voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Melodic minor scale, seventh chords, drop-2 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=melodic-minor\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=drop2\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -1004,13 +1004,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Minor 7ths, rootless", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Minor scale, seventh chords, rootless voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Minor scale, seventh chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -1021,13 +1021,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Minor 7ths, drop 2", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Minor scale, seventh chords, drop 2 voicing. Keys outside the scale play passing and borrowed chords.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Minor scale, seventh chords, drop-2 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=drop2\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -1038,13 +1038,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Backdoor and tritone subs", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Major scale, rich extended chords, smooth voicing. Keys outside the scale play passing and borrowed chords. Passing chords lead to the chord on scale step 1. Chosen chords: m11 on 4, 7 on b2, 7 on #4 over its 3rd.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Major scale, 11th and 13th chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed. Passing chords lead to the chord on scale step 1. Chosen chords: m11 on 4, 7 on b2, 7 on #4 over its 3rd.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=lush\n"
-     "voicing=smooth\n"
-     "range=spice\n"
+     "extensions=11ths-13ths\n"
+     "voicing=voice-leading\n"
+     "range=chromatic\n"
      "target=1\n"
      "family=major\n"
      "shape=0\n"
@@ -1058,13 +1058,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choice5=m11,0\n"
      "choice6=7,8\n"},
     {"ii-V to ii, rootless", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Major scale, ninth chords, rootless voicing. Keys outside the scale play passing and borrowed chords. Passing chords lead to the chord on scale step 2. Chosen chords: 7b9 on 6.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Major scale, ninth chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed. Passing chords lead to the chord on scale step 2. Chosen chords: 7b9 on 6.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=2\n"
      "family=major\n"
      "shape=0\n"
@@ -1076,13 +1076,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice9=7b9,0\n"},
     {"Lead to IV, 9ths, drop 2", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Major scale, ninth chords, drop 2 voicing. Keys outside the scale play passing and borrowed chords. Passing chords lead to the chord on scale step 4. Chosen chords: 9 on 1.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Major scale, ninth chords, drop-2 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Passing chords lead to the chord on scale step 4. Chosen chords: 9 on 1.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=drop2\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=4\n"
      "family=major\n"
      "shape=0\n"
@@ -1094,13 +1094,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=9,0\n"},
     {"Lead to vi, minor turn", "Jazz", "",
-     "Jazz: chords built on the scale, with passing chords on the other keys. Major scale, ninth chords, smooth voicing. Keys outside the scale play passing and borrowed chords. Passing chords lead to the chord on scale step 6. Chosen chords: 7b9 on 3.",
+     "Jazz: chords built on the scale, with passing chords on the other keys. Major scale, ninth chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed. Passing chords lead to the chord on scale step 6. Chosen chords: 7b9 on 3.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=9ths\n"
-     "voicing=smooth\n"
-     "range=spice\n"
+     "extensions=9ths\n"
+     "voicing=voice-leading\n"
+     "range=chromatic\n"
      "target=6\n"
      "family=major\n"
      "shape=0\n"
@@ -1112,13 +1112,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice4=7b9,0\n"},
     {"Parallel maj7, smooth", "Jazz", "",
-     "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a maj7 chord; smooth voicing.",
+     "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a maj7 chord; voice-leading voicing.",
      "chordnames=2\n"
      "mode=free\n"
      "scale=major\n"
-     "colour=7ths\n"
-     "voicing=smooth\n"
-     "range=spice\n"
+     "extensions=7ths\n"
+     "voicing=voice-leading\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=1\n"
@@ -1129,13 +1129,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Parallel maj9, open", "Jazz", "ethereal",
-     "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a maj9 chord; open voicing.",
+     "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a maj9 chord; drop-2-and-4 voicing.",
      "chordnames=2\n"
      "mode=free\n"
      "scale=major\n"
-     "colour=7ths\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=7ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=2\n"
@@ -1150,9 +1150,9 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "chordnames=2\n"
      "mode=free\n"
      "scale=major\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=wide\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=3\n"
@@ -1163,13 +1163,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Parallel maj13, drop 2", "Jazz", "",
-     "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a maj13 chord; drop 2 voicing.",
+     "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a maj13 chord; drop-2 voicing.",
      "chordnames=2\n"
      "mode=free\n"
      "scale=major\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=drop2\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=6\n"
@@ -1180,13 +1180,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Parallel m7, drop 2", "Jazz", "",
-     "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a m7 chord; drop 2 voicing.",
+     "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a m7 chord; drop-2 voicing.",
      "chordnames=2\n"
      "mode=free\n"
      "scale=major\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=drop2\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=minor\n"
      "shape=1\n"
@@ -1197,13 +1197,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Parallel m9, smooth", "Jazz", "sad",
-     "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a m9 chord; smooth voicing.",
+     "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a m9 chord; voice-leading voicing.",
      "chordnames=2\n"
      "mode=free\n"
      "scale=major\n"
-     "colour=7ths\n"
-     "voicing=smooth\n"
-     "range=spice\n"
+     "extensions=7ths\n"
+     "voicing=voice-leading\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=minor\n"
      "shape=2\n"
@@ -1214,13 +1214,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Parallel m11, open", "Jazz", "sad, ethereal",
-     "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a m11 chord; open voicing.",
+     "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a m11 chord; drop-2-and-4 voicing.",
      "chordnames=2\n"
      "mode=free\n"
      "scale=major\n"
-     "colour=7ths\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=7ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=minor\n"
      "shape=3\n"
@@ -1235,9 +1235,9 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "chordnames=2\n"
      "mode=free\n"
      "scale=major\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=minor\n"
      "shape=4\n"
@@ -1252,9 +1252,9 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "chordnames=2\n"
      "mode=free\n"
      "scale=major\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=dominant\n"
      "shape=1\n"
@@ -1265,13 +1265,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Parallel 7#11, drop 2", "Jazz", "",
-     "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a 7#11 chord; drop 2 voicing.",
+     "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a 7#11 chord; drop-2 voicing.",
      "chordnames=2\n"
      "mode=free\n"
      "scale=major\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=drop2\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=dominant\n"
      "shape=3\n"
@@ -1282,13 +1282,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Parallel 7b9, drop 2", "Jazz", "",
-     "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a 7b9 chord; drop 2 voicing.",
+     "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a 7b9 chord; drop-2 voicing.",
      "chordnames=2\n"
      "mode=free\n"
      "scale=major\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=drop2\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=altered\n"
      "shape=0\n"
@@ -1303,9 +1303,9 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "chordnames=2\n"
      "mode=free\n"
      "scale=major\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=close\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=altered\n"
      "shape=1\n"
@@ -1320,9 +1320,9 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "chordnames=2\n"
      "mode=free\n"
      "scale=major\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=altered\n"
      "shape=7\n"
@@ -1333,13 +1333,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Parallel 9sus4, open", "Jazz", "ethereal",
-     "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a 9sus4 chord; open voicing.",
+     "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a 9sus4 chord; drop-2-and-4 voicing.",
      "chordnames=2\n"
      "mode=free\n"
      "scale=major\n"
-     "colour=7ths\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=7ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=sus\n"
      "shape=3\n"
@@ -1354,9 +1354,9 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "chordnames=2\n"
      "mode=free\n"
      "scale=major\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=sus\n"
      "shape=7\n"
@@ -1367,13 +1367,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Parallel 7b9sus4, drop 2", "Jazz", "",
-     "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a 7b9sus4 chord; drop 2 voicing.",
+     "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a 7b9sus4 chord; drop-2 voicing.",
      "chordnames=2\n"
      "mode=free\n"
      "scale=major\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=drop2\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=sus\n"
      "shape=8\n"
@@ -1384,13 +1384,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Parallel six-nine, open", "Jazz", "ethereal",
-     "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a 6/9 chord; open voicing.",
+     "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a 6/9 chord; drop-2-and-4 voicing.",
      "chordnames=2\n"
      "mode=free\n"
      "scale=major\n"
-     "colour=7ths\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=7ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=sixths\n"
      "shape=4\n"
@@ -1401,13 +1401,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Parallel minor six-nine, drop 2", "Jazz", "",
-     "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a m6/9 chord; drop 2 voicing.",
+     "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a m6/9 chord; drop-2 voicing.",
      "chordnames=2\n"
      "mode=free\n"
      "scale=major\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=drop2\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=sixths\n"
      "shape=5\n"
@@ -1422,9 +1422,9 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "chordnames=2\n"
      "mode=free\n"
      "scale=major\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=wide\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=sixths\n"
      "shape=6\n"
@@ -1439,9 +1439,9 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "chordnames=2\n"
      "mode=free\n"
      "scale=major\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=close\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=quartal\n"
      "shape=1\n"
@@ -1452,13 +1452,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Parallel quartal, open", "Jazz", "ethereal",
-     "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a quartal chord; open voicing.",
+     "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a quartal chord; drop-2-and-4 voicing.",
      "chordnames=2\n"
      "mode=free\n"
      "scale=major\n"
-     "colour=7ths\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=7ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=quartal\n"
      "shape=1\n"
@@ -1469,13 +1469,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Gospel major 7ths, smooth", "Gospel", "",
-     "Gospel: church piano colour with a low bass note and passing chords. Major scale, seventh chords, smooth voicing. Keys outside the scale play passing and borrowed chords. Low bass note added. Also: Hymn (Chorale 7ths, close).",
+     "Gospel: church piano colour with a low bass note and passing chords. Major scale, seventh chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added. Also: Hymn (Chorale 7ths, close).",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=7ths\n"
-     "voicing=smooth\n"
-     "range=spice\n"
+     "extensions=7ths\n"
+     "voicing=voice-leading\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -1486,13 +1486,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Gospel major 7ths, open", "Gospel", "",
-     "Gospel: church piano colour with a low bass note and passing chords. Major scale, seventh chords, open voicing. Keys outside the scale play passing and borrowed chords. Low bass note added. Also: Gospel (Gospel major 7ths, drop 2).",
+     "Gospel: church piano colour with a low bass note and passing chords. Major scale, seventh chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=7ths\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=7ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -1503,13 +1503,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Gospel major 9ths, smooth", "Gospel", "",
-     "Gospel: church piano colour with a low bass note and passing chords. Major scale, ninth chords, smooth voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Gospel: church piano colour with a low bass note and passing chords. Major scale, ninth chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=9ths\n"
-     "voicing=smooth\n"
-     "range=spice\n"
+     "extensions=9ths\n"
+     "voicing=voice-leading\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -1520,13 +1520,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Gospel major 9ths, open", "Gospel", "ethereal",
-     "Gospel: church piano colour with a low bass note and passing chords. Major scale, ninth chords, open voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Gospel: church piano colour with a low bass note and passing chords. Major scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=9ths\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=9ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -1537,13 +1537,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Gospel major 9ths, drop 2", "Gospel", "",
-     "Gospel: church piano colour with a low bass note and passing chords. Major scale, ninth chords, drop 2 voicing. Keys outside the scale play passing and borrowed chords. Low bass note added. Also: Gospel (Gospel major lush, drop 2).",
+     "Gospel: church piano colour with a low bass note and passing chords. Major scale, ninth chords, drop-2 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added. Also: Gospel (Gospel major lush, drop 2).",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=drop2\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -1554,13 +1554,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Gospel major lush, smooth", "Gospel", "",
-     "Gospel: church piano colour with a low bass note and passing chords. Major scale, rich extended chords, smooth voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Gospel: church piano colour with a low bass note and passing chords. Major scale, 11th and 13th chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=lush\n"
-     "voicing=smooth\n"
-     "range=spice\n"
+     "extensions=11ths-13ths\n"
+     "voicing=voice-leading\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -1571,13 +1571,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Gospel major lush, open", "Gospel", "ethereal",
-     "Gospel: church piano colour with a low bass note and passing chords. Major scale, rich extended chords, open voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Gospel: church piano colour with a low bass note and passing chords. Major scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=lush\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=11ths-13ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -1588,13 +1588,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Gospel Mixolydian 7ths, smooth", "Gospel", "",
-     "Gospel: church piano colour with a low bass note and passing chords. Mixolydian scale, seventh chords, smooth voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Gospel: church piano colour with a low bass note and passing chords. Mixolydian scale, seventh chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
-     "colour=7ths\n"
-     "voicing=smooth\n"
-     "range=spice\n"
+     "extensions=7ths\n"
+     "voicing=voice-leading\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -1605,13 +1605,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Gospel Mixolydian 7ths, open", "Gospel", "",
-     "Gospel: church piano colour with a low bass note and passing chords. Mixolydian scale, seventh chords, open voicing. Keys outside the scale play passing and borrowed chords. Low bass note added. Also: Gospel (Gospel Mixolydian 7ths, drop 2).",
+     "Gospel: church piano colour with a low bass note and passing chords. Mixolydian scale, seventh chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
-     "colour=7ths\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=7ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -1622,13 +1622,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Gospel Mixolydian 9ths, smooth", "Gospel", "",
-     "Gospel: church piano colour with a low bass note and passing chords. Mixolydian scale, ninth chords, smooth voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Gospel: church piano colour with a low bass note and passing chords. Mixolydian scale, ninth chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
-     "colour=9ths\n"
-     "voicing=smooth\n"
-     "range=spice\n"
+     "extensions=9ths\n"
+     "voicing=voice-leading\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -1639,13 +1639,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Gospel Mixolydian 9ths, open", "Gospel", "ethereal",
-     "Gospel: church piano colour with a low bass note and passing chords. Mixolydian scale, ninth chords, open voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Gospel: church piano colour with a low bass note and passing chords. Mixolydian scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
-     "colour=9ths\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=9ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -1656,13 +1656,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Gospel Mixolydian 9ths, drop 2", "Gospel", "",
-     "Gospel: church piano colour with a low bass note and passing chords. Mixolydian scale, ninth chords, drop 2 voicing. Keys outside the scale play passing and borrowed chords. Low bass note added. Also: Gospel (Gospel Mixolydian lush, drop 2).",
+     "Gospel: church piano colour with a low bass note and passing chords. Mixolydian scale, ninth chords, drop-2 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added. Also: Gospel (Gospel Mixolydian lush, drop 2).",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=drop2\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -1673,13 +1673,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Gospel Mixolydian lush, smooth", "Gospel", "",
-     "Gospel: church piano colour with a low bass note and passing chords. Mixolydian scale, rich extended chords, smooth voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Gospel: church piano colour with a low bass note and passing chords. Mixolydian scale, 11th and 13th chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
-     "colour=lush\n"
-     "voicing=smooth\n"
-     "range=spice\n"
+     "extensions=11ths-13ths\n"
+     "voicing=voice-leading\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -1690,13 +1690,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Gospel Mixolydian lush, open", "Gospel", "ethereal",
-     "Gospel: church piano colour with a low bass note and passing chords. Mixolydian scale, rich extended chords, open voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Gospel: church piano colour with a low bass note and passing chords. Mixolydian scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
-     "colour=lush\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=11ths-13ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -1707,13 +1707,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Gospel minor 7ths, smooth", "Gospel", "sad",
-     "Gospel: church piano colour with a low bass note and passing chords. Minor scale, seventh chords, smooth voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Gospel: church piano colour with a low bass note and passing chords. Minor scale, seventh chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=7ths\n"
-     "voicing=smooth\n"
-     "range=spice\n"
+     "extensions=7ths\n"
+     "voicing=voice-leading\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -1724,13 +1724,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Gospel minor 7ths, open", "Gospel", "sad",
-     "Gospel: church piano colour with a low bass note and passing chords. Minor scale, seventh chords, open voicing. Keys outside the scale play passing and borrowed chords. Low bass note added. Also: Gospel (Gospel minor 7ths, drop 2).",
+     "Gospel: church piano colour with a low bass note and passing chords. Minor scale, seventh chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=7ths\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=7ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -1741,13 +1741,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Gospel minor 9ths, smooth", "Gospel", "sad",
-     "Gospel: church piano colour with a low bass note and passing chords. Minor scale, ninth chords, smooth voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Gospel: church piano colour with a low bass note and passing chords. Minor scale, ninth chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=9ths\n"
-     "voicing=smooth\n"
-     "range=spice\n"
+     "extensions=9ths\n"
+     "voicing=voice-leading\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -1758,13 +1758,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Gospel minor 9ths, open", "Gospel", "sad, ethereal",
-     "Gospel: church piano colour with a low bass note and passing chords. Minor scale, ninth chords, open voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Gospel: church piano colour with a low bass note and passing chords. Minor scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=9ths\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=9ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -1775,13 +1775,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Gospel minor 9ths, drop 2", "Gospel", "",
-     "Gospel: church piano colour with a low bass note and passing chords. Minor scale, ninth chords, drop 2 voicing. Keys outside the scale play passing and borrowed chords. Low bass note added. Also: Gospel (Gospel minor lush, drop 2).",
+     "Gospel: church piano colour with a low bass note and passing chords. Minor scale, ninth chords, drop-2 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added. Also: Gospel (Gospel minor lush, drop 2).",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=drop2\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -1792,13 +1792,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Gospel minor lush, smooth", "Gospel", "sad",
-     "Gospel: church piano colour with a low bass note and passing chords. Minor scale, rich extended chords, smooth voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Gospel: church piano colour with a low bass note and passing chords. Minor scale, 11th and 13th chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=lush\n"
-     "voicing=smooth\n"
-     "range=spice\n"
+     "extensions=11ths-13ths\n"
+     "voicing=voice-leading\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -1809,13 +1809,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Gospel minor lush, open", "Gospel", "sad, ethereal",
-     "Gospel: church piano colour with a low bass note and passing chords. Minor scale, rich extended chords, open voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Gospel: church piano colour with a low bass note and passing chords. Minor scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=lush\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=11ths-13ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -1826,13 +1826,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Gospel Dorian 7ths, smooth", "Gospel", "sad",
-     "Gospel: church piano colour with a low bass note and passing chords. Dorian scale, seventh chords, smooth voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Gospel: church piano colour with a low bass note and passing chords. Dorian scale, seventh chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=7ths\n"
-     "voicing=smooth\n"
-     "range=spice\n"
+     "extensions=7ths\n"
+     "voicing=voice-leading\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -1843,13 +1843,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Gospel Dorian 7ths, open", "Gospel", "sad",
-     "Gospel: church piano colour with a low bass note and passing chords. Dorian scale, seventh chords, open voicing. Keys outside the scale play passing and borrowed chords. Low bass note added. Also: Gospel (Gospel Dorian 7ths, drop 2).",
+     "Gospel: church piano colour with a low bass note and passing chords. Dorian scale, seventh chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=7ths\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=7ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -1860,13 +1860,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Gospel Dorian 9ths, smooth", "Gospel", "sad",
-     "Gospel: church piano colour with a low bass note and passing chords. Dorian scale, ninth chords, smooth voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Gospel: church piano colour with a low bass note and passing chords. Dorian scale, ninth chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=9ths\n"
-     "voicing=smooth\n"
-     "range=spice\n"
+     "extensions=9ths\n"
+     "voicing=voice-leading\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -1877,13 +1877,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Gospel Dorian 9ths, open", "Gospel", "sad, ethereal",
-     "Gospel: church piano colour with a low bass note and passing chords. Dorian scale, ninth chords, open voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Gospel: church piano colour with a low bass note and passing chords. Dorian scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=9ths\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=9ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -1894,13 +1894,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Gospel Dorian 9ths, drop 2", "Gospel", "",
-     "Gospel: church piano colour with a low bass note and passing chords. Dorian scale, ninth chords, drop 2 voicing. Keys outside the scale play passing and borrowed chords. Low bass note added. Also: Gospel (Gospel Dorian lush, drop 2).",
+     "Gospel: church piano colour with a low bass note and passing chords. Dorian scale, ninth chords, drop-2 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added. Also: Gospel (Gospel Dorian lush, drop 2).",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=drop2\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -1911,13 +1911,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Gospel Dorian lush, smooth", "Gospel", "sad",
-     "Gospel: church piano colour with a low bass note and passing chords. Dorian scale, rich extended chords, smooth voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Gospel: church piano colour with a low bass note and passing chords. Dorian scale, 11th and 13th chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=lush\n"
-     "voicing=smooth\n"
-     "range=spice\n"
+     "extensions=11ths-13ths\n"
+     "voicing=voice-leading\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -1928,13 +1928,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Gospel Dorian lush, open", "Gospel", "sad, ethereal",
-     "Gospel: church piano colour with a low bass note and passing chords. Dorian scale, rich extended chords, open voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Gospel: church piano colour with a low bass note and passing chords. Dorian scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=lush\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=11ths-13ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -1945,13 +1945,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Gospel passing dim to ii", "Gospel", "",
-     "Gospel: church piano colour with a low bass note and passing chords. Major scale, seventh chords, smooth voicing. Keys outside the scale play passing and borrowed chords. Passing chords lead to the chord on scale step 2. Chosen chords: dim7 on b2. Low bass note added.",
+     "Gospel: church piano colour with a low bass note and passing chords. Major scale, seventh chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed. Passing chords lead to the chord on scale step 2. Chosen chords: dim7 on b2. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=7ths\n"
-     "voicing=smooth\n"
-     "range=spice\n"
+     "extensions=7ths\n"
+     "voicing=voice-leading\n"
+     "range=chromatic\n"
      "target=2\n"
      "family=major\n"
      "shape=0\n"
@@ -1963,13 +1963,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice1=dim7,0\n"},
     {"Gospel walk-up to IV", "Gospel", "",
-     "Gospel: church piano colour with a low bass note and passing chords. Major scale, seventh chords, smooth voicing. Keys outside the scale play passing and borrowed chords. Passing chords lead to the chord on scale step 4. Chosen chords: 7 on 3 over its 3rd. Low bass note added.",
+     "Gospel: church piano colour with a low bass note and passing chords. Major scale, seventh chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed. Passing chords lead to the chord on scale step 4. Chosen chords: 7 on 3 over its 3rd. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=7ths\n"
-     "voicing=smooth\n"
-     "range=spice\n"
+     "extensions=7ths\n"
+     "voicing=voice-leading\n"
+     "range=chromatic\n"
      "target=4\n"
      "family=major\n"
      "shape=0\n"
@@ -1981,13 +1981,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice4=7,8\n"},
     {"Gospel 2-5-1 to V", "Gospel", "ethereal",
-     "Gospel: church piano colour with a low bass note and passing chords. Major scale, ninth chords, open voicing. Keys outside the scale play passing and borrowed chords. Passing chords lead to the chord on scale step 5. Chosen chords: 9 on 2. Low bass note added.",
+     "Gospel: church piano colour with a low bass note and passing chords. Major scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Passing chords lead to the chord on scale step 5. Chosen chords: 9 on 2. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=9ths\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=9ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=5\n"
      "family=major\n"
      "shape=0\n"
@@ -1999,13 +1999,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice2=9,0\n"},
     {"Gospel minor 9ths, wide", "Gospel", "sad, ethereal",
-     "Gospel: church piano colour with a low bass note and passing chords. Minor scale, ninth chords, wide voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Gospel: church piano colour with a low bass note and passing chords. Minor scale, ninth chords, wide voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=wide\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -2016,13 +2016,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Sunday six-nine, wide", "Gospel", "ethereal",
-     "Gospel: church piano colour with a low bass note and passing chords. Major scale, rich extended chords, wide voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Gospel: church piano colour with a low bass note and passing chords. Major scale, 11th and 13th chords, wide voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=lush\n"
+     "extensions=11ths-13ths\n"
      "voicing=wide\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -2032,12 +2032,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad minor triads, wide", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Minor scale, three-note chords, wide voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad minor triads, wide", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Minor scale, three-note chords, wide voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=triads\n"
+     "extensions=triads\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -2049,12 +2049,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad minor 7ths, wide", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Minor scale, seventh chords, wide voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad minor 7ths, wide", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Minor scale, seventh chords, wide voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -2066,12 +2066,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad minor 9ths, wide", "Sad", "sad, ethereal",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Minor scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad minor 9ths, wide", "Melancholy", "sad, ethereal",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Minor scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -2083,13 +2083,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad minor triads, open", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Minor scale, three-note chords, open voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad minor triads, open", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Minor scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=triads\n"
-     "voicing=open\n"
+     "extensions=triads\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2100,13 +2100,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad minor 7ths, open", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Minor scale, seventh chords, open voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad minor 7ths, open", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Minor scale, seventh chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=7ths\n"
-     "voicing=open\n"
+     "extensions=7ths\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2117,13 +2117,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad minor 9ths, open", "Sad", "sad, ethereal",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Minor scale, ninth chords, open voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad minor 9ths, open", "Melancholy", "sad, ethereal",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Minor scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=9ths\n"
-     "voicing=open\n"
+     "extensions=9ths\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2134,13 +2134,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad minor triads, smooth", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Minor scale, three-note chords, smooth voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad minor triads, smooth", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Minor scale, three-note chords, voice-leading voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=triads\n"
-     "voicing=smooth\n"
+     "extensions=triads\n"
+     "voicing=voice-leading\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2151,13 +2151,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad minor 7ths, smooth", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Minor scale, seventh chords, smooth voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad minor 7ths, smooth", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Minor scale, seventh chords, voice-leading voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=7ths\n"
-     "voicing=smooth\n"
+     "extensions=7ths\n"
+     "voicing=voice-leading\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2168,13 +2168,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad minor 9ths, smooth", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Minor scale, ninth chords, smooth voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad minor 9ths, smooth", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Minor scale, ninth chords, voice-leading voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=9ths\n"
-     "voicing=smooth\n"
+     "extensions=9ths\n"
+     "voicing=voice-leading\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2185,12 +2185,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad Dorian triads, wide", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Dorian scale, three-note chords, wide voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad Dorian triads, wide", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Dorian scale, three-note chords, wide voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=triads\n"
+     "extensions=triads\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -2202,12 +2202,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad Dorian 7ths, wide", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Dorian scale, seventh chords, wide voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad Dorian 7ths, wide", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Dorian scale, seventh chords, wide voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -2219,12 +2219,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad Dorian 9ths, wide", "Sad", "sad, ethereal",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Dorian scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad Dorian 9ths, wide", "Melancholy", "sad, ethereal",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Dorian scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -2236,13 +2236,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad Dorian triads, open", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Dorian scale, three-note chords, open voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad Dorian triads, open", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Dorian scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=triads\n"
-     "voicing=open\n"
+     "extensions=triads\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2253,13 +2253,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad Dorian 7ths, open", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Dorian scale, seventh chords, open voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad Dorian 7ths, open", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Dorian scale, seventh chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=7ths\n"
-     "voicing=open\n"
+     "extensions=7ths\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2270,13 +2270,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad Dorian 9ths, open", "Sad", "sad, ethereal",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Dorian scale, ninth chords, open voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad Dorian 9ths, open", "Melancholy", "sad, ethereal",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Dorian scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=9ths\n"
-     "voicing=open\n"
+     "extensions=9ths\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2287,13 +2287,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad Dorian triads, smooth", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Dorian scale, three-note chords, smooth voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad Dorian triads, smooth", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Dorian scale, three-note chords, voice-leading voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=triads\n"
-     "voicing=smooth\n"
+     "extensions=triads\n"
+     "voicing=voice-leading\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2304,13 +2304,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad Dorian 7ths, smooth", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Dorian scale, seventh chords, smooth voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad Dorian 7ths, smooth", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Dorian scale, seventh chords, voice-leading voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=7ths\n"
-     "voicing=smooth\n"
+     "extensions=7ths\n"
+     "voicing=voice-leading\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2321,13 +2321,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad Dorian 9ths, smooth", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Dorian scale, ninth chords, smooth voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad Dorian 9ths, smooth", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Dorian scale, ninth chords, voice-leading voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=9ths\n"
-     "voicing=smooth\n"
+     "extensions=9ths\n"
+     "voicing=voice-leading\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2338,12 +2338,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad Phrygian triads, wide", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Phrygian scale, three-note chords, wide voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad Phrygian triads, wide", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Phrygian scale, three-note chords, wide voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=phrygian\n"
-     "colour=triads\n"
+     "extensions=triads\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -2355,12 +2355,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad Phrygian 7ths, wide", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Phrygian scale, seventh chords, wide voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad Phrygian 7ths, wide", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Phrygian scale, seventh chords, wide voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=phrygian\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -2372,12 +2372,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad Phrygian 9ths, wide", "Sad", "sad, ethereal",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Phrygian scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad Phrygian 9ths, wide", "Melancholy", "sad, ethereal",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Phrygian scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=phrygian\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -2389,13 +2389,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad Phrygian triads, open", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Phrygian scale, three-note chords, open voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad Phrygian triads, open", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Phrygian scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=phrygian\n"
-     "colour=triads\n"
-     "voicing=open\n"
+     "extensions=triads\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2406,13 +2406,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad Phrygian 7ths, open", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Phrygian scale, seventh chords, open voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad Phrygian 7ths, open", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Phrygian scale, seventh chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=phrygian\n"
-     "colour=7ths\n"
-     "voicing=open\n"
+     "extensions=7ths\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2423,13 +2423,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad Phrygian 9ths, open", "Sad", "sad, ethereal",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Phrygian scale, ninth chords, open voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad Phrygian 9ths, open", "Melancholy", "sad, ethereal",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Phrygian scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=phrygian\n"
-     "colour=9ths\n"
-     "voicing=open\n"
+     "extensions=9ths\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2440,13 +2440,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad Phrygian triads, smooth", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Phrygian scale, three-note chords, smooth voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad Phrygian triads, smooth", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Phrygian scale, three-note chords, voice-leading voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=phrygian\n"
-     "colour=triads\n"
-     "voicing=smooth\n"
+     "extensions=triads\n"
+     "voicing=voice-leading\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2457,13 +2457,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad Phrygian 7ths, smooth", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Phrygian scale, seventh chords, smooth voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad Phrygian 7ths, smooth", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Phrygian scale, seventh chords, voice-leading voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=phrygian\n"
-     "colour=7ths\n"
-     "voicing=smooth\n"
+     "extensions=7ths\n"
+     "voicing=voice-leading\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2474,13 +2474,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad Phrygian 9ths, smooth", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Phrygian scale, ninth chords, smooth voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad Phrygian 9ths, smooth", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Phrygian scale, ninth chords, voice-leading voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=phrygian\n"
-     "colour=9ths\n"
-     "voicing=smooth\n"
+     "extensions=9ths\n"
+     "voicing=voice-leading\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2491,12 +2491,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad harmonic minor triads, wide", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Harmonic minor scale, three-note chords, wide voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad harmonic minor triads, wide", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Harmonic minor scale, three-note chords, wide voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=harmonic-minor\n"
-     "colour=triads\n"
+     "extensions=triads\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -2508,12 +2508,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad harmonic minor 7ths, wide", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Harmonic minor scale, seventh chords, wide voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad harmonic minor 7ths, wide", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Harmonic minor scale, seventh chords, wide voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=harmonic-minor\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -2525,12 +2525,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad harmonic minor 9ths, wide", "Sad", "sad, ethereal",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Harmonic minor scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad harmonic minor 9ths, wide", "Melancholy", "sad, ethereal",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Harmonic minor scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=harmonic-minor\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -2542,13 +2542,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad harmonic minor triads, open", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Harmonic minor scale, three-note chords, open voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad harmonic minor triads, open", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Harmonic minor scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=harmonic-minor\n"
-     "colour=triads\n"
-     "voicing=open\n"
+     "extensions=triads\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2559,13 +2559,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad harmonic minor 7ths, open", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Harmonic minor scale, seventh chords, open voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad harmonic minor 7ths, open", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Harmonic minor scale, seventh chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=harmonic-minor\n"
-     "colour=7ths\n"
-     "voicing=open\n"
+     "extensions=7ths\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2576,13 +2576,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad harmonic minor 9ths, open", "Sad", "sad, ethereal",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Harmonic minor scale, ninth chords, open voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad harmonic minor 9ths, open", "Melancholy", "sad, ethereal",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Harmonic minor scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=harmonic-minor\n"
-     "colour=9ths\n"
-     "voicing=open\n"
+     "extensions=9ths\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2593,13 +2593,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Harmonic minor triads, smooth", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Harmonic minor scale, three-note chords, smooth voicing. Keys outside the scale play the nearest scale chord.",
+    {"Harmonic minor triads, smooth", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Harmonic minor scale, three-note chords, voice-leading voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=harmonic-minor\n"
-     "colour=triads\n"
-     "voicing=smooth\n"
+     "extensions=triads\n"
+     "voicing=voice-leading\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2610,13 +2610,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad harmonic minor 7ths, smooth", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Harmonic minor scale, seventh chords, smooth voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad harmonic minor 7ths, smooth", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Harmonic minor scale, seventh chords, voice-leading voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=harmonic-minor\n"
-     "colour=7ths\n"
-     "voicing=smooth\n"
+     "extensions=7ths\n"
+     "voicing=voice-leading\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2627,13 +2627,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad harmonic minor 9ths, smooth", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Harmonic minor scale, ninth chords, smooth voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad harmonic minor 9ths, smooth", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Harmonic minor scale, ninth chords, voice-leading voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=harmonic-minor\n"
-     "colour=9ths\n"
-     "voicing=smooth\n"
+     "extensions=9ths\n"
+     "voicing=voice-leading\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2644,12 +2644,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad pentatonic triads, wide", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Minor pentatonic scale, three-note chords, wide voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad pentatonic triads, wide", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Minor pentatonic scale, three-note chords, wide voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor-pentatonic\n"
-     "colour=triads\n"
+     "extensions=triads\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -2661,12 +2661,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad pentatonic 7ths, wide", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Minor pentatonic scale, seventh chords, wide voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad pentatonic 7ths, wide", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Minor pentatonic scale, seventh chords, wide voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor-pentatonic\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -2678,12 +2678,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad pentatonic 9ths, wide", "Sad", "sad, ethereal",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Minor pentatonic scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad pentatonic 9ths, wide", "Melancholy", "sad, ethereal",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Minor pentatonic scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor-pentatonic\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -2695,13 +2695,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad pentatonic triads, open", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Minor pentatonic scale, three-note chords, open voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad pentatonic triads, open", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Minor pentatonic scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor-pentatonic\n"
-     "colour=triads\n"
-     "voicing=open\n"
+     "extensions=triads\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2712,13 +2712,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad pentatonic 7ths, open", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Minor pentatonic scale, seventh chords, open voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad pentatonic 7ths, open", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Minor pentatonic scale, seventh chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor-pentatonic\n"
-     "colour=7ths\n"
-     "voicing=open\n"
+     "extensions=7ths\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2729,13 +2729,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad pentatonic 9ths, open", "Sad", "sad, ethereal",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Minor pentatonic scale, ninth chords, open voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad pentatonic 9ths, open", "Melancholy", "sad, ethereal",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Minor pentatonic scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor-pentatonic\n"
-     "colour=9ths\n"
-     "voicing=open\n"
+     "extensions=9ths\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2746,13 +2746,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad pentatonic triads, smooth", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Minor pentatonic scale, three-note chords, smooth voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad pentatonic triads, smooth", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Minor pentatonic scale, three-note chords, voice-leading voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor-pentatonic\n"
-     "colour=triads\n"
-     "voicing=smooth\n"
+     "extensions=triads\n"
+     "voicing=voice-leading\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2763,13 +2763,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad pentatonic 7ths, smooth", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Minor pentatonic scale, seventh chords, smooth voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad pentatonic 7ths, smooth", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Minor pentatonic scale, seventh chords, voice-leading voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor-pentatonic\n"
-     "colour=7ths\n"
-     "voicing=smooth\n"
+     "extensions=7ths\n"
+     "voicing=voice-leading\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2780,13 +2780,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Sad pentatonic 9ths, smooth", "Sad", "sad",
-     "Sad: minor-key chords, spread voicings, nothing from outside the scale. Minor pentatonic scale, ninth chords, smooth voicing. Keys outside the scale play the nearest scale chord.",
+    {"Sad pentatonic 9ths, smooth", "Melancholy", "sad",
+     "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Minor pentatonic scale, ninth chords, voice-leading voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor-pentatonic\n"
-     "colour=9ths\n"
-     "voicing=smooth\n"
+     "extensions=9ths\n"
+     "voicing=voice-leading\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2797,12 +2797,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Four-Calendar Cafe", "Dream", "ethereal",
-     "Dream: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Lydian scale, rich extended chords, wide voicing. Keys outside the scale play the nearest scale chord. Chosen chords: maj7#11 on 1.",
+    {"Four-Calendar Cafe", "Dream pop", "ethereal",
+     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Lydian scale, 11th and 13th chords, wide voicing. Keys outside the scale play the nearest scale chord. Chosen chords: maj7#11 on 1.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=lydian\n"
-     "colour=lush\n"
+     "extensions=11ths-13ths\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -2816,13 +2816,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=maj7#11,0\n"
      "choice1=maj7#11,0\n"},
-    {"Evangeline (Lydian, open)", "Dream", "ethereal",
-     "Dream: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Lydian scale, ninth chords, open voicing. Keys outside the scale play the nearest scale chord.",
+    {"Evangeline (Lydian, open)", "Dream pop", "ethereal",
+     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Lydian scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=lydian\n"
-     "colour=9ths\n"
-     "voicing=open\n"
+     "extensions=9ths\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2833,12 +2833,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Oil of Angels (Lydian, wide)", "Dream", "ethereal",
-     "Dream: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Lydian scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord.",
+    {"Oil of Angels (Lydian, wide)", "Dream pop", "ethereal",
+     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Lydian scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=lydian\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -2850,13 +2850,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Pur (Lydian lush, open)", "Dream", "ethereal",
-     "Dream: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Lydian scale, rich extended chords, open voicing. Keys outside the scale play the nearest scale chord.",
+    {"Pur (Lydian lush, open)", "Dream pop", "ethereal",
+     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Lydian scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=lydian\n"
-     "colour=lush\n"
-     "voicing=open\n"
+     "extensions=11ths-13ths\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2867,13 +2867,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Cherry-coloured Funk", "Dream", "ethereal",
-     "Dream: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Major scale, rich extended chords, open voicing. Keys outside the scale play the nearest scale chord. Chosen chords: maj7sus2 on 1.",
+    {"Cherry-coloured Funk", "Dream pop", "ethereal",
+     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Major scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: maj7sus2 on 1.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=lush\n"
-     "voicing=open\n"
+     "extensions=11ths-13ths\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2886,12 +2886,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=maj7sus2,0\n"
      "choice1=maj7sus2,0\n"},
-    {"My Truth (lush, wide)", "Dream", "ethereal",
-     "Dream: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Major scale, rich extended chords, wide voicing. Keys outside the scale play the nearest scale chord.",
+    {"My Truth (lush, wide)", "Dream pop", "ethereal",
+     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Major scale, 11th and 13th chords, wide voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=lush\n"
+     "extensions=11ths-13ths\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -2903,13 +2903,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Know Who You Are at Every Age", "Dream", "ethereal",
-     "Dream: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Major scale, ninth chords, open voicing. Keys outside the scale play the nearest scale chord. Chosen chords: add9 on 1.",
+    {"Know Who You Are at Every Age", "Dream pop", "ethereal",
+     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Major scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: add9 on 1.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=9ths\n"
-     "voicing=open\n"
+     "extensions=9ths\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2922,12 +2922,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=add9,0\n"
      "choice1=add9,0\n"},
-    {"Iceblink Luck (sus, wide)", "Dream", "ethereal",
-     "Dream: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Major scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord. Chosen chords: sus4add9 on 1.",
+    {"Iceblink Luck (sus, wide)", "Dream pop", "ethereal",
+     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Major scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord. Chosen chords: sus4add9 on 1.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -2941,13 +2941,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=sus4add9,0\n"
      "choice1=sus4add9,0\n"},
-    {"Squeeze-Wax (Mixolydian, open)", "Dream", "ethereal",
-     "Dream: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Mixolydian scale, ninth chords, open voicing. Keys outside the scale play the nearest scale chord.",
+    {"Squeeze-Wax (Mixolydian, open)", "Dream pop", "ethereal",
+     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Mixolydian scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
-     "colour=9ths\n"
-     "voicing=open\n"
+     "extensions=9ths\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2958,12 +2958,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Halo Drift (Mixolydian 9ths)", "Dream", "ethereal",
-     "Dream: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Mixolydian scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord.",
+    {"Halo Drift (Mixolydian 9ths)", "Dream pop", "ethereal",
+     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Mixolydian scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -2975,13 +2975,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Road, River and Rail (lush)", "Dream", "ethereal",
-     "Dream: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Mixolydian scale, rich extended chords, open voicing. Keys outside the scale play the nearest scale chord. Chosen chords: add9 on 1.",
+    {"Road, River and Rail (lush)", "Dream pop", "ethereal",
+     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Mixolydian scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: add9 on 1.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
-     "colour=lush\n"
-     "voicing=open\n"
+     "extensions=11ths-13ths\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -2994,12 +2994,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=add9,0\n"
      "choice1=add9,0\n"},
-    {"Summerhead (Mixolydian, wide)", "Dream", "ethereal",
-     "Dream: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Mixolydian scale, rich extended chords, wide voicing. Keys outside the scale play the nearest scale chord.",
+    {"Summerhead (Mixolydian, wide)", "Dream pop", "ethereal",
+     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Mixolydian scale, 11th and 13th chords, wide voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
-     "colour=lush\n"
+     "extensions=11ths-13ths\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -3011,12 +3011,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Heaven or Las Vegas", "Dream", "ethereal",
-     "Dream: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Major scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
+    {"Heaven or Las Vegas", "Dream pop", "ethereal",
+     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Major scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -3028,12 +3028,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Ella Megalast Burls Forever", "Dream", "ethereal",
-     "Dream: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Lydian scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord. Chosen chords: add9 on 1. Low bass note added.",
+    {"Ella Megalast Burls Forever", "Dream pop", "ethereal",
+     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Lydian scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord. Chosen chords: add9 on 1. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=lydian\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -3047,13 +3047,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=add9,0\n"
      "choice1=add9,0\n"},
-    {"Pitch the Baby (Lydian, bass)", "Dream", "ethereal",
-     "Dream: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Lydian scale, ninth chords, open voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
+    {"Pitch the Baby (Lydian, bass)", "Dream pop", "ethereal",
+     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Lydian scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=lydian\n"
-     "colour=9ths\n"
-     "voicing=open\n"
+     "extensions=9ths\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -3064,12 +3064,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Glassbloom (Lydian lush, wide)", "Dream", "ethereal",
-     "Dream: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Lydian scale, rich extended chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
+    {"Glassbloom (Lydian lush, wide)", "Dream pop", "ethereal",
+     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Lydian scale, 11th and 13th chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=lydian\n"
-     "colour=lush\n"
+     "extensions=11ths-13ths\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -3081,13 +3081,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Lantern Tide (Lydian, open)", "Dream", "ethereal",
-     "Dream: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Lydian scale, rich extended chords, open voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 6/9#11 on 1. Low bass note added.",
+    {"Lantern Tide (Lydian, open)", "Dream pop", "ethereal",
+     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Lydian scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 6/9#11 on 1. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=lydian\n"
-     "colour=lush\n"
-     "voicing=open\n"
+     "extensions=11ths-13ths\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -3100,13 +3100,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=6/9#11,0\n"
      "choice1=6/9#11,0\n"},
-    {"Essence (sus2, open)", "Dream", "ethereal",
-     "Dream: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Major scale, ninth chords, open voicing. Keys outside the scale play the nearest scale chord. Chosen chords: sus2 on 1. Low bass note added.",
+    {"Essence (sus2, open)", "Dream pop", "ethereal",
+     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Major scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: sus2 on 1. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=9ths\n"
-     "voicing=open\n"
+     "extensions=9ths\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -3119,12 +3119,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=sus2,0\n"
      "choice1=sus2,0\n"},
-    {"Velvet Undertow (major, wide)", "Dream", "ethereal",
-     "Dream: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Major scale, rich extended chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
+    {"Velvet Undertow (major, wide)", "Dream pop", "ethereal",
+     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Major scale, 11th and 13th chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=lush\n"
+     "extensions=11ths-13ths\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -3136,13 +3136,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Bluebeard (major lush, open)", "Dream", "ethereal",
-     "Dream: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Major scale, rich extended chords, open voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
+    {"Bluebeard (major lush, open)", "Dream pop", "ethereal",
+     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Major scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=lush\n"
-     "voicing=open\n"
+     "extensions=11ths-13ths\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -3153,13 +3153,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Mirrorlake (Mixolydian, open)", "Dream", "ethereal",
-     "Dream: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Mixolydian scale, ninth chords, open voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
+    {"Mirrorlake (Mixolydian, open)", "Dream pop", "ethereal",
+     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Mixolydian scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
-     "colour=9ths\n"
-     "voicing=open\n"
+     "extensions=9ths\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -3170,12 +3170,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Fifty-fifty Clown (Mixolydian)", "Dream", "ethereal",
-     "Dream: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Mixolydian scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
+    {"Fifty-fifty Clown (Mixolydian)", "Dream pop", "ethereal",
+     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Mixolydian scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -3187,13 +3187,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Snowglow (Mixolydian lush)", "Dream", "ethereal",
-     "Dream: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Mixolydian scale, rich extended chords, open voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
+    {"Snowglow (Mixolydian lush)", "Dream pop", "ethereal",
+     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Mixolydian scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
-     "colour=lush\n"
-     "voicing=open\n"
+     "extensions=11ths-13ths\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -3204,12 +3204,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Moth Choir (Mixolydian, wide)", "Dream", "ethereal",
-     "Dream: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Mixolydian scale, rich extended chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
+    {"Moth Choir (Mixolydian, wide)", "Dream pop", "ethereal",
+     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Mixolydian scale, 11th and 13th chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
-     "colour=lush\n"
+     "extensions=11ths-13ths\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -3221,12 +3221,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Wolf in the Breast (Dorian)", "Dream", "sad, ethereal",
-     "Dream: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Dorian scale, rich extended chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
+    {"Wolf in the Breast (Dorian)", "Dream pop", "sad, ethereal",
+     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Dorian scale, 11th and 13th chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=lush\n"
+     "extensions=11ths-13ths\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -3238,12 +3238,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Theft, and Wandering Around Lost", "Dream", "sad, ethereal",
-     "Dream: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Dorian scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
+    {"Theft, and Wandering Around Lost", "Dream pop", "sad, ethereal",
+     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Dorian scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -3255,13 +3255,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Velvet Rain (Dorian, open)", "Dream", "sad, ethereal",
-     "Dream: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Dorian scale, ninth chords, open voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
+    {"Velvet Rain (Dorian, open)", "Dream pop", "sad, ethereal",
+     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Dorian scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=9ths\n"
-     "voicing=open\n"
+     "extensions=9ths\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -3272,13 +3272,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Amber Veil (Dorian lush, open)", "Dream", "sad, ethereal",
-     "Dream: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Dorian scale, rich extended chords, open voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
+    {"Amber Veil (Dorian lush, open)", "Dream pop", "sad, ethereal",
+     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Dorian scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=lush\n"
-     "voicing=open\n"
+     "extensions=11ths-13ths\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -3289,12 +3289,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"I Wear Your Ring (minor, wide)", "Dream", "sad, ethereal",
-     "Dream: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Minor scale, rich extended chords, wide voicing. Keys outside the scale play the nearest scale chord. Chosen chords: madd9 on 1. Low bass note added.",
+    {"I Wear Your Ring (minor, wide)", "Dream pop", "sad, ethereal",
+     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Minor scale, 11th and 13th chords, wide voicing. Keys outside the scale play the nearest scale chord. Chosen chords: madd9 on 1. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=lush\n"
+     "extensions=11ths-13ths\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -3308,13 +3308,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=madd9,0\n"
      "choice1=madd9,0\n"},
-    {"Frostlight (minor 9ths, open)", "Dream", "sad, ethereal",
-     "Dream: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Minor scale, ninth chords, open voicing. Keys outside the scale play the nearest scale chord. Chosen chords: madd9 on 1. Low bass note added.",
+    {"Frostlight (minor 9ths, open)", "Dream pop", "sad, ethereal",
+     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Minor scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: madd9 on 1. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=9ths\n"
-     "voicing=open\n"
+     "extensions=9ths\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -3328,13 +3328,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choice0=madd9,0\n"
      "choice1=madd9,0\n"},
     {"Hymn, major, close", "Hymn", "",
-     "Hymn and chorale: plain church harmony in close parts. Major scale, three-note chords, close voicing. Keys outside the scale play passing and borrowed chords. Low bass note added. Also: Hymn (Hymn, major, smooth).",
+     "Hymn and chorale: plain church harmony in close parts. Major scale, three-note chords, close voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added. Also: Hymn (Hymn, major, smooth).",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=triads\n"
+     "extensions=triads\n"
      "voicing=close\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -3345,13 +3345,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Hymn, minor, close", "Hymn", "",
-     "Hymn and chorale: plain church harmony in close parts. Minor scale, three-note chords, close voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Hymn and chorale: plain church harmony in close parts. Minor scale, three-note chords, close voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=triads\n"
+     "extensions=triads\n"
      "voicing=close\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -3362,13 +3362,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Chorale, harmonic minor", "Hymn", "",
-     "Hymn and chorale: plain church harmony in close parts. Harmonic minor scale, three-note chords, close voicing. Keys outside the scale play passing and borrowed chords. Low bass note added. Also: Hymn (Chorale, harmonic minor, smooth).",
+     "Hymn and chorale: plain church harmony in close parts. Harmonic minor scale, three-note chords, close voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added. Also: Hymn (Chorale, harmonic minor, smooth).",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=harmonic-minor\n"
-     "colour=triads\n"
+     "extensions=triads\n"
      "voicing=close\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -3379,13 +3379,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Amen cadence, open", "Hymn", "",
-     "Hymn and chorale: plain church harmony in close parts. Major scale, three-note chords, open voicing. Keys outside the scale play passing and borrowed chords. Low bass note added. Also: Maqam (Ajam (approx.)).",
+     "Hymn and chorale: plain church harmony in close parts. Major scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=triads\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=triads\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -3396,13 +3396,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Chorale, V of V", "Hymn", "",
-     "Hymn and chorale: plain church harmony in close parts. Major scale, three-note chords, close voicing. Keys outside the scale play passing and borrowed chords. Passing chords lead to the chord on scale step 5. Chosen chords: 7 on 2, 7 on #4 over its 3rd. Low bass note added.",
+     "Hymn and chorale: plain church harmony in close parts. Major scale, three-note chords, close voicing. Keys outside the scale play chromatic chords: passing and borrowed. Passing chords lead to the chord on scale step 5. Chosen chords: 7 on 2, 7 on #4 over its 3rd. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=triads\n"
+     "extensions=triads\n"
      "voicing=close\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=5\n"
      "family=major\n"
      "shape=0\n"
@@ -3415,13 +3415,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choice2=7,0\n"
      "choice6=7,8\n"},
     {"Chorale 7ths, minor, close", "Hymn", "",
-     "Hymn and chorale: plain church harmony in close parts. Harmonic minor scale, seventh chords, close voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Hymn and chorale: plain church harmony in close parts. Harmonic minor scale, seventh chords, close voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=harmonic-minor\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=close\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -3432,13 +3432,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Hymn, Dorian, close", "Hymn", "",
-     "Hymn and chorale: plain church harmony in close parts. Dorian scale, three-note chords, close voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Hymn and chorale: plain church harmony in close parts. Dorian scale, three-note chords, close voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=triads\n"
+     "extensions=triads\n"
      "voicing=close\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -3453,9 +3453,9 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "chordnames=2\n"
      "mode=free\n"
      "scale=dorian\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=close\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=quartal\n"
      "shape=0\n"
@@ -3470,9 +3470,9 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "chordnames=2\n"
      "mode=free\n"
      "scale=phrygian\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=close\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=quartal\n"
      "shape=0\n"
@@ -3487,9 +3487,9 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "chordnames=2\n"
      "mode=free\n"
      "scale=lydian\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=close\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=quartal\n"
      "shape=0\n"
@@ -3504,7 +3504,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=triads\n"
+     "extensions=triads\n"
      "voicing=close\n"
      "range=in-key\n"
      "target=off\n"
@@ -3521,7 +3521,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "chordnames=2\n"
      "mode=smart\n"
      "scale=phrygian\n"
-     "colour=triads\n"
+     "extensions=triads\n"
      "voicing=close\n"
      "range=in-key\n"
      "target=off\n"
@@ -3538,7 +3538,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "chordnames=2\n"
      "mode=smart\n"
      "scale=lydian\n"
-     "colour=triads\n"
+     "extensions=triads\n"
      "voicing=close\n"
      "range=in-key\n"
      "target=off\n"
@@ -3555,7 +3555,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
-     "colour=triads\n"
+     "extensions=triads\n"
      "voicing=close\n"
      "range=in-key\n"
      "target=off\n"
@@ -3572,9 +3572,9 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "chordnames=2\n"
      "mode=free\n"
      "scale=dorian\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=close\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=quartal\n"
      "shape=1\n"
@@ -3589,9 +3589,9 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "chordnames=2\n"
      "mode=free\n"
      "scale=phrygian\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=close\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=quartal\n"
      "shape=1\n"
@@ -3602,13 +3602,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Byzantine chromatic (approx.)", "Byzantine", "",
-     "Byzantine chant, approximated: the tradition uses intervals that 12-note equal temperament does not have. Phrygian scale, seventh chords, open voicing. Keys outside the scale play passing and borrowed chords. Chosen chords: 7 on 1. Low bass note added. Also: Maqam (Hijaz 7ths (approx.)).",
+     "Byzantine chant, approximated: the tradition uses intervals that 12-note equal temperament does not have. Phrygian scale, seventh chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Chosen chords: 7 on 1. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=phrygian\n"
-     "colour=7ths\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=7ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -3624,7 +3624,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=triads\n"
+     "extensions=triads\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -3647,13 +3647,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choice10=5,0\n"
      "choice11=5,0\n"},
     {"Hijaz (approx.)", "Maqam", "",
-     "Arabic maqam, approximated: maqam is melody with quarter tones, so these chords only suggest it. Phrygian scale, three-note chords, close voicing. Keys outside the scale play passing and borrowed chords. Chosen chords: maj on 1. Low bass note added. Also: Klezmer (Freygish (approx.)).",
+     "Arabic maqam, approximated: maqam is melody with quarter tones, so these chords only suggest it. Phrygian scale, three-note chords, close voicing. Keys outside the scale play chromatic chords: passing and borrowed. Chosen chords: maj on 1. Low bass note added. Also: Klezmer (Freygish (approx.)).",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=phrygian\n"
-     "colour=triads\n"
+     "extensions=triads\n"
      "voicing=close\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -3665,13 +3665,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=maj,0\n"},
     {"Nahawand (approx.)", "Maqam", "",
-     "Arabic maqam, approximated: maqam is melody with quarter tones, so these chords only suggest it. Harmonic minor scale, seventh chords, drop 2 voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Arabic maqam, approximated: maqam is melody with quarter tones, so these chords only suggest it. Harmonic minor scale, seventh chords, drop-2 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=harmonic-minor\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=drop2\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -3682,13 +3682,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Kurd (approx.)", "Maqam", "",
-     "Arabic maqam, approximated: maqam is melody with quarter tones, so these chords only suggest it. Phrygian scale, seventh chords, close voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Arabic maqam, approximated: maqam is melody with quarter tones, so these chords only suggest it. Phrygian scale, seventh chords, close voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=phrygian\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=close\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -3699,12 +3699,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Kalyan thaat, Sa-Pa drone", "Raga", "ethereal",
-     "Hindustani thaat over a Sa-Pa drone, approximated: raga is melodic and not tuned to 12 equal steps. Lydian scale, three-note chords, open voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 5 on 1. Low bass note added.",
+     "Hindustani thaat over a Sa-Pa drone, approximated: raga is melodic and not tuned to 12 equal steps. Lydian scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 5 on 1. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=lydian\n"
-     "colour=triads\n"
-     "voicing=open\n"
+     "extensions=triads\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -3718,12 +3718,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choice0=5,0\n"
      "choice1=5,0\n"},
     {"Bilaval thaat, Sa-Pa drone", "Raga", "",
-     "Hindustani thaat over a Sa-Pa drone, approximated: raga is melodic and not tuned to 12 equal steps. Major scale, three-note chords, open voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 5 on 1. Low bass note added.",
+     "Hindustani thaat over a Sa-Pa drone, approximated: raga is melodic and not tuned to 12 equal steps. Major scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 5 on 1. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=triads\n"
-     "voicing=open\n"
+     "extensions=triads\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -3737,12 +3737,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choice0=5,0\n"
      "choice1=5,0\n"},
     {"Khamaj thaat, Sa-Pa drone", "Raga", "",
-     "Hindustani thaat over a Sa-Pa drone, approximated: raga is melodic and not tuned to 12 equal steps. Mixolydian scale, three-note chords, open voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 5 on 1. Low bass note added.",
+     "Hindustani thaat over a Sa-Pa drone, approximated: raga is melodic and not tuned to 12 equal steps. Mixolydian scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 5 on 1. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
-     "colour=triads\n"
-     "voicing=open\n"
+     "extensions=triads\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -3756,12 +3756,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choice0=5,0\n"
      "choice1=5,0\n"},
     {"Kafi thaat, Sa-Pa drone", "Raga", "",
-     "Hindustani thaat over a Sa-Pa drone, approximated: raga is melodic and not tuned to 12 equal steps. Dorian scale, three-note chords, open voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 5 on 1. Low bass note added.",
+     "Hindustani thaat over a Sa-Pa drone, approximated: raga is melodic and not tuned to 12 equal steps. Dorian scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 5 on 1. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=triads\n"
-     "voicing=open\n"
+     "extensions=triads\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -3775,12 +3775,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choice0=5,0\n"
      "choice1=5,0\n"},
     {"Asavari thaat, Sa-Pa drone", "Raga", "",
-     "Hindustani thaat over a Sa-Pa drone, approximated: raga is melodic and not tuned to 12 equal steps. Minor scale, three-note chords, open voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 5 on 1. Low bass note added.",
+     "Hindustani thaat over a Sa-Pa drone, approximated: raga is melodic and not tuned to 12 equal steps. Minor scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 5 on 1. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=triads\n"
-     "voicing=open\n"
+     "extensions=triads\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -3794,12 +3794,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choice0=5,0\n"
      "choice1=5,0\n"},
     {"Bhairavi thaat, Sa-Pa drone", "Raga", "",
-     "Hindustani thaat over a Sa-Pa drone, approximated: raga is melodic and not tuned to 12 equal steps. Phrygian scale, three-note chords, open voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 5 on 1. Low bass note added.",
+     "Hindustani thaat over a Sa-Pa drone, approximated: raga is melodic and not tuned to 12 equal steps. Phrygian scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 5 on 1. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=phrygian\n"
-     "colour=triads\n"
-     "voicing=open\n"
+     "extensions=triads\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -3812,12 +3812,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=5,0\n"},
     {"Slendro-like, open (approx.)", "Gamelan", "",
-     "Javanese gamelan, approximated: slendro and pelog are not tuned to 12 equal steps. Major pentatonic scale, three-note chords, open voicing. Keys outside the scale play the nearest scale chord.",
+     "Javanese gamelan, approximated: slendro and pelog are not tuned to 12 equal steps. Major pentatonic scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major-pentatonic\n"
-     "colour=triads\n"
-     "voicing=open\n"
+     "extensions=triads\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -3829,12 +3829,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Slendro-like, white keys", "Gamelan", "",
-     "Javanese gamelan, approximated: slendro and pelog are not tuned to 12 equal steps. Major pentatonic scale, three-note chords, open voicing. Keys outside the scale play the nearest scale chord. White keys play the scale steps.",
+     "Javanese gamelan, approximated: slendro and pelog are not tuned to 12 equal steps. Major pentatonic scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. White keys play the scale steps.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major-pentatonic\n"
-     "colour=triads\n"
-     "voicing=open\n"
+     "extensions=triads\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -3850,9 +3850,9 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "chordnames=2\n"
      "mode=free\n"
      "scale=phrygian\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=wide\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=quartal\n"
      "shape=0\n"
@@ -3867,9 +3867,9 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "chordnames=2\n"
      "mode=free\n"
      "scale=major-pentatonic\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=wide\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=quartal\n"
      "shape=1\n"
@@ -3880,12 +3880,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"In scale (approx.)", "Japanese", "",
-     "Japanese pentatonic scale, approximated with open sus and fourth-stacked chords. Phrygian scale, three-note chords, open voicing. Keys outside the scale play the nearest scale chord. Chosen chords: sus4 on 1, maj7 on b2, sus2 on 4, quartal on 5, maj7 on b6.",
+     "Japanese pentatonic scale, approximated with open sus and fourth-stacked chords. Phrygian scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: sus4 on 1, maj7 on b2, sus2 on 4, quartal on 5, maj7 on b6.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=phrygian\n"
-     "colour=triads\n"
-     "voicing=open\n"
+     "extensions=triads\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -3909,7 +3909,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=triads\n"
+     "extensions=triads\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -3930,12 +3930,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choice8=maj7,0\n"
      "choice9=maj7,0\n"},
     {"Yo scale (approx.)", "Japanese", "ethereal",
-     "Japanese pentatonic scale, approximated with open sus and fourth-stacked chords. Dorian scale, three-note chords, open voicing. Keys outside the scale play the nearest scale chord. Chosen chords: sus4add9 on 1, sus4 on 2, sus2 on 4, sus4 on 5, quartal on 6.",
+     "Japanese pentatonic scale, approximated with open sus and fourth-stacked chords. Dorian scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: sus4add9 on 1, sus4 on 2, sus2 on 4, sus4 on 5, quartal on 6.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=triads\n"
-     "voicing=open\n"
+     "extensions=triads\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -3955,13 +3955,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choice8=sus4,0\n"
      "choice9=quartal,0\n"},
     {"Andalusian cadence, triads", "Flamenco", "",
-     "Flamenco: the Phrygian mode with a major chord on the home note. Phrygian scale, three-note chords, close voicing. Keys outside the scale play passing and borrowed chords. Chosen chords: maj on 1. Strummed.",
+     "Flamenco: the Phrygian mode with a major chord on the home note. Phrygian scale, three-note chords, close voicing. Keys outside the scale play chromatic chords: passing and borrowed. Chosen chords: maj on 1. Strummed.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=phrygian\n"
-     "colour=triads\n"
+     "extensions=triads\n"
      "voicing=close\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -3973,13 +3973,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=maj,0\n"},
     {"Andalusian cadence, bass", "Flamenco", "",
-     "Flamenco: the Phrygian mode with a major chord on the home note. Phrygian scale, three-note chords, open voicing. Keys outside the scale play passing and borrowed chords. Chosen chords: maj on 1. Low bass note added.",
+     "Flamenco: the Phrygian mode with a major chord on the home note. Phrygian scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Chosen chords: maj on 1. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=phrygian\n"
-     "colour=triads\n"
-     "voicing=open\n"
-     "range=spice\n"
+     "extensions=triads\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -3991,13 +3991,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=maj,0\n"},
     {"Phrygian dominant 7ths", "Flamenco", "",
-     "Flamenco: the Phrygian mode with a major chord on the home note. Phrygian scale, seventh chords, smooth voicing. Keys outside the scale play passing and borrowed chords. Chosen chords: 7 on 1.",
+     "Flamenco: the Phrygian mode with a major chord on the home note. Phrygian scale, seventh chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed. Chosen chords: 7 on 1.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=phrygian\n"
-     "colour=7ths\n"
-     "voicing=smooth\n"
-     "range=spice\n"
+     "extensions=7ths\n"
+     "voicing=voice-leading\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -4009,13 +4009,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=7,0\n"},
     {"Flamenco 7b9, drop 2", "Flamenco", "",
-     "Flamenco: the Phrygian mode with a major chord on the home note. Phrygian scale, ninth chords, drop 2 voicing. Keys outside the scale play passing and borrowed chords. Passing chords lead to the chord on scale step 4. Chosen chords: 7b9 on 1.",
+     "Flamenco: the Phrygian mode with a major chord on the home note. Phrygian scale, ninth chords, drop-2 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Passing chords lead to the chord on scale step 4. Chosen chords: 7b9 on 1.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=phrygian\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=drop2\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=4\n"
      "family=major\n"
      "shape=0\n"
@@ -4027,13 +4027,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=7b9,0\n"},
     {"Freygish, wide (approx.)", "Klezmer", "",
-     "Klezmer and synagogue prayer modes, approximated. Phrygian scale, three-note chords, wide voicing. Keys outside the scale play passing and borrowed chords. Chosen chords: maj on 1. Low bass note added.",
+     "Klezmer and synagogue prayer modes, approximated. Phrygian scale, three-note chords, wide voicing. Keys outside the scale play chromatic chords: passing and borrowed. Chosen chords: maj on 1. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=phrygian\n"
-     "colour=triads\n"
+     "extensions=triads\n"
      "voicing=wide\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -4045,13 +4045,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=maj,0\n"},
     {"Freygish 7ths, wide (approx.)", "Klezmer", "",
-     "Klezmer and synagogue prayer modes, approximated. Phrygian scale, seventh chords, wide voicing. Keys outside the scale play passing and borrowed chords. Chosen chords: 7 on 1. Low bass note added.",
+     "Klezmer and synagogue prayer modes, approximated. Phrygian scale, seventh chords, wide voicing. Keys outside the scale play chromatic chords: passing and borrowed. Chosen chords: 7 on 1. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=phrygian\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=wide\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -4063,13 +4063,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=7,0\n"},
     {"Mi sheberakh (approx.)", "Klezmer", "sad",
-     "Klezmer and synagogue prayer modes, approximated. Dorian scale, seventh chords, wide voicing. Keys outside the scale play passing and borrowed chords. Chosen chords: 7 on 2, 7 on #4 over its 3rd. Low bass note added.",
+     "Klezmer and synagogue prayer modes, approximated. Dorian scale, seventh chords, wide voicing. Keys outside the scale play chromatic chords: passing and borrowed. Chosen chords: 7 on 2, 7 on #4 over its 3rd. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=7ths\n"
+     "extensions=7ths\n"
      "voicing=wide\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -4082,13 +4082,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choice2=7,0\n"
      "choice6=7,8\n"},
     {"Adonai malakh (approx.)", "Klezmer", "",
-     "Klezmer and synagogue prayer modes, approximated. Mixolydian scale, three-note chords, wide voicing. Keys outside the scale play passing and borrowed chords. Chosen chords: 7 on 1. Low bass note added.",
+     "Klezmer and synagogue prayer modes, approximated. Mixolydian scale, three-note chords, wide voicing. Keys outside the scale play chromatic chords: passing and borrowed. Chosen chords: 7 on 1. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
-     "colour=triads\n"
+     "extensions=triads\n"
      "voicing=wide\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -4100,13 +4100,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=7,0\n"},
     {"Magen avot (approx.)", "Klezmer", "sad",
-     "Klezmer and synagogue prayer modes, approximated. Minor scale, three-note chords, wide voicing. Keys outside the scale play passing and borrowed chords. Chosen chords: maj on 5. Low bass note added.",
+     "Klezmer and synagogue prayer modes, approximated. Minor scale, three-note chords, wide voicing. Keys outside the scale play chromatic chords: passing and borrowed. Chosen chords: maj on 5. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=triads\n"
+     "extensions=triads\n"
      "voicing=wide\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -4118,12 +4118,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice7=maj,0\n"},
     {"Tizita major (approx.)", "Ethiopian", "ethereal",
-     "Ethiopian tizita major, approximated as a major pentatonic scale. Major pentatonic scale, three-note chords, open voicing. Keys outside the scale play the nearest scale chord. Chosen chords: add9 on 1. Low bass note added.",
+     "Ethiopian tizita major, approximated as a major pentatonic scale. Major pentatonic scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: add9 on 1. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major-pentatonic\n"
-     "colour=triads\n"
-     "voicing=open\n"
+     "extensions=triads\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -4142,7 +4142,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=triads\n"
+     "extensions=triads\n"
      "voicing=close\n"
      "range=in-key\n"
      "target=off\n"
@@ -4155,12 +4155,12 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=on\n"
      "choicekeys=own\n"},
     {"Highlife 7ths, open", "Highlife", "",
-     "West African highlife: bright major triads and sevenths. Major scale, seventh chords, open voicing. Keys outside the scale play the nearest scale chord.",
+     "West African highlife: bright major triads and sevenths. Major scale, seventh chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=7ths\n"
-     "voicing=open\n"
+     "extensions=7ths\n"
+     "voicing=drop-2-and-4\n"
      "range=in-key\n"
      "target=off\n"
      "family=major\n"
@@ -4176,7 +4176,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
-     "colour=triads\n"
+     "extensions=triads\n"
      "voicing=close\n"
      "range=in-key\n"
      "target=off\n"
@@ -4189,13 +4189,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Bossa major 9ths", "Bossa", "",
-     "Bossa nova: rootless jazz chords over a low bass note. Major scale, ninth chords, rootless voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Bossa nova: rootless jazz chords over a low bass note. Major scale, ninth chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -4206,13 +4206,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Bossa major lush", "Bossa", "",
-     "Bossa nova: rootless jazz chords over a low bass note. Major scale, rich extended chords, rootless voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Bossa nova: rootless jazz chords over a low bass note. Major scale, 11th and 13th chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=lush\n"
+     "extensions=11ths-13ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -4223,13 +4223,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Bossa Dorian 9ths", "Bossa", "",
-     "Bossa nova: rootless jazz chords over a low bass note. Dorian scale, ninth chords, rootless voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Bossa nova: rootless jazz chords over a low bass note. Dorian scale, ninth chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -4240,13 +4240,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Bossa Dorian lush", "Bossa", "",
-     "Bossa nova: rootless jazz chords over a low bass note. Dorian scale, rich extended chords, rootless voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Bossa nova: rootless jazz chords over a low bass note. Dorian scale, 11th and 13th chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=lush\n"
+     "extensions=11ths-13ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -4257,13 +4257,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Bossa minor 9ths", "Bossa", "",
-     "Bossa nova: rootless jazz chords over a low bass note. Minor scale, ninth chords, rootless voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Bossa nova: rootless jazz chords over a low bass note. Minor scale, ninth chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -4274,13 +4274,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Bossa minor lush", "Bossa", "",
-     "Bossa nova: rootless jazz chords over a low bass note. Minor scale, rich extended chords, rootless voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Bossa nova: rootless jazz chords over a low bass note. Minor scale, 11th and 13th chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=lush\n"
+     "extensions=11ths-13ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -4291,13 +4291,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Bossa melodic minor 9ths", "Bossa", "",
-     "Bossa nova: rootless jazz chords over a low bass note. Melodic minor scale, ninth chords, rootless voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Bossa nova: rootless jazz chords over a low bass note. Melodic minor scale, ninth chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=melodic-minor\n"
-     "colour=9ths\n"
+     "extensions=9ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -4308,13 +4308,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Bossa melodic minor lush", "Bossa", "",
-     "Bossa nova: rootless jazz chords over a low bass note. Melodic minor scale, rich extended chords, rootless voicing. Keys outside the scale play passing and borrowed chords. Low bass note added.",
+     "Bossa nova: rootless jazz chords over a low bass note. Melodic minor scale, 11th and 13th chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=melodic-minor\n"
-     "colour=lush\n"
+     "extensions=11ths-13ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=off\n"
      "family=major\n"
      "shape=0\n"
@@ -4325,13 +4325,13 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strum=off\n"
      "choicekeys=own\n"},
     {"Bossa tritone subs, lush", "Bossa", "",
-     "Bossa nova: rootless jazz chords over a low bass note. Major scale, rich extended chords, rootless voicing. Keys outside the scale play passing and borrowed chords. Passing chords lead to the chord on scale step 1. Chosen chords: 7 on b2, 7 on #4 over its 3rd. Low bass note added.",
+     "Bossa nova: rootless jazz chords over a low bass note. Major scale, 11th and 13th chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed. Passing chords lead to the chord on scale step 1. Chosen chords: 7 on b2, 7 on #4 over its 3rd. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=lush\n"
+     "extensions=11ths-13ths\n"
      "voicing=rootless\n"
-     "range=spice\n"
+     "range=chromatic\n"
      "target=1\n"
      "family=major\n"
      "shape=0\n"
@@ -4348,7 +4348,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
-     "colour=triads\n"
+     "extensions=triads\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -4365,7 +4365,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
-     "colour=triads\n"
+     "extensions=triads\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -4382,7 +4382,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
-     "colour=triads\n"
+     "extensions=triads\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"
@@ -4399,7 +4399,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
-     "colour=triads\n"
+     "extensions=triads\n"
      "voicing=wide\n"
      "range=in-key\n"
      "target=off\n"

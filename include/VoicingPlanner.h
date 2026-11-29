@@ -93,17 +93,27 @@ public:
     }
 
     // ---- styled voicing with an optional forced bass (slash chords) --------
+    // On screen: CLOSE, DROP-2-AND-4 (Open), WIDE, VOICE LEADING (Smooth), DROP-2,
+    // ROOTLESS; the names in this enum stay, as saved files store the number.
     // Close  = bass, then the other chord tones packed in the octave above it.
-    // Open   = Close with its lowest upper voice raised an octave (spread).
+    // Open   = drop-2-and-4: from a close four-note shape, the 2nd and 4th notes
+    //          from the top move down an octave. Four notes: the close chord
+    //          with the bass at the bottom (bass a b c -> bass b a+12 c+12, e.g.
+    //          Cmaj7 = C3 G3 E4 B4). If the tensions rule would turn that into
+    //          Wide's or Drop2's notes (Cadd11, Csus4add9/F), another upper note
+    //          stays in the low octave instead, smallest span first (Cadd11 =
+    //          C3 E3 F4 G4). Three notes: the bass is doubled on top to
+    //          make the four parts (C = C3 G3 E4 C5). Five notes: the bass stays
+    //          and the four upper notes take the drop-2-and-4 shape that obeys the
+    //          tensions rule, then the smallest span. Two notes: as Close.
     // Wide   = bass, then the Close upper part an octave higher.
-    // Smooth = bass fixed; the upper part's inversion/octave is chosen for the
-    //          least movement from `previous` (then the smallest span).
+    // Smooth = voice leading: bass fixed; the upper part's inversion/octave is
+    //          chosen for the least movement from `previous` (then the smallest span).
     // Drop2  = bass, then the other notes as a drop-2 voicing (from a close
     //          four-note shape, the second note from the top moves down an
     //          octave). With three or four notes and the bass fixed there is only
-    //          one such shape, the same as Open; five-note chords pick the drop-2
-    //          shape of the four upper notes that obeys the tensions rule, then
-    //          the smallest span.
+    //          one such shape; five-note chords pick the drop-2 shape of the four
+    //          upper notes that obeys the tensions rule, then the smallest span.
     // Rootless = the jazz piano left hand: no root. Form A stacks 3-5-7-9 and
     //          form B 7-9-3-5 upwards; a 13th in the chord takes the empty fifth
     //          slot, and on a dominant with a plain fifth the 13 replaces the 5
@@ -111,7 +121,7 @@ public:
     //          least movement from `previous`, else the lowest note nearest
     //          bassTarget. A slash bass stays as the lowest note. Chords with
     //          fewer than three notes besides the root fall back to Close.
-    // Tensions rule (Drop2 and Rootless only, so the older styles sound as before):
+    // Tensions rule (Open, Drop2 and Rootless; Close, Wide and Smooth sound as before):
     //          a 9th, 11th or 13th sits at least a minor 7th above the bass.
     // bassPc = kNoBass means "root in the bass"; with Smooth it is exactly plan().
     // The bass lands in the octave nearest bassTarget (ties go lower) where the
@@ -221,6 +231,12 @@ private:
         return true;
     }
 
+    static bool sameNotes(const VoicedChord& a, const VoicedChord& b) {
+        if (a.count != b.count) return false;
+        for (unsigned i=0; i<a.count; ++i) if (a.notes[i] != b.notes[i]) return false;
+        return true;
+    }
+
     // Tensions rule: count the 9ths/11ths/13ths closer than a minor 7th above the bass.
     static unsigned lowTensions(unsigned bass, const unsigned* upper, unsigned n, uint16_t tensions) {
         unsigned count = 0;
@@ -278,8 +294,64 @@ private:
                 if (!finish(bass, work, n, lowest, highest, out)) return false;
             }
         } else if (style == VoicingStyle::Open) {
-            if (n >= 2) work[0] += 12u;
-            if (!finish(bass, work, n, lowest, highest, out)) return false;
+            unsigned m = n;
+            if (n == 2) {                            // four-part triad: the bass doubled on top
+                work[0] = close[1];
+                work[1] = close[0] + 12u;
+                work[2] = bass + 24u;
+                m = 3;
+            } else if (n == 3) {
+                // bass a b c -> bass b a+12 c+12. When the tensions rule lifts b, that
+                // shape is Wide's (or Drop2's) notes, so keep another upper note in the
+                // low octave instead: a then c, whichever gives the smaller span first.
+                VoicedChord wide{}, drop2{};
+                const bool haveWide = arrange(bass, upperPc, n, tensions, VoicingStyle::Wide, previous, lowest, highest, wide);
+                const bool haveDrop2 = arrange(bass, upperPc, n, tensions, VoicingStyle::Drop2, previous, lowest, highest, drop2);
+                unsigned order[3] = {1, 0, 2};
+                const unsigned spanA = close[2] + 12u, spanC = close[1] + 12u;   // top note with a, or c, kept low
+                if (spanC < spanA) { order[1] = 2; order[2] = 0; }
+                bool chosen = false;
+                for (unsigned k=0; k<3 && !chosen; ++k) {
+                    unsigned cand[5]{};
+                    for (unsigned i=0; i<3; ++i) cand[i] = close[i] + (i == order[k] ? 0u : 12u);
+                    liftTensions(bass, cand, 3, tensions);
+                    VoicedChord v{};
+                    if (!finish(bass, cand, 3, lowest, highest, v)) continue;
+                    if ((haveWide && sameNotes(v, wide)) || (haveDrop2 && sameNotes(v, drop2))) continue;
+                    for (unsigned i=0; i<3; ++i) work[i] = cand[i];
+                    chosen = true;
+                }
+                if (!chosen) { work[0] = close[1]; work[1] = close[0] + 12u; work[2] = close[2] + 12u; }
+            } else if (n == 4) {
+                // Four upper notes: every rotation of the close shape at three
+                // octaves, the 2nd and 4th notes from the top dropped an octave.
+                bool found = false;
+                unsigned bestScore = 0xFFFFu;
+                for (unsigned shift=0; shift<3; ++shift)
+                    for (unsigned rot=0; rot<n; ++rot) {
+                        unsigned shape[5]{};
+                        for (unsigned i=0; i<n; ++i) {
+                            unsigned note = close[i] + 12u*shift + (i < rot ? 12u : 0u), j = i;
+                            while (j > 0 && shape[j-1] > note) { shape[j] = shape[j-1]; --j; }
+                            shape[j] = note;
+                        }
+                        if (shape[0] < 12u || shape[0] - 12u <= bass) continue;
+                        shape[0] -= 12u;
+                        shape[2] -= 12u;
+                        VoicedChord v{};
+                        if (!finish(bass, shape, n, lowest, highest, v)) continue;
+                        const unsigned score = lowTensions(bass, shape, n, tensions) * 1000u +
+                                               (static_cast<unsigned>(v.notes[v.count-1]) - v.notes[0]);
+                        if (!found || score < bestScore) {
+                            found = true;
+                            bestScore = score;
+                            for (unsigned i=0; i<n; ++i) work[i] = shape[i];
+                        }
+                    }
+                if (!found) return false;
+            }
+            liftTensions(bass, work, m, tensions);
+            if (!finish(bass, work, m, lowest, highest, out)) return false;
         } else if (style == VoicingStyle::Wide) {
             for (unsigned i=0; i<n; ++i) work[i] += 12u;
             if (!finish(bass, work, n, lowest, highest, out)) return false;

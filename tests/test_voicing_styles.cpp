@@ -74,14 +74,29 @@ int main() {
         CHECK(okA == okB && same(a, b));
     }
 
-    // C/E close = E G C ; Open spreads; Wide lifts the upper part.
+    // C/E close = E G C ; Open is drop-2-and-4; Wide lifts the upper part.
     {
         VoicedChord v{};
         CHECK(VoicingPlanner::planStyled(0, ChordType::Major, 4, VoicingStyle::Close, 52, VoicedChord{}, 36, 96, v));
         CHECK(v.count == 3 && v.notes[0] == 52 && v.notes[1] == 55 && v.notes[2] == 60);
         VoicedChord o{};
+        // Cmaj7 close C E G B: the 2nd (G) and 4th (C) from the top drop an octave = C3 G3 E4 B4.
         CHECK(VoicingPlanner::planStyled(0, ChordType::Major7, 0xFF, VoicingStyle::Open, 48, VoicedChord{}, 36, 96, o));
-        CHECK(o.count == 4 && o.notes[0] == 48 && o.notes[1] == 55 && o.notes[2] == 59 && o.notes[3] == 64);
+        CHECK(o.count == 4 && o.notes[0] == 48 && o.notes[1] == 55 && o.notes[2] == 64 && o.notes[3] == 71);
+        // C major in four parts, C doubled on top: C3 G3 E4 C5.
+        CHECK(VoicingPlanner::planStyled(0, ChordType::Major, 0xFF, VoicingStyle::Open, 48, VoicedChord{}, 36, 96, o));
+        CHECK(o.count == 4 && o.notes[0] == 48 && o.notes[1] == 55 && o.notes[2] == 64 && o.notes[3] == 72);
+        // C7/E: E3 Bb3 G4 C5 (the bass is the 4th note from the top of E G Bb C).
+        CHECK(VoicingPlanner::planStyled(0, ChordType::Dominant7, 4, VoicingStyle::Open, 52, VoicedChord{}, 36, 96, o));
+        CHECK(o.count == 4 && o.notes[0] == 52 && o.notes[1] == 58 && o.notes[2] == 67 && o.notes[3] == 72);
+        // C9: C3 under E G Bb D dropped 2 and 4 = C3 E3 Bb3 G4 D5 (the 9th well above the bass).
+        CHECK(VoicingPlanner::planStyled(0, ChordType::Dominant9, 0xFF, VoicingStyle::Open, 48, VoicedChord{}, 36, 96, o));
+        CHECK(o.count == 5 && o.notes[0] == 48 && o.notes[1] == 52 && o.notes[2] == 58 && o.notes[3] == 67 &&
+              o.notes[4] == 74);
+        // Cadd11: C3 F3 E4 G4 breaks the tensions rule and, lifted, is Wide's C3 E4 F4 G4;
+        // C3 G3 E4 F4 is Drop-2's, so Open keeps E low: C3 E3 F4 G4.
+        CHECK(VoicingPlanner::planStyled(0, ChordType::MajorAdd11, 0xFF, VoicingStyle::Open, 48, VoicedChord{}, 36, 96, o));
+        CHECK(o.count == 4 && o.notes[0] == 48 && o.notes[1] == 52 && o.notes[2] == 65 && o.notes[3] == 67);
         VoicedChord w{};
         CHECK(VoicingPlanner::planStyled(0, ChordType::Major7, 0xFF, VoicingStyle::Wide, 48, VoicedChord{}, 36, 96, w));
         CHECK(w.count == 4 && w.notes[0] == 48 && w.notes[1] == 64 && w.notes[2] == 67 && w.notes[3] == 71);
@@ -133,7 +148,7 @@ int main() {
     {
         const VoicedChord none{};
         VoicedChord v{};
-        // Drop-2: Cmaj7 = C3 G3 B3 E4 (same as Open with four notes).
+        // Drop-2: Cmaj7 = C3 G3 B3 E4.
         CHECK(VoicingPlanner::planStyled(0, ChordType::Major7, 0xFF, VoicingStyle::Drop2, 48, none, 36, 96, v));
         CHECK(notesAre(v, {48, 55, 59, 64}));
         // Drop-2: C9 = C3 E3 Bb3 D4 G4 (drop-2 of Bb D E G; the 9th a 9th above the bass).
@@ -181,6 +196,51 @@ int main() {
         // Close is unchanged by the tensions rule: C9 close = C3 D3 E3 G3 Bb3.
         CHECK(VoicingPlanner::planStyled(0, ChordType::Dominant9, 0xFF, VoicingStyle::Close, 48, none, 36, 96, v));
         CHECK(notesAre(v, {48, 50, 52, 55, 58}));
+    }
+
+    // Q203: on every four-note chord the five fixed shapes (Close, Open, Wide, Drop2,
+    // Rootless) give five different sets of notes, root in the bass and a slash bass
+    // alike, with and without a chord before. Two exceptions, by design: Rootless on a
+    // slash chord keeps only two notes besides root and bass, so it is Close; and voice
+    // leading (Smooth) follows the chord before, so it may land on a fixed shape's notes
+    // (counted and printed, not a failure).
+    {
+        unsigned fourNote = 0, smoothSame = 0;
+        for (unsigned t = 0; t < kTypes; ++t) {
+            if (kChords[t].count != 4) continue;
+            for (unsigned root = 0; root < 12; ++root)
+                for (unsigned b = 0; b < 2; ++b)
+                    for (unsigned withPrev = 0; withPrev < 2; ++withPrev) {
+                        const uint8_t bass = b ? static_cast<uint8_t>((root + kChords[t].semitone[1]) % 12u)
+                                               : VoicingPlanner::kNoBass;
+                        const VoicedChord& p = withPrev ? prev : VoicedChord{};
+                        VoicedChord v[6]{};
+                        for (unsigned st = 0; st < kStyles; ++st)
+                            CHECK(VoicingPlanner::planStyled(static_cast<uint8_t>(root), static_cast<ChordType>(t), bass,
+                                                             static_cast<VoicingStyle>(st), 48, p, 36, 96, v[st]));
+                        for (unsigned x = 0; x < kStyles; ++x)
+                            for (unsigned y = x + 1; y < kStyles; ++y) {
+                                const unsigned smooth = static_cast<unsigned>(VoicingStyle::Smooth);
+                                const unsigned rootless = static_cast<unsigned>(VoicingStyle::Rootless);
+                                if (x == smooth || y == smooth) {
+                                    if (same(v[x], v[y])) ++smoothSame;
+                                    continue;
+                                }
+                                if (b && y == rootless) {          // falls back to Close
+                                    CHECK(same(v[0], v[rootless]));
+                                    continue;
+                                }
+                                if (same(v[x], v[y]))
+                                    printf("same notes type=%s root=%u slash=%u prev=%u styles %u %u\n", kChords[t].name,
+                                           root, b, withPrev, x, y);
+                                CHECK(!same(v[x], v[y]));
+                            }
+                        ++fourNote;
+                    }
+        }
+        CHECK(fourNote > 0);
+        printf("voicing styles: %u four-note cases, fixed shapes all different; voice leading matched a fixed shape %u times\n",
+               fourNote, smoothSame);
     }
 
     // Invalid input and impossible ranges leave the output untouched.

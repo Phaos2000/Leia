@@ -91,7 +91,7 @@ inline constexpr ChordType kSlashTypes[] = {
     ChordType::Minor9, ChordType::Dominant9,
 };
 
-// COLOUR levels. The default chord of a scale key is the first shape of the
+// EXTENSIONS levels (ChordColour in code). The default chord of a scale key is the first shape of the
 // chosen level that fits the scale, falling back to lower levels.
 inline constexpr uint8_t kColourStart[] = {0, 8, 16, 24, 32};
 inline constexpr ChordType kColourTypes[] = {
@@ -106,7 +106,7 @@ inline constexpr ChordType kColourTypes[] = {
     ChordType::Major9, ChordType::Minor9, ChordType::Dominant9, ChordType::MinorMajor9,
     ChordType::Minor9Flat5, ChordType::DominantFlat9, ChordType::MajorAdd9,
     ChordType::MinorAdd9,
-    // Lush (11ths / 13ths / 6-9)
+    // 11ths & 13ths (and 6-9)
     ChordType::Major9Sharp11, ChordType::Minor11, ChordType::Dominant13,
     ChordType::Dominant9Sharp11, ChordType::Minor13, ChordType::Minor9Sharp11,
     ChordType::MajorSixNine, ChordType::MinorSixNine,

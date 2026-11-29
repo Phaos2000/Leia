@@ -51,10 +51,12 @@ inline constexpr const char* kScaleLongNames[] = {
     "Major", "Dorian", "Phrygian", "Lydian", "Mixolydian", "Minor", "Locrian",
     "Harmonic minor", "Melodic minor", "Major pentatonic", "Minor pentatonic", "Chromatic"
 };
-inline constexpr const char* kColourNames[] = {"Triads", "7ths", "9ths", "Lush"};
-inline constexpr const char* kColourShortNames[] = {"TRI", "7th", "9th", "LSH"};
-inline constexpr const char* kVoicingNames[] = {"Close", "Open", "Wide", "Smooth", "Drop-2", "Rootless"};
-inline constexpr const char* kRangeNames[] = {"In key", "In key + spice", "Anything"};
+// On screen the colour is EXTENSIONS and Lush is "11ths & 13ths"; the voicing Open is drop-2-and-4 and
+// Smooth is voice leading; the range "In key + spice" is "In key + chromatic". The enum names stay.
+inline constexpr const char* kColourNames[] = {"Triads", "7ths", "9ths", "11ths & 13ths"};
+inline constexpr const char* kColourShortNames[] = {"TRI", "7th", "9th", "11/13"};
+inline constexpr const char* kVoicingNames[] = {"Close", "Drop-2-and-4", "Wide", "Voice leading", "Drop-2", "Rootless"};
+inline constexpr const char* kRangeNames[] = {"In key", "In key + chromatic", "Anything"};
 static_assert(sizeof(kScaleLongNames) / sizeof(kScaleLongNames[0]) ==
               static_cast<unsigned>(ScaleMode::Count), "Scale name table mismatch");
 static_assert(sizeof(kColourNames) / sizeof(kColourNames[0]) ==
@@ -130,7 +132,7 @@ inline size_t formatChordName(char* out, size_t cap, uint8_t root, ChordType typ
 }
 
 // Console line, e.g.
-// "SMART  C Major  7ths  In key + spice  Smooth   E: Em9 (3/14)  [BASS]  [LATCH]"
+// "SMART  C Major  7ths  In key + chromatic  Voice leading   E: Em9 (3/14)  [BASS]  [LATCH]"
 inline size_t formatChordStatusLine(char* out, size_t cap, const ChordDisplayState& s) {
     using namespace display_detail;
     Text t(out, cap);

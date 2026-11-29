@@ -79,8 +79,8 @@ Clock, start and stop, the pitch and mod wheels, the sustain pedal and all other
 
 An octave is the distance from a note to the next note of the same name, 12 keys higher or lower. The root of a chord is the note it is named after, such as C in C major.
 
-- **VOICE** (voicing): how the notes of a chord are spread. Close packs them together, Open and Wide spread them, Smooth moves as little as possible from the last chord, Drop-2 drops the second-highest note an octave (a common guitar and piano spread), and Rootless leaves the root out for a bass player or for BASS to play. Very high extra notes (9ths, 11ths and 13ths) are kept well above the bass so the low end stays clear.
-- **KEYS**: ALL KEYS lets every key play its own note; WHITE = SCALE makes the white keys play the scale.
+- **VOICING**: how the notes of a chord are spread. Close packs them together, Drop-2-and-4 moves the second and fourth notes from the top down an octave, Wide plays the chord an octave higher above the bass, Voice leading moves as little as possible from the last chord, Drop-2 drops the second-highest note an octave (a common guitar and piano spread), and Rootless leaves the root out for a bass player or for BASS to play. Very high extra notes (9ths, 11ths and 13ths) are kept well above the bass so the low end stays clear.
+- **KEYS**: ALL KEYS lets every key play its own note; WHITE KEYS makes the white keys play the scale.
 - **BASS** adds the root again, an octave below the chord.
 - **LATCH** keeps a chord sounding until the next one.
 - **STRUM** plays the notes one after another, low to high.
@@ -89,8 +89,8 @@ An octave is the distance from a note to the next note of the same name, 12 keys
 
 The left half is for SMART, the right half for FREE. The half of the other mode is grey, and the bottom line says SMART MODE ONLY or FREE MODE ONLY.
 
-- **COLOUR** (SMART): how rich the chords are. Triads have three notes; 7ths add a fourth and 9ths a fifth, for a fuller, jazzier sound; lush adds more.
-- **RANGE** (SMART): in key, in key with spice, or anything.
+- **EXTENSIONS** (SMART): how rich the chords are. Triads have three notes; 7ths add a fourth and 9ths a fifth, for a fuller, jazzier sound; 11ths & 13ths add more.
+- **RANGE** (SMART): in key, in key + chromatic, or anything.
 - **LEAD TO** (SMART): aims the chord lists at one chord of the key. Pick a step of the scale, for example vi (Am) in C major, and every note that can lead into it gets a group of chords that move into it: its dominant (E7), a richer dominant, the chord a half step above that slides down into it (Bb7), and the diminished chord a half step below (G#dim7). Set to OFF, the lists are as usual. A key set to a lead chord plays it only while LEAD TO points at that target.
 - **FAMILY** (FREE): the kind of chord shape: major, minor, dominant, altered, sus, diminished and augmented, 6ths and add9, quartal and power chords. Then pick the shape from the list.
 - **SNAP TO KEY** (FREE): moves notes outside the key onto the nearest key note first.
@@ -105,8 +105,11 @@ Click a tile, or play a key, and the list shows every chord that note can play:
 
 - **MAIN**: chords built on that note.
 - **BASS**: other chords with that note at the bottom.
-- **SPICE**: borrowed, leading and passing chords, each with a short note on what it does.
+- **LEAD TO**: chords that move into the chord LEAD TO aims for (secondary dominants, tritone substitutes, leading-tone chords), only when LEAD TO is set.
+- **CHROMATIC**: chords with a note from outside the scale (borrowed, Neapolitan, passing diminished), with RANGE set to IN KEY + CHROMATIC or ANYTHING.
 - **OTHER**: outside the key, only with RANGE set to ANYTHING.
+
+Each row names the chord's job with the standard music-theory word: tonic (home, I), subdominant (IV), dominant (V, pulls home), supertonic or predominant (ii, often before V), mediant and submediant (iii and vi, tonic substitutes), relative major or minor, leading-tone chord (vii°), subtonic (major chord on the lowered 7th), raised fourth (Lydian), secondary dominant (the V of another chord), tritone substitute, passing diminished, borrowed chord (from the other key on the same home note) and Neapolitan (major chord on the lowered 2nd). "3rd, 5th or 7th in bass" means that note, not the root, is at the bottom.
 
 Click a row to make it that note's chord. Every note keeps its own choice, also the notes outside the scale.
 
@@ -145,14 +148,14 @@ It says what the control under the mouse, or the one with the focus, does. For a
 A preset keeps the key, scale and sound under a name, one per song. **PRESET: <NAME>** in the title bar opens the preset panel:
 
 - At the top: **NAME** and **SAVE PRESET**, then **UNDO PRESET LOAD** and **DELETE PRESET**.
-- At the left, **GROUPS**: **USER** for your own presets, then the built-in groups (JAZZ, GOSPEL, SAD and others), each with its number of presets.
+- At the left, **GROUPS**: **USER** for your own presets, then the built-in groups (JAZZ, GOSPEL, MELANCHOLY and others), each with its number of presets.
 - At the right, the chosen group's presets. The list scrolls with the mouse wheel, its scroll bar, Page Up, Page Down, Home and End; a typed letter goes to the next preset starting with it.
 - The chosen group is filled in the title bar's colour and joined to its list on the right, like a tab. A group with more than one kind of preset shows each kind (MAJOR, DORIAN, LEAD-INS ...) as a filled heading, its presets indented under it; the keys step over the headings. The chosen preset has a light band across its row, and a lamp marks the loaded preset and its group. The arrow keys move a ring from preset to preset; the ring shows only once you use them. The mouse only lights the row under it, and the light goes the moment the mouse leaves.
 - A click on a preset loads it and the panel stays open, so you can try one after another. Enter loads it and closes the panel. Esc, or a click outside, closes it.
 
 To save: click NAME, type a name, then press SAVE PRESET or Enter. Choose **WITH KEY** (it always plays in the key it was saved in) or **WITHOUT KEY** (it plays in whatever KEY is set when you load it). When the name is already saved, the button reads REPLACE PRESET, then CONFIRM REPLACE, and only that replaces it. **DELETE PRESET** deletes the chosen preset, if it is one of your own, once you press CONFIRM DELETE; anything else, or Esc, keeps it. **UNDO PRESET LOAD**, right after a load, puts back the chords from before it, until you change a setting.
 
-A preset brings back the key (unless saved without), scale, SMART or FREE, colour, range, voicing, LEAD TO, family and shape, KEYS, BASS, LATCH, STRUM and the chord chosen for every note. It leaves alone the pins, the sketch, the learned pedals and knobs, the MIDI ports and channels, OFF, the look and the size. Loading a preset ends every sounding note first. Presets are plain text files in the `presets` folder next to the settings file.
+A preset brings back the key (unless saved without), scale, SMART or FREE, extensions, range, voicing, LEAD TO, family and shape, KEYS, BASS, LATCH, STRUM and the chord chosen for every note. It leaves alone the pins, the sketch, the learned pedals and knobs, the MIDI ports and channels, OFF, the look and the size. Loading a preset ends every sounding note first. Presets are plain text files in the `presets` folder next to the settings file.
 
 ### MENU
 
