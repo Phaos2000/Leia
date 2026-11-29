@@ -1023,6 +1023,25 @@ void onShortIn(uint32_t m) {
         r.dirty = true;
         return;
     }
+    // While LEARN waits, say what arrived instead, so a control that reaches Leia as something unlearnable (or on
+    // another channel than expected) shows up; one that never shows here does not reach Leia's input at all.
+    if (g.knob.learning && status < 0xF0u && (status & 0xF0u) != 0x80u && !((status & 0xF0u) == 0x90u && d2 == 0)) {
+        std::string what;
+        switch (status & 0xF0u) {
+            case 0x90u: what = "note " + std::to_string(d1); break;
+            case 0xA0u: what = "key pressure"; break;
+            case 0xB0u: what = "CC " + std::to_string(d1); break;
+            case 0xC0u: what = "program change " + std::to_string(d1); break;
+            case 0xD0u: what = "channel pressure"; break;
+            default: what = "pitch bend"; break;
+        }
+        what += " ch " + std::to_string(ch + 1);
+        const bool cc = (status & 0xF0u) == 0xB0u;
+        r.note("Learn heard " + what + (cc ? ": a channel mode message, not learnable"
+                                           : (status & 0xF0u) == 0x90u ? ": CHORD SELECT learns knobs, sliders and pedals only"
+                                                                       : ": only a CC, key or pad can be learned"));
+        r.dirty = true;
+    }
     r.consume(m, nowMs(), ShortSender{});
     ensureTick();
     if ((status & 0xE0u) == 0x80u) r.dirty = true;  // note on / off: held keys light up
@@ -3900,6 +3919,10 @@ int selftest() {
     if (sent.size() != 1 || sent[0] != pack(0xB0, 7, 50)) return fail(9, "K1 should still pass through");
     act(C_LEARN);
     if (!g.knob.learning || v.knobText != "CHORD SELECT: Learning: move a control") return fail(9, "LEARN should wait for a knob");
+    onShortIn(pack(0xE0, 0, 64));  // something unlearnable: LEARN keeps waiting and says what it heard
+    refreshAll();
+    if (!g.knob.learning || v.lastLine.find(capsKeepChords("Learn heard pitch bend ch 1")) == std::string::npos)
+        return fail(9, "LEARN should say what it heard when it cannot learn it");
     sent.clear();
     onShortIn(pack(0xB1, 20, 5));
     refreshAll();
