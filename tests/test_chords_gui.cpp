@@ -212,6 +212,11 @@ static void checkGrid(bool inside, int t) {
                     CHECK(c.r.w == cellsW(2) && c.r.h == kCtlH && c.r.x == cellX(4));
                     break;
                 }
+                // Exception 15: the memory page buttons and the eight memory cells are one column wide.
+                if (c.id >= C_MEM_LEFT && c.id <= C_MEM_RIGHT) {
+                    CHECK(c.r.w == kTileW && c.r.h == kCtlH && c.r.x == colX(c.id - C_MEM_LEFT) && c.r.y == lay.rowMem);
+                    break;
+                }
                 [[fallthrough]];
             case Kind::Radio: CHECK(c.r.w == cellsW(1) && c.r.h == kCtlH && (c.r.x - kMargin) % (2 * kColPitch) == 0); break;
             case Kind::Picker: CHECK((c.r.w == cellsW(1) || c.r.w == cellsW(2)) && c.r.h == kCtlH); break;
@@ -233,19 +238,22 @@ static void checkGrid(bool inside, int t) {
     CHECK(lay.r[C_LOGO].x + lay.r[C_LOGO].w <= cellX(2));
     // Every row of boxes fills all six cells, from the left margin to the right margin, with kGap between.
     for (int y : {lay.rowPorts, lay.rowKey, lay.rowPlay, lay.rowMode, lay.rowActions, lay.rowTrail, lay.rowMidi,
-                  lay.rowPresets}) {
+                  lay.rowPresets, lay.rowMemActions, lay.rowMem, lay.rowFit}) {
         std::vector<Rect> row;
         for (const Rect& r : boxes)
             if (r.y == y && r.h == kCtlH) row.push_back(r);
+        if (y == lay.rowMemActions) row.push_back(lay.memState);  // the sunken readout counts as two cells
         std::sort(row.begin(), row.end(), [](const Rect& a, const Rect& b) { return a.x < b.x; });
         CHECK(!row.empty() && row.front().x == kMargin && row.back().x + row.back().w == kW - kMargin);
         int cells = 0;
         for (size_t i = 0; i < row.size(); ++i) {
-            cells += (row[i].w + kGap) / (cellsW(1) + kGap);
+            cells += row[i].w == kTileW ? 0 : (row[i].w + kGap) / (cellsW(1) + kGap);
             if (i) CHECK(row[i].x - (row[i - 1].x + row[i - 1].w) == kGap);
         }
-        if (cells != 6) printf("row y=%d fills %d cells\n", y, cells);
-        CHECK(cells == 6);
+        const int want = y == lay.rowMem ? 1 : 6;  // the memory row: ten one-column boxes and STORE
+        if (y == lay.rowMem) CHECK(row.size() == 11);
+        if (cells != want) printf("row y=%d fills %d cells\n", y, cells);
+        CHECK(cells == want);
     }
     // The tiles fill the content width, one per column.
     for (int i = 0; i < 12; ++i) CHECK(lay.r[C_TILE0 + i].x == colX(i) && lay.r[C_TILE0 + i].y == lay.rowTiles);
@@ -266,7 +274,9 @@ static void checkGrid(bool inside, int t) {
     CHECK(lay.list.y == lay.rowListTitle + kPitch && lay.rowActions == lay.list.y + kListH + kGap);
     CHECK(lay.rowTrailCaption == lay.rowActions + kPitch && lay.rowTrail == lay.rowTrailCaption + kPitch);
     CHECK(lay.rowMidi == lay.rowTrail + kPitch && lay.rowPresets == lay.rowMidi + (inside ? 1 : 2) * kPitch);
-    CHECK(lay.foot == lay.rowPresets + kPitch);
+    CHECK(lay.rowMemActions == lay.rowPresets + kPitch && lay.rowMem == lay.rowMemActions + kPitch);
+    CHECK(lay.rowFit == lay.rowMem + kPitch && lay.foot == lay.rowFit + kPitch);
+    CHECK(lay.memState.x == kMargin && lay.memState.w == cellsW(2) && lay.memState.y == lay.rowMemActions);
     // Labels sit flush with the left edge of the box one row below them, and fit inside it.
     CHECK(inside ? lay.labels.empty() : lay.labels.size() == 14);
     for (const LayoutLabel& l : lay.labels) {
@@ -283,17 +293,19 @@ static void checkGrid(bool inside, int t) {
         CHECK(lay.rowPlay == kRowPlay && lay.rowMode == kRowMode && lay.rowCaption == kRowCaption && lay.rowTiles == kTileY);
         CHECK(lay.rowListTitle == kRowListTitle && lay.list.y == kListY && lay.rowActions == kRowActions);
         CHECK(lay.rowTrailCaption == kRowTrailCaption && lay.rowTrail == kRowTrail && lay.rowMidi == kRowMidi);
-        const int wantH[kMetricsCount] = {583, 675, 888};
+        CHECK(lay.rowMemActions == kRowMemActions && lay.rowMem == kRowMem && lay.rowFit == kRowFit);
+        const int wantH[kMetricsCount] = {640, 741, 975};
         CHECK(lay.rowPresets == kRowPresets && lay.foot == kFootY && lay.h == kH && lay.h == wantH[gM.id]);
         CHECK(lay.listRow0 == kListRow0 && lay.list.h == kListRect.h && lay.vfd.h == kVfdRect.h);
         CHECK(lay.list.y == kListRect.y && lay.vfd.y == kVfdRect.y);
     } else if (gM.id == 0) {
-        const int want[] = {48, 67, 86, 181, 219, 257, 276, 295, 352, 371, 523, 542, 561, 580, 618, 637};
+        const int want[] = {48, 67, 86, 181, 219, 257, 276, 295, 352, 371, 523, 542, 561, 580, 618, 637, 656, 675, 694};
         const int got[] = {lay.rowPorts,   lay.rowStatus,     lay.vfd.y,   lay.rowKey,     lay.rowPlay,
                            lay.rowMode,    lay.rowCaption,    lay.rowTiles, lay.rowListTitle, lay.list.y,
-                           lay.rowActions, lay.rowTrailCaption, lay.rowTrail, lay.rowMidi,  lay.rowPresets, lay.foot};
+                           lay.rowActions, lay.rowTrailCaption, lay.rowTrail, lay.rowMidi,  lay.rowPresets, lay.rowMemActions,
+                           lay.rowMem,     lay.rowFit,        lay.foot};
         for (size_t i = 0; i < sizeof(want) / sizeof(want[0]); ++i) CHECK(got[i] == want[i]);
-        CHECK(lay.h == kHAbove && lay.h == 678);
+        CHECK(lay.h == kHAbove && lay.h == 735);
     } else {
         CHECK(lay.h == kHAbove && lay.h == kH + 5 * kPitch);
     }
@@ -410,16 +422,22 @@ static void testPopups() {
     View v;
     v.light = true;
     v.zoom = 1;
-    // MENU: VIEW (DARK, LIGHT, the six sizes), TOOLS (PLAY PAD), APP (REMEMBER SETTINGS, STAY IN TRAY).
+    // MENU: VIEW (DARK, LIGHT, the six sizes), TOOLS (PLAY PAD), MEMORY (WRAP AT THE ENDS, CLEAR LIST,
+    // EXPORT .MID, EXPORT SHEET), APP (REMEMBER SETTINGS, STAY IN TRAY).
     {
         const Popup p = titleMenuPopup(v);
         checkPopupCells(p, "MENU");
         CHECK(p.cells.size() == MC_COUNT && p.info.size() == MC_COUNT && p.panels.size() == 1);
         const char* const labels[MC_COUNT] = {"DARK", "LIGHT", "1X", "1.2X", "1.5X", "2X", "3X", "4X",
-                                              "PLAY PAD", "REMEMBER SETTINGS", "STAY IN TRAY"};
+                                              "PLAY PAD", "WRAP AT THE ENDS", "CLEAR LIST", "EXPORT .MID",
+                                              "EXPORT SHEET", "REMEMBER SETTINGS", "STAY IN TRAY"};
         for (int i = 0; i < MC_COUNT; ++i)
             CHECK(p.cells[static_cast<size_t>(i)].label == labels[i] && p.info[static_cast<size_t>(i)].cmd == i);
-        CHECK(p.texts.size() == 3 && p.texts[0].s == "VIEW" && p.texts[1].s == "TOOLS" && p.texts[2].s == "APP");
+        CHECK(p.texts.size() == 4 && p.texts[0].s == "VIEW" && p.texts[1].s == "TOOLS" && p.texts[2].s == "MEMORY" &&
+              p.texts[3].s == "APP");
+        // MEMORY: WRAP ticked while on; the other three greyed while the memory is empty.
+        CHECK(p.cells[MC_MEM_WRAP].on == v.memWrap && p.cells[MC_MEM_WRAP].enabled);
+        for (int c : {MC_MEM_CLEAR, MC_EXPORT_MID, MC_EXPORT_SHEET}) CHECK(p.cells[static_cast<size_t>(c)].enabled == v.memAny);
         for (const PopText& t : p.texts) CHECK(t.rule && t.w == colsW(6));
         // The ticks: the theme and size in use, PLAY PAD while open, the two options while on.
         CHECK(!p.cells[MC_DARK].on && p.cells[MC_LIGHT].on && p.cells[MC_ZOOM0 + 1].on && !p.cells[MC_ZOOM0].on);
@@ -1052,8 +1070,9 @@ static void testIni() {
                          zoomPadH(z) > zoomPadH(z - 1)));
     }
     CHECK(std::string(kZoomNames[1]) == kMetrics[1].name && std::string(kZoomNames[2]) == kMetrics[2].name);
-    // 1.2X fits a 1024 x 768 screen (work area 728 high, less the title bar), 1.5X a 1920 x 1080 one.
-    CHECK(zoomW(1) <= 1024 - 16 && zoomH(1) <= 699 && zoomW(2) <= 1920 - 16 && zoomH(2) <= 1080 - 40 - 39);
+    // 1X fits a 1024 x 768 screen (work area 728 high, less the title bar), 1.2X a 1600 x 900 one, 1.5X a
+    // 1920 x 1080 one.
+    CHECK(zoomW(0) <= 1024 - 16 && zoomH(0) <= 699 && zoomW(1) <= 1600 - 16 && zoomH(1) <= 900 - 40 - 39 && zoomW(2) <= 1920 - 16 && zoomH(2) <= 1080 - 40 - 39);
     // 1.2 and 1.5 are sizes of their own; an old in-between word reads as the nearest size, a tie as the smaller.
     const struct { const char* word; const char* name; } oldWords[] = {
         {"1", "1X"}, {"1.1", "1X"}, {"1.2", "1.2X"}, {"1.3", "1.2X"}, {"1.4", "1.5X"}, {"1.5", "1.5X"}, {"1.7", "1.5X"},
@@ -1219,9 +1238,9 @@ static void testZoomSteps() {
         q = nextZoom(q, qhd);
         CHECK(kZoomNames[q] == std::string(name));
     }
-    // A 1024 x 768 screen (the picture may be 699 high): 1X -> 1.2X -> 1X.
+    // A 1024 x 768 screen (the picture may be 699 high): only 1X fits, so ZOOM stays at 1X.
     auto xga = [](int z) { return zoomW(z) <= 1008 && zoomH(z) <= 699; };
-    CHECK(kZoomNames[nextZoom(0, xga)] == std::string("1.2X") && nextZoom(nextZoom(0, xga), xga) == 0);
+    CHECK(nextZoom(0, xga) == 0 && xga(0) && !xga(1));
     // Everything fits: every size is visited in order, then back to 1X.
     auto all = [](int) { return true; };
     int z = 0, steps = 0;

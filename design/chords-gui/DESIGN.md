@@ -7,7 +7,7 @@ live window, the mockups in `mockups/` and the self-test snapshots, so the mocku
 
 ## Canvas and grid
 
-- 720 x 583 canvas pixels at 1X, 16 colours (indexed). Six window sizes, in MENU: 1X, 1.2X, 1.5X, 2X,
+- 720 x 640 canvas pixels at 1X, 16 colours (indexed). Six window sizes, in MENU: 1X, 1.2X, 1.5X, 2X,
   3X and 4X (saved as `zoom=1|1.2|1.5|2|3|4` in the settings file; an old in-between value such as 1.3
   opens at the nearest size). Nothing is ever stretched or smoothed: 1X, 1.2X and 1.5X are three drawings
   of the same design, each on its own whole-pixel grid with its own font ("Sizes" below), shown pixel for
@@ -15,9 +15,10 @@ live window, the mockups in `mockups/` and the self-test snapshots, so the mocku
   at the biggest size whose window fits the screen's work area (when the setting is unset, and when a saved
   size no longer fits). MENU lists every size, lights the current one and greys those that do not
   fit. Dragging the window's left, right or bottom edge or a bottom corner snaps it to the nearest size
-  that fits (the play pad's edges too); the LAST line names the new size. On a 1024 x 768 screen (728 px
-  usable) 1X (622 px tall with its frame) and 1.2X (714 px) fit; a 1080p screen takes up to 1.5X, 1440p up
-  to 2X, 4K up to 3X.
+  that fits (the play pad's edges too); the LAST line names the new size. With its frame the window is 736 x 679 at 1X,
+  860 x 780 at 1.2X, 1104 x 1014 at 1.5X, 1456 x 1319 at 2X, 2176 x 1959 at 3X and 2896 x 2599 at 4X. On a
+  1024 x 768 screen (728 px usable) only 1X fits (1.2X did before the saved list's three rows); a 1080p
+  screen takes up to 1.5X, 1440p up to 2X, 4K up to 3X.
 - Layout D, "six cells on the twelve columns, names inside" (chosen 2026-11-22). One declared grid, the
   constants at the top of `include/ChordsGui.h`; `buildLayout()` places every box on it and `controls()`
   takes each control's box from `layout()`. Rules (TECH-WIKI
@@ -57,7 +58,7 @@ the numbers below. Every number of every size is in one table, `kMetrics` in `in
 
 | Number | 1X | 1.2X | 1.5X |
 |--------|----|------|------|
-| Canvas | 720 x 583 | 844 x 675 | 1088 x 888 |
+| Canvas | 720 x 640 | 844 x 741 | 1088 x 975 |
 | Margin | 8 | 10 | 13 |
 | Column width, every | 55, 59 | 65, 69 | 83, 89 |
 | Cell width | 114 | 134 | 172 |
@@ -119,9 +120,12 @@ Rows, top to bottom (y of the row's top edge):
 | 485 | Trail | six cells, the last six chords, newest on the left |
 | 504 | MIDI | CHORD SELECT, KEEP LAST, UNDO PIN radios, MIDI readout, LEARN, CLEAR: one cell each |
 | 523 | Presets | PRESET 2, NAME 2, SAVE 1, DELETE 1 |
-| 542-574 | Footer | LAST, FOCUS, HELP on a 12 px pitch, names on column 0, values on column 1; bottom margin 8 |
+| 542 | Memory actions | the saved list's state readout 2 (exception 18), PREVIOUS 1, NEXT 1, UNDO 1, REDO 1 |
+| 561 | Memory cells | `<` one column, eight cells one column each, `>` one column, STORE 1 |
+| 580 | WHAT FITS NEXT | six cells: the chords that fit after the current item |
+| 599-631 | Footer | LAST, FOCUS, HELP on a 12 px pitch, names on column 0, values on column 1; bottom margin 8 |
 
-The window is 583 px tall.
+The window is 640 px tall.
 
 Columns line up down the window: SAVE sits under LEARN; MENU heads the right-hand column, over FREE, STRUM,
 SNAP TO KEY, CLEAR PINS, CLEAR and DELETE, so the title bar's one button ends on the right margin like
@@ -165,7 +169,7 @@ words in the display sit on columns 8, 9 and 10; the list's name, function, use 
     where every control goes to the music program. The long description moves to the FOCUS line when
     LEARN, CLEAR or one of the radios has the focus.
 11. LEAD TO is a one-cell picker; its box shows only the numeral (exception 14).
-12. From 2X up the window (1456 x 1205 with its frame at 2X) is taller than a 1080p screen less its
+12. From 2X up the window (1456 x 1319 with its frame at 2X) is taller than a 1080p screen less its
     taskbar; those sizes are greyed in MENU there and the app opens at 1.5X. At 1.5X a control is
     23 px and its capitals 10, so they have 6 px above and 7 below (the spare pixel goes below, as in the
     1X title bar); at 1X and 1.2X the capitals are exactly centred.
@@ -182,15 +186,19 @@ words in the display sit on columns 8, 9 and 10; the list's name, function, use 
 16. The Trail caption is one text row split in two halves on column 6: the Trail's description on cells
     0-2 in TEXT_DIM, the pinned keys ("PINNED: E4 Em7, A4 Am7") on cells 3-5, cut to fit.
 17. The pop-up menus have their own exceptions, listed under "Pop-up menus" below.
+18. The saved list's state readout is one sunken two-cell box of short text with no label, like the MIDI
+    readout (exception 10): "MEMORY EMPTY: PLAY, THEN STORE", "11 ITEMS, PAGE 1 OF 2" or "ITEM 3 OF 11,
+    PAGE 1 OF 2". The memory cells and the two page arrows are one column wide each (a note tile's
+    width), so `<`, eight cells and `>` fill columns 0-9 and STORE takes cell 5.
 
 ### Variant F (mockup only)
 
 `View.labelsInside = false` draws variant F, "labels above": each named row gets a label row above it, the
 names sit flush with the left edge of their boxes in TEXT_DIM, the boxes show the full values, and the
-window is 678 px tall (five label rows more). It exists only for comparison images; the app always draws
+window is 735 px tall (five label rows more). It exists only for comparison images; the app always draws
 D. Its rows: ports 48 (labels at 29), status 67, display 86, key 181, play 219, mode 257, caption 276,
 tiles 295, list title 352, list 371, actions 523, Trail caption 542, Trail 561, MIDI 580, presets 618,
-footer 637.
+memory actions 637, memory cells 656, WHAT FITS NEXT 675, footer 694.
 
 - `tests/test_chords_gui.cpp` checks all of this in both layouts at each drawn size (1X, 1.2X, 1.5X) and each multiple, 1 to 4 (`checkGrid`): every box
   on a column edge and a grid row, kinds at their declared sizes, rows filled with kGap gaps, labels flush
@@ -316,6 +324,30 @@ in the settings file as `pin=<key>:<notes>` lines (MIDI note numbers) with an op
 There is no "hold a key to pin" gesture: holding a chord is normal playing and would pin by accident,
 and KEEP LAST already pins with one press.
 
+## Saved list
+
+The saved list (`include/ChordMemory.h`, stages in `docs/CHORD_MEMORY_STAGES_2_4.md`) keeps chords in
+order, up to 9999; an item is exactly the notes that were played. The window shows one page of eight.
+
+- **STORE** appends the chord played last. `<` and `>` turn the page; a hatched arrow has no page that way.
+- **Sounding.** A memory cell, a WHAT FITS NEXT cell, PREVIOUS and NEXT sound only while held: mouse down
+  to mouse up, or Enter/Space down to up on the focused control. Keys 1-8 (main window only) hold the
+  cells in view; a key's auto-repeat never retriggers. The hold also ends when the window loses the
+  mouse capture or the focus, so nothing is left sounding. Holding a memory cell, PREVIOUS or NEXT makes
+  that item current (lit); a WHAT FITS NEXT cell sounds and stores nothing.
+- **PREVIOUS / NEXT** step the current item and turn the page with it; they wrap at the ends unless
+  MENU > MEMORY > WRAP AT THE ENDS is off.
+- **Editing.** On a focused memory cell Delete removes the item and Ctrl+Left / Ctrl+Right move it one
+  place, the focus following. UNDO and REDO (Ctrl+Z, Ctrl+Y outside the NAME field) step through stores,
+  deletes, moves and clears. CLEAR LIST (MENU) has no CONFIRM because UNDO brings the list back.
+- **WHAT FITS NEXT** ranks six chords of the current key, scale and colour after the current item, or
+  after the chord played last when no item is current; each cell shows its numeral and name, cut to fit.
+- **Settings.** `memitem=` lines (one per item) and `memwrap=on|off` in the settings file; presets never
+  read or write them, and loading a preset leaves the list alone.
+- **Export.** MENU > MEMORY > EXPORT .MID (one 4/4 bar per item, 120 BPM, channel 1) and EXPORT SHEET (a
+  text chord sheet) write `chord-memory-<yyyymmdd>-<hhmmss>.mid|.txt` into `exports` next to the
+  settings file, adding `-2`, `-3` ... rather than replacing a file. The LAST line names the file.
+
 ## CHORD SELECT, KEEP LAST, UNDO PIN
 
 Each job can be given any one MIDI control (a knob, slider, wheel or pedal), and one control does one
@@ -399,7 +431,9 @@ mouse while it is open.
   MIDDLE C NAME, and the line saying what OFF does).
 - **MENU.** Under the title bar, flush with the window's right edge, six columns wide (the window's last
   six), so its columns are the window's columns 6 to 11. VIEW: DARK | LIGHT, then the six sizes. TOOLS:
-  PLAY PAD. APP: REMEMBER SETTINGS | STAY IN TRAY. A setting keeps it open (below); PLAY PAD closes it.
+  PLAY PAD. MEMORY: WRAP AT THE ENDS | CLEAR LIST, EXPORT .MID | EXPORT SHEET (the last three greyed
+  while the saved list is empty). APP: REMEMBER SETTINGS | STAY IN TRAY. A setting keeps it open (below);
+  PLAY PAD, CLEAR LIST and the exports close it.
 - **PRESET.** Cascading lists, each as wide as the PRESET button (two cells). A row is a lamp (lit along
   the path to the current preset), the name, and an arrow on a group. The first list opens under the
   button (above it when there is no room), sharing the button's edge line, flush with the window's left
@@ -416,7 +450,7 @@ mouse while it is open.
   lights the cell under it. A click picks exactly the drawn cell: its corner pixels hit, the pixel past
   any edge does not. A greyed cell and the panel's frame pick nothing; a click outside every panel
   closes the menu.
-- **Settings stay open.** A setting cell (MENU: DARK, LIGHT, a size, REMEMBER SETTINGS, STAY IN TRAY;
+- **Settings stay open.** A setting cell (MENU: DARK, LIGHT, a size, WRAP AT THE ENDS, REMEMBER SETTINGS, STAY IN TRAY;
   tray: a MODE, KEY, SCALE or MIDDLE C NAME) applies at once and the menu stays open, drawn again with the
   new state lit and the same cell lit for the pointer and the keys. After a size change MENU is drawn at the
   new scale, still flush under the title bar at the window's right edge, and the pointer moves with the
@@ -462,6 +496,11 @@ mouse while it is open.
 - `Leia.exe --selftest --snapshot DIR` writes every mockup plus `chords-live-dark.png` and
   `chords-live-light.png` (the real window after the self-test's steps) into DIR.
 - `node tools/chords_gui/check_palette.js DIR` checks each file against its theme's 16 colours.
+- The saved list: the mockups `chords-memory-*` show eleven items on two pages with item 3 held and
+  WHAT FITS NEXT filled; every other mockup shows the empty list. Self-test step 34 drives STORE, the
+  pages, holds by mouse and by key, NEXT and PREVIOUS with and without wrapping, Delete, UNDO and REDO,
+  a WHAT FITS NEXT hold, the settings lines, a preset, both exports (into a temporary folder) and CLEAR
+  LIST.
 - `tests/test_chords_gui.cpp` tests the drawing, layout, focus order, list, settings lines and knob learn
   without Windows. `test_chords_gui.exe MOCKUPDIR REVIEWDIR` also writes the mockups and, into REVIEWDIR,
   every state in variant F plus `chords-overlay-D-*.png` and `chords-overlay-F-*.png`, the window with its

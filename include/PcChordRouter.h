@@ -9,6 +9,7 @@
 #include "ChordPins.h"
 #include "ChordTrail.h"
 #include "ChordFamilies.h"
+#include "ChordMemory.h"
 #include "MidiLearn.h"
 #include "SmartChordDisplay.h"
 #include "SmartChordMap.h"
@@ -271,6 +272,13 @@ struct ChordRouter {
     uint8_t sentNotes[6]{};
     uint8_t sentCount = 0;
     int sentKey = -1;  // the physical key that played it
+    // Chord memory (docs\CHORD_MEMORY_STAGES_2_4.md): what was played last, exactly (a chord, a single-note
+    // fallback, or one note sent raw on the chord channel), so STORE saves it; lastPlayedCount counts them.
+    MemoryItem lastPlayed{};
+    unsigned lastPlayedCount = 0;
+    // The audition voice: the notes a memory cell or a WHAT FITS cell is sounding, on the chord channel.
+    uint8_t auditionNotes[MemoryItem::kMaxNotes]{};
+    uint8_t auditionCount = 0;
     std::vector<std::string> log;
     bool dirty = true;
     std::vector<PendingNote> pending;
@@ -463,6 +471,12 @@ struct ChordRouter {
         sentCount = v.count;
         for (uint8_t i = 0; i < v.count; ++i) sentNotes[i] = v.notes[i];
         sentKey = key;
+        {
+            uint8_t vels[MemoryItem::kMaxNotes];
+            for (uint8_t& x : vels) x = velocity;
+            lastPlayed = makeMemoryItem(v.notes, vels, v.count, std::string());
+            ++lastPlayedCount;
+        }
         if (!fallback) {
             entry.count = v.count;
             for (uint8_t i = 0; i < v.count; ++i) entry.notes[i] = v.notes[i];
@@ -596,9 +610,32 @@ struct ChordRouter {
             out(send, static_cast<uint8_t>(0x80 | inputChannel), e.note, 0);
         });
         for (bool& s : sounding) s = false;
+        auditionCount = 0;
         out(send, static_cast<uint8_t>(0xB0 | inputChannel), 120, 0);
         out(send, static_cast<uint8_t>(0xB0 | inputChannel), 123, 0);
         note("PANIC: all notes off");
+    }
+
+    // Sounds a memory item (or a WHAT FITS suggestion) on the chord channel until auditionOff, and makes it
+    // the last played, so STORE saves it. A note the chord engine is sounding is not sent twice.
+    template <typename Send>
+    void auditionOn(const MemoryItem& m, Send& send) {
+        auditionOff(send);
+        if (!m.valid()) return;
+        for (uint8_t i = 0; i < m.count; ++i) {
+            const uint8_t n = static_cast<uint8_t>(m.notes[i] & 0x7Fu);
+            const uint8_t vel = m.velocity[i] ? m.velocity[i] : lastVelocity;
+            if (!sounding[n]) out(send, static_cast<uint8_t>(0x90 | inputChannel), n, vel);
+            auditionNotes[auditionCount++] = n;
+        }
+        lastPlayed = m;
+        ++lastPlayedCount;
+    }
+    template <typename Send>
+    void auditionOff(Send& send) {
+        for (uint8_t i = 0; i < auditionCount; ++i)
+            if (!sounding[auditionNotes[i]]) out(send, static_cast<uint8_t>(0x80 | inputChannel), auditionNotes[i], 0);
+        auditionCount = 0;
     }
 
     void chordStep(int delta) {
@@ -730,6 +767,10 @@ struct ChordRouter {
     template <typename Send>
     void rawNote(uint32_t raw, unsigned s, uint8_t channel, uint8_t key, bool on, Send& send) {
         rawHeld[s][channel][key] = on;
+        if (on && channel == inputChannel) {  // a note passed through on the chord channel: STORE saves it
+            lastPlayed = makeMemoryNote(key, static_cast<uint8_t>((raw >> 16) & 0x7Fu));
+            ++lastPlayedCount;
+        }
         if (rawHeld[s ^ 1u][channel][key]) return;  // the other source's note stays as it is
         send(raw & 0x00FFFFFFu);
         ++emitted;
@@ -830,6 +871,7 @@ struct ChordRouter {
 
     template <typename Send>
     void stop(Send&& send) {
+        auditionOff(send);
         pending.clear();
         latched.clear();
         clearHeldBits();

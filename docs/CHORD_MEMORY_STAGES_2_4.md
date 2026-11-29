@@ -274,3 +274,28 @@ section goes below the PRESET row, as three new rows on the same row pitch, so n
   format as menu choices; drag-out to the host comes after.
 - **Sizes.** The window grows by three row pitches at each ZOOM size; the grid test in ChordsGui.h
   (tiles and cells fill the content width) holds unchanged because no column widths change.
+
+### As built (2026-11-28)
+
+The wiring follows the plan with these changes (full description: `design/chords-gui/DESIGN.md`,
+"Saved list"; how to use it: `docs/PC_CHORDS_GUIDE.md`, "Saved list"):
+
+- **Three rows, in a different order.** Row 1 (y 542 at 1X): a sunken two-cell state readout ("ITEM 3
+  OF 11, PAGE 1 OF 2") instead of a caption line, then PREVIOUS, NEXT, UNDO, REDO. Row 2: `<`, the eight
+  cells, `>`, STORE, as planned. Row 3: WHAT FITS NEXT. The MIDI-learn row C is not built; WRAP AT THE
+  ENDS and CLEAR LIST are in MENU > MEMORY with EXPORT .MID and EXPORT SHEET. The window is 640 px tall
+  at 1X, 741 at 1.2X, 975 at 1.5X, so 1.2X no longer fits a 1024 x 768 screen.
+- **Sound while held.** A cell, a fit cell, PREVIOUS and NEXT play from press to release (mouse, Enter
+  or Space, keys 1-8), not on a click; key repeat never retriggers; capture or focus loss ends the
+  hold. Fit cells sound but store nothing; STORE stores the chord played last.
+- **Editing** is Delete and Ctrl+Left / Ctrl+Right on a focused cell, with UNDO / REDO (Ctrl+Z / Ctrl+Y
+  outside the NAME field). Drag to move, the right-click menu (INSERT HERE, REPLACE WITH LAST, RENAME)
+  and numpad 1-8 in the play pad are not built.
+- **Export** has fixed choices (one 4/4 bar per item, 120 BPM, channel 1) and writes timestamped files
+  into `exports` next to the settings file; no step, tempo, gate or format choices yet, and no drag-out.
+- **Settings** as planned: `memitem` and `memwrap` are skipped by presets (`kSkip` in ChordPresets.h);
+  the settings reader strips them (`withoutMemLines`) before the window's own lines are read and passes
+  them to `ChordMemory::loadText()`.
+- **Tests**: `test_chords_gui` checks the three rows on the grid at 1X, 1.2X and 1.5X and the MENU
+  labels; `Leia.exe --selftest` step 34 drives the list end to end with fake ports; the mockups
+  `chords-memory-*` show a filled list.

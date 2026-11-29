@@ -219,6 +219,14 @@ struct App {
     bool padActive = false;   // the pad is the active window
     int padPressed = -1;      // pad control held down by the mouse
     bool padWanted = false;   // keys=pad: open the pad at start
+
+    // Chord memory (docs/CHORD_MEMORY_STAGES_2_4.md): the saved list, and what is sounding from it. A memory
+    // cell, a WHAT FITS NEXT cell, PREVIOUS or NEXT sounds while the mouse button or key is held (holdId);
+    // keys 1-8 likewise (holdKey: the virtual key that started it).
+    ChordMemory memory;
+    int holdId = -1;
+    WPARAM holdKey = 0;
+    std::string exportDir;  // self-test: a temporary exports folder instead of the one next to the settings file
 };
 
 App g;
@@ -508,7 +516,7 @@ KeysPrefs currentKeysPrefs() {
 
 std::string settingsText() {
     return saveIni(g.router) + guiIni(g.light, g.zoom, g.knob, g.view.preset) + keysIni(currentKeysPrefs()) +
-           optionsIni(g.remember, g.trayOnClose);
+           optionsIni(g.remember, g.trayOnClose) + g.memory.saveLines();
 }
 
 // With Remember settings off nothing but the two option lines is written, so Stay in tray when closed is kept.
@@ -529,7 +537,7 @@ bool loadSettings(const std::string& ini, const std::string& oldIni) {
     if (!readSettingsWithFallback(ini, oldIni, text, fromOld)) return false;
     GuiPrefs p;
     KnobLearn knob = g.knob;
-    const std::string rest = splitGuiIni(text, p, knob);
+    const std::string rest = splitGuiIni(withoutMemLines(text), p, knob);  // the memory lines are read below
     g.remember = p.remember;
     g.trayOnClose = p.trayOnClose;
     if (!p.remember) {  // start from the defaults; the file is kept as it is apart from the option lines
@@ -544,7 +552,7 @@ bool loadSettings(const std::string& ini, const std::string& oldIni) {
     g.keys.panicKey = p.keys.panic;
     g.keys.panicKey2 = p.keys.panic2;
     g.padWanted = p.keys.pad;
-    const unsigned bad = loadIni(rest, g.router);
+    const unsigned bad = loadIni(rest, g.router) + g.memory.loadText(text);
     finishKnobLoad(g.router, g.knob, p);
     if (p.themeSet) g.light = p.light;
     g.zoom = p.zoom;
@@ -996,6 +1004,7 @@ void refreshAll() {
     const bool first = !g.painted;
     const int oldCurrent = currentRow(v.rows);
     fillFromRouter(v, r, g.selKey, g.knob);
+    fillMemory(v, g.memory, r);
     const int n = static_cast<int>(v.rows.size());
     const int current = currentRow(v.rows);
     if (first || v.selKey != oldSel || v.listTitle != oldTitle) {  // a new list: start at the playing chord
@@ -1669,6 +1678,105 @@ int windowMenu(MenuRun& m, int held) {
     return pick;
 }
 
+// ---- chord memory -------------------------------------------------------------------
+// MENU > MEMORY > EXPORT: the exports folder next to the settings file (beside presets\).
+std::string exportsFolder() {
+    if (!g.exportDir.empty()) return g.exportDir;
+    if (g.iniPath.empty()) return std::string();
+    const size_t slash = g.iniPath.find_last_of("\\/");
+    return (slash == std::string::npos ? std::string(".") : g.iniPath.substr(0, slash)) + "\\exports";
+}
+
+// Writes the whole memory list as a standard MIDI file (sheet false) or a chord sheet text file, with the
+// default options (one 4/4 bar per item at 120 BPM, channel 1), named by the time so nothing is replaced.
+// Returns the path written, or empty.
+std::string exportMemory(bool sheet) {
+    ChordRouter& r = g.router;
+    const std::string folder = exportsFolder();
+    if (g.memory.empty() || folder.empty()) {
+        r.note(folder.empty() ? "No settings file, so nowhere to export to" : "The memory is empty: nothing to export");
+        return std::string();
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(folder, ec);
+    SYSTEMTIME t{};
+    GetLocalTime(&t);
+    char stamp[32];
+    std::snprintf(stamp, sizeof(stamp), "%04u%02u%02u-%02u%02u%02u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute,
+                  t.wSecond);
+    std::string path = folder + "\\chord-memory-" + stamp + (sheet ? ".txt" : ".mid");
+    for (int n = 2; std::filesystem::exists(path, ec) && n < 100; ++n)  // two exports in one second
+        path = folder + "\\chord-memory-" + stamp + "-" + std::to_string(n) + (sheet ? ".txt" : ".mid");
+    MidiExportOptions opt;
+    opt.middleC = r.middleC;
+    const bool ok = sheet ? writeFile(path, chordSheet(g.memory.items(), opt))
+                          : writeFile(path, midiFileBytes(g.memory.items(), opt));
+    if (!ok) {
+        r.note("Could not write " + path);
+        return std::string();
+    }
+    r.note(std::string(sheet ? "Chord sheet" : "MIDI file") + " of " + std::to_string(g.memory.size()) +
+           " items written to " + path);
+    return path;
+}
+
+// Sounds a saved item (or a suggestion) until memoryHoldEnd: the press of a memory cell, a WHAT FITS NEXT
+// cell, PREVIOUS or NEXT, or a key 1-8. Returns whether id is one of those.
+bool memoryHoldStart(int id, WPARAM key = 0) {
+    ChordRouter& r = g.router;
+    ShortSender send;
+    const MemoryItem* m = nullptr;
+    if (id >= C_MEM0 && id < C_MEM0 + kMemCells) {
+        const int i = g.memory.cellIndex(id - C_MEM0);
+        if (i >= 0 && g.memory.select(i)) m = g.memory.current();
+    } else if (id >= C_FIT0 && id < C_FIT0 + kFitCells) {
+        if (g.view.fitSet[id - C_FIT0]) m = &g.view.fitItem[id - C_FIT0];
+    } else if (id == C_MEM_PREV) {
+        m = g.memory.previous();
+    } else if (id == C_MEM_NEXT) {
+        m = g.memory.next();
+    } else {
+        return false;
+    }
+    if (m) {
+        const MemoryItem item = *m;  // a suggestion's item lives in the view, which the refresh rebuilds
+        r.auditionOn(item, send);
+        g.holdId = id;
+        g.holdKey = key;
+    }
+    r.dirty = true;
+    refreshAll();
+    return true;
+}
+void memoryHoldEnd() {
+    if (g.holdId < 0) return;
+    ShortSender send;
+    g.router.auditionOff(send);
+    g.holdId = -1;
+    g.holdKey = 0;
+    g.router.dirty = true;
+}
+
+// Keys 1-8 over the main window: the item in that cell of the page in view, while the key is held.
+bool memoryKey(WPARAM key, bool repeat) {
+    if (key < '1' || key > '8' || g.view.focus == C_PRESET_NAME) return false;
+    if (repeat) return true;
+    memoryHoldEnd();
+    const MemoryItem* m = g.memory.playKey(static_cast<int>(key - '0'));
+    if (!m) {
+        g.router.note("Memory key " + std::string(1, static_cast<char>(key)) + ": that cell is empty");
+    } else {
+        const MemoryItem item = *m;
+        ShortSender send;
+        g.router.auditionOn(item, send);
+        g.holdId = C_MEM0 + static_cast<int>(key - '1');
+        g.holdKey = key;
+    }
+    g.router.dirty = true;
+    refreshAll();
+    return true;
+}
+
 // A MENU command (TitleMenuCmd, include\PopupMenuGui.h).
 void applyTitleMenu(int pick) {
     if (pick >= MC_ZOOM0 && pick < MC_ZOOM0 + kZoomCount) {
@@ -1678,6 +1786,19 @@ void applyTitleMenu(int pick) {
         case MC_DARK: setTheme(false); break;
         case MC_LIGHT: setTheme(true); break;
         case MC_PLAY_PAD: togglePad(); break;
+        case MC_MEM_WRAP:
+            g.memory.setWrap(!g.memory.wrap());
+            g.router.note(g.memory.wrap() ? "Memory wraps: NEXT after the last item plays the first again"
+                                          : "Memory stops at the ends: NEXT after the last item does nothing");
+            saveIfChanged();
+            break;
+        case MC_MEM_CLEAR:
+            memoryHoldEnd();
+            if (g.memory.clear()) g.router.note("Memory cleared: UNDO (Ctrl+Z) brings the list back");
+            saveIfChanged();
+            break;
+        case MC_EXPORT_MID: exportMemory(false); break;
+        case MC_EXPORT_SHEET: exportMemory(true); break;
         case MC_REMEMBER:
             if (g.remember) {  // save the settings as they are now; from here on only the options are written
                 saveIfChanged();
@@ -1701,7 +1822,7 @@ void applyTitleMenu(int pick) {
 // The MENU cells that stay open when picked: the theme, the sizes and the two options. PLAY PAD closes it.
 bool titleMenuKeeps(int pick) {
     return pick == MC_DARK || pick == MC_LIGHT || (pick >= MC_ZOOM0 && pick < MC_ZOOM0 + kZoomCount) ||
-           pick == MC_REMEMBER || pick == MC_TRAY_ON_CLOSE;
+           pick == MC_REMEMBER || pick == MC_TRAY_ON_CLOSE || pick == MC_MEM_WRAP;
 }
 
 // The MENU pop-up at the window's size now, canvas (0, 0) at its client corner, the sizes too big greyed.
@@ -1897,7 +2018,28 @@ void act(int id) {
             break;
         }
         case C_DELETE: deletePressed(); break;
-        default: return;
+        case C_MEM_LEFT: g.memory.pageLeft(); break;
+        case C_MEM_RIGHT: g.memory.pageRight(); break;
+        case C_STORE: {
+            const int i = g.memory.store(r.lastPlayed);
+            if (i < 0) r.note("Nothing stored: play a chord or a note first");
+            else r.note("Stored as item " + std::to_string(i + 1) + ": " + itemLabel(r.lastPlayed, r.middleC));
+            saveIfChanged();
+            break;
+        }
+        case C_MEM_UNDO:
+            memoryHoldEnd();
+            if (g.memory.undo()) { r.note("Memory: change undone (REDO or Ctrl+Y puts it back)"); saveIfChanged(); }
+            break;
+        case C_MEM_REDO:
+            memoryHoldEnd();
+            if (g.memory.redo()) { r.note("Memory: change redone"); saveIfChanged(); }
+            break;
+        default:
+            // A memory or WHAT FITS NEXT cell, PREVIOUS or NEXT pressed and let go (the self-test, a click
+            // whose press the mouse code did not see): a short tap.
+            if (memoryHoldStart(id)) { memoryHoldEnd(); break; }
+            return;
     }
     r.dirty = true;
     refreshAll();
@@ -2001,6 +2143,7 @@ void onMouseDown(int x, int y) {
     }
     g.pressed = id;
     if (g.hwnd) SetCapture(g.hwnd);
+    if (memoryHoldStart(id)) return;  // sounds until the button is let go
     refreshAll();
 }
 
@@ -2009,6 +2152,16 @@ void onMouseUp(int x, int y) {
     const int id = g.pressed;
     g.pressed = -1;
     if (GetCapture() == g.hwnd) ReleaseCapture();
+    if (id >= C_MEM0 && id < C_FIT0 + kFitCells && id != C_MEM_RIGHT && id != C_STORE) {  // a held cell
+        memoryHoldEnd();
+        refreshAll();
+        return;
+    }
+    if (id == C_MEM_PREV || id == C_MEM_NEXT) {
+        memoryHoldEnd();
+        refreshAll();
+        return;
+    }
     if (hitTest(controls(g.view), x, y) == id) act(id);
     else refreshAll();
 }
@@ -2055,6 +2208,47 @@ void onKey(WPARAM key, LPARAM lp) {
         v.listCursor = to;
         v.listTop = listTopFor(v.listTop, v.listCursor, n);
     };
+    if (memoryKey(key, repeat)) return;
+    if (v.focus != C_PRESET_NAME && !repeat && GetKeyState(VK_CONTROL) < 0 && (key == 'Z' || key == 'Y')) {
+        act(key == 'Z' ? C_MEM_UNDO : C_MEM_REDO);  // the memory's UNDO and REDO
+        return;
+    }
+    const bool onMemCell = v.focus >= C_MEM0 && v.focus < C_MEM0 + kMemCells;
+    const int memIndex = onMemCell ? g.memory.cellIndex(v.focus - C_MEM0) : -1;
+    if (memIndex >= 0 && !repeat && key == VK_DELETE) {  // Delete: removes the focused saved item
+        memoryHoldEnd();
+        const std::string label = itemLabel(*g.memory.at(memIndex), g.router.middleC);
+        if (g.memory.remove(memIndex)) g.router.note("Removed item " + std::to_string(memIndex + 1) + " (" + label +
+                                                     "): UNDO (Ctrl+Z) brings it back");
+        saveIfChanged();
+        if (g.memory.cellIndex(v.focus - C_MEM0) < 0) v.focus = C_STORE;  // the last one went: focus stays near
+        g.router.dirty = true;
+        refreshAll();
+        return;
+    }
+    if (memIndex >= 0 && GetKeyState(VK_CONTROL) < 0 && (key == VK_LEFT || key == VK_RIGHT)) {  // moves it
+        const int to = memIndex + (key == VK_LEFT ? -1 : 1);
+        if (g.memory.move(memIndex, to)) {
+            g.memory.setPage(to / ChordMemory::kCells);
+            v.focus = C_MEM0 + to % ChordMemory::kCells;
+            saveIfChanged();
+        }
+        g.router.dirty = true;
+        refreshAll();
+        return;
+    }
+    if ((key == VK_RETURN || key == VK_SPACE) && v.focus != C_PRESET_NAME) {  // a held cell sounds while held
+        const int f = v.focus;
+        const bool hold = (f >= C_MEM0 && f < C_MEM0 + kMemCells) || (f >= C_FIT0 && f < C_FIT0 + kFitCells) ||
+                          f == C_MEM_PREV || f == C_MEM_NEXT;
+        if (hold) {
+            if (!repeat && cs[static_cast<size_t>(f)].enabled) {
+                memoryHoldEnd();
+                memoryHoldStart(f, key);
+            }
+            return;
+        }
+    }
     if (v.focus == C_PRESET_NAME) {  // typing: letters and Backspace arrive as WM_CHAR (onChar)
         if (key == VK_SPACE || key == VK_LEFT || key == VK_RIGHT) return;
         if (key == VK_RETURN) {  // saves straight away, the way SAVE would by default
@@ -2213,8 +2407,14 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_CAPTURECHANGED:
             edgeDragEnd();
-            if (g.pressed >= 0) { g.pressed = -1; refreshAll(); }
+            if (g.pressed >= 0) { g.pressed = -1; memoryHoldEnd(); refreshAll(); }
             return 0;
+        case WM_KEYUP:  // a memory item held by its key stops sounding
+            if (g.holdId >= 0 && g.holdKey == wp) { memoryHoldEnd(); refreshAll(); }
+            return 0;
+        case WM_KILLFOCUS:  // another window gets the keys: a held memory item stops
+            if (g.holdId >= 0) { memoryHoldEnd(); refreshAll(); }
+            break;
         case WM_MOUSEWHEEL: {
             POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
             ScreenToClient(h, &pt);
@@ -3642,7 +3842,8 @@ int selftest() {
             KnobLearn k;
             ChordRouter copy;
             applyAppDefaults(copy);
-            if (loadIni(splitGuiIni(text, gp, k), copy) != 0) return fail(33, "settings with keys lines have bad lines");
+            if (loadIni(splitGuiIni(withoutMemLines(text), gp, k), copy) != 0)
+                return fail(33, "settings with keys lines have bad lines");
             if (text.find("\nkeys=pad\n") == std::string::npos || text.find("\nkeyspanic2=scrolllock\n") == std::string::npos ||
                 !gp.keys.pad || gp.keys.octave != 5 || gp.keys.velocity != 90 || gp.keys.accent != 0 ||
                 gp.keys.panic != vk::kPause || gp.keys.panic2 != 0x91)
@@ -3664,13 +3865,192 @@ int selftest() {
         if (g.padHwnd || g.padWanted) return fail(33, "PLAY PAD twice should close the pad again");
         sent.clear();
     }
+    // 34. The saved list (docs\CHORD_MEMORY_STAGES_2_4.md): STORE keeps what was played; nine items page
+    //     as 8 + 1; a cell, PREVIOUS/NEXT and keys 1-8 sound only while held; NEXT wraps unless MENU >
+    //     MEMORY: WRAP AT THE ENDS is off; UNDO/REDO, Delete and CLEAR LIST then UNDO; WHAT FITS NEXT
+    //     fills and plays; the settings file keeps the list and a preset does not; both exports are
+    //     written to a temporary folder named with the process id.
+    {
+        auto noteOns = [&]() {
+            unsigned n = 0;
+            for (uint32_t m : sent)
+                if ((m & 0xF0u) == 0x90u && ((m >> 16) & 0x7Fu)) ++n;
+            return n;
+        };
+        auto noteOffs = [&]() {
+            unsigned n = 0;
+            for (uint32_t m : sent)
+                if ((m & 0xF0u) == 0x80u || ((m & 0xF0u) == 0x90u && !((m >> 16) & 0x7Fu))) ++n;
+            return n;
+        };
+        auto mainKey = [&](UINT msg, WPARAM vkc, bool rep = false) {
+            LPARAM lp = 1;
+            if (rep || msg == WM_KEYUP) lp |= static_cast<LPARAM>(1u << 30);
+            if (msg == WM_KEYUP) lp |= static_cast<LPARAM>(1u << 31);
+            SendMessageW(g.hwnd, msg, vkc, lp);
+        };
+        auto centre = [&](int id, int& x, int& y) {
+            const Control c = controls(v)[static_cast<size_t>(id)];
+            x = c.r.x + c.r.w / 2;
+            y = c.r.y + c.r.h / 2;
+            return c.enabled;
+        };
+        auto menuEnabled = [&](int cmd) { return titleMenuPopup(v).cells[static_cast<size_t>(cmd)].enabled; };
+        setMode(1);
+        r.latch = false;
+        r.pins.clearAll();
+        g.memory = ChordMemory{};  // an empty list with no history
+        refreshAll();
+        if (v.memAny || v.memState != "MEMORY EMPTY: PLAY, THEN STORE" || controls(v)[C_MEM0].enabled ||
+            controls(v)[C_MEM_NEXT].enabled || controls(v)[C_MEM_UNDO].enabled || menuEnabled(MC_MEM_CLEAR) ||
+            menuEnabled(MC_EXPORT_MID) || !menuOn(MC_MEM_WRAP))
+            return fail(34, "the empty list: cells, NEXT, UNDO, CLEAR LIST and EXPORT off, WRAP on");
+        uint8_t firstNotes[6]{};
+        uint8_t firstCount = 0;
+        for (int k = 0; k < 9; ++k) {
+            onShortIn(pack(0x90, static_cast<uint8_t>(60 + k), 100));
+            onShortIn(pack(0x80, static_cast<uint8_t>(60 + k), 0));
+            refreshAll();
+            if (!controls(v)[C_STORE].enabled) return fail(34, "STORE should be on after a chord");
+            if (k == 0) {
+                firstCount = r.lastPlayed.count;
+                for (int i = 0; i < 6; ++i) firstNotes[i] = r.lastPlayed.notes[i];
+            }
+            act(C_STORE);
+        }
+        refreshAll();
+        if (g.memory.size() != 9 || g.memory.page() != 1 || !v.memSet[0] || v.memSet[1] || !v.memCanLeft ||
+            v.memCanRight)
+            return fail(34, "nine stored items should show page 2 with one item");
+        act(C_MEM_LEFT);
+        refreshAll();
+        if (g.memory.page() != 0 || !v.memSet[7] || v.memCanLeft || !v.memCanRight)
+            return fail(34, "< should show page 1 with eight items");
+        if (g.memory.at(0)->count != firstCount ||
+            !std::equal(firstNotes, firstNotes + firstCount, g.memory.at(0)->notes))
+            return fail(34, "item 1 should be exactly the chord played");
+        // A cell pressed with the mouse sounds item 1 until it is let go.
+        int x = 0, y = 0;
+        if (!centre(C_MEM0, x, y)) return fail(34, "cell 1 should be on");
+        sent.clear();
+        onMouseDown(x, y);
+        if (noteOns() != firstCount || noteOffs() || g.memory.cursor() != 0 || !v.memOn[0] ||
+            v.memState != "ITEM 1 OF 9, PAGE 1 OF 2")
+            return fail(34, "pressing cell 1 should select and sound item 1");
+        onMouseUp(x, y);
+        if (noteOffs() != firstCount) return fail(34, "letting go of cell 1 should end its notes");
+        // Keys 1-8: key 3 sounds item 3 while held; a repeat does not retrigger.
+        g.view.focus = C_STORE;
+        sent.clear();
+        mainKey(WM_KEYDOWN, '3');
+        const unsigned on3 = noteOns();
+        mainKey(WM_KEYDOWN, '3', true);
+        if (!on3 || noteOns() != on3 || noteOffs() || g.memory.cursor() != 2) return fail(34, "key 3 should hold item 3");
+        mainKey(WM_KEYUP, '3');
+        if (noteOffs() != on3) return fail(34, "letting go of key 3 should end item 3");
+        // NEXT from the last item wraps to item 1; with WRAP off it stays on the last.
+        g.memory.select(8);
+        sent.clear();
+        if (!centre(C_MEM_NEXT, x, y)) return fail(34, "NEXT should be on");
+        onMouseDown(x, y);
+        onMouseUp(x, y);
+        if (g.memory.cursor() != 0 || g.memory.page() != 0 || !noteOns() || noteOns() != noteOffs())
+            return fail(34, "NEXT at item 9 should wrap to item 1 and sound it while held");
+        menuPick(MC_MEM_WRAP);
+        if (g.memory.wrap() || menuOn(MC_MEM_WRAP)) return fail(34, "MENU > MEMORY: WRAP should turn off");
+        g.memory.select(8);
+        act(C_MEM_NEXT);
+        if (g.memory.cursor() != 8) return fail(34, "with WRAP off NEXT should stay on item 9");
+        g.memory.select(0);
+        act(C_MEM_PREV);
+        if (g.memory.cursor() != 0) return fail(34, "with WRAP off PREVIOUS should stay on item 1");
+        menuPick(MC_MEM_WRAP);
+        if (!g.memory.wrap()) return fail(34, "WRAP should turn back on");
+        // Delete on a focused cell, then UNDO and REDO.
+        g.memory.setPage(0);
+        refreshAll();
+        g.view.focus = C_MEM0 + 1;
+        mainKey(WM_KEYDOWN, VK_DELETE);
+        if (g.memory.size() != 8) return fail(34, "Delete should remove the focused item");
+        act(C_MEM_UNDO);
+        if (g.memory.size() != 9 || !controls(v)[C_MEM_REDO].enabled) return fail(34, "UNDO should bring the item back");
+        act(C_MEM_REDO);
+        act(C_MEM_UNDO);
+        if (g.memory.size() != 9) return fail(34, "REDO then UNDO");
+        // WHAT FITS NEXT: filled from the current item; a fit cell sounds while held.
+        g.memory.select(0);
+        refreshAll();
+        if (!v.fitSet[0] || v.fit[0].empty() || !controls(v)[C_FIT0].enabled) return fail(34, "WHAT FITS NEXT is empty");
+        const MemoryItem fit0 = v.fitItem[0];
+        if (!centre(C_FIT0, x, y)) return fail(34, "the first fit cell should be on");
+        sent.clear();
+        onMouseDown(x, y);
+        if (noteOns() != fit0.count) return fail(34, "a fit cell should sound its chord");
+        onMouseUp(x, y);
+        if (noteOffs() != fit0.count || g.memory.size() != 9) return fail(34, "a fit cell should end and store nothing");
+        // The settings file keeps the list and WRAP; a preset keeps neither.
+        {
+            menuPick(MC_MEM_WRAP);
+            const std::string text = settingsText();
+            ChordMemory copy;
+            if (copy.loadText(text) != 0 || copy.size() != 9 || copy.wrap() || copy.at(0)->count != firstCount ||
+                !std::equal(firstNotes, firstNotes + firstCount, copy.at(0)->notes))
+                return fail(34, "the settings file did not keep the list and WRAP");
+            const std::string preset = presetText(r);
+            if (preset.find("memitem") != std::string::npos || preset.find("memwrap") != std::string::npos)
+                return fail(34, "a preset should not keep the memory list");
+            ChordRouter pr;
+            applyAppDefaults(pr);
+            if (applyPresetText(preset + "memwrap=off\nmemitem=60:100,64:100\n", pr) != 0)
+                return fail(34, "a preset file with memory lines should load without bad lines");
+            menuPick(MC_MEM_WRAP);
+        }
+        // Both exports, into a temporary folder; nothing is replaced on a second export.
+        {
+            wchar_t tmp[MAX_PATH];
+            const DWORD tn = GetTempPathW(MAX_PATH, tmp);
+            const std::string top =
+                narrow(std::wstring(tmp, tn)) + "leia-selftest-export-" + std::to_string(GetCurrentProcessId());
+            std::error_code ec;
+            std::filesystem::remove_all(top, ec);
+            g.exportDir = top;
+            auto failE = [&](const char* what) {
+                std::error_code e;
+                std::filesystem::remove_all(top, e);
+                g.exportDir.clear();
+                return fail(34, what);
+            };
+            if (!menuEnabled(MC_EXPORT_MID) || !menuEnabled(MC_EXPORT_SHEET)) return failE("EXPORT should be on");
+            menuPick(MC_EXPORT_MID);
+            menuPick(MC_EXPORT_MID);
+            menuPick(MC_EXPORT_SHEET);
+            int mids = 0, sheets = 0;
+            for (const auto& e : std::filesystem::directory_iterator(top, ec)) {
+                const std::string ext = e.path().extension().string();
+                if (ext == ".mid" && std::filesystem::file_size(e.path(), ec) > 14) ++mids;
+                if (ext == ".txt" && std::filesystem::file_size(e.path(), ec) > 0) ++sheets;
+            }
+            if (mids != 2 || sheets != 1) return failE("EXPORT should write two .mid files and one chord sheet");
+            std::filesystem::remove_all(top, ec);
+            g.exportDir.clear();
+        }
+        // CLEAR LIST, then UNDO brings the list back.
+        menuPick(MC_MEM_CLEAR);
+        if (!g.memory.empty() || !controls(v)[C_MEM_UNDO].enabled) return fail(34, "CLEAR LIST");
+        act(C_MEM_UNDO);
+        if (g.memory.size() != 9) return fail(34, "UNDO after CLEAR LIST should bring the list back");
+        g.memory = ChordMemory{};
+        refreshAll();
+        sent.clear();
+    }
     DestroyWindow(g.hwnd);
     g.hwnd = nullptr;
     g.capture = nullptr;
     std::printf("PASS: Leia app self-test (pass-through, SMART, SysEx, window, list choice, OFF, "
                 "CHORD SELECT learn/clear, settings, keyboard, theme, tray text, icons, many chords, presets, "
                 "never send to the input, first input, old settings file, "
-                "chord memory: Trail, pins, KEEP LAST, UNDO PIN, CLEAR PINS, play pad keys)\n");
+                "chord memory: Trail, pins, KEEP LAST, UNDO PIN, CLEAR PINS, play pad keys, "
+                "saved list: STORE, pages, held cells and keys 1-8, WRAP, UNDO, WHAT FITS NEXT, export)\n");
     return 0;
 }
 

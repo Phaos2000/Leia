@@ -95,9 +95,12 @@ struct PopRows {
 // so its rows and columns are the window's own. Picking closes it.
 //   VIEW   DARK | LIGHT, then the six sizes (those too big for the screen greyed)
 //   TOOLS  PLAY PAD (ticked while the pad is open)
+//   MEMORY WRAP AT THE ENDS (ticked while on) | CLEAR LIST, then EXPORT .MID | EXPORT SHEET (greyed while the
+//          chord memory is empty)
 //   APP    REMEMBER SETTINGS | STAY IN TRAY (ticked while on)
 enum TitleMenuCmd : int {
-    MC_DARK, MC_LIGHT, MC_ZOOM0, MC_PLAY_PAD = MC_ZOOM0 + kZoomCount, MC_REMEMBER, MC_TRAY_ON_CLOSE, MC_COUNT
+    MC_DARK, MC_LIGHT, MC_ZOOM0, MC_PLAY_PAD = MC_ZOOM0 + kZoomCount, MC_MEM_WRAP, MC_MEM_CLEAR, MC_EXPORT_MID,
+    MC_EXPORT_SHEET, MC_REMEMBER, MC_TRAY_ON_CLOSE, MC_COUNT
 };
 inline Popup titleMenuPopup(const View& v, const bool* fits = nullptr) {
     Popup p;
@@ -113,6 +116,13 @@ inline Popup titleMenuPopup(const View& v, const bool* fits = nullptr) {
     r.next();
     r.label("TOOLS");
     r.cell(0, 3, Kind::Toggle, "PLAY PAD", MC_PLAY_PAD, v.playPad);
+    r.next();
+    r.label("MEMORY");
+    r.cell(0, 3, Kind::Toggle, "WRAP AT THE ENDS", MC_MEM_WRAP, v.memWrap);
+    r.cell(3, 3, Kind::Button, "CLEAR LIST", MC_MEM_CLEAR, false, v.memAny);
+    r.next();
+    r.cell(0, 3, Kind::Button, "EXPORT .MID", MC_EXPORT_MID, false, v.memAny);
+    r.cell(3, 3, Kind::Button, "EXPORT SHEET", MC_EXPORT_SHEET, false, v.memAny);
     r.next();
     r.label("APP");
     r.cell(0, 3, Kind::Toggle, "REMEMBER SETTINGS", MC_REMEMBER, v.remember);

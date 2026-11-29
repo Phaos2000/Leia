@@ -79,7 +79,7 @@ inline bool presetSkipsKey(const std::string& key) {
     static const char* const kSkip[] = {"input", "output", "outputchosen", "protectinput", "bypass", "theme", "zoom", "preset", "middlec",
                                         "knobname", "knobwait", "knobs", "knobchannel",
                                         "pads", "padchannel", "padcontrols",
-                                        "pin", "pinname", "keepcc", "undocc"};
+                                        "pin", "pinname", "keepcc", "undocc", "memitem", "memwrap"};
     for (const char* s : kSkip)
         if (key == s) return true;
     return key.rfind("keys", 0) == 0;  // the play pad's lines belong to the PC, not to a chord set
