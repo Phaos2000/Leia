@@ -260,7 +260,7 @@ section goes below the PRESET row, as three new rows on the same row pitch, so n
   the selected cell. Click plays the suggestion; STORE then saves it. Hover shows its numeral,
   purpose and the score terms in the foot lines.
 - **Row C, MIDI-learn targets.** Six 2-column radio cells, laid out like the existing LEARN row
-  (CHORD SELECT, KEEP LAST, UNDO PIN): choose one, then LEARN or CLEAR on the existing row sets or
+  (CHORD SELECT, PIN LAST, UNDO PIN): choose one, then LEARN or CLEAR on the existing row sets or
   removes the control for it. STORE, NEXT, PREVIOUS, PAGE < and PAGE > are learnable; WRAP is a
   plain on/off. This needs five new `LearnTarget` values in MidiLearn.h.
 - **Keys.** In the main window the top-row keys 1 to 8 play the cells in view. In the play pad window

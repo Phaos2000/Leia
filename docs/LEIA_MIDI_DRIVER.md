@@ -154,7 +154,7 @@ Programs started afterwards list "Leia" in their MIDI output and input lists. Pr
 - **Every WinMM program loads it**, including ones that never use Leia, as soon as they touch MIDI. `DllMain` does nothing, and shared memory is created only when a Leia port is opened, so the cost for those programs is one small DLL load.
 - **Driver slots are limited.** Only ten entries (`midi`, `midi1` .. `midi9`) are read. If all are used, install.ps1 stops.
 - **Windows 11 with Windows MIDI Services.** Microsoft's `midifixreg` tool rewrites the first entries. Old `.drv` drivers still load there, but this has not been tried. On Windows 11 25H2 or later, stage 2 (a MIDI Services Virtual Device) is the intended route.
-- **Only WinMM programs see it.** Programs that use only the newer Windows.Devices.Midi interface (store apps) do not. Renoise and most desktop music programs use WinMM.
+- **Only WinMM programs see it.** Programs that use only the newer Windows.Devices.Midi interface (store apps) do not. Most desktop music programs use WinMM.
 - **Not yet checked:**
   - whether newer WinMM asks for capabilities with an extended structure (`MDEVICECAPSEX`), as for plug-and-play drivers. The driver copies only as many bytes as asked, so a different structure would show a wrong name rather than crash.
   - whether a real installed copy is picked up the same way the tests load it.
@@ -173,6 +173,6 @@ Stage 0 is done (2026-11-28): Leia's side below is built and tested with fake po
 
 ## Possible next steps
 
-- Install on the user's PC, after a Drivers32 backup and a restore point, and test with Renoise: notes, chords, a SysEx dump, a 32-bit host if there is one.
+- Install on the user's PC, after a Drivers32 backup and a restore point, and test with a music program: notes, chords, a SysEx dump, a 32-bit host if there is one.
 - Teach Leia's port choice to prefer "Leia" and to keep it out of the input list.
 - Optional: a second port pair, or a status shown in Leia when the "Leia" output is missing.

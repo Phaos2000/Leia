@@ -4,7 +4,7 @@
 
 **Safety: offline-built, NOT installable MPK225 firmware. DO NOT FLASH.** The C++ musical engine and guarded OpenKlave-derived Cortex-M3 ELF builds pass CI, but real MPK225 USB/keybed timing, velocity, bootloader backup and recovery remain unverified.
 
-**Recommended route: PC chords.** Play SMART and FREE chords today with the stock Akai firmware: run `Leia.exe` (tray app), which reads your MIDI keyboard and sends chords to loopMIDI, and set your music program to listen to the loopMIDI port. See [docs/PC_CHORDS_GUIDE.md](docs/PC_CHORDS_GUIDE.md). Firmware work is paused.
+**Recommended route: PC chords.** Play SMART and FREE chords today with the stock Akai firmware: run `Leia.exe` (tray app), which reads your MIDI keyboard and sends chords to the Leia port when the Leia MIDI driver is installed (otherwise to loopMIDI), and set your music program to listen to that port. See [docs/PC_CHORDS_GUIDE.md](docs/PC_CHORDS_GUIDE.md). Firmware work is paused.
 
 ## Working host-side modules (v0.3 milestone)
 

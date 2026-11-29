@@ -115,17 +115,17 @@ Rows, top to bottom (y of the row's top edge):
 | 219 | Note tiles | twelve tiles, 55 x 53, one per column |
 | 276 | List title | |
 | 295-442 | Chord list | 704 x 148 (eight rows less a gap): 13 rows of 11 px, 10 px scroll bar |
-| 447 | Actions | RESET NOTE, RESET ALL, PANIC, KEEP LAST, UNDO PIN, CLEAR PINS: one cell each |
+| 447 | Actions | RESET NOTE, RESET ALL, PANIC, PIN LAST, UNDO PIN (UNDO LOAD after a preset load), CLEAR PINS: one cell each |
 | 466 | Trail caption | what the Trail is on cells 0-2; the pinned keys on cells 3-5 |
 | 485 | Trail | six cells, the last six chords, newest on the left |
-| 504 | MIDI | CHORD SELECT, KEEP LAST, UNDO PIN radios, MIDI readout, LEARN, CLEAR: one cell each |
+| 504 | MIDI | PEDAL OR KNOB FOR picker 3 (exception 19), MIDI readout 1, LEARN 1, CLEAR 1 |
 | 523 | Presets | PRESET 2, NAME 2, SAVE 1, DELETE 1 |
-| 542 | Memory actions | the saved list's state readout 2 (exception 18), PREVIOUS 1, NEXT 1, UNDO 1, REDO 1 |
+| 542 | Memory actions | the saved list's drawer header 2 (exception 18), PREVIOUS 1, NEXT 1, UNDO LIST 1, REDO LIST 1; with the drawer shut the header alone, full width |
 | 561 | Memory cells | `<` one column, eight cells one column each, `>` one column, STORE 1 |
 | 580 | WHAT FITS NEXT | six cells: the chords that fit after the current item |
 | 599-631 | Footer | LAST, FOCUS, HELP on a 12 px pitch, names on column 0, values on column 1; bottom margin 8 |
 
-The window is 640 px tall.
+The window is 640 px tall with the saved list open and two rows (38 px) shorter with it shut.
 
 Columns line up down the window: SAVE sits under LEARN; MENU heads the right-hand column, over FREE, STRUM,
 SNAP TO KEY, CLEAR PINS, CLEAR and DELETE, so the title bar's one button ends on the right margin like
@@ -163,11 +163,11 @@ words in the display sit on columns 8, 9 and 10; the list's name, function, use 
 8. The list's current-row mark ">" sits at x 11, in the 10 px before the first text column; tile names of
    9 letters are squeezed 1 px per letter to fit 55 px.
 9. The list box is eight grid rows, but shows 13 rows of 11 px.
-10. The MIDI readout is one sunken cell of short text for the control the three radios choose; the lit
-    radio beside it names the job, so the cell has no label of its own. It shows the control and its
+10. The MIDI readout is one sunken cell of short text for the control the PEDAL OR KNOB FOR picker
+    chooses; the picker beside it names the job, so the cell has no label of its own. It shows the control and its
     last value ("K5", "CC 20 CH 2 =100", "TURN K5", "LEARNING", "NONE"), or "OFF: PASSES" in OFF,
     where every control goes to the music program. The long description moves to the FOCUS line when
-    LEARN, CLEAR or one of the radios has the focus.
+    LEARN, CLEAR or the picker has the focus.
 11. LEAD TO is a one-cell picker; its box shows only the numeral (exception 14).
 12. From 2X up the window (1456 x 1319 with its frame at 2X) is taller than a 1080p screen less its
     taskbar; those sizes are greyed in MENU there and the app opens at 1.5X. At 1.5X a control is
@@ -186,10 +186,19 @@ words in the display sit on columns 8, 9 and 10; the list's name, function, use 
 16. The Trail caption is one text row split in two halves on column 6: the Trail's description on cells
     0-2 in TEXT_DIM, the pinned keys ("PINNED: E4 Em7, A4 Am7") on cells 3-5, cut to fit.
 17. The pop-up menus have their own exceptions, listed under "Pop-up menus" below.
-18. The saved list's state readout is one sunken two-cell box of short text with no label, like the MIDI
-    readout (exception 10): "MEMORY EMPTY: PLAY, THEN STORE", "11 ITEMS, PAGE 1 OF 2" or "ITEM 3 OF 11,
-    PAGE 1 OF 2". The memory cells and the two page arrows are one column wide each (a note tile's
-    width), so `<`, eight cells and `>` fill columns 0-9 and STORE takes cell 5.
+18. The saved list's drawer header is one raised two-cell button (full width while shut) with a
+    triangle on its left (pointing right while shut, down while open; ACCENT for a second after a STORE
+    while shut) and short state text: "SAVED LIST EMPTY: PLAY A CHORD, THEN PRESS STORE", "SAVED LIST: 11
+    SAVED, PAGE 1 OF 2" or "SAVED LIST 3 OF 11: Am7", plus "KEYS 1-8 = 9-16" while shut on a later page.
+    It sits in the memory-actions row, so the drawer adds no row of its own; shut, the cells and WHAT FITS
+    NEXT rows go and the window is two rows shorter (`drawer=open|closed`, missing means shut). The
+    saved cells and the two page arrows are one column wide each (a note tile's width), so `<`, eight
+    cells and `>` fill columns 0-9 and STORE takes cell 5.
+19. PEDAL OR KNOB FOR is the only three-cell picker: its name with its longest value ("PEDAL OR KNOB
+    FOR: CHORD SELECT") needs three cells. It replaced three radios, so the MIDI row still ends with the
+    readout, LEARN and CLEAR one cell each. The mouse wheel steps it.
+20. A saved cell's name is squeezed 1 px per letter when too long, and cut with "..." only when squeezing
+    is not enough; WHAT FITS NEXT cells do the same.
 
 ### Variant F (mockup only)
 
@@ -292,11 +301,11 @@ to the exe use icon 1, the light SMART icon. The tray icon follows the app's lig
 | RESET ALL | Every note plays its default chord again |
 | PANIC | Stop every sounding note |
 | LEAD TO | SMART: add chords that lead into this chord of the key to each note's list |
-| KEEP LAST | Pin the last chord you played to its key: that key then always plays exactly those notes |
+| PIN LAST | Pin the last chord you played to its key: that key then always plays exactly those notes |
 | UNDO PIN | The last chord's key goes back to what it had before its last pin or unpin (one step) |
 | CLEAR PINS / CONFIRM | Unpin every key: the first press turns it into CONFIRM, the second unpins; any other button cancels |
 | Trail cells | The last six chords played, newest on the left. Click (or Enter/Space) pins that chord to its key and plays nothing; on a cell whose chord is pinned it unpins. Pinned cells are drawn lit |
-| CHORD SELECT, KEEP LAST, UNDO PIN radios | Which job the MIDI readout, LEARN and CLEAR are about |
+| PEDAL OR KNOB FOR | Which of the eight jobs (CHORD SELECT, PIN LAST, UNDO PIN, STORE, NEXT, PREVIOUS, PAGE <, PAGE >) the MIDI readout, LEARN and CLEAR are about |
 | MIDI readout | The control learned for the chosen job and the last value it sent, short: "K5 =100", "CC 64 CH 1 =127" or "NONE"; "OFF: PASSES" while chords are OFF, because then every control goes straight to your music program. The FOCUS line gives the full text |
 | LEARN | Press, then move any knob, slider, wheel or pedal: it does the chosen job (Esc or LEARN again cancels) |
 | CLEAR | The chosen job has no control: that control goes to your music program again |
@@ -327,7 +336,7 @@ in the settings file as `pin=<key>:<notes>` lines (MIDI note numbers) with an op
 `pinname=<key>:<name>`; a line that does not read correctly is skipped. Presets do not keep pins.
 
 There is no "hold a key to pin" gesture: holding a chord is normal playing and would pin by accident,
-and KEEP LAST already pins with one press.
+and PIN LAST already pins with one press.
 
 ## Saved list
 
@@ -341,19 +350,26 @@ order, up to 9999; an item is exactly the notes that were played. The window sho
   mouse capture or the focus, so nothing is left sounding. Holding a memory cell, PREVIOUS or NEXT makes
   that item current (lit); a WHAT FITS NEXT cell sounds and stores nothing.
 - **PREVIOUS / NEXT** step the current item and turn the page with it; they wrap at the ends unless
-  MENU > MEMORY > WRAP AT THE ENDS is off.
-- **Editing.** On a focused memory cell Delete removes the item and Ctrl+Left / Ctrl+Right move it one
-  place, the focus following. UNDO and REDO (Ctrl+Z, Ctrl+Y outside the NAME field) step through stores,
-  deletes, moves and clears. CLEAR LIST (MENU) has no CONFIRM because UNDO brings the list back.
-- **WHAT FITS NEXT** ranks six chords of the current key, scale and colour after the current item, or
-  after the chord played last when no item is current; each cell shows its numeral and name, cut to fit.
+  MENU > SAVED LIST > WRAP AT THE ENDS is off.
+- **Drawer.** The header (exception 18) opens and shuts the list. Shut, keys 1-8, the number pad,
+  Insert, Ctrl+Z / Ctrl+Y and learned pedals still work.
+- **Editing.** Right-click (or the menu key on) a saved cell opens its menu, titled "<n> OF <count>:
+  <chord>": INSERT LAST PLAYED HERE, REPLACE WITH LAST PLAYED, MOVE LEFT, MOVE RIGHT, DELETE. On a focused
+  cell Delete removes the item and Ctrl+Left / Ctrl+Right move it one place, the focus following. UNDO
+  LIST and REDO LIST (Ctrl+Z, Ctrl+Y outside the NAME field) step through stores, inserts, replaces,
+  deletes, moves and clears. Nothing asks first, because everything can be undone.
+- **WHAT FITS NEXT** ranks six chords of the current key, scale and colour after whichever happened
+  last: the chord played, or the saved item chosen. Each cell shows its numeral and name (exception 20).
 - **Settings.** `memitem=` lines (one per item) and `memwrap=on|off` in the settings file; presets never
   read or write them, and loading a preset leaves the list alone.
-- **Export.** MENU > MEMORY > EXPORT .MID (one 4/4 bar per item, 120 BPM, channel 1) and EXPORT SHEET (a
-  text chord sheet) write `chord-memory-<yyyymmdd>-<hhmmss>.mid|.txt` into `exports` next to the
-  settings file, adding `-2`, `-3` ... rather than replacing a file. The LAST line names the file.
+- **Export.** MENU > SAVED LIST > EXPORT .MID and EXPORT SHEET (a text chord sheet) open the export
+  panel in MENU's place: TEMPO (-10, -1, +1, +10; 20-300 BPM), STEP (EACH SAVED CHORD) (1, 2 or 3 beats,
+  1, 2 or 4 bars), MIDI CHANNEL 1-16 (greyed for the sheet), SAVE AS... and CANCEL. SAVE AS... opens
+  Windows' save dialog in `exports` next to the settings file with `saved-list-<yyyymmdd>-<hhmmss>`
+  filled in. The options are kept as `export=` in the settings file (not while REMEMBER SETTINGS is
+  off), never in presets. The LAST line names the file written.
 
-## CHORD SELECT, KEEP LAST, UNDO PIN
+## Learned pedals and knobs
 
 Each job can be given any one MIDI control (a knob, slider, wheel or pedal), and one control does one
 job. CHORD SELECT (`include/MidiLearn.h`) is never guessed. On a fresh start it waits for K5: the first
@@ -369,7 +385,7 @@ repeated 49-79 means offset 64 (65 clockwise, 63 counter-clockwise). It then ste
 clicks. Until the repeat is seen, a counter-clockwise two's complement turn (127, 127, ...) looks like
 a knob held at its top and steps the wrong way once. Relearning or CLEAR starts again as an ordinary knob.
 
-KEEP LAST and UNDO PIN work like buttons: a value above 63 is a press. Their learning move and every
+The seven button jobs work like buttons: a value above 63 is a press. Their learning move and every
 later move are kept from your music program, except in OFF, where everything passes through.
 The learned controls are saved in the settings file (`keepcc=<cc>,<channel>`, `undocc=`), not in presets.
 
@@ -377,7 +393,7 @@ The learned controls are saved in the settings file (`keepcc=<cc>,<channel>`, `u
 
 A preset is the chord setup in the settings file's own lines, saved as `presets\<name>.ini` next to the
 settings file (`include/ChordPresets.h`): key, scale, colour, range, voicing, LEAD TO, mode, family and
-shape, snap, keys layout, bass, latch, strum, every note's chosen chord. Not CHORD SELECT, KEEP LAST, UNDO PIN or the pads, which belong to the keyboard, and not the pins. Left out on purpose: the MIDI ports and OFF (a preset never changes where notes come
+shape, snap, keys layout, bass, latch, strum, every note's chosen chord. Not CHORD SELECT, the learned pedals and knobs, PIN LAST, UNDO PIN or the pads, which belong to the keyboard, and not the pins. Left out on purpose: the MIDI ports and OFF (a preset never changes where notes come
 from or go to, and never switches the chords on or off) and the window lines (theme, zoom). Names are
 made file-safe (forbidden characters dropped, spaces and trailing dots trimmed, at most 32 characters,
 Windows device names such as CON or NUL refused). Loading first releases every sounding and latched
@@ -411,7 +427,7 @@ is reopened at start when it was open at quit (`keys=pad`), except when Leia sta
 - **Keys.** Keys count only while the pad is in front; nothing listens system-wide. Mapped keys type
   nothing (`WM_CHAR` swallowed) and Alt+letter neither beeps nor opens a menu, but Alt+F4 and Alt+Space
   stay Windows' own. Losing focus, an Alt key-up, PLAY KEYS off and closing the pad end every note the
-  keys started. Up/Down step CHORD SELECT, Left/Right the list group, Enter is KEEP LAST, Backspace UNDO
+  keys started. Up/Down step CHORD SELECT, Left/Right the list group, Enter is PIN LAST, Backspace UNDO
   PIN, numpad -/+ the octave, Shift the accent velocity, Pause (and an optional second key) all notes off.
 - **Settings.** `keys=off|pad`, `keyslayout=piano`, `keysoctave=0-8` (3: Z is MIDI note 48),
   `keysvelocity=1-127` (100), `keysaccent=1-127|off` (127), `keyspanic=` and `keyspanic2=` (a key name:
@@ -436,9 +452,17 @@ mouse while it is open.
   MIDDLE C NAME, and the line saying what OFF does).
 - **MENU.** Under the title bar, flush with the window's right edge, six columns wide (the window's last
   six), so its columns are the window's columns 6 to 11. VIEW: DARK | LIGHT, then the six sizes. TOOLS:
-  PLAY PAD. MEMORY: WRAP AT THE ENDS | CLEAR LIST, EXPORT .MID | EXPORT SHEET (the last three greyed
-  while the saved list is empty). APP: REMEMBER SETTINGS | STAY IN TRAY. A setting keeps it open (below);
-  PLAY PAD, CLEAR LIST and the exports close it.
+  PLAY PAD. SAVED LIST: WRAP AT THE ENDS | CLEAR LIST, EXPORT .MID | EXPORT SHEET (the last three greyed
+  while the saved list is empty), OPEN EXPORTS FOLDER. MIDI: `-` KEYBOARD CHANNEL n|ANY `+`, `-` SEND
+  CHANNEL n|SAME `+`. APP: REMEMBER SETTINGS | X HIDES TO TRAY, START WITH WINDOWS | QUIT. A setting
+  keeps it open (below); PLAY PAD, CLEAR LIST, OPEN EXPORTS FOLDER and QUIT close it, and the two
+  exports open the export panel in its place.
+- **Export panel.** The same six columns in MENU's place: TEMPO (-10, -1, the BPM readout, +1, +10),
+  STEP (EACH SAVED CHORD) (six choices), MIDI CHANNEL (`-` n `+`, "NOT IN A SHEET" for the sheet), then
+  SAVE AS... | CANCEL. Esc or a click outside closes it.
+- **Saved-cell menu.** Right-click or the menu key on a saved cell: a title row "<n> OF <count>: <chord>",
+  then INSERT LAST PLAYED HERE, REPLACE WITH LAST PLAYED, MOVE LEFT, MOVE RIGHT, DELETE (greyed where they
+  cannot act), opened at the pointer or under the focused cell.
 - **PRESET.** Cascading lists, each as wide as the PRESET button (two cells). A row is a lamp (lit along
   the path to the current preset), the name, and an arrow on a group. The first list opens under the
   button (above it when there is no room), sharing the button's edge line, flush with the window's left
@@ -455,7 +479,7 @@ mouse while it is open.
   lights the cell under it. A click picks exactly the drawn cell: its corner pixels hit, the pixel past
   any edge does not. A greyed cell and the panel's frame pick nothing; a click outside every panel
   closes the menu.
-- **Settings stay open.** A setting cell (MENU: DARK, LIGHT, a size, WRAP AT THE ENDS, REMEMBER SETTINGS, STAY IN TRAY;
+- **Settings stay open.** A setting cell (MENU: DARK, LIGHT, a size, WRAP AT THE ENDS, a channel step, REMEMBER SETTINGS, X HIDES TO TRAY, START WITH WINDOWS;
   tray: a MODE, KEY, SCALE or MIDDLE C NAME) applies at once and the menu stays open, drawn again with the
   new state lit and the same cell lit for the pointer and the keys. After a size change MENU is drawn at the
   new scale, still flush under the title bar at the window's right edge, and the pointer moves with the
@@ -485,7 +509,7 @@ mouse while it is open.
 - **Old settings.** If `leia.ini` is missing and `mpk225-chords-app.ini` (the file of the earlier version) is next to the
   exe, it is loaded once and saved as `leia.ini`; the old file is kept. The `presets` folder sits next to the
   settings file under both names, so presets need no move.
-- **MENU options** (REMEMBER SETTINGS, STAY IN TRAY). `remember=on|off` (on when missing) and `trayclose=on|off` (off when missing), written last
+- **MENU options** (REMEMBER SETTINGS, X HIDES TO TRAY). `remember=on|off` (on when missing) and `trayclose=on|off` (off when missing), written last
   under `# Options:`. The defaults keep the behaviour from before the options existed: settings are loaded and
   saved, and the close button quits. With `remember=off` a start reads only these two lines and keeps the
   defaults; saving then rewrites only these two lines and leaves every other line as it was, so Stay in tray

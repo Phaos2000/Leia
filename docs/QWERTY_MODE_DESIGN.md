@@ -115,9 +115,9 @@ Lower octave:  S D   G H J   L ;            (black keys)
               Z X C V B N M , . /           (white keys)  C D E F G A B C D E
 ```
 
-- Each mapped key is a "physical key" for Leia, exactly like a key on the MIDI keyboard: in SMART it plays that note's chord, in FREE the chosen shape, pinned keys play their pin, KEEP LAST / UNDO PIN / Trail all work.
+- Each mapped key is a "physical key" for Leia, exactly like a key on the MIDI keyboard: in SMART it plays that note's chord, in FREE the chosen shape, pinned keys play their pin, PIN LAST / UNDO PIN / Trail all work.
 - Octave: numpad `-` / `+` in Step 1 (pad focused, no conflict). In Step 2, the octave keys must not collide with Renoise's own numpad `/` `*`; suggestion F11 / F12 is ruled out (F12 reserved), so Q5 asks.
-- Chord choice keys (Step 1, pad focused): Up / Down step CHORD SELECT for the last key (same as turning the learned knob), Left / Right step the key's list group. Enter = KEEP LAST, Backspace = UNDO PIN.
+- Chord choice keys (Step 1, pad focused): Up / Down step CHORD SELECT for the last key (same as turning the learned knob), Left / Right step the key's list group. Enter = PIN LAST, Backspace = UNDO PIN.
 - Alternative layout "degrees" (Q2): number keys 1-7 play scale-degree chords I-VII of the current key directly, one octave per row. Simpler for chord-only playing, fewer keys to learn.
 
 ### 4.4 Step 2 hook design (safety core)
