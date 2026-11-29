@@ -222,6 +222,9 @@ struct App {
     int pressed = -1;       // control held down by the mouse
     int wheelRest = 0;      // wheel movement short of one notch (touchpads send less than 120 at a time)
     int testPick = -1;  // self-test: the row the next popup menu "chooses" (-1: closed without a choice)
+    // Q161: a press outside a pop-up shut it; its release is eaten, so it cannot open the pop-up again (a click
+    // on the drop-down that opened the list shuts the list). Cleared by the next press.
+    bool eatRelease = false;
     int testThen = -1;  // self-test: the row a MENU drop-down's list then chooses
     bool remember = true;      // MENU > Remember settings (remember= in the settings file)
     bool trayOnClose = false;  // MENU > Stay in tray when closed (trayclose= in the settings file)
@@ -1901,10 +1904,15 @@ LRESULT CALLBACK menuWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_LBUTTONDOWN:
         case WM_RBUTTONDOWN:
-            if (!m->menu.p.inside(p.x, p.y)) menuClose(*m);
+            g.eatRelease = false;
+            if (!m->menu.p.inside(p.x, p.y)) menuClose(*m), g.eatRelease = true;
             return 0;
         case WM_LBUTTONUP:
         case WM_RBUTTONUP: {
+            if (g.eatRelease) {
+                g.eatRelease = false;
+                return 0;
+            }
             if (!m->menu.p.inside(p.x, p.y)) return 0;
             const UseSize use(m->size);
             const std::vector<int> pathWas = m->menu.path;
@@ -1944,7 +1952,8 @@ LRESULT CALLBACK menuWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 int runMenu(MenuRun& m) {
     MenuRun* const outer = g_menu;
     if (outer && outer->nested) return kPopClose;
-    m.hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | (m.activate ? 0u : static_cast<DWORD>(WS_EX_NOACTIVATE)),
+    g.eatRelease = false;
+    m.hwnd =CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | (m.activate ? 0u : static_cast<DWORD>(WS_EX_NOACTIVATE)),
                              kMenuClassName, L"", WS_POPUP, 0, 0, 1, 1, m.activate ? nullptr : g.hwnd, nullptr, g.inst,
                              nullptr);
     if (!m.hwnd) return kPopClose;
@@ -3265,17 +3274,26 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: {
+            g.eatRelease = false;
             const POINT p = toCanvas(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
             onMouseDown(p.x, p.y, msg == WM_LBUTTONDBLCLK);
             return 0;
         }
         case WM_LBUTTONUP: {
+            if (g.eatRelease) {
+                g.eatRelease = false;
+                return 0;
+            }
             if (edgeDragEnd()) return 0;
             const POINT p = toCanvas(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
             onMouseUp(p.x, p.y);
             return 0;
         }
         case WM_RBUTTONUP: {  // a saved cell: its menu (Q126)
+            if (g.eatRelease) {
+                g.eatRelease = false;
+                return 0;
+            }
             const POINT p = toCanvas(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
             POINT s{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
             ClientToScreen(h, &s);
@@ -4177,6 +4195,25 @@ int selftest() {
             outer.script = {mouse(WM_MOUSEMOVE, tb, ca.x + 1, ca.y + 1), mouse(WM_LBUTTONUP, tb, ca.x + 1, ca.y + 1)};
             if (runMenu(outer) != kPopClose || inner != 2 || !nestedSeen || g_menu)
                 return fail(14, "a MENU drop-down should open its list over MENU, which stays open until Esc");
+            // Q161: a click on the drop-down whose list is open shuts the list and does not open it again.
+            int opened = 0;
+            MenuRun again;
+            again.menu = PopupMenu::flat(tm);
+            again.size = size;
+            again.k = k;
+            again.origin = POINT{-30000, -30000};
+            again.keeps = [](int c) { return c == MC_KEYS_CH; };
+            again.apply = [&](int) {
+                if (++opened == 1) {
+                    (void)runWith(dd(), {mouse(WM_LBUTTONDOWN, db, ca.x + 1, ca.y + 1)});
+                    const MSG up = mouse(WM_LBUTTONUP, tb, ca.x + 1, ca.y + 1);
+                    PostMessageW(again.hwnd, up.message, up.wParam, up.lParam);
+                }
+                PostMessageW(again.hwnd, WM_KEYDOWN, VK_ESCAPE, 0);
+            };
+            again.script = {mouse(WM_MOUSEMOVE, tb, ca.x + 1, ca.y + 1), mouse(WM_LBUTTONUP, tb, ca.x + 1, ca.y + 1)};
+            if (runMenu(again) != kPopClose || opened != 1 || g.eatRelease)
+                return fail(14, "a click on an open drop-down should shut its list, not open it again");
         }
     }
     // The menus stay open on a setting: MENU > the other theme, then another size, then Esc. The pop-up is built

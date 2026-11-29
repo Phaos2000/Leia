@@ -488,35 +488,34 @@ inline Popup listPopup(const std::vector<std::string>& items, int current, const
     Popup p;
     const bool none = items.empty();
     const int n = none ? 1 : static_cast<int>(items.size());
-    int widest = none ? textW(kNoneFound) : 0;
-    for (const std::string& s : items) widest = std::max(widest, textW(s));
-    const int need = 2 * gM.boxTextDx + gM.lampTextDx + widest;
-    int w = anchor.w;
-    while (w < need && w + kColPitch + 2 * kMargin <= area.w) w += kColPitch;
-    const int fw = w + 2 * kMargin, areaRight = area.x + area.w, areaBottom = area.y + area.h;
-    int fx = anchor.x - kMargin;
-    while (fx + fw > areaRight && fx - kColPitch >= area.x) fx -= kColPitch;
+    // Q161: the list is exactly as wide as its drop-down box (same left and right edge); its rows sit one
+    // gap inside the frame all round (the same gap as between rows), a scroll bar takes one more gap, and a
+    // choice still too long for its row ends in "..." (drawText).
+    const int fw = std::max(anchor.w, 3 * kGap + 2 * gM.boxTextDx + gM.lampTextDx);
+    const int areaRight = area.x + area.w, areaBottom = area.y + area.h;
+    int fx = anchor.x;
     if (fx + fw > areaRight) fx = areaRight - fw;
     if (fx < area.x) fx = area.x;
     const int yBelow = anchor.y + kCtlH - 1;
-    const int fitBelow = (areaBottom - yBelow - 1 - kMargin) / kPitch, fitAbove = (anchor.y - area.y - kMargin) / kPitch;
+    const int fitBelow = (areaBottom - yBelow - 1 - kGap) / kPitch, fitAbove = (anchor.y - area.y - kGap) / kPitch;
     const bool below = n <= fitBelow || fitBelow >= fitAbove;
     const int shown = std::max(1, std::min(n, below ? fitBelow : fitAbove));
+    const int w = fw - 2 * kGap - (shown < n ? kGap : 0);
     first = std::clamp(first, 0, n - shown);
-    const int h = below ? 1 + kGap + shown * kPitch - kGap + kMargin : kMargin + shown * kPitch + 1;
-    const int fy = below ? yBelow : anchor.y - h + 1, top = below ? fy + 1 + kGap : fy + kMargin;
+    const int h = below ? 1 + kGap + shown * kPitch : kGap + shown * kPitch + 1;
+    const int fy = below ? yBelow : anchor.y - h + 1, top = below ? fy + 1 + kGap : fy + kGap;
     p.panels.push_back(Rect{fx, fy, fw, h});
     p.listTotal = n, p.listShown = shown, p.listFirst = first;
     for (int i = first; i < first + shown; ++i) {
         const int y = top + (i - first) * kPitch;
         if (!none && items[static_cast<size_t>(i)].empty()) {
-            p.texts.push_back(PopText{fx + kMargin, y, w, "", true});
+            p.texts.push_back(PopText{fx + kGap, y, w, "", true});
             continue;
         }
         Control c;
         c.id = static_cast<int>(p.cells.size());
         c.kind = Kind::Radio;
-        c.r = Rect{fx + kMargin, y, w, kCtlH};
+        c.r = Rect{fx + kGap, y, w, kCtlH};
         c.label = none ? std::string(kNoneFound) : items[static_cast<size_t>(i)];
         c.on = !none && (i == current || (static_cast<size_t>(i) < ticks.size() && ticks[static_cast<size_t>(i)]));
         c.enabled = !none;
@@ -527,8 +526,8 @@ inline Popup listPopup(const std::vector<std::string>& items, int current, const
         p.cells.push_back(c);
         p.info.push_back(in);
     }
-    // The scroll bar: half a gap from the rows, half a gap wide, as tall as the shown rows.
-    if (shown < n) p.track = Rect{fx + kMargin + w + kGap / 2, top, std::max(1, kGap / 2), shown * kPitch - kGap};
+    // The scroll bar: half a gap from the rows, half a gap wide, one gap from the frame, as tall as the rows.
+    if (shown < n) p.track = Rect{fx + kGap + w + kGap / 2, top, std::max(1, kGap / 2), shown * kPitch - kGap};
     return p;
 }
 // The scroll bar's thumb inside the track.

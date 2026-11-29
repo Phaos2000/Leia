@@ -848,17 +848,20 @@ static void testDropDowns() {
             CHECK(p.panels.size() == 1 && p.listTotal == static_cast<int>(items.size()) && p.listShown == p.listTotal);
             const Rect f = p.panels[0];
             CHECK(f.y == a.y + kCtlH - 1 && f.x >= area.x && f.x + f.w <= area.x + area.w && f.y + f.h <= area.y + area.h);
-            if ((f.x + kMargin - a.x) % kColPitch != 0)
+            // Q161: exactly as wide as the drop-down, same left and right edge.
+            if (f.x != a.x || f.w != a.w)
                 printf("size %d: control %d list at x %d w %d, drop-down x %d w %d\n", size, ctl, f.x, f.w, a.x, a.w);
-            CHECK((f.x + kMargin - a.x) % kColPitch == 0 && f.w - 2 * kMargin >= a.w);
-            CHECK((f.w - 2 * kMargin - a.w) % kColPitch == 0);
+            CHECK(f.x == a.x && f.w == a.w);
+            if (p.track.h > 0) CHECK(p.track.x + p.track.w <= f.x + f.w);
             int lit = 0;
             for (size_t i = 0; i < p.cells.size(); ++i) {
                 const Control& k = p.cells[i];
-                CHECK(k.r.w == f.w - 2 * kMargin && k.r.x == f.x + kMargin && p.info[i].row && k.enabled);
+                CHECK(k.r.w == f.w - 2 * kGap && k.r.x == f.x + kGap && p.info[i].row && k.enabled);
+                CHECK(k.r.y >= f.y + 1 + kGap && k.r.y + kCtlH + kGap <= f.y + f.h);  // one gap inside all round
                 const int room = k.r.w - 2 * gM.boxTextDx - gM.lampTextDx;
-                if (textW(k.label) > room) printf("size %d: list row \"%s\" does not fit %d px\n", size, k.label.c_str(), room);
-                CHECK(textW(k.label) <= room && k.label == items[static_cast<size_t>(p.info[i].cmd)]);
+                if (textW(k.label) > room) printf("size %d: list row \"%s\" is cut to %d px\n", size, k.label.c_str(), room);
+                CHECK(textW(k.label) <= room);  // every choice fits its row uncut
+                CHECK(k.label == items[static_cast<size_t>(p.info[i].cmd)]);
                 if (k.on) { ++lit; CHECK(p.info[i].cmd == cur); }
             }
             CHECK(lit == 1);
@@ -879,7 +882,7 @@ static void testDropDowns() {
                 const std::vector<std::string> items = c == MC_LEARN_FOR ? learnChoices() : channelChoices(c == MC_SEND_CH);
                 const Popup p = listPopup(items, 0, {}, a, Rect{0, 0, kW, 4000}, 0);
                 CHECK(p.panels[0].y == a.y + kCtlH - 1 && p.panels[0].x + p.panels[0].w <= kW && p.cells.size() == items.size());
-                CHECK(p.cells[0].r.w >= a.w && p.cells[0].on);
+                CHECK(p.panels[0].x == a.x && p.panels[0].w == a.w && p.cells[0].on);
             }
         }
     }
@@ -902,18 +905,17 @@ static void testDropDowns() {
         CHECK(s.lit == 0 && s.key(PK_DOWN) == kPopNone && s.lit == 2 && s.key(PK_DOWN) == kPopNone && s.lit == 2);
         CHECK(s.key(PK_UP) == kPopNone && s.lit == 0 && s.key(PK_ENTER) == 0);
     }
-    // Ticks light more lamps; a wide choice widens the list by whole columns.
+    // Ticks light more lamps; a wide choice keeps the list at the drop-down's width (the row's text is cut).
     {
         const Popup p = listPopup({"A", "B", "C"}, 0, {false, false, true}, anchor, big, 0);
         CHECK(p.cells[0].on && !p.cells[1].on && p.cells[2].on);
         const std::string wide = "A CHOICE MUCH WIDER THAN TWO COLUMNS OF THE WINDOW";
         const Popup w = listPopup({wide}, 0, {}, anchor, big, 0);
-        CHECK(w.cells[0].r.w > anchor.w && (w.cells[0].r.w - anchor.w) % kColPitch == 0);
-        CHECK(textW(wide) <= w.cells[0].r.w - 2 * gM.boxTextDx - gM.lampTextDx);
-        // At the screen's right edge it moves left by whole columns and stays on the screen.
+        CHECK(w.panels[0].x == anchor.x && w.panels[0].w == anchor.w && w.cells[0].label == wide);
+        // At the screen's right edge it stays flush under its drop-down, on the screen.
         const Rect edge{kW - kMargin - colsW(2), 100, colsW(2), kCtlH};
         const Popup e = listPopup({wide}, 0, {}, edge, big, 0);
-        CHECK(e.panels[0].x + e.panels[0].w <= kW && e.panels[0].x >= 0);
+        CHECK(e.panels[0].x == edge.x && e.panels[0].x + e.panels[0].w <= kW);
     }
     // A long list scrolls inside the screen: under the drop-down when there is more room there, else above it
     // sharing its top line; a bar shows where the shown rows are.
