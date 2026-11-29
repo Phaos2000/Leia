@@ -117,12 +117,14 @@ Result on 2026-11-28, Windows 10 22H2 (build 19045), Visual Studio 18: both copi
 Run from an **elevated 64-bit PowerShell**:
 
 ```powershell
-& "D:\000 software projects\MPK225 OpenKlave\tools\leia_midi_driver\install.ps1" -DriverFolder "$env:TEMP\leia_midi_driver_build" -WhatIf
+& "D:\000 software projects\MPK225 OpenKlave\tools\leia_midi_driver\install.ps1" -DriverFolder "D:\000 software projects\MPK225 OpenKlave\local-test\leia-midi-driver-build" -WhatIf
 ```
 
 ```powershell
-& "D:\000 software projects\MPK225 OpenKlave\tools\leia_midi_driver\install.ps1" -DriverFolder "$env:TEMP\leia_midi_driver_build"
+& "D:\000 software projects\MPK225 OpenKlave\tools\leia_midi_driver\install.ps1" -DriverFolder "D:\000 software projects\MPK225 OpenKlave\local-test\leia-midi-driver-build"
 ```
+
+When all ten names are taken, add `-ReplaceDuplicate` (see step 4).
 
 **install.ps1:**
 1. Exports both Drivers32 keys to `.reg` files in `D:\000 software projects\MPK225 OpenKlave\local-test\leia-midi-driver-install`. It does this even with `-WhatIf`.
@@ -131,12 +133,16 @@ Run from an **elevated 64-bit PowerShell**:
 4. Adds `midiN = leiamidi64.drv` and `midiN = leiamidi32.drv`.
    - It uses the first name of `midi1` .. `midi9` free in both keys, and never changes an existing value.
    - Windows reads only ten MIDI driver entries, and `midi` is usually the in-box `wdmaud.drv`.
-5. Records each change in `install-state.json` and prints it.
+   - With `-ReplaceDuplicate`, used only when no name is free: it replaces `midi9` (or `-Slot midiN`) in both keys. It does this only while that value is `wdmaud.drv` and another value in the same key is also `wdmaud.drv`, so the in-box driver still loads. `midi` itself is never touched.
+   - Why a repeated `wdmaud.drv` is spare: WinMM loads a driver once, however many values name it. On the test PC, ten `wdmaud.drv` values still gave each port exactly once (checked 2026-11-28 by listing devices without opening any).
+5. Records each change in `install-state.json` and prints it. For a replaced value, it also records the old data.
 
 Programs started afterwards list "Leia" in their MIDI output and input lists. Programs already open must be restarted.
 
 **uninstall.ps1** (same folder, elevated):
 - It backs up both keys again, then removes each recorded value and file, but only if it is unchanged since install.
+- A replaced value gets its old data (`wdmaud.drv`) back instead of being removed. If Windows has already put it back, the script says so and goes on.
+- `tools\leia_midi_driver\test_install_scripts.ps1` tests both scripts against fake keys under `HKCU:\Software\LeiaDriverTest` and a temporary folder, with no administrator rights. Result on 2026-11-28: 29 passed, 0 failed.
 - A `.drv` file still loaded by an open program cannot be deleted. The script says so; close the program and run it again.
 
 **Undo by hand** if the scripts cannot run:
@@ -152,7 +158,8 @@ Programs started afterwards list "Leia" in their MIDI output and input lists. Pr
   - It cannot crash Windows or damage other programs. Windows stays bootable even with a broken driver installed.
   - The remedy is uninstall.ps1, or deleting the two registry values.
 - **Every WinMM program loads it**, including ones that never use Leia, as soon as they touch MIDI. `DllMain` does nothing, and shared memory is created only when a Leia port is opened, so the cost for those programs is one small DLL load.
-- **Driver slots are limited.** Only ten entries (`midi`, `midi1` .. `midi9`) are read. If all are used, install.ps1 stops.
+- **Driver slots are limited.** Only ten entries (`midi`, `midi1` .. `midi9`) are read. If all are used, install.ps1 stops unless `-ReplaceDuplicate` is given.
+- **Windows may rebuild the entries at restart.** Each audio device's driver key (`HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e96c-e325-11ce-bfc1-08002be10318}\NNNN\Drivers\midi\wdmaud.drv`, value `Alias`) names the slot it holds. On Windows 10 2004 and later, one report says the Audio Endpoint Builder rewrote a hand-added entry at every boot (https://learn.microsoft.com/en-us/questions/3290557/(19041)-audio-endpoint-builder-removes-custom-midi). If "Leia" is gone after a restart, this is why. uninstall.ps1 then still removes the files cleanly.
 - **Windows 11 with Windows MIDI Services.** Microsoft's `midifixreg` tool rewrites the first entries. Old `.drv` drivers still load there, but this has not been tried. On Windows 11 25H2 or later, stage 2 (a MIDI Services Virtual Device) is the intended route.
 - **Only WinMM programs see it.** Programs that use only the newer Windows.Devices.Midi interface (store apps) do not. Most desktop music programs use WinMM.
 - **Not yet checked:**

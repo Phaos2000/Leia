@@ -4,7 +4,9 @@
 
 .DESCRIPTION
   Reads install-state.json from the backup folder and undoes only what it lists:
-    - each Drivers32 value, and only while it still holds the recorded file name;
+    - each Drivers32 value, and only while it still holds the recorded file name; a value
+      that install.ps1 -ReplaceDuplicate replaced gets its old data (wdmaud.drv) back
+      instead of being removed;
     - each copied .drv file, and only while its SHA-256 still matches the recorded one.
   Anything that has changed since is left alone and reported.
   Before removing values it exports both Drivers32 keys again.
@@ -18,22 +20,34 @@
 
 .PARAMETER BackupFolder
   The folder install.ps1 used. Default: <repository>\local-test\leia-midi-driver-install
+
+.PARAMETER TestRoot
+  For the automated test only (same as install.ps1 -TestRoot): fake keys under
+  HKCU:\Software\LeiaDriverTest, no administrator check. HKLM is never touched in this mode.
 #>
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
-    [string]$BackupFolder = (Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) 'local-test\leia-midi-driver-install')
+    [string]$BackupFolder = (Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) 'local-test\leia-midi-driver-install'),
+    [string]$TestRoot
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-$Key64 = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Drivers32'
-$Key32 = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion\Drivers32'
-$RegKey64 = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Drivers32'
-$RegKey32 = 'HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion\Drivers32'
+if ($TestRoot) {
+    $Key64 = 'HKCU:\Software\LeiaDriverTest\Drivers32'
+    $Key32 = 'HKCU:\Software\LeiaDriverTest\WOW6432Node\Drivers32'
+    $RegKey64 = 'HKCU\Software\LeiaDriverTest\Drivers32'
+    $RegKey32 = 'HKCU\Software\LeiaDriverTest\WOW6432Node\Drivers32'
+} else {
+    $Key64 = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Drivers32'
+    $Key32 = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion\Drivers32'
+    $RegKey64 = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Drivers32'
+    $RegKey32 = 'HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows NT\CurrentVersion\Drivers32'
+}
 
 $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
-if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+if (-not $TestRoot -and -not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     Write-Host 'Nothing removed: run this from an elevated (administrator) PowerShell.' -ForegroundColor Red; exit 1
 }
 if (-not [Environment]::Is64BitProcess) {
@@ -56,7 +70,12 @@ if (-not (Test-Path -LiteralPath $statePath)) {
 $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
 
 Write-Host 'Plan:'
-foreach ($v in @($state.registryValues)) { Write-Host "  $($v.key) : remove $($v.name) (if it still = $($v.data))" }
+function Get-Replaced($v) { $p = $v.PSObject.Properties['replaced']; if ($null -eq $p) { return $null }; return [string]$p.Value }
+foreach ($v in @($state.registryValues)) {
+    $old = Get-Replaced $v
+    if ($null -eq $old) { Write-Host "  $($v.key) : remove $($v.name) (if it still = $($v.data))" }
+    else { Write-Host "  $($v.key) : set $($v.name) back to $old (if it still = $($v.data))" }
+}
 foreach ($f in @($state.copiedFiles)) { Write-Host "  $($f.path) : delete (if unchanged)" }
 
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
@@ -77,16 +96,28 @@ if (-not $PSCmdlet.ShouldProcess('the recorded Drivers32 values and files', 'rem
 
 $problems = 0
 foreach ($v in @($state.registryValues)) {
+    $old = Get-Replaced $v
     $cur = Get-ItemProperty -LiteralPath $v.key -Name $v.name -ErrorAction SilentlyContinue
-    if ($null -eq $cur) { Write-Host "Already gone: $($v.key) : $($v.name)"; continue }
+    if ($null -eq $cur) {
+        if ($null -eq $old) { Write-Host "Already gone: $($v.key) : $($v.name)"; continue }
+        New-ItemProperty -LiteralPath $v.key -Name $v.name -PropertyType String -Value $old | Out-Null
+        Write-Host "Put back $($v.key) : $($v.name) = $old (it was missing)"
+        continue
+    }
     $data = [string]$cur.($v.name)
+    if ($null -ne $old -and $data -ieq $old) { Write-Host "Already back: $($v.key) : $($v.name) = $old"; continue }
     if ($data -ine $v.data) {
         Write-Host "Left alone: $($v.key) : $($v.name) is now '$data', not '$($v.data)'." -ForegroundColor Yellow
         $problems++
         continue
     }
-    Remove-ItemProperty -LiteralPath $v.key -Name $v.name
-    Write-Host "Removed $($v.key) : $($v.name) = $($v.data)"
+    if ($null -eq $old) {
+        Remove-ItemProperty -LiteralPath $v.key -Name $v.name
+        Write-Host "Removed $($v.key) : $($v.name) = $($v.data)"
+    } else {
+        Set-ItemProperty -LiteralPath $v.key -Name $v.name -Value $old
+        Write-Host "Put back $($v.key) : $($v.name) = $old"
+    }
 }
 foreach ($f in @($state.copiedFiles)) {
     if (-not (Test-Path -LiteralPath $f.path)) { Write-Host "Already gone: $($f.path)"; continue }
