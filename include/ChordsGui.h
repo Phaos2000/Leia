@@ -638,8 +638,9 @@ struct Control {
     bool enabled = true, on = false, focusable = true;
     bool visible = true;  // false: in the closed saved-list drawer; never drawn, hit or focused
 };
-// The controls inside the saved-list drawer: shown only while it is open.
-inline constexpr bool inDrawer(int id) { return id >= C_DRAWER + 1 && id < C_COUNT; }
+// The controls inside the saved-list drawer: shown only while it is open. The header's row (PREVIOUS, NEXT,
+// UNDO LIST, REDO LIST) stays shown either way.
+inline constexpr bool inDrawer(int id) { return id >= C_MEM_LEFT && id < C_COUNT; }
 
 // ZOOM sizes, smallest first. Every size shows the picture pixel for pixel, never smoothed or stretched.
 // 1X, 1.2X and 1.5X are each drawn in their own numbers (kZoomMetrics: which of kMetrics), one canvas pixel
@@ -763,12 +764,14 @@ struct View {
     std::string fit[kFitCells], fitFull[kFitCells];
     bool fitSet[kFitCells]{};
     MemoryItem fitItem[kFitCells]{};  // what a WHAT FITS NEXT cell plays (and STORE then saves)
+    // With no suggestion at all, the row's six (disabled) cells are drawn as this dim line instead.
+    std::string fitEmpty = "PLAY A CHORD TO SEE WHAT FITS NEXT";
     // What WHAT FITS NEXT ranks from: whichever happened last, a chord played or a saved item chosen.
     bool fitFromItem = false;
     int fitSeenCursor = -1;
     unsigned fitSeenPlayed = 0;
-    // The saved-list drawer: open shows the actions row's buttons, the cells and WHAT FITS NEXT; closed
-    // leaves only its header (C_DRAWER), the full width. drawerFlash: the header text in the accent for a
+    // The saved-list drawer: open shows the cells and WHAT FITS NEXT; closed leaves the header's row (the
+    // header and PREVIOUS, NEXT, UNDO LIST, REDO LIST). drawerFlash: the header text in the accent for a
     // moment after a store.
     bool drawerOpen = false, drawerFlash = false;
     int focus = C_SMART, pressed = -1;
@@ -908,16 +911,16 @@ inline Layout buildLayout(bool inside, bool open = true) {
     g.r[C_SAVE] = cellRect(4, 1, g.rowPresets);
     g.r[C_DELETE] = cellRect(5, 1, g.rowPresets);
     // The saved list, a drawer. Its header (SAVED LIST, a raised two-cell button that says where the list
-    // stands) opens and closes it; open, its four actions fill the rest of the header's row. Closed, the
-    // header is the full width and the two rows below are gone. Exception 15: the page buttons and the eight
-    // cells are one column (a tile) wide, so ten of them and the one-cell STORE fill the twelve columns.
+    // stands) opens and closes it; its four actions (PREVIOUS, NEXT, UNDO LIST, REDO LIST) fill the rest of
+    // the header's row, open or closed. Closed, the two rows below are gone. Exception 15: the page buttons and
+    // the eight cells are one column (a tile) wide, so ten of them and the one-cell STORE fill the twelve columns.
     row(g.rowMemActions);
+    g.r[C_DRAWER] = cellRect(0, 2, g.rowMemActions);
+    g.r[C_MEM_PREV] = cellRect(2, 1, g.rowMemActions);
+    g.r[C_MEM_NEXT] = cellRect(3, 1, g.rowMemActions);
+    g.r[C_MEM_UNDO] = cellRect(4, 1, g.rowMemActions);
+    g.r[C_MEM_REDO] = cellRect(5, 1, g.rowMemActions);
     if (open) {
-        g.r[C_DRAWER] = cellRect(0, 2, g.rowMemActions);
-        g.r[C_MEM_PREV] = cellRect(2, 1, g.rowMemActions);
-        g.r[C_MEM_NEXT] = cellRect(3, 1, g.rowMemActions);
-        g.r[C_MEM_UNDO] = cellRect(4, 1, g.rowMemActions);
-        g.r[C_MEM_REDO] = cellRect(5, 1, g.rowMemActions);
         row(g.rowMem);
         g.r[C_MEM_LEFT] = Rect{colX(0), g.rowMem, kTileW, kCtlH};
         for (int i = 0; i < kMemCells; ++i) g.r[C_MEM0 + i] = Rect{colX(1 + i), g.rowMem, kTileW, kCtlH};
@@ -925,8 +928,6 @@ inline Layout buildLayout(bool inside, bool open = true) {
         g.r[C_STORE] = cellRect(5, 1, g.rowMem);
         row(g.rowFit);
         for (int i = 0; i < kFitCells; ++i) g.r[C_FIT0 + i] = cellRect(i, 1, g.rowFit);
-    } else {
-        g.r[C_DRAWER] = cellRect(0, 6, g.rowMemActions);
     }
     row(g.foot);
     g.h = g.foot + 2 * kFootPitch + kFontH + kMargin;
@@ -1029,7 +1030,8 @@ inline std::vector<Control> controls(const View& v) {
     Control& drawer = put(C_DRAWER, Kind::Button, v.memState);
     drawer.on = v.drawerOpen;
     if (!v.drawerOpen)
-        for (int id = C_DRAWER + 1; id < C_COUNT; ++id) cs[static_cast<size_t>(id)].visible = false;
+        for (int id = 0; id < C_COUNT; ++id)
+            if (inDrawer(id)) cs[static_cast<size_t>(id)].visible = false;
     return cs;
 }
 
@@ -1056,8 +1058,7 @@ inline const char* controlHelp(int id) {
         return "Hold to hear this chord; it fits after the current one. STORE then saves it";
     switch (id) {
         case C_DRAWER:
-            return "Show or hide the saved list: stored chords, STORE and what fits next. Keys 1-8 work either way. "
-                   "Enter or Space opens and closes";
+            return "Show or hide the saved list; keys 1-8 play the page shown either way";
         case C_MEM_LEFT: return "Show the eight saved chords before these";
         case C_MEM_RIGHT: return "Show the eight saved chords after these";
         case C_STORE: return "Save what you played last, exactly (a chord or one note), at the end of the saved list (also Insert)";
@@ -1149,6 +1150,8 @@ inline void drawControl(Canvas& c, const Control& k, const View& v) {
         drawText(c, tx, k.r.y + kTextDy + d, k.label, R_TEXT, k.r.x + k.r.w - gM.centrePad - tx);
         return;
     }
+    // An empty WHAT FITS NEXT row (all six disabled) is drawn as one dim line, not six blank boxes.
+    if (k.id >= C_FIT0 && k.id < C_FIT0 + kFitCells && !v.fitEmpty.empty()) return;
     const bool pressed = v.pressed == k.id || (k.kind == Kind::Button && k.on);
     const uint8_t text = k.enabled ? R_TEXT : R_TEXT_DIM;
     const int dy = pressed ? 1 : 0;
@@ -1410,6 +1413,8 @@ inline void render(const View& v, Canvas& c) {
     rule(lay.rowMidi);
     rule(lay.rowMemActions);
     if (lay.open) rule(lay.rowFit);
+    if (lay.open && !v.fitEmpty.empty())
+        drawText(c, kMargin + gM.boxTextDx, lay.rowFit + kTextDy, v.fitEmpty, R_TEXT_DIM, kContentW - 2 * gM.boxTextDx);
     // Exception 10: the MIDI learn readout is one sunken cell with short text ("MIDI  K5") for the
     // control chosen by the three radios; the long description moves to the FOCUS line when LEARN, CLEAR
     // or one of the radios has the focus.
@@ -1681,17 +1686,16 @@ inline void fillMemory(View& v, const ChordMemory& m, const ChordRouter& r) {
     }
     v.memAny = !m.empty();
     v.memWrap = m.wrap();
+    // The header is two cells (about 35 letters at every size), so its text is short: the chord name
+    // comes before the page, and a long name pushes the page out (cut with "...") before itself.
     const std::string pages =
-        m.pageCount() > 1 ? ", PAGE " + std::to_string(m.page() + 1) + " OF " + std::to_string(m.pageCount()) : "";
-    // While the drawer is shut, more than one page also says which keys reach the second page.
-    const std::string keys = !v.drawerOpen && m.pageCount() > 1 ? ", KEYS 1-8 = 9-16" : "";
+        m.pageCount() > 1 ? ", PAGE " + std::to_string(m.page() + 1) + "/" + std::to_string(m.pageCount()) : "";
     if (m.empty())
-        v.memState = v.drawerOpen ? "SAVED LIST EMPTY: PLAY A CHORD, THEN PRESS STORE"
-                                  : "SAVED LIST EMPTY: PLAY A CHORD, CLICK HERE, PRESS STORE";
-    else if (m.cursor() < 0) v.memState = "SAVED LIST: " + std::to_string(m.size()) + " SAVED" + pages + keys;
+        v.memState = v.drawerOpen ? "SAVED LIST EMPTY: PLAY, THEN STORE" : "SAVED LIST EMPTY: CLICK TO OPEN";
+    else if (m.cursor() < 0) v.memState = "SAVED LIST: " + std::to_string(m.size()) + " SAVED" + pages;
     else
-        v.memState = "SAVED LIST " + std::to_string(m.cursor() + 1) + " OF " + std::to_string(m.size()) + ": " +
-                     itemLabel(*m.at(m.cursor()), middleC) + pages + keys;
+        v.memState = "SAVED LIST " + std::to_string(m.cursor() + 1) + "/" + std::to_string(m.size()) + ": " +
+                     itemLabel(*m.at(m.cursor()), middleC) + pages;
     v.memCanLeft = m.page() > 0;
     v.memCanRight = m.page() + 1 < m.pageCount();
     v.memCanStore = r.lastPlayedCount > 0 && r.lastPlayed.valid() && m.size() < ChordMemory::kMaxItems;
@@ -1719,6 +1723,9 @@ inline void fillMemory(View& v, const ChordMemory& m, const ChordRouter& r) {
         ctx.colour = s.colour;
         n = rankNext(ctx, *prev, fits, kFitCells);
     }
+    v.fitEmpty = n ? std::string()
+             : prev ? "NOTHING IN THIS SCALE FITS AFTER " + itemLabel(*prev, middleC)
+                    : std::string("PLAY A CHORD TO SEE WHAT FITS NEXT");
     for (int i = 0; i < kFitCells; ++i) {
         v.fitSet[i] = static_cast<unsigned>(i) < n;
         v.fit[i].clear();

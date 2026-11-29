@@ -216,9 +216,9 @@ static void checkGrid(bool inside, int t, bool open) {
         switch (c.kind) {
             case Kind::Button:
             case Kind::Toggle:
-                // Exception 16: the saved list's header is two cells open, the full width shut.
+                // Exception 16: the saved list's header is two cells, open or shut (Q137 A).
                 if (c.id == C_DRAWER) {
-                    CHECK(c.r.w == cellsW(open ? 2 : 6) && c.r.h == kCtlH && c.r.x == kMargin && c.r.y == lay.rowMemActions);
+                    CHECK(c.r.w == cellsW(2) && c.r.h == kCtlH && c.r.x == kMargin && c.r.y == lay.rowMemActions);
                     break;
                 }
                 if (c.id == C_NEVER_SEND) {
@@ -345,23 +345,33 @@ static void checkGrid(bool inside, int t, bool open) {
 }
 
 // The saved-list drawer (Q136): shut, everything inside it is hidden: never hit, never focused (Tab and
-// the arrows pass it by), never given room; the header stays, the full width, and says what to do. Open,
+// the arrows pass it by), never given room; the header's row stays (Q137 A: the two-cell header and
+// PREVIOUS, NEXT, UNDO LIST, REDO LIST, where they are when open) and the header says what to do. Open,
 // every control is there again. The header text names the keys for page 2 only while shut.
 static void testDrawer() {
     for (bool inside : {false, true}) {
         View v;
         v.labelsInside = inside;
         v.drawerOpen = false;
+        v.memCanStep = v.memCanUndo = v.memCanRedo = true;  // a list with something in it
         const std::vector<Control> cs = controls(v);
         const Layout& open = layout(inside, true);
+        const Layout& shut = layout(inside, false);
         CHECK(cs[C_DRAWER].visible && canFocus(cs[C_DRAWER]) && !cs[C_DRAWER].on);
-        for (int id = C_DRAWER + 1; id < C_COUNT; ++id) {
+        for (int id : {C_DRAWER, C_MEM_PREV, C_MEM_NEXT, C_MEM_UNDO, C_MEM_REDO}) {
+            const Rect& a = open.r[id];
+            const Rect& b = shut.r[id];
+            CHECK(!inDrawer(id) && cs[static_cast<size_t>(id)].visible && canFocus(cs[static_cast<size_t>(id)]));
+            CHECK(a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h);
+            CHECK(hitTest(cs, b.x + b.w / 2, b.y + b.h / 2) == id);
+        }
+        for (int id = C_MEM_LEFT; id < C_COUNT; ++id) {
             CHECK(inDrawer(id) && !cs[static_cast<size_t>(id)].visible && !canFocus(cs[static_cast<size_t>(id)]));
             // Where the control is when the drawer is open does nothing while it is shut.
             const Rect& r = open.r[id];
             CHECK(hitTest(cs, r.x + r.w / 2, r.y + r.h / 2) != id);
         }
-        for (int id = 0; id <= C_DRAWER; ++id) CHECK(!inDrawer(id));
+        for (int id = 0; id < C_MEM_LEFT; ++id) CHECK(!inDrawer(id));
         int f = C_DRAWER;
         for (int step = 0; step < C_COUNT * 2; ++step) {
             f = tabNext(cs, f, step % 3 == 0);
@@ -381,18 +391,19 @@ static void testDrawer() {
     View shut, opened;
     buildDemo(9, false, shut, false);
     buildDemo(9, false, opened, true);
-    CHECK(shut.memState.find("KEYS 1-8 = 9-16") != std::string::npos);
-    CHECK(opened.memState.find("KEYS 1-8") == std::string::npos);
+    CHECK(shut.memState == opened.memState && shut.memState.find(", PAGE ") != std::string::npos);
     CHECK(controls(shut)[C_DRAWER].label == shut.memState);
+    // The header text fits its two cells at 1X with a short chord name (nothing cut).
+    CHECK(textW(shut.memState.c_str(), 1) + 2 * kFontAdvance + gM.boxTextDx + gM.centrePad <= cellsW(2));
     ChordRouter r;
     applyAppDefaults(r);
     ChordMemory m;
     View e;
     fillMemory(e, m, r);
-    CHECK(e.memState == "SAVED LIST EMPTY: PLAY A CHORD, CLICK HERE, PRESS STORE");
+    CHECK(e.memState == "SAVED LIST EMPTY: CLICK TO OPEN");
     e.drawerOpen = true;
     fillMemory(e, m, r);
-    CHECK(e.memState == "SAVED LIST EMPTY: PLAY A CHORD, THEN PRESS STORE");
+    CHECK(e.memState == "SAVED LIST EMPTY: PLAY, THEN STORE");
 }
 
 // Every piece of left-aligned text starts on the text grid: a column edge, the box text inset (4 px at 1X)

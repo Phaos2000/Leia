@@ -4776,12 +4776,12 @@ int selftest() {
         g.memory = ChordMemory{};  // an empty list with no history
         setDrawer(false);
         refreshAll();
-        if (v.memState != "SAVED LIST EMPTY: PLAY A CHORD, CLICK HERE, PRESS STORE" || controls(v)[C_STORE].visible)
+        if (v.memState != "SAVED LIST EMPTY: CLICK TO OPEN" || controls(v)[C_STORE].visible)
             return fail(34, "SAVED LIST shut and empty: its own text, STORE hidden");
         setDrawer(true);
         refreshAll();
         if (!v.drawerOpen || !controls(v)[C_STORE].visible) return fail(34, "SAVED LIST should open");
-        if (v.memAny || v.memState != "SAVED LIST EMPTY: PLAY A CHORD, THEN PRESS STORE" || controls(v)[C_MEM0].enabled ||
+        if (v.memAny || v.memState != "SAVED LIST EMPTY: PLAY, THEN STORE" || controls(v)[C_MEM0].enabled ||
             controls(v)[C_MEM_NEXT].enabled || controls(v)[C_MEM_UNDO].enabled || menuEnabled(MC_MEM_CLEAR) ||
             menuEnabled(MC_EXPORT_MID) || !menuOn(MC_MEM_WRAP))
             return fail(34, "the empty list: cells, NEXT, UNDO, CLEAR LIST and EXPORT off, WRAP on");
@@ -4820,7 +4820,7 @@ int selftest() {
         sent.clear();
         onMouseDown(x, y);
         if (noteOns() != firstCount || noteOffs() || g.memory.cursor() != 0 || !v.memOn[0] ||
-            v.memState != "SAVED LIST 1 OF 9: " + v.mem[0] + ", PAGE 1 OF 2")
+            v.memState != "SAVED LIST 1/9: " + v.mem[0] + ", PAGE 1/2")
             return fail(34, "pressing cell 1 should select and sound item 1");
         onMouseUp(x, y);
         if (noteOffs() != firstCount) return fail(34, "letting go of cell 1 should end its notes");
@@ -4867,8 +4867,10 @@ int selftest() {
                 return fail(34, "shutting SAVED LIST while a cell sounds should end its notes");
             onMouseUp(x, y);
             if (v.drawerOpen || controls(v)[C_MEM0].visible || hitTest(controls(v), x, y) == C_MEM0 ||
-                v.memState.find(", KEYS 1-8 = 9-16") == std::string::npos)
-                return fail(34, "SAVED LIST shut: cells hidden, the KEYS hint shown");
+                !controls(v)[C_MEM_PREV].visible || !controls(v)[C_MEM_NEXT].visible ||
+                !controls(v)[C_MEM_UNDO].visible || !controls(v)[C_MEM_REDO].visible ||
+                v.memState.find(", PAGE ") == std::string::npos)
+                return fail(34, "SAVED LIST shut: cells hidden; PREVIOUS, NEXT, UNDO LIST, REDO LIST and the page shown");
             g.view.focus = C_DRAWER;
             sent.clear();
             mainKey(WM_KEYDOWN, '2');

@@ -120,7 +120,7 @@ Rows, top to bottom (y of the row's top edge):
 | 485 | Trail | six cells, the last six chords, newest on the left |
 | 504 | MIDI | PEDAL OR KNOB FOR picker 3 (exception 19), MIDI readout 1, LEARN 1, CLEAR 1 |
 | 523 | Presets | PRESET 2, NAME 2, SAVE 1, DELETE 1 |
-| 542 | Memory actions | the saved list's drawer header 2 (exception 18), PREVIOUS 1, NEXT 1, UNDO LIST 1, REDO LIST 1; with the drawer shut the header alone, full width |
+| 542 | Memory actions | the saved list's drawer header 2 (exception 18), PREVIOUS 1, NEXT 1, UNDO LIST 1, REDO LIST 1; the same with the drawer shut |
 | 561 | Memory cells | `<` one column, eight cells one column each, `>` one column, STORE 1 |
 | 580 | WHAT FITS NEXT | six cells: the chords that fit after the current item |
 | 599-631 | Footer | LAST, FOCUS, HELP on a 12 px pitch, names on column 0, values on column 1; bottom margin 8 |
@@ -186,12 +186,14 @@ words in the display sit on columns 8, 9 and 10; the list's name, function, use 
 16. The Trail caption is one text row split in two halves on column 6: the Trail's description on cells
     0-2 in TEXT_DIM, the pinned keys ("PINNED: E4 Em7, A4 Am7") on cells 3-5, cut to fit.
 17. The pop-up menus have their own exceptions, listed under "Pop-up menus" below.
-18. The saved list's drawer header is one raised two-cell button (full width while shut) with a
+18. The saved list's drawer header is one raised two-cell button, open or shut, with a
     triangle on its left (pointing right while shut, down while open; ACCENT for a second after a STORE
-    while shut) and short state text: "SAVED LIST EMPTY: PLAY A CHORD, THEN PRESS STORE", "SAVED LIST: 11
-    SAVED, PAGE 1 OF 2" or "SAVED LIST 3 OF 11: Am7", plus "KEYS 1-8 = 9-16" while shut on a later page.
-    It sits in the memory-actions row, so the drawer adds no row of its own; shut, the cells and WHAT FITS
-    NEXT rows go and the window is two rows shorter (`drawer=open|closed`, missing means shut). The
+    while shut) and short state text that fits two cells: "SAVED LIST EMPTY: PLAY, THEN STORE" (open),
+    "SAVED LIST EMPTY: CLICK TO OPEN" (shut), "SAVED LIST: 11 SAVED, PAGE 1/2" or "SAVED LIST 3/11: Am7,
+    PAGE 1/2" (a long chord name cuts the page off with "..."). It sits in the memory-actions row, so the
+    drawer adds no row of its own; PREVIOUS, NEXT, UNDO LIST and REDO LIST stay beside it while shut. Shut,
+    the cells and WHAT FITS NEXT rows go and the window is two rows shorter. With no suggestion, the WHAT
+    FITS NEXT row is one dim line ("PLAY A CHORD TO SEE WHAT FITS NEXT") in place of six blank cells (`drawer=open|closed`, missing means shut). The
     saved cells and the two page arrows are one column wide each (a note tile's width), so `<`, eight
     cells and `>` fill columns 0-9 and STORE takes cell 5.
 19. PEDAL OR KNOB FOR is the only three-cell picker: its name with its longest value ("PEDAL OR KNOB
