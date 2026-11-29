@@ -4031,6 +4031,27 @@ bool snapshot(const std::wstring& dir) {
     return writeViewPng(d + "/chords-live-light.png", v);
 }
 
+// M84: on a drawn scroll bar (canvas c, the thumb at th less the offset ox, oy), the grip's dark and light
+// lines span the same x range, with the same gap (at least one pixel) of face colour between each end and
+// the bevel's highlight and shadow columns.
+static bool gripCentred(const Canvas& c, Rect th, int ox, int oy) {
+    if (th.w <= 0 || th.h <= 0) return false;
+    const int hiX = th.x + 1 - ox, loX = th.x + th.w - 2 - ox, gy = scrollGripLo(th) - oy;
+    int first[2] = {0, 0}, last[2] = {0, 0};
+    for (int k = 0; k < 2; ++k) {
+        const int y = gy + k * scrollGripStep(th);
+        const uint8_t col = k == 0 ? R_FACE_LO : R_FACE_HI;
+        int a = hiX + 1, b = loX - 1;
+        while (a <= b && c.at(a, y) == R_FACE) ++a;
+        while (b >= a && c.at(b, y) == R_FACE) --b;
+        if (a > b || a - (hiX + 1) < 1 || a - (hiX + 1) != (loX - 1) - b) return false;
+        for (int x = a; x <= b; ++x)
+            if (c.at(x, y) != col) return false;
+        first[k] = a, last[k] = b;
+    }
+    return first[0] == first[1] && last[0] == last[1];
+}
+
 int selftest() {
     g.selftest = true;
     g.midi = &kFakeMidi;  // first: from here on no MIDI call can reach a real device
@@ -4758,6 +4779,7 @@ int selftest() {
                 ok = zc.at(gr2.x + 2 - zb.x, gr2.y + 2 - zb.y) == R_DISP_BG && zc.at(lr2.x + 1 - zb.x, lr2.y + 1 - zb.y) == R_DISP_MID;
             }
             if (!ok) return fail(14, "PRESET: a screen with band headings at one left edge, the chosen group a screen-coloured tab, the lit preset a band, Leia's one scroll bar");
+            if (!gripCentred(zc, th, zb.x, zb.y)) return fail(14, "M84: PRESET's scroll grip lines should share one x range, the same face gap at each end");
         }
 
         // A drop-down list (M65), here KEYBOARD CHANNEL's (1 ... 16, ANY) with 1 lit: the keys, a typed
@@ -4810,6 +4832,8 @@ int selftest() {
                 }
                 if (r0 < 0 || r2 < 0 || band) return fail(14, "M79: a drop-down opened by the mouse shows its first rows and no band");
                 const Canvas h0 = drawZ();
+                if (hz.p.listShown < hz.p.listTotal && !gripCentred(h0, listThumb(hz.p), hb.x, hb.y))
+                    return fail(14, "M84: a drop-down's scroll grip lines should share one x range, the same face gap at each end");
                 const Rect a = hz.p.cells[static_cast<size_t>(r2)].r, litR = hz.p.cells[static_cast<size_t>(r0)].r, ai = inset(a, 2);
                 hz.hover(a.x + a.w / 2, a.y + kCtlH / 2);
                 const Canvas h1 = drawZ();
@@ -4896,6 +4920,8 @@ int selftest() {
                             flush += t.x == tx0;
                         }
                     if (!q182 || flush == 0) return fail(14, "Q182: HELP's title and text should start one gutter after the parts' list, on one left edge");
+                    if (hw.p.listShown < hw.p.listTotal && !gripCentred(hc, listThumb(hw.p), hb.x, hb.y))
+                        return fail(14, "M84: HELP's scroll grip lines should share one x range, the same face gap at each end");
                 }
             }
             auto hwin = [&] { return PopupMenu::helpWindow(leiahelp::H_CONNECT, wa); };

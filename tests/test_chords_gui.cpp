@@ -1417,6 +1417,26 @@ static void testDropDowns() {
 // track (from the rows' end) as right of it (to the frame's line), and above and below it; the thumb one
 // pixel inside the track on every side; the grip's two lines centred in the thumb both ways, at every size
 // and every thumb length.
+// M84: the grip's dark and light lines, drawn, span the same x range with the same gap (at least one pixel)
+// of face colour between each end and the bevel's highlight and shadow columns.
+static bool gripCentredAt(const Canvas& c, Rect th) {
+    const int hiX = th.x + 1, loX = th.x + th.w - 2, gy = scrollGripLo(th);
+    int first[2] = {0, 0}, last[2] = {0, 0};
+    for (int k = 0; k < 2; ++k) {
+        const int y = gy + k * scrollGripStep(th);
+        const uint8_t col = k == 0 ? R_FACE_LO : R_FACE_HI;
+        if (c.at(hiX, y) != R_FACE_HI || c.at(loX, y) != R_FACE_LO) return false;
+        int a = hiX + 1, b = loX - 1;
+        while (a <= b && c.at(a, y) == R_FACE) ++a;
+        while (b >= a && c.at(b, y) == R_FACE) --b;
+        if (a > b || a - (hiX + 1) < 1 || a - (hiX + 1) != (loX - 1) - b) return false;
+        for (int x = a; x <= b; ++x)
+            if (c.at(x, y) != col) return false;
+        first[k] = a, last[k] = b;
+    }
+    return first[0] == first[1] && last[0] == last[1];
+}
+
 static void testScrollBarCentred() {
     for (int size = 0; size < kMetricsCount; ++size) {
         const UseSize use(size);
@@ -1440,22 +1460,35 @@ static void testScrollBarCentred() {
         while (c.at(mx, box.y + box.h - 2 - bot) == R_DISP_BG) ++bot;
         CHECK(c.at(rowsEnd - 1, my) == R_DISP_OFF && c.at(right, my) == R_LINE);
         CHECK(left == g && rgt == g && top == g && bot == g);
-        // The thumb: one pixel inside the track left and right, at the top and at the bottom.
-        for (const int first : {0, 30}) {
-            const Rect th = scrollThumb(t, 40, 10, first);
-            CHECK(th.x - t.x == 1 && t.x + t.w - (th.x + th.w) == 1);
-            CHECK(first == 0 ? th.y == t.y + 1 : th.y + th.h == t.y + t.h - 1);
-        }
-        // The grip, odd and even thumb lengths: as much thumb above it as below, two pixels each side.
+        // The thumb: one pixel inside the track left and right, and the same one-pixel gap to the track's end
+        // at the top of its travel as at the bottom, for every thumb length.
         for (int total = 11; total <= 80; ++total) {
-            const Rect th = scrollThumb(t, total, 10, 0);
-            const int gy = scrollGripLo(th), st = scrollGripStep(th);
-            CHECK(gy - th.y == th.y + th.h - 1 - (gy + st) && th.w - 4 > 0);
-            Canvas gc(box.x + box.w + 10, box.y + box.h + 10, R_DISP_BG);
-            drawScrollBar(gc, t, th);
-            CHECK(gc.at(th.x + 2, gy) == R_FACE_LO && gc.at(th.x + th.w - 3, gy) == R_FACE_LO &&
-                  gc.at(th.x + 2, gy + st) == R_FACE_HI && gc.at(th.x + th.w - 3, gy + st) == R_FACE_HI);
-            if (st == 2) CHECK(gc.at(th.x + th.w / 2, gy + 1) == R_FACE);
+            const Rect top0 = scrollThumb(t, total, 10, 0), end = scrollThumb(t, total, 10, total - 10);
+            CHECK(top0.x - t.x == 1 && t.x + t.w - (top0.x + top0.w) == 1 && end.x == top0.x && end.w == top0.w);
+            CHECK(top0.y - t.y == 1 && t.y + t.h - (end.y + end.h) == 1 && end.h == top0.h);
+        }
+        // M84, the grip, odd and even thumb lengths, on a screen and sunk in the face: as much thumb above it
+        // as below; each line drawn, and both lines over the same x range with the same gap of face colour
+        // (at least one pixel) between each end and the bevel's highlight and shadow columns.
+        for (const bool screen : {true, false})
+            for (int total = 11; total <= 80; ++total) {
+                const Rect th = scrollThumb(t, total, 10, 0);
+                const int gy = scrollGripLo(th), st = scrollGripStep(th);
+                CHECK(gy - th.y == th.y + th.h - 1 - (gy + st));
+                Canvas gc(box.x + box.w + 10, box.y + box.h + 10, R_DISP_BG);
+                drawScrollBar(gc, t, th, screen);
+                CHECK(gripCentredAt(gc, th));
+                if (st == 2) CHECK(gc.at(th.x + th.w / 2, gy + 1) == R_FACE);
+            }
+        // CHORDS FOR as drawn: every demo whose list scrolls.
+        for (int s = 0; s < kDemoCount; ++s) {
+            View v;
+            buildDemo(s, false, v);
+            const int n = static_cast<int>(v.rows.size());
+            if (n <= kListRows) continue;
+            Canvas lc(kW, layout(v).h);
+            render(v, lc);
+            CHECK(gripCentredAt(lc, scrollThumb(scrollTrack(layout(v).list), n, kListRows, v.listTop)));
         }
     }
 }

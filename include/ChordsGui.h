@@ -1376,20 +1376,24 @@ inline Rect scrollThumb(Rect t, int total, int shown, int first) {
     const int ty = in.y + (in.h - th) * std::clamp(first, 0, total - shown) / (total - shown);
     return Rect{in.x, ty, in.w, th};
 }
-// The grip: a groove across the thumb's middle, its dark line on top and its light line below, thumb.w - 4
-// wide (centred left to right). Its two lines are adjacent when the thumb's height is even and one pixel
-// apart when it is odd, so the groove is exactly centred top to bottom at every height. Returns the dark
-// line's y; the light one is at scrollGripLo(thumb) + scrollGripStep(thumb).
+// The grip: a groove across the thumb's middle, its dark line on top and its light line below. M84: both
+// lines span the same x range, the face less one face pixel at each end (thumb.w - 6 wide, from thumb.x + 3:
+// 1, 3 and 4 px at 1X, 1.2X and 1.5X), so neither line touches the bevel's highlight or shadow column and
+// seems to run on into it. Its two lines are adjacent when the thumb's height is even and one pixel apart
+// when it is odd, so the groove is exactly centred top to bottom at every height. Returns the dark line's y;
+// the light one is at scrollGripLo(thumb) + scrollGripStep(thumb).
 inline int scrollGripLo(Rect thumb) { return thumb.y + (thumb.h - 2) / 2; }
 inline int scrollGripStep(Rect thumb) { return 1 + (thumb.h & 1); }
+inline int scrollGripX(Rect thumb) { return thumb.x + 3; }
+inline int scrollGripW(Rect thumb) { return thumb.w - 6; }
 // screen: the track on a list's green screen (R_DISP_OFF); false: sunk in the panel face (HELP's text).
 inline void drawScrollBar(Canvas& c, Rect track, Rect thumb, bool screen = true) {
     c.fill(track, screen ? R_DISP_OFF : R_FACE_LO);
     if (thumb.w <= 0 || thumb.h <= 0) return;
     drawBevel(c, thumb, false, true);
     const int gy = scrollGripLo(thumb);
-    c.hline(thumb.x + 2, gy, thumb.w - 4, R_FACE_LO);
-    c.hline(thumb.x + 2, gy + scrollGripStep(thumb), thumb.w - 4, R_FACE_HI);
+    c.hline(scrollGripX(thumb), gy, scrollGripW(thumb), R_FACE_LO);
+    c.hline(scrollGripX(thumb), gy + scrollGripStep(thumb), scrollGripW(thumb), R_FACE_HI);
 }
 
 inline void drawList(Canvas& c, const View& v, const Layout& lay) {
