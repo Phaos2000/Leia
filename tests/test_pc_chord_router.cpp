@@ -1,4 +1,4 @@
-// Host tests for the PC chord router used with Renoise: pass-through of everything
+// Host tests for the PC chord router used with a music program: pass-through of everything
 // that is not a chord key, OFF bypass, the optional chord knob, settings file,
 // port-name matching, choosing a chord from the list, function labels, and chord memory (the Trail,
 // pins, KEEP LAST / UNDO PIN learned controls, CHORD SELECT from a switch pedal).
@@ -104,7 +104,74 @@ static void testOutputChosen() {
     CHECK(loadIni("outputchosen=maybe\n", *a) == 1 && !a->outputChosen);
 }
 
+// KEYBOARD CHANNEL and SEND CHANNEL (D5): which channel makes chords, where chords go, the ini lines.
+static void testChannels() {
+    auto r = newRouter();
+    CHECK(r->inputChannel == 0 && r->sendChannel == ChordRouter::kSameChannel && r->chordChannel() == 0);
+    {
+        Sink none;
+        r->setChannels(1, ChordRouter::kSameChannel, none);  // keyboard channel 2
+        CHECK(none.shortMsgs.empty());
+    }
+    CHECK(passesUnchanged(*r, pack(0x90, 60, 100)));  // channel 1 is not the keyboard channel now
+    CHECK(passesUnchanged(*r, pack(0x80, 60, 0)));
+    {
+        Sink s;
+        r->consume(pack(0x91, 60, 100), 0, s);  // channel 2 makes a chord, sent on channel 2
+        CHECK(countStatus(s.shortMsgs, 0x91) >= 3 && countStatus(s.shortMsgs, 0x90) == 0);
+        // A new SEND CHANNEL ends the sounding chord on the channel it went out on.
+        Sink off;
+        r->setChannels(1, 4, off);
+        CHECK(!off.shortMsgs.empty());
+        for (uint32_t m : off.shortMsgs) CHECK((m & 0x0Fu) == 1 && ((m & 0xF0u) == 0x80 || (m & 0xF0u) == 0x90));
+        CHECK(!r->engine.isHeld(60));
+        Sink rel;
+        r->consume(pack(0x81, 60, 0), 0, rel);  // the late release sounds nothing new
+        CHECK(countStatus(rel.shortMsgs, 0x91) == 0 && countStatus(rel.shortMsgs, 0x94) == 0);
+    }
+    {
+        Sink s;
+        r->consume(pack(0x91, 62, 100), 0, s);  // SEND CHANNEL 5
+        CHECK(countStatus(s.shortMsgs, 0x94) >= 3 && countStatus(s.shortMsgs, 0x91) == 0);
+        Sink rel;
+        r->consume(pack(0x81, 62, 0), 0, rel);
+        CHECK(countStatus(rel.shortMsgs, 0x84) + countStatus(rel.shortMsgs, 0x94) >= 3);
+    }
+    {
+        Sink none;
+        r->setChannels(ChordRouter::kAnyChannel, ChordRouter::kSameChannel, none);  // ANY
+        CHECK(r->keysChannel() == 0 && r->chordChannel() == 0);
+        Sink s;
+        r->consume(pack(0x95, 64, 100), 0, s);  // channel 6 makes a chord, sent on channel 1
+        CHECK(countStatus(s.shortMsgs, 0x90) >= 3);
+        CHECK(r->chordInput(9) && r->chordInput(0));
+        Sink rel;
+        r->consume(pack(0x85, 64, 0), 0, rel);
+        CHECK(!r->engine.isHeld(64));
+    }
+    // ini lines: written, read back, bad values keep the default, old files without them load the default.
+    {
+        auto a = newRouter();
+        const std::string base = saveIni(*a);
+        CHECK(base.find("keyboardchannel=1\n") != std::string::npos && base.find("sendchannel=same\n") != std::string::npos);
+        Sink none;
+        a->setChannels(ChordRouter::kAnyChannel, 15, none);
+        const std::string text = saveIni(*a);
+        CHECK(text.find("keyboardchannel=any\n") != std::string::npos && text.find("sendchannel=16\n") != std::string::npos);
+        auto b = newRouter();
+        CHECK(loadIni(text, *b) == 0 && b->inputChannel == ChordRouter::kAnyChannel && b->sendChannel == 15);
+        CHECK(loadIni("keyboardchannel=3\nsendchannel=same\n", *b) == 0 && b->inputChannel == 2 &&
+              b->sendChannel == ChordRouter::kSameChannel);
+        CHECK(loadIni("keyboardchannel=17\nsendchannel=0\n", *b) == 2 && b->inputChannel == 0 &&
+              b->sendChannel == ChordRouter::kSameChannel);
+        CHECK(loadIni("keyboardchannel=same\nsendchannel=any\n", *b) == 2);
+        auto c = newRouter();
+        CHECK(loadIni("tonic=D\n", *c) == 0 && c->inputChannel == 0 && c->sendChannel == ChordRouter::kSameChannel);
+    }
+}
+
 int main() {
+    testChannels();
     // ---- pass-through with the app defaults (no control taken) ----
     {
         ChordRouter r = appRouter();

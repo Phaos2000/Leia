@@ -230,7 +230,22 @@ inline constexpr uint8_t sourceBit(KeySource s) { return static_cast<uint8_t>(1u
 
 struct ChordRouter {
     ChordEngine engine;
-    uint8_t inputChannel = 0; // 0 = MIDI channel 1, where most keyboards send their keys
+    // KEYBOARD CHANNEL: the channel whose notes make chords (0 = MIDI channel 1, where most keyboards
+    // send their keys; kAnyChannel: every channel). SEND CHANNEL: where chords go out (kSameChannel: the
+    // keyboard channel, channel 1 with ANY). Notes on other channels pass through unchanged.
+    static constexpr uint8_t kAnyChannel = 16, kSameChannel = 16;
+    uint8_t inputChannel = 0;
+    uint8_t sendChannel = kSameChannel;
+    bool chordInput(uint8_t channel) const { return inputChannel == kAnyChannel || channel == inputChannel; }
+    // The channel the play pad's keys arrive on (the keyboard channel; channel 1 with ANY).
+    uint8_t keysChannel() const { return inputChannel < 16 ? inputChannel : 0; }
+    // A chord key held raw (in OFF) on the keyboard channel, or on any channel with ANY.
+    bool rawKeyDown(unsigned note) const {
+        if (inputChannel < 16) return rawDown(inputChannel, note);
+        for (unsigned c = 0; c < 16; ++c)
+            if (rawDown(c, note)) return true;
+        return false;
+    }
     uint32_t emitted = 0;
     ChordPlayMode mode = ChordPlayMode::Fixed;  // main() starts in SMART
     SmartChordMap map;
@@ -376,7 +391,18 @@ struct ChordRouter {
     // on the chord channel), the audition voice (on the chord channel) and the raw notes of each source
     // (rawHeld). The output sees one note-on when the first holder takes it and one note-off when the
     // last lets go, so overlapping sources never cut each other or send a second note-on.
-    uint8_t chordChannel() const { return inputChannel; }
+    uint8_t chordChannel() const { return sendChannel < 16 ? sendChannel : keysChannel(); }
+    // A new KEYBOARD CHANNEL or SEND CHANNEL (0-15, or 16 for ANY / SAME): sounding chords end first,
+    // on the channel they went out on.
+    template <typename Send>
+    void setChannels(uint8_t keyboard, uint8_t sendTo, Send&& send) {
+        if (keyboard > kAnyChannel) keyboard = 0;
+        if (sendTo > kSameChannel) sendTo = kSameChannel;
+        if (keyboard == inputChannel && sendTo == sendChannel) return;
+        stop(send);
+        inputChannel = keyboard;
+        sendChannel = sendTo;
+    }
     bool auditioning(uint8_t n) const {
         for (uint8_t i = 0; i < auditionCount; ++i)
             if (auditionNotes[i] == n) return true;
@@ -848,7 +874,7 @@ struct ChordRouter {
     void rawNote(uint32_t raw, unsigned s, uint8_t channel, uint8_t key, bool on, Send& send) {
         const bool was = outOn(channel, key);
         rawHeld[s][channel][key] = on;
-        if (on && channel == chordChannel()) {  // a note passed through on the chord channel: STORE saves it
+        if (on && chordInput(channel)) {  // a key passed through on the keyboard channel: STORE saves it
             lastPlayed = makeMemoryNote(key, static_cast<uint8_t>((raw >> 16) & 0x7Fu));
             ++lastPlayedCount;
         }
@@ -905,7 +931,7 @@ struct ChordRouter {
             for (unsigned k = 0; k < 4; ++k)
                 if (controls.knobs[k] == static_cast<int>(key)) { handleKnob(k, velocity, now, send); return; }
         }
-        if (noteMsg && channel == inputChannel) {
+        if (noteMsg && chordInput(channel)) {
             if (on) keyOn(key, velocity, now, send, src);
             else keyOff(key, now, send, src);
             return;
@@ -1027,6 +1053,8 @@ inline std::string saveIni(const ChordRouter& r) {
     o << "output=" << r.outputPort << "\n";
     o << "outputchosen=" << sw(r.outputChosen) << "\n";
     o << "protectinput=" << sw(r.protectInput) << "\n";
+    o << "keyboardchannel=" << (r.inputChannel < 16 ? std::to_string(r.inputChannel + 1u) : std::string("any")) << "\n";
+    o << "sendchannel=" << (r.sendChannel < 16 ? std::to_string(r.sendChannel + 1u) : std::string("same")) << "\n";
     o << "mode=" << kModeWords[static_cast<unsigned>(r.mode)] << "\n";
     o << "bypass=" << sw(r.bypass) << "\n";
     o << "chord=" << kChords[static_cast<unsigned>(r.engine.chordType())].name << "\n";
@@ -1080,6 +1108,17 @@ inline bool applySetting(ChordRouter& r, const std::string& key, const std::stri
         if (tryParseSwitch(value, r.protectInput)) return true;
         r.protectInput = true;
         return false;
+    }
+    // keyboardchannel=1-16|any (1), sendchannel=1-16|same (same); anything else keeps the default.
+    if (key == "keyboardchannel" || key == "sendchannel") {
+        const bool in = key == "keyboardchannel";
+        uint8_t& ch = in ? r.inputChannel : r.sendChannel;
+        int v = 0;
+        for (char c : value) v = (c >= '0' && c <= '9' && v < 100) ? v * 10 + (c - '0') : 1000;
+        if (value == (in ? "any" : "same")) ch = 16;
+        else if (!value.empty() && v >= 1 && v <= 16) ch = static_cast<uint8_t>(v - 1);
+        else { ch = in ? 0 : ChordRouter::kSameChannel; return false; }
+        return true;
     }
     // Pad lines from older versions (pads used to be chord buttons): understood and ignored.
     if (key == "padcontrols" || key == "pads" || key == "padchannel") return true;

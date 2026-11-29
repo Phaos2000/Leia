@@ -1520,7 +1520,7 @@ inline void fillFromRouter(View& v, ChordRouter& r, int selKey, const KnobLearn&
     }
     v.playing = false;
     for (unsigned n = 0; n < 128; ++n) {
-        const bool down = r.bypass ? r.rawDown(r.inputChannel, static_cast<unsigned>(n)) : r.engine.isHeld(static_cast<uint8_t>(n));
+        const bool down = r.bypass ? r.rawKeyDown(static_cast<unsigned>(n)) : r.engine.isHeld(static_cast<uint8_t>(n));
         if (down && !r.bypass) v.held[r.targetKey(static_cast<uint8_t>(n)) % 12u] = true;
         if (down || r.sounding[n]) v.playing = true;
     }
@@ -1941,11 +1941,9 @@ inline std::vector<uint8_t> encodePng(const Canvas& c, const uint32_t* pal, int 
     chunk(png, "IEND", {});
     return png;
 }
+// Binary files (PNG mockups, MIDI exports): the same UTF-8 path and safe replace as the text files.
 inline bool writeFile(const std::string& path, const std::vector<uint8_t>& bytes) {
-    std::ofstream f(path, std::ios::binary);
-    f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-    f.close();
-    return !f.fail();
+    return ::writeFile(path, std::string(bytes.begin(), bytes.end()));
 }
 inline bool writeViewPng(const std::string& path, const View& v) {
     Canvas c(kW, layout(v.labelsInside).h);

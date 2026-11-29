@@ -80,6 +80,12 @@ std::string narrow(const std::wstring& w) {
     WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), &s[0], n, nullptr, nullptr);
     return s;
 }
+// A UTF-8 path as a wide (Unicode) file system path, so folders with letters outside English work.
+std::filesystem::path u8p(const std::string& s) {
+    std::filesystem::path p;
+    (void)utf8Path(s, p);
+    return p;
+}
 
 // Counter ticks to milliseconds without overflow. ticks * 1000 overflows 64 bits after about
 // 106 days of uptime with a 1 GHz counter, so split into whole seconds and the remainder.
@@ -1183,7 +1189,7 @@ void refreshPad() {
 // One note from the PC keyboard, into the router as the PC source.
 void padNote(uint8_t note, uint8_t velocity, bool on) {
     ChordRouter& r = g.router;
-    const uint32_t m = ((on ? 0x90u : 0x80u) | r.inputChannel) | (static_cast<uint32_t>(note) << 8) |
+    const uint32_t m = ((on ? 0x90u : 0x80u) | r.keysChannel()) | (static_cast<uint32_t>(note) << 8) |
                        (static_cast<uint32_t>(velocity) << 16);
     r.consume(m, nowMs(), ShortSender{}, KeySource::Pc);
     ensureTick();
@@ -1812,14 +1818,14 @@ std::string exportMemory(bool sheet) {
         return std::string();
     }
     std::error_code ec;
-    std::filesystem::create_directories(folder, ec);
+    std::filesystem::create_directories(u8p(folder), ec);
     SYSTEMTIME t{};
     GetLocalTime(&t);
     char stamp[32];
     std::snprintf(stamp, sizeof(stamp), "%04u%02u%02u-%02u%02u%02u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute,
                   t.wSecond);
     std::string path = folder + "\\chord-memory-" + stamp + (sheet ? ".txt" : ".mid");
-    for (int n = 2; std::filesystem::exists(path, ec) && n < 100; ++n)  // two exports in one second
+    for (int n = 2; std::filesystem::exists(u8p(path), ec) && n < 100; ++n)  // two exports in one second
         path = folder + "\\chord-memory-" + stamp + "-" + std::to_string(n) + (sheet ? ".txt" : ".mid");
     MidiExportOptions opt;
     opt.middleC = r.middleC;
@@ -2836,11 +2842,11 @@ int selftest() {
         const DWORD tn = GetTempPathW(MAX_PATH, tmp);
         const std::string top = narrow(std::wstring(tmp, tn)) + "leia-selftest-" + std::to_string(GetCurrentProcessId());
         std::error_code ec;
-        std::filesystem::remove_all(top, ec);
+        std::filesystem::remove_all(u8p(top), ec);
         g.presetDir = top + "\\presets";
         auto failP = [&](const char* what) {
             std::error_code e;
-            std::filesystem::remove_all(top, e);
+            std::filesystem::remove_all(u8p(top), e);
             g.presetDir.clear();
             return fail(22, what);
         };
@@ -3008,7 +3014,7 @@ int selftest() {
             sent.clear();
             applyPresetText(setup, r);
         }
-        std::filesystem::remove_all(top, ec);
+        std::filesystem::remove_all(u8p(top), ec);
         g.presetDir.clear();
         g.view.preset.clear();
         g.view.presetName.clear();
@@ -3699,14 +3705,14 @@ int selftest() {
     {
         wchar_t tmp[MAX_PATH];
         const DWORD tn = GetTempPathW(MAX_PATH, tmp);
-        const std::string top = narrow(std::wstring(tmp, tn)) + "leia-selftest-ini-" + std::to_string(GetCurrentProcessId());
+        const std::string top = narrow(std::wstring(tmp, tn)) + "leia-selftest-ini-zo\xC3\xAB-" + std::to_string(GetCurrentProcessId());
         std::error_code ec;
-        std::filesystem::remove_all(top, ec);
-        std::filesystem::create_directories(top, ec);
+        std::filesystem::remove_all(u8p(top), ec);
+        std::filesystem::create_directories(u8p(top), ec);
         const std::string oldP = top + "\\" + kOldIniName, newP = top + "\\leia.ini";
         auto failI = [&](const char* what) {
             std::error_code e;
-            std::filesystem::remove_all(top, e);
+            std::filesystem::remove_all(u8p(top), e);
             g.iniPath.clear();
             return fail(31, what);
         };
@@ -3718,7 +3724,7 @@ int selftest() {
         if (!loadSettings(newP, oldP)) return failI("the old settings file was not read");
         std::string got;
         if (!readFile(newP, got) || got.rfind("# Leia settings", 0) != 0) return failI("leia.ini not written from the old file");
-        if (!std::filesystem::exists(oldP)) return failI("the old settings file should be kept");
+        if (!std::filesystem::exists(u8p(oldP))) return failI("the old settings file should be kept");
         if (r.log.empty() || r.log.back().find("earlier version") == std::string::npos)
             return failI("no note about bringing the old settings over");
         if (!writeFile(oldP, "# old\nmode=off\n")) return failI("could not rewrite the old settings file");
@@ -3757,7 +3763,7 @@ int selftest() {
                 return failI("Remember settings on again should save everything");
             g.trayOnClose = false;
         }
-        std::filesystem::remove_all(top, ec);
+        std::filesystem::remove_all(u8p(top), ec);
         g.iniPath.clear();
     }
     // 32. Chord memory and MIDI learn (fake ports). KEEP LAST is learned from a pedal on CC 64 and never
@@ -4041,7 +4047,7 @@ int selftest() {
         setMode(0);
         sent.clear();
         press('Z', kZ);
-        if (noteOns() != 1 || sent.back() != pack(static_cast<uint8_t>(0x90 | r.inputChannel), 48, g.keys.velocity))
+        if (noteOns() != 1 || sent.back() != pack(static_cast<uint8_t>(0x90 | r.keysChannel()), 48, g.keys.velocity))
             return fail(33, "with OFF Z should send one note, C3");
         lift('Z', kZ);
         setMode(2);
@@ -4233,13 +4239,13 @@ int selftest() {
             wchar_t tmp[MAX_PATH];
             const DWORD tn = GetTempPathW(MAX_PATH, tmp);
             const std::string top =
-                narrow(std::wstring(tmp, tn)) + "leia-selftest-export-" + std::to_string(GetCurrentProcessId());
+                narrow(std::wstring(tmp, tn)) + "leia-selftest-export-zo\xC3\xAB-" + std::to_string(GetCurrentProcessId());
             std::error_code ec;
-            std::filesystem::remove_all(top, ec);
+            std::filesystem::remove_all(u8p(top), ec);
             g.exportDir = top;
             auto failE = [&](const char* what) {
                 std::error_code e;
-                std::filesystem::remove_all(top, e);
+                std::filesystem::remove_all(u8p(top), e);
                 g.exportDir.clear();
                 return fail(34, what);
             };
@@ -4248,13 +4254,13 @@ int selftest() {
             menuPick(MC_EXPORT_MID);
             menuPick(MC_EXPORT_SHEET);
             int mids = 0, sheets = 0;
-            for (const auto& e : std::filesystem::directory_iterator(top, ec)) {
+            for (const auto& e : std::filesystem::directory_iterator(u8p(top), ec)) {
                 const std::string ext = e.path().extension().string();
                 if (ext == ".mid" && std::filesystem::file_size(e.path(), ec) > 14) ++mids;
                 if (ext == ".txt" && std::filesystem::file_size(e.path(), ec) > 0) ++sheets;
             }
             if (mids != 2 || sheets != 1) return failE("EXPORT should write two .mid files and one chord sheet");
-            std::filesystem::remove_all(top, ec);
+            std::filesystem::remove_all(u8p(top), ec);
             g.exportDir.clear();
         }
         // CLEAR LIST, then UNDO brings the list back.
