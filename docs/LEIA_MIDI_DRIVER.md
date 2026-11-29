@@ -112,7 +112,7 @@ test32.exe --dll leiamidi32.drv --child-exe test64.exe --child-dll leiamidi64.dr
 
 Result on 2026-11-28, Windows 10 22H2 (build 19045), Visual Studio 18: both copies passed all 266 checks in three runs in a row.
 
-## Install and remove (not done yet)
+## Install and remove (tried 2026-11-28: Windows reset the slot at restart)
 
 Run from an **elevated 64-bit PowerShell**:
 
@@ -160,6 +160,7 @@ Programs started afterwards list "Leia" in their MIDI output and input lists. Pr
 - **Every WinMM program loads it**, including ones that never use Leia, as soon as they touch MIDI. `DllMain` does nothing, and shared memory is created only when a Leia port is opened, so the cost for those programs is one small DLL load.
 - **Driver slots are limited.** Only ten entries (`midi`, `midi1` .. `midi9`) are read. If all are used, install.ps1 stops unless `-ReplaceDuplicate` is given.
 - **Windows may rebuild the entries at restart.** Each audio device's driver key (`HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e96c-e325-11ce-bfc1-08002be10318}\NNNN\Drivers\midi\wdmaud.drv`, value `Alias`) names the slot it holds. On Windows 10 2004 and later, one report says the Audio Endpoint Builder rewrote a hand-added entry at every boot (https://learn.microsoft.com/en-us/questions/3290557/(19041)-audio-endpoint-builder-removes-custom-midi). If "Leia" is gone after a restart, this is why. uninstall.ps1 then still removes the files cleanly.
+  - **Confirmed on the test PC (Windows 10 Pro 19045, 2026-11-28).** The install set `midi9` to `leiamidi64.drv` and `leiamidi32.drv`. After one restart, both values were `wdmaud.drv` again, and the device list showed the same 9 outputs and 8 inputs with no "Leia". So on a PC whose ten slots are all held by audio devices, a Drivers32 entry does not survive a restart. Stage 1 is closed as not installable there, and loopMIDI stays.
 - **Windows 11 with Windows MIDI Services.** Microsoft's `midifixreg` tool rewrites the first entries. Old `.drv` drivers still load there, but this has not been tried. On Windows 11 25H2 or later, stage 2 (a MIDI Services Virtual Device) is the intended route.
 - **Only WinMM programs see it.** Programs that use only the newer Windows.Devices.Midi interface (store apps) do not. Most desktop music programs use WinMM.
 - **Not yet checked:**
