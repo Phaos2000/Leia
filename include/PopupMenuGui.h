@@ -57,7 +57,10 @@ struct Popup {
     std::vector<Control> cells;   // id == index, so arrowNext works on them
     std::vector<PopInfo> info;    // one per cell
     std::vector<PopText> texts;
-    int cursor = -1;              // the lit cell (mouse or keys), or -1
+    // M76: the keys' cursor (moved only by the keys, or put on a cell by a click; drawn only while `keys`)
+    // and the cell under the pointer (drawn only while the pointer is on it; it never moves the cursor).
+    int cursor = -1;
+    int hot = -1;
     int typing = -1;              // the text field taking typing (shows its caret), or -1
     // A drop-down list: how many rows it has, how many show and the first shown; the scroll bar's track
     // (only when not all rows show).
@@ -66,8 +69,8 @@ struct Popup {
     // The lists' screens (framed in the line colour, R_DISP_BG inside), drawn over the panels.
     std::vector<Rect> screens;
     bool trackOnScreen = true;    // the track on a screen (R_DISP_OFF), else sunk in the face (HELP's text)
-    // Who moves the cursor: the keys (it shows as the focus ring) or the pointer (a thin outline).
-    bool keys = true;
+    // The keys' cursor shows (the focus ring) only after a key was pressed, until the next click.
+    bool keys = false;
     Rect bounds() const {
         if (panels.empty()) return Rect{};
         int x0 = panels[0].x, y0 = panels[0].y, x1 = x0 + panels[0].w, y1 = y0 + panels[0].h;
@@ -803,17 +806,20 @@ inline void drawPopup(Canvas& c, const Popup& p, int dx = 0, int dy = 0) {
             k.id = t.focus = -101;  // the field taking typing shows its caret
             drawControl(c, k, t);
         } else drawControl(c, k, v);
-        if (static_cast<int>(i) != p.cursor || !k.enabled) continue;
+        const bool ring = p.keys && static_cast<int>(i) == p.cursor, under = static_cast<int>(i) == p.hot;
+        if (!k.enabled || (!ring && !under)) continue;
         if (p.info[i].plain) {
-            drawPlainCursor(c, k, p.info[i], p.keys);
+            // The pointer's thin outline, under the keys' focus ring when both are on one row.
+            if (under) drawPlainCursor(c, k, p.info[i], false);
+            if (ring) drawPlainCursor(c, k, p.info[i], true);
             continue;
         }
-        // A button (what you press): lit lighter, with the focus ring.
+        // A button (what you press): lit lighter under the pointer or the keys; the keys' one has the ring.
         const Rect lit = inset(k.r, 2);
         for (int y = lit.y; y < lit.y + lit.h; ++y)
             for (int x = lit.x; x < lit.x + lit.w; ++x)
                 if (c.at(x, y) == R_FACE) c.set(x, y, R_FACE_HI);
-        drawFocus(c, k.r);
+        if (ring) drawFocus(c, k.r);
     }
 }
 
@@ -823,9 +829,9 @@ enum PopKey { PK_UP, PK_DOWN, PK_LEFT, PK_RIGHT, PK_ENTER, PK_ESC, PK_PGUP, PK_P
 
 // ---- HELP ------------------------------------------------------------------------------------------
 // MENU > HELP, the tray menu's HELP and a click on the status line open Leia's own help window under the
-// title bar, sharing its line, as wide as the window's twelve columns (fewer where the screen is narrower).
-//   HELP ----------------------------  Part's title (bold) ------------------------------------  [CLOSE]
-//   [the ten parts, five columns]       the text, the other columns; it scrolls (a bar in the margin)
+// title bar, sharing its line, eleven columns wide (fewer where the screen is narrower).
+//   HELP ------------  (gap)  Part's title (bold) ---------------------------------  [CLOSE]
+//   [the ten parts, 3 cols]   the text, seven columns; it scrolls (a bar down its right side)
 // Up and Down (or a click) pick a part, which shows from its top; the wheel scrolls three lines a notch, Page
 // Up, Page Down, Home and End scroll too; Esc, CLOSE or a click outside closes it. As many rows as fit the
 // screen (24 at most, 10 at least), moved onto the screen like PRESET's panel. The text: include/HelpText.h.
@@ -901,11 +907,23 @@ inline std::vector<HelpLine> helpLines(int section, int w) {
     }
     return out;
 }
-inline int helpCols(Rect area) { return std::clamp((area.w - 2 * kMargin + kGap) / kColPitch, 8, 12); }
-// The parts' columns: five at twelve columns, fewer where the screen is narrower, so the text keeps about
-// 66 letters to a line where it can (seven columns at 1X and 1.2X; at 1.5X on a 1024-wide screen, eleven
-// columns, four for the parts).
-inline int helpPartCols(int cols) { return std::clamp(cols - 7, 3, 5); }
+// Q176: the parts' screen is the fewest columns that hold the longest part name as a list row draws it (the
+// text inset, the name, the box inset, one gap each side inside the screen): three at every size. One empty
+// column follows, the gap before the text, and then the text's seven columns (about 64 letters to a line):
+// 3 | 1 | 7 at 1X, 1.2X and 1.5X, fewer text columns only where the screen is narrower.
+inline int helpPartCols() {
+    int need = 0;
+    for (int i = 0; i < leiahelp::H_COUNT; ++i) need = std::max(need, textW(leiahelp::kHelpSections[i].title));
+    need += 2 * kGap + kPanelTextDx + gM.boxTextDx;
+    int n = 1;
+    while (colsW(n) < need) ++n;
+    return n;
+}
+inline int helpTextCol() { return helpPartCols() + 1; }  // the text's first column
+inline constexpr int kHelpTextCols = 7;
+inline int helpCols(Rect area) {
+    return std::min(std::clamp((area.w - 2 * kMargin + kGap) / kColPitch, 8, 12), helpTextCol() + kHelpTextCols);
+}
 // The frame's height with `rows` text rows: the line it shares, a gap, the title row, the rows, the margin.
 inline int helpHeight(int rows) { return 1 + (1 + rows) * kPitch + kGap + kMargin; }
 inline int helpRows(Rect area) {
@@ -914,16 +932,15 @@ inline int helpRows(Rect area) {
     while (rows > kHelpMinRows && helpHeight(rows) > avail) --rows;
     return rows;
 }
-// The text's box: from the column after the parts to the panel's last column, as tall as the parts' screen
-// (the scroll bar runs down its right side, as on a list's screen).
-inline Rect helpTextBox(int tx, int y0, int cols, int parts, int rows) {
-    return Rect{tx, y0 - kGap, colsW(cols - parts), rows * kPitch + kGap};
+// The text's box: from the text's first column to the panel's last, as tall as the parts' screen (the
+// scroll bar runs down its right side, as on a list's screen).
+inline Rect helpTextBox(int tx, int y0, int cols, int rows) {
+    return Rect{tx, y0 - kGap, colsW(cols - helpTextCol()), rows * kPitch + kGap};
 }
 // The text's width: in from the box's left by the text inset (as a list row's text, Q175), one gap short of
 // the scroll bar, whose room is always kept, so the text wraps the same whether it scrolls or not.
 inline int helpTextW(Rect area) {
-    const int cols = helpCols(area);
-    return colsW(cols - helpPartCols(cols)) - kPanelTextDx - kGap - scrollBarRoom();
+    return colsW(helpCols(area) - helpTextCol()) - kPanelTextDx - kGap - scrollBarRoom();
 }
 // The text's first line that may show: from `first` on, the lines that fit in the viewport's `h` pixels.
 // helpMaxFirst: the smallest first line from which the part's last line still fits (0 when all fit).
@@ -939,11 +956,11 @@ inline int helpMaxFirst(const std::vector<HelpLine>& lines, int h) {
 inline Popup helpPopup(int section, int first, Rect area) {
     Popup p;
     section = std::clamp(section, 0, leiahelp::H_COUNT - 1);
-    const int top = kHeadH, cols = helpCols(area), rows = helpRows(area), parts = helpPartCols(cols);
+    const int top = kHeadH, cols = helpCols(area), rows = helpRows(area), parts = helpPartCols();
     PopRows r{p, colX(0), top + 1 + kGap, colsW(cols)};
-    const int tx = r.x + parts * kColPitch, tw = helpTextW(area);
+    const int tx = r.x + helpTextCol() * kColPitch, tw = helpTextW(area);
     p.texts.push_back(PopText{r.x, r.y, colsW(parts), "HELP", true});
-    PopText title{tx, r.y, colsW(cols - parts - 1), leiahelp::kHelpSections[section].title, true};
+    PopText title{tx, r.y, colsW(cols - helpTextCol() - 1), leiahelp::kHelpSections[section].title, true};
     title.bold = true;
     p.texts.push_back(title);
     r.cell(cols - 1, 1, Kind::Button, "CLOSE", kPopClose, false);
@@ -987,7 +1004,7 @@ inline Popup helpPopup(int section, int first, Rect area) {
     }
     // The one scroll bar down the text box's right side (sunk in the face: the text is not on a screen),
     // always there, as on PRESET's screen.
-    const Rect box = helpTextBox(tx, y0, cols, parts, rows);
+    const Rect box = helpTextBox(tx, y0, cols, rows);
     p.track = scrollTrack(box);
     p.trackOnScreen = false;
     r.y = box.y + box.h + kGap;
@@ -1025,14 +1042,25 @@ struct PopupMenu {
     // The help window (helpPopup): the part shown and its first text row.
     bool help = false;
     int helpSection = 0, helpFirst = 0;
-    // The last thing that moved the cursor was a key (drawn as the focus ring) or the pointer (a thin outline,
-    // so hover looks different from the keys' cursor, Q175).
-    bool byKeys = true;
+    // M76: the keys' cursor shows (the focus ring; a drop-down's lit band) once a key is pressed, and hides
+    // again at a click. The pointer only lights the cell it is on (p.hot), while it is on it: it never moves
+    // the cursor, the lit choice or the chosen item; a click (or Enter) does.
+    bool byKeys = false;
+    bool pointerIn = false;  // the pointer is over the pop-up's window, at (px, py)
+    int px = 0, py = 0;
     void useKeys(bool k) {
         if (byKeys == k) return;
         byKeys = k;
         p.keys = k;
+        if (listing) markLit(p, k ? lit : -1);
         ++rev;
+    }
+    // After a rebuild: the cell under the pointer, if it is still over the pop-up.
+    void rehot() { p.hot = pointerIn ? hit(px, py) : -1; }
+    // The pointer left the pop-up's window (or another pop-up opened over it): nothing stays lit by it.
+    void leave() {
+        pointerIn = false;
+        if (p.hot >= 0) p.hot = -1, ++rev;
     }
 
     static PopupMenu helpWindow(int section, Rect area) {
@@ -1049,6 +1077,7 @@ struct PopupMenu {
         const int list = had ? p.info[static_cast<size_t>(p.cursor)].list : -1, kid = had ? p.info[static_cast<size_t>(p.cursor)].kid : -1;
         p = helpPopup(helpSection, helpFirst, area);
         p.keys = byKeys;
+        rehot();
         helpFirst = p.listFirst;
         p.cursor = had ? find(list, kid) : -1;
         ++rev;
@@ -1110,7 +1139,8 @@ struct PopupMenu {
     void relist() {
         p = listPopup(items, current, ticks, anchor, area, first);
         p.keys = byKeys;
-        markLit(p, lit);
+        rehot();
+        markLit(p, byKeys ? lit : -1);  // the keys' lit band shows only once a key moved it (M76)
         first = p.listFirst;
         p.cursor = -1;
         for (size_t i = 0; i < p.info.size(); ++i)
@@ -1229,6 +1259,7 @@ struct PopupMenu {
         pv.first = std::clamp(pv.first, 0, std::max(0, rowCount() - rows));
         p = presetPanelPopup(menu, pv, area, acts);
         p.keys = byKeys;
+        rehot();
         p.cursor = list >= 0 ? find(list, kid) : -1;
         ++rev;
     }
@@ -1309,10 +1340,12 @@ struct PopupMenu {
         revealGroup(pv.group);
         rebuild();
     }
-    // The HINT line's text for the lit cell of PRESET's panel (the app shows it in capitals).
+    // The HINT line's text for the cell under the pointer, else the keys' cursor, on PRESET's panel (the app
+    // shows it in capitals).
     std::string panelHint() const {
-        if (!panel || p.cursor < 0 || p.cursor >= static_cast<int>(p.info.size())) return std::string();
-        const PopInfo& in = p.info[static_cast<size_t>(p.cursor)];
+        const int at = p.hot >= 0 ? p.hot : p.cursor;
+        if (!panel || at < 0 || at >= static_cast<int>(p.info.size())) return std::string();
+        const PopInfo& in = p.info[static_cast<size_t>(at)];
         const PresetRef* sel = selRef();
         const std::string selName = !sel ? std::string()
                                     : sel->builtin ? std::string(kBuiltinPresets[sel->index].name)
@@ -1429,28 +1462,14 @@ struct PopupMenu {
     }
 
     int hit(int x, int y) const { return hitTest(p.cells, x, y); }
-    // The mouse moved to (x, y): light the cell under it. On PRESET's panel a greyed cell lights too (its
-    // hint says why it is grey) and nothing opens; off the cells the lit one stays lit.
+    // The mouse moved to (x, y), anywhere (the window has the mouse captured): the cell under it is lit for
+    // as long as the pointer stays on it, and off the cells nothing is (M76). It moves nothing else: not the
+    // keys' cursor, a list's lit choice, PRESET's lit preset or group, nor HELP's part. On PRESET's panel a
+    // greyed cell lights too (its hint says why it is grey).
     void hover(int x, int y) {
-        const int h = hit(x, y);
-        const bool ok = h >= 0 && p.cells[static_cast<size_t>(h)].enabled;
-        // The pointer onto another cell: the cursor is the pointer's from now (a still pointer, or one
-        // moving over the cell already lit, leaves the keys' ring).
-        if (h >= 0 && h != p.cursor) useKeys(false);
-        if (listing) {
-            // Off the rows the lit choice stays lit, so Enter still picks what is shown lit.
-            if (ok && p.info[static_cast<size_t>(h)].cmd != lit) {
-                lit = p.info[static_cast<size_t>(h)].cmd, p.cursor = h;
-                markLit(p, lit);
-                ++rev;
-            }
-            return;
-        }
-        if (panel || help) {
-            if (h >= 0) p.cursor = h;
-            return;
-        }
-        p.cursor = ok ? h : -1;
+        pointerIn = p.inside(x, y), px = x, py = y;
+        const int h = pointerIn ? hit(x, y) : -1;
+        if (h != p.hot) p.hot = h, ++rev;
     }
     bool onTrack(int x, int y) const {
         return p.listShown < p.listTotal && p.track.h > 0 && x >= p.track.x - kGap / 2 && x < p.track.x + p.track.w + kGap / 2 &&
@@ -1479,7 +1498,9 @@ struct PopupMenu {
         if (panel) p.cursor = h;
         if (!p.cells[static_cast<size_t>(h)].enabled) return kPopNone;
         if (!panel) {
-            hover(x, y);
+            // The click picks the cell: the cursor (and a list's lit choice) go to it.
+            p.cursor = h;
+            if (listing) lit = p.info[static_cast<size_t>(h)].cmd;
             return p.info[static_cast<size_t>(h)].cmd;
         }
         const PopInfo in = p.info[static_cast<size_t>(h)];
@@ -1556,7 +1577,7 @@ inline bool writeMenuMockups(const std::string& dir, std::string& error, int siz
             render(w, c);
             const bool fits[kZoomCount] = {true, true, true, false, false, false};
             Popup p = titleMenuPopup(w, fits);
-            p.cursor = MC_PLAY_PAD;
+            p.cursor = MC_PLAY_PAD, p.keys = true;  // as after an arrow key: the cursor shows
             drawPopup(c, p);
             const std::string path = dir + "/chords-menu" + sizeTag(size) + theme;
             if (!writeFile(path, encodePng(c, palette(w.light), 16))) { error = "could not write " + path; return false; }
@@ -1623,7 +1644,7 @@ inline bool writeMenuMockups(const std::string& dir, std::string& error, int siz
                 if (v.scale == kScaleLongNames[i]) s.scale = i;
             s.mode = v.mode;
             Popup p = trayPopup(s);
-            p.cursor = T_SHOW;
+            p.cursor = T_SHOW, p.keys = true;
             const Rect b = p.bounds();
             Canvas c(b.w, b.h, R_BG);
             drawPopup(c, p);
@@ -1637,7 +1658,7 @@ inline bool writeMenuMockups(const std::string& dir, std::string& error, int siz
             s.label = "Am7";
             s.played = true;
             Popup p = savedCellPopup(s);
-            p.cursor = 1;  // REPLACE WITH LAST PLAYED
+            p.cursor = 1, p.keys = true;  // REPLACE WITH LAST PLAYED
             const Rect b = p.bounds();
             Canvas c(b.w, b.h, R_BG);
             drawPopup(c, p);

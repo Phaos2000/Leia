@@ -1,12 +1,12 @@
 # Leia: chords on the PC, for any music program
 
-The same help is in Leia itself: MENU > HELP, the last button, above QUIT. Its part "Connect to a music program" has the cable steps. The text of that help window lives in `include\HelpText.h`. When you change one, change the other to match.
+The same help is in Leia itself: MENU > HELP, the last button, above QUIT. It opens at its first part, "Start here". Its part "Connect a music program" has the cable steps. In this guide, a path such as MENU > HELP means: click MENU, then click HELP. The text of that help window lives in `include\HelpText.h`. When you change one, change the other to match.
 
 ![Leia window, sketch open, 1.2X](images/leia-app.png)
 
 ## 1. What Leia is
 
-Leia is a small Windows program (`Leia.exe`). It turns each key of your MIDI keyboard into a chord and sends the chords on to your music program. It only reads the keyboard and never sends anything back to it, so the keyboard keeps its own settings and firmware (the program built into the keyboard). Any music program that can take MIDI input works with Leia. No plugin is needed.
+Leia is a small Windows program (`Leia.exe`). MIDI is the language keyboards and music programs use to pass notes to each other. Leia turns each key of your MIDI keyboard into a chord and sends the chords on to your music program. It only reads the keyboard and never sends anything back to it, so the keyboard keeps its own settings and firmware (the program built into the keyboard). Any music program that can take MIDI input works with Leia. No plugin is needed.
 
 ```
 MIDI keyboard (USB)  ->  Leia  ->  virtual MIDI cable  ->  your music program
@@ -18,7 +18,7 @@ Your music program reads the cable instead of the keyboard. This matters because
 
 ## 2. Make a virtual MIDI cable with loopMIDI
 
-Leia sends its chords through a virtual MIDI cable. This is a MIDI connection inside your PC: Leia writes to one end, and your music program reads from the other. You make the cable once, with a small free program called loopMIDI.
+Leia sends its chords through a virtual MIDI cable. This is a MIDI connection inside your PC: Leia writes to one end, and your music program reads from the other. You make the cable once, with a small free program called loopMIDI. Each end of a cable is called a port; you will see the word in lists of MIDI connections.
 
 1. Download loopMIDI from the website of its maker, Tobias Erichsen: https://www.tobias-erichsen.de/software/loopmidi.html
 2. Run the installer and follow its steps. It adds a small driver, the part of Windows that carries the MIDI.
@@ -77,9 +77,11 @@ Clock, start and stop, the pitch and mod wheels, the sustain pedal and all other
 
 ### Play row
 
+An octave is the distance from a note to the next note of the same name, 12 keys higher or lower. The root of a chord is the note it is named after, such as C in C major.
+
 - **VOICE** (voicing): how the notes of a chord are spread. Close packs them together, Open and Wide spread them, Smooth moves as little as possible from the last chord, Drop-2 drops the second-highest note an octave (a common guitar and piano spread), and Rootless leaves the root out for a bass player or for BASS to play. Very high extra notes (9ths, 11ths and 13ths) are kept well above the bass so the low end stays clear.
 - **KEYS**: ALL KEYS lets every key play its own note; WHITE = SCALE makes the white keys play the scale.
-- **BASS** adds the lowest note again an octave lower.
+- **BASS** adds the root again, an octave below the chord.
 - **LATCH** keeps a chord sounding until the next one.
 - **STRUM** plays the notes one after another, low to high.
 
@@ -87,7 +89,7 @@ Clock, start and stop, the pitch and mod wheels, the sustain pedal and all other
 
 The left half is for SMART, the right half for FREE. The half of the other mode is grey, and the bottom line says SMART MODE ONLY or FREE MODE ONLY.
 
-- **COLOUR** (SMART): triads, 7ths, 9ths or lush chords.
+- **COLOUR** (SMART): how rich the chords are. Triads have three notes; 7ths add a fourth and 9ths a fifth, for a fuller, jazzier sound; lush adds more.
 - **RANGE** (SMART): in key, in key with spice, or anything.
 - **LEAD TO** (SMART): aims the chord lists at one chord of the key. Pick a step of the scale, for example vi (Am) in C major, and every note that can lead into it gets a group of chords that move into it: its dominant (E7), a richer dominant, the chord a half step above that slides down into it (Bb7), and the diminished chord a half step below (G#dim7). Set to OFF, the lists are as usual. A key set to a lead chord plays it only while LEAD TO points at that target.
 - **FAMILY** (FREE): the kind of chord shape: major, minor, dominant, altered, sus, diminished and augmented, 6ths and add9, quartal and power chords. Then pick the shape from the list.
@@ -95,7 +97,7 @@ The left half is for SMART, the right half for FREE. The half of the other mode 
 
 ### The 12 note tiles
 
-They show what every note plays now, with its Roman numeral. The numeral names a chord by the step of the scale it starts on: I is the home chord, V the chord on the fifth step. Capitals are major chords, small letters minor (ii, vi), and a small circle means diminished. Grey tiles are notes outside the scale, the coloured edge marks the home note, a star marks a chord you chose yourself, and a small mark means the key you last played on that note is pinned.
+They show what every note plays now, with its Roman numeral. The notes of the scale are counted as steps, from 1 on KEY up to 7. The numeral names a chord by the step of the scale it starts on: I is the home chord, V the chord on the fifth step. Capitals are major chords, which sound bright; small letters are minor chords (ii, vi), which sound darker; a small circle means diminished, a tense chord that wants to move on. Grey tiles are notes outside the scale, the coloured edge marks the home note, a star marks a chord you chose yourself, and a small mark means the key you last played on that note is pinned.
 
 ### The chord list
 
@@ -145,24 +147,24 @@ A preset keeps the key, scale and sound under a name, one per song. **PRESET: <N
 - At the top: **NAME** and **SAVE PRESET**, then **UNDO PRESET LOAD** and **DELETE PRESET**.
 - At the left, **GROUPS**: **USER** for your own presets, then the built-in groups (JAZZ, GOSPEL, SAD and others), each with its number of presets.
 - At the right, the chosen group's presets. The list scrolls with the mouse wheel, its scroll bar, Page Up, Page Down, Home and End; a typed letter goes to the next preset starting with it.
-- The chosen group is filled in the title bar's colour and joined to its list on the right, like a tab. A group with more than one kind of preset shows each kind (MAJOR, DORIAN, LEAD-INS ...) as a filled heading, its presets indented under it; the keys step over the headings. The lit preset has a light band across its row, and a lamp marks the loaded preset and its group.
+- The chosen group is filled in the title bar's colour and joined to its list on the right, like a tab. A group with more than one kind of preset shows each kind (MAJOR, DORIAN, LEAD-INS ...) as a filled heading, its presets indented under it; the keys step over the headings. The chosen preset has a light band across its row, and a lamp marks the loaded preset and its group. The arrow keys move a ring from preset to preset; the ring shows only once you use them. The mouse only lights the row under it, and the light goes the moment the mouse leaves.
 - A click on a preset loads it and the panel stays open, so you can try one after another. Enter loads it and closes the panel. Esc, or a click outside, closes it.
 
-To save: click NAME, type a name, then press SAVE PRESET or Enter. Choose **WITH KEY** (it always plays in the key it was saved in) or **WITHOUT KEY** (it plays in whatever KEY is set when you load it). When the name is already saved, the button reads REPLACE PRESET, then CONFIRM REPLACE, and only that replaces it. **DELETE PRESET** deletes the lit preset of your own once you press CONFIRM DELETE; anything else, or Esc, keeps it. **UNDO PRESET LOAD**, right after a load, puts back the chords from before it, until you change a setting.
+To save: click NAME, type a name, then press SAVE PRESET or Enter. Choose **WITH KEY** (it always plays in the key it was saved in) or **WITHOUT KEY** (it plays in whatever KEY is set when you load it). When the name is already saved, the button reads REPLACE PRESET, then CONFIRM REPLACE, and only that replaces it. **DELETE PRESET** deletes the chosen preset, if it is one of your own, once you press CONFIRM DELETE; anything else, or Esc, keeps it. **UNDO PRESET LOAD**, right after a load, puts back the chords from before it, until you change a setting.
 
 A preset brings back the key (unless saved without), scale, SMART or FREE, colour, range, voicing, LEAD TO, family and shape, KEYS, BASS, LATCH, STRUM and the chord chosen for every note. It leaves alone the pins, the sketch, the learned pedals and knobs, the MIDI ports and channels, OFF, the look and the size. Loading a preset ends every sounding note first. Presets are plain text files in the `presets` folder next to the settings file.
 
 ### MENU
 
-MENU, the tray menu, the preset panel and every drop-down list are drawn by Leia itself. Inside any of them the arrow keys move, Page Up, Page Down, Home and End jump, a typed letter goes to the next row starting with it, Enter or Space picks, and Esc or a click outside closes. A setting applies at once and the menu stays open, so you can change more.
+MENU, the tray menu, the preset panel and every drop-down list are drawn by Leia itself. Inside any of them the arrow keys move a ring, Page Up, Page Down, Home and End jump, a typed letter goes to the next row starting with it, Enter or Space picks the row with the ring, and Esc or a click outside closes. The ring shows only after you use an arrow key. The mouse only lights the row under it, and the light goes the moment the mouse leaves that row; it never moves the ring. A click picks. A setting applies at once and the menu stays open, so you can change more.
 
 - **VIEW**: **DARK** or **LIGHT**, then the window sizes 1X, 1.2X, 1.5X, 2X, 3X and 4X. Every size stays sharp. A size too big for the screen still opens, and the status line says by how many pixels. Dragging the window's edge snaps it to the nearest size that fits.
 - **TOOLS**: **PLAY PAD** opens the play pad (below). **SWITCH KEY** picks the key that flips the pad's KEYS switch from any window: F9 (the default), F8, SCROLL LOCK or NONE.
 - **SKETCH**: **WRAP AT THE ENDS**, **CLEAR SKETCH**, **EXPORT SKETCH .MID**, **EXPORT SKETCH SHEET** and **OPEN EXPORTS FOLDER**. The two exports open a panel: set **TEMPO** (20 to 300), **STEP** (how long each chord lasts: 1 beat to 4 bars) and **MIDI CHANNEL**, then press **SAVE AS**. The .MID file can be dragged into your music program; the sheet is a text list of the chords.
-- **MIDI**: **KEYBOARD CHANNEL** (1 to 16, or ANY): only notes on this channel make chords; notes on other channels pass straight through, so drum pads on channel 10 keep playing drums. **SEND CHANNEL** (1 to 16, or SAME): the channel the chords go out on; SAME keeps the channel each note came in on.
+- **MIDI**: MIDI has 16 channels, like separate lanes on one cable. **KEYBOARD CHANNEL** (1 to 16, or ANY): only notes on this channel make chords; notes on other channels pass straight through, so drum pads on channel 10 keep playing drums. **SEND CHANNEL** (1 to 16, or SAME): the channel the chords go out on; SAME keeps the channel each note came in on.
 - **PEDALS AND KNOBS**: see below.
 - **APP**: **REMEMBER SETTINGS** (on at first) loads your settings at start and saves them as you go. **X HIDES TO TRAY** makes the window's X button hide Leia to the tray instead of quitting. **START WITH WINDOWS** starts Leia, hidden in the tray, when you log in.
-- **HELP**, always the last button, opens the help window at the part that matters now (the cable steps while the keyboard or the cable is not working). The help is written in ordinary sentence case, about 66 letters to a line, with bold headings and numbered steps; button names stay in capitals, as on screen. Pick a part on the left with a click, Up and Down, or Enter. The text on the right scrolls with the mouse wheel, Page Up, Page Down, Home and End. Esc or CLOSE closes it.
+- **HELP**, always the last button, opens the help window at its first part, "Start here". The tray menu's HELP does the same. A click on the status line opens it at the part that matters now instead (the cable steps while the keyboard or the cable is not working). The help is written for someone new to Leia who knows little about MIDI: plain words, every technical word explained where it first comes in, and in ordinary sentence case, about 66 letters to a line, with bold headings and numbered steps; button names stay in capitals, as on screen. Pick a part on the left with a click, Up and Down, or Enter. The text on the right scrolls with the mouse wheel, Page Up, Page Down, Home and End. Esc or CLOSE closes it.
 - **QUIT**, alone on the last row, quits.
 
 ### Pedals and knobs
@@ -190,15 +192,15 @@ The play pad plays notes from the PC keyboard into Leia, as MIDI keys would, wit
 - F9 (or the key set in MENU > TOOLS > SWITCH KEY) flips the switch from any window; with the pad closed it opens the pad on ALL WINDOWS. A click on the switch, or the tray menu, flips it too. While Leia runs, that key is Leia's alone.
 - Switching it off ends every note. So do closing the pad, locking the PC, sleep and quitting, so nothing is left hanging. Leia always starts on PAD IN FRONT.
 - A program run as administrator does not pass its keys to Leia: in that window the note rows type as usual.
-- Your music program must keep recording MIDI while another window is in front.
+- Some music programs stop listening to MIDI while another window is in front. If yours does, turn on its setting to keep listening in the background.
 
 ### Tray icon
 
-The tray icon shows the mode by its shape: a chord with a sparkle for SMART, the plain chord for FREE, one note for OFF.
+The tray is the row of small icons by the clock, at the bottom right of the screen. Leia's icon there shows the mode by its shape: a chord with a sparkle for SMART, the plain chord for FREE, one note for OFF.
 
 - A left click shows or hides the window.
 - A right click opens the tray menu: MODE, KEY, SCALE, MIDDLE C NAME, PLAY PAD, KEYS: ALL WINDOWS, ALL NOTES OFF, then **SHOW WINDOW**, **HELP** and **QUIT** on the last row.
-- **MIDDLE C NAME** (C3, C4 or C5): what MIDI note 60 is called in the note names Leia shows. Pick the name your music program uses. It changes only the names shown, never the notes sent.
+- **MIDDLE C NAME** (C3, C4 or C5): makers number their octaves differently, so the C in the middle of a piano (MIDI note 60) is called C3, C4 or C5. Pick the name your music program uses. It changes only the names shown, never the notes sent.
 - Minimise keeps the chords running in the tray. X quits, unless MENU > APP > X HIDES TO TRAY is ticked. When Windows shows no tray icon, X always quits.
 
 ### Keys in the window
@@ -210,7 +212,7 @@ The tray icon shows the mode by its shape: a chord with a sparkle for SMART, the
 
 ## 7. Messages on the status line
 
-The status line shows a tick when all is well and a red cross when Leia needs you. When there is more than one problem, the others follow after ALSO. A click on the status line opens the help; with no output it opens at "Connect to a music program".
+The status line shows a tick when all is well and a red cross when Leia needs you. When there is more than one problem, the others follow after ALSO. A click on the status line opens the help; with no output it opens at "Connect a music program".
 
 | The status line says | What it means and what to do |
 |---|---|

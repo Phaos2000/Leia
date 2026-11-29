@@ -2203,10 +2203,18 @@ LRESULT CALLBACK menuWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_MOUSEACTIVATE: return m->activate ? MA_ACTIVATE : MA_NOACTIVATE;
         case WM_MOUSEMOVE: {
             const UseSize use(m->size);
-            const int cursorWas = m->menu.p.cursor, revWas = m->menu.rev;
-            if (m->menu.p.inside(p.x, p.y)) m->menu.hover(p.x, p.y);
-            menuDid(*m, kPopNone, cursorWas);
-            // The pointer took over from the keys (the focus ring becomes an outline), or a list's lit row moved.
+            const int revWas = m->menu.rev;
+            // M76: the cell under the pointer lights while it is there; off the cells, or outside the window (it
+            // has the mouse captured), nothing does. The keys' cursor and the lit choice stay where they are.
+            m->menu.hover(p.x, p.y);
+            if (!m->done && m->menu.rev != revWas) InvalidateRect(m->hwnd, nullptr, FALSE);
+            TRACKMOUSEEVENT t{sizeof(t), TME_LEAVE, h, 0};
+            TrackMouseEvent(&t);
+            return 0;
+        }
+        case WM_MOUSELEAVE: {
+            const int revWas = m->menu.rev;
+            m->menu.leave();
             if (!m->done && m->menu.rev != revWas) InvalidateRect(m->hwnd, nullptr, FALSE);
             return 0;
         }
@@ -2266,7 +2274,11 @@ int runMenu(MenuRun& m) {
                              kMenuClassName, L"", WS_POPUP, 0, 0, 1, 1, m.activate ? nullptr : g.hwnd, nullptr, g.inst,
                              nullptr);
     if (!m.hwnd) return kPopClose;
-    if (outer) outer->nested = true;
+    if (outer) {
+        outer->nested = true;
+        outer->menu.leave();  // the pointer is the list's now: nothing on MENU stays lit by it (M76)
+        InvalidateRect(outer->hwnd, nullptr, FALSE);
+    }
     SetWindowLongPtrW(m.hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&m));
     g_menu = &m;
     placeMenu(m);
@@ -2724,8 +2736,8 @@ Rect titleMenuCell(int cmd, const MenuRun* from) {
     return cmd >= 0 && cmd < static_cast<int>(p.cells.size()) ? p.cells[static_cast<size_t>(cmd)].r : Rect{};
 }
 
-// The help part that answers the trouble now: CONNECT TO A MUSIC PROGRAM while the output or the keyboard is
-// not open, else START HERE.
+// The help part that answers the trouble now, for a click on the status line: CONNECT A MUSIC PROGRAM while
+// the output or the keyboard is not open, else START HERE. MENU > HELP and the tray's HELP open at START HERE.
 int helpPartNow() {
     const View& v = g.view;
     return v.outOk && v.inOk ? leiahelp::H_START : leiahelp::H_CONNECT;
@@ -2752,7 +2764,7 @@ void applyTitleMenu(int pick, MenuRun* from = nullptr) {
         pickZoom(pick - MC_ZOOM0);
         saveIfChanged();
     } else switch (pick) {
-        case MC_HELP: openHelp(helpPartNow()); break;
+        case MC_HELP: openHelp(leiahelp::H_START); break;  // MENU > HELP always opens at Start here
         case MC_DARK: setTheme(false); break;
         case MC_LIGHT: setTheme(true); break;
         case MC_PLAY_PAD: togglePad(); break;
@@ -3275,7 +3287,7 @@ void onTrayCommand(int id) {
         case T_HELP:
             if (!g.selftest) showWindow();
             refreshAll();
-            openHelp(helpPartNow());
+            openHelp(leiahelp::H_START);
             break;
         case T_PANIC: { ShortSender s; g.router.panic(s); break; }
         case T_QUIT: DestroyWindow(g.hwnd); return;
@@ -4866,15 +4878,22 @@ int selftest() {
             if (hs.helpSection != leiahelp::H_CONNECT || hs.helpFirst != 0) return fail(14, "HELP: Down should pick the next part");
         }
     }
-    // HELP opens from MENU (one HELP, the last group, directly above QUIT, at the part that matters now), from
-    // the tray and from a click on the status line (opened on the release; a release off the line opens nothing).
+    // HELP opens from MENU (one HELP, the last group, directly above QUIT) and from the tray at Start here, even
+    // with NO OUTPUT; a click on the status line (opened on the release; a release off the line opens nothing)
+    // opens at the part that matters now.
     {
+        const bool outWas = g.view.outOk;
+        g.view.outOk = false;
         g.helpOpened = -1;
         menuPick(MC_HELP);
-        const bool start = g.helpOpened == helpPartNow();
+        bool start = g.helpOpened == leiahelp::H_START;
+        g.view.outOk = outWas;
+        g.helpOpened = -1;
+        menuPick(MC_HELP);
+        start = start && g.helpOpened == leiahelp::H_START;
         g.helpOpened = -1;
         onTrayCommand(T_HELP);
-        const bool tray = g.helpOpened == helpPartNow();
+        const bool tray = g.helpOpened == leiahelp::H_START;
         const Popup mp = titleMenuPopup(v), tp = trayPopup(TrayState{});
         const Rect hr = mp.cells[MC_HELP].r, qr = mp.cells[MC_QUIT].r;
         bool last = hr.x == colX(6) && hr.w == colsW(6) && qr.x == hr.x && qr.w == hr.w && qr.y == hr.y + kPitch &&
@@ -4883,7 +4902,7 @@ int selftest() {
             if (k.id != MC_HELP && k.id != MC_QUIT && k.r.y >= hr.y) last = false;
         if (!start || !tray || !last || mp.cells[MC_HELP].label != "HELP" || mp.cells[MC_QUIT].label != "QUIT" ||
             tp.cells[T_HELP].label != "HELP" || tp.cells[T_SHOW].r.y != tp.cells[T_QUIT].r.y)
-            return fail(14, "MENU > HELP (the last group, above QUIT) and the tray's HELP should open the help");
+            return fail(14, "MENU > HELP (the last group, above QUIT) and the tray's HELP should open the help at Start here");
         const int sy = layout(v).rowStatus + 1;
         g.helpOpened = -1;
         onMouseDown(kMargin + 1, sy);
@@ -4896,7 +4915,7 @@ int selftest() {
         g.view.outOk = false;
         const bool toConnect = helpPartNow() == leiahelp::H_CONNECT;
         refreshAll();
-        if (!toConnect) return fail(14, "with NO OUTPUT, HELP should open at Connect to a music program");
+        if (!toConnect) return fail(14, "with NO OUTPUT, HELP should open at Connect a music program");
     }
     // The menus stay open on a setting: MENU > the other theme, then another size, then Esc. The pop-up is built
     // again after each pick (at the new scale after the size, the picked cell lit) and only Esc closes it. The

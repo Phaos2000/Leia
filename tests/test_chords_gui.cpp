@@ -704,10 +704,19 @@ static void testPopups() {
         // Mouse: hover lights the cell (and unlights off a cell), a click picks it, a greyed cell or the
         // frame between cells does nothing, a click outside closes.
         const Rect pp = m.p.cells[MC_PLAY_PAD].r, z3 = m.p.cells[MC_ZOOM0 + 3].r, f = m.p.panels[0];
+        // M76: hover lights only the cell under the pointer (p.hot), never the keys' cursor; it clears the
+        // moment the pointer is off the cell, off the frame, or out of the window.
+        const int cursorWas = m.p.cursor;
         m.hover(pp.x, pp.y);
-        CHECK(m.p.cursor == MC_PLAY_PAD);
+        CHECK(m.p.hot == MC_PLAY_PAD && m.p.cursor == cursorWas);
         m.hover(pp.x + pp.w, pp.y);
-        CHECK(m.p.cursor == -1);
+        CHECK(m.p.hot == -1 && m.p.cursor == cursorWas);
+        m.hover(pp.x, pp.y);
+        m.hover(-50, -50);
+        CHECK(m.p.hot == -1 && m.p.cursor == cursorWas);
+        m.hover(pp.x, pp.y);
+        m.leave();
+        CHECK(m.p.hot == -1 && m.p.cursor == cursorWas);
         CHECK(m.click(pp.x + pp.w - 1, pp.y + pp.h - 1) == MC_PLAY_PAD);
         CHECK(m.click(z3.x, z3.y) == MC_ZOOM0 + 3 && m.click(f.x + 1, f.y + 1) == kPopNone);
         CHECK(m.click(f.x - 1, f.y + 1) == kPopClose && m.click(f.x + f.w, f.y + 1) == kPopClose);
@@ -793,8 +802,11 @@ static void testPopups() {
         const int frameW = m.p.panels[0].w, frameH = m.p.panels[0].h;
         // Hover only lights a group; a click chooses it, picks nothing and keeps the frame's size.
         const Rect jr = m.p.cells[static_cast<size_t>(jazz)].r;
+        const int cursorWas = m.p.cursor;
         m.hover(jr.x + 1, jr.y + 1);
-        CHECK(m.pv.group == 0 && m.p.cursor == jazz);
+        CHECK(m.pv.group == 0 && m.p.hot == jazz && m.p.cursor == cursorWas);
+        m.leave();
+        CHECK(m.pv.group == 0 && m.p.hot == -1 && m.p.cursor == cursorWas);
         CHECK(m.click(jr.x + 1, jr.y + 1) == kPopNone && m.pv.group == 1 && m.pv.sel < 0);
         CHECK(m.p.panels.size() == 1 && m.p.panels[0].w == frameW && m.p.panels[0].h == frameH);
         labels.clear();
@@ -960,19 +972,31 @@ static void testHelpWindow() {
                                  textW(k.label) + 2 * gM.boxTextDx <= k.r.w);
             }
             // Every row fits its slot and lies in the frame; the text starts the text inset in from a column.
-            const int tx = colX(helpPartCols(helpCols(wa))) + dx, tw = helpTextW(wa);
+            const int tx = colX(helpTextCol()) + dx, tw = helpTextW(wa);
             for (const PopText& t : p.texts) {
                 CHECK(popTextW(t) <= t.w && t.y >= f.y && t.y + kCtlH <= f.y + f.h);
                 if (t.body) CHECK(t.x >= tx + kPanelTextDx && t.x + t.w == tx + kPanelTextDx + tw);
             }
             // The one scroll bar, always there, down the text box's right side (sunk in the face), past the
             // text by a gap; the text box as tall as the parts' screen, its right edge on the last column.
-            const int ncols = helpCols(wa), nparts = helpPartCols(ncols);
+            const int ncols = helpCols(wa), nparts = helpPartCols();
             CHECK(p.screens.size() == 1 && !p.trackOnScreen);
-            const Rect hb = helpTextBox(tx, p.screens[0].y + kGap, ncols, nparts, helpRows(wa)), ht = scrollTrack(hb);
+            const Rect hb = helpTextBox(tx, p.screens[0].y + kGap, ncols, helpRows(wa)), ht = scrollTrack(hb);
             CHECK(p.track.x == ht.x && p.track.y == ht.y && p.track.w == ht.w && p.track.h == ht.h && hb.h == p.screens[0].h);
-            CHECK(p.track.w == scrollBarW() && p.track.x + p.track.w + gM.scrollIn == tx + colsW(ncols - nparts) &&
+            CHECK(p.track.w == scrollBarW() && p.track.x + p.track.w + gM.scrollIn == tx + colsW(ncols - helpTextCol()) &&
                   p.track.x >= tx + kPanelTextDx + tw + kGap);
+            // Q176: the parts' screen is the fewest columns that hold the longest name (three at every size),
+            // one empty column after it, then the text's seven columns: 3 | 1 | 7.
+            const Rect ps = p.screens[0];
+            int longest = 0;
+            for (int i = 0; i < leiahelp::H_COUNT; ++i) longest = std::max(longest, textW(leiahelp::kHelpSections[i].title));
+            CHECK(nparts == 3 && helpTextCol() == 4 && ncols == 11 && ps.w == colsW(nparts));
+            CHECK(kPanelTextDx + longest + gM.boxTextDx <= ps.w - 2 * kGap);
+            CHECK(kPanelTextDx + longest + gM.boxTextDx > colsW(nparts - 1) - 2 * kGap);
+            CHECK(onColumnLeft(ps.x - dx) && onColumnRight(ps.x + ps.w - dx) && hb.x - (ps.x + ps.w) == kColPitch + kGap);
+            for (size_t i = 1; i < p.cells.size(); ++i)
+                CHECK(p.cells[i].r.x + p.cells[i].r.w == ps.x + ps.w - kGap &&
+                      kPanelTextDx + textW(p.cells[i].label) + gM.boxTextDx <= p.cells[i].r.w);
         }
         // Too small a screen: the fewest rows, still on it.
         {
@@ -1012,6 +1036,12 @@ static void testHelpWindow() {
         w.wheel(-1000);
         CHECK(w.p.listFirst == 0);
         const Rect pk = w.p.cells[1 + H_PAD].r, cl = w.p.cells[0].r, wf = w.p.panels[0];
+        // M76: hovering a part only lights it while the pointer is there; it does not open it.
+        const int wcur = w.p.cursor;
+        w.hover(pk.x + 1, pk.y + 1);
+        CHECK(w.p.hot == 1 + H_PAD && w.helpSection == H_SKETCH && w.p.cursor == wcur);
+        w.hover(wf.x - 10, wf.y - 10);
+        CHECK(w.p.hot == -1 && w.helpSection == H_SKETCH && w.p.cursor == wcur && !w.p.keys);
         CHECK(w.click(pk.x + 1, pk.y + 1) == kPopNone && w.helpSection == H_PAD && w.p.listFirst == 0);
         CHECK(w.click(wf.x + 1, wf.y + wf.h - 2) == kPopNone && w.help);
         CHECK(w.click(cl.x + 1, cl.y + 1) == kPopClose);
@@ -1119,7 +1149,10 @@ static void testPresetHeadingsAndScrollBars() {
         // text on the panel; the lit preset (under the keys' cursor) a bright band with the focus ring; the
         // other presets screen text.
         {
-            CHECK(m.p.cursor >= 0 && m.p.info[static_cast<size_t>(m.p.cursor)].list == PZ_ROWS && m.p.keys);
+            // M76: just opened, no key used yet: no focus ring. The ring appears once the keys are used.
+            CHECK(m.p.cursor >= 0 && m.p.info[static_cast<size_t>(m.p.cursor)].list == PZ_ROWS && !m.p.keys);
+            m.useKeys(true);
+            CHECK(m.p.keys && m.byKeys);
             const Rect f = m.p.bounds();
             Canvas c(kW, f.y + f.h + 4, R_BG);
             drawPopup(c, m.p);
@@ -1153,9 +1186,37 @@ static void testPresetHeadingsAndScrollBars() {
             // The pointer's cursor looks different: no ring, a one-pixel outline in the band's ground.
             Popup hp = m.p;
             hp.keys = false;
+            hp.hot = hp.cursor;
             Canvas hc(kW, f.y + f.h + 4, R_BG);
             drawPopup(hc, hp);
             CHECK(hc.at(lit.x - gM.focusOut, lit.y - gM.focusOut) != R_TEXT && hc.at(lit.x + 1, lit.y + lit.h / 2) == R_DISP_BG);
+            // Before any key and with the pointer elsewhere: no ring and no outline, the chosen preset's band only.
+            hp.hot = -1;
+            Canvas nc(kW, f.y + f.h + 4, R_BG);
+            drawPopup(nc, hp);
+            CHECK(nc.at(lit.x - gM.focusOut, lit.y - gM.focusOut) != R_TEXT && nc.at(lit.x + 1, lit.y + lit.h / 2) == R_DISP_MID);
+            // M76: hover a row, then move off: every pixel as before, the cursor, the chosen preset and group kept.
+            PopupMenu mm = m;
+            int other = -1;
+            for (size_t i = 0; i < m.p.cells.size() && other < 0; ++i)
+                if (m.p.info[i].list == PZ_ROWS && static_cast<int>(i) != m.p.cursor) other = static_cast<int>(i);
+            CHECK(other >= 0);
+            const Rect orr = mm.p.cells[static_cast<size_t>(other)].r;
+            const int cur = mm.p.cursor, sel = mm.pv.sel, grp = mm.pv.group;
+            mm.hover(orr.x + 1, orr.y + 1);
+            CHECK(mm.p.hot == other);
+            Canvas oc(kW, f.y + f.h + 4, R_BG);
+            drawPopup(oc, mm.p);
+            CHECK(oc.at(orr.x, orr.y) != R_DISP_BG || oc.at(orr.x + 1, orr.y + 1) != R_DISP_BG);  // lit while there
+            mm.hover(f.x + f.w + 20, f.y + f.h + 20);
+            CHECK(mm.p.hot == -1 && mm.p.cursor == cur && mm.pv.sel == sel && mm.pv.group == grp);
+            Canvas ac(kW, f.y + f.h + 4, R_BG);
+            drawPopup(ac, mm.p);
+            bool same = true;
+            for (int y = 0; y < f.y + f.h + 4 && same; ++y)
+                for (int x = 0; x < kW; ++x)
+                    if (ac.at(x, y) != c.at(x, y)) { same = false; break; }
+            CHECK(same);
         }
         // Up and Down never stop on a heading, and step from the preset before one to the preset after it.
         int crossed = 0;
@@ -1318,9 +1379,16 @@ static void testDropDowns() {
         const Rect r = m.p.cells[1].r;
         CHECK(m.click(r.x + r.w - 1, r.y + r.h - 1) == m.first + 1);
         CHECK(m.click(m.p.panels[0].x - 1, r.y) == kPopClose && m.click(r.x, m.p.panels[0].y + m.p.panels[0].h) == kPopClose);
-        // Hover lights the row under the mouse; Enter then picks it.
-        m.hover(r.x + 1, r.y + 1);
-        CHECK(m.lit == m.first + 1 && m.key(PK_ENTER) == m.first + 1);
+        // M76: hover lights the row under the mouse only while it is there; the lit choice (what Enter picks)
+        // does not follow it.
+        {
+            PopupMenu d = PopupMenu::dropDown(items, 5, anchor, small);
+            const Rect r2 = d.p.cells[2].r;
+            d.hover(r2.x + 1, r2.y + 1);
+            CHECK(d.p.hot == 2 && d.lit == 5);
+            d.hover(d.p.panels[0].x - 5, r2.y);
+            CHECK(d.p.hot == -1 && d.lit == 5 && d.key(PK_ENTER) == 5);
+        }
     }
     // A letter jumps to the next choice that starts with it, round to the start; other keys do nothing.
     {
