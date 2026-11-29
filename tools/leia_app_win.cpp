@@ -2726,13 +2726,16 @@ POINT toCanvas(int x, int y) {
     return POINT{x / k, y / k};
 }
 
-void onMouseDown(int x, int y) {
+// second: the press is the second half of a double click (WM_LBUTTONDBLCLK).
+void onMouseDown(int x, int y, bool second = false) {
     const std::vector<Control> cs = controls(g.view);
     const int id = hitTest(cs, x, y);
     if (id < 0 || !cs[static_cast<size_t>(id)].enabled) return;
-    // Just after SAVED LIST opened or shut, the window has changed under the pointer: the second click of a
-    // double click would land on whatever is there now (or shut the drawer again), so it is ignored.
-    if (!g.selftest && GetTickCount() - g.drawerToggledAt < GetDoubleClickTime()) return;
+    // Just after SAVED LIST opened or shut, the window has changed under the pointer: the second press of a
+    // double click would land on whatever is there now (or shut the drawer again), so it is ignored. Only
+    // that second press: a plain click always counts, however soon it comes (M40: a time window that ate
+    // every press for half a second made SAVED LIST feel as if it needed two clicks).
+    if (second && GetTickCount() - g.drawerToggledAt < GetDoubleClickTime()) return;
     View& v = g.view;
     if (canFocus(cs[static_cast<size_t>(id)])) v.focus = id;
     if (id == C_LIST) {
@@ -3014,7 +3017,7 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         }
         case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: {
             const POINT p = toCanvas(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
-            onMouseDown(p.x, p.y);
+            onMouseDown(p.x, p.y, msg == WM_LBUTTONDBLCLK);
             return 0;
         }
         case WM_LBUTTONUP: {
@@ -4894,6 +4897,29 @@ int selftest() {
             onMouseUp(x, y);
             refreshAll();
             if (!v.drawerOpen || !controls(v)[C_MEM0].visible || v.drawerFlash) return fail(34, "a click on SAVED LIST should open it");
+            // M40: the window's own mouse messages, as Windows sends them. One click shuts it and one click
+            // opens it, even right after a toggle; only a double click's second press then is ignored.
+            auto click = [&](UINT down) {
+                const int k = zoomMult();
+                const LPARAM at = MAKELPARAM(x * k + k / 2, y * k + k / 2);
+                SendMessageW(g.hwnd, down, MK_LBUTTON, at);
+                SendMessageW(g.hwnd, WM_LBUTTONUP, 0, at);
+                refreshAll();
+            };
+            if (!centre(C_DRAWER, x, y)) return fail(34, "SAVED LIST should be on");
+            click(WM_LBUTTONDOWN);
+            if (v.drawerOpen) return fail(34, "one click on SAVED LIST, just after it opened, should shut it");
+            if (!centre(C_DRAWER, x, y)) return fail(34, "SAVED LIST should be on");
+            click(WM_LBUTTONDBLCLK);
+            if (v.drawerOpen) return fail(34, "a double click's second press just after a toggle should be ignored");
+            click(WM_LBUTTONDOWN);
+            if (!v.drawerOpen) return fail(34, "one click on SAVED LIST should open it");
+            g.drawerToggledAt = GetTickCount() - 2 * GetDoubleClickTime();
+            click(WM_LBUTTONDOWN);
+            click(WM_LBUTTONDBLCLK);
+            if (v.drawerOpen) return fail(34, "a double click long after a toggle: one shut, then a second toggle");
+            click(WM_LBUTTONDOWN);
+            if (!v.drawerOpen) return fail(34, "one click on SAVED LIST should open it again");
         }
         // Delete on a focused cell, then UNDO and REDO.
         g.memory.setPage(0);
