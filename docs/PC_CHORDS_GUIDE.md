@@ -26,6 +26,10 @@ Leia sends its chords through a virtual MIDI cable. This is a MIDI connection in
 4. Press the **+** button. The new port appears in the list.
 5. Leave loopMIDI running. The port is only there while it runs. You can set loopMIDI to start with Windows from its icon by the clock.
 
+If the page has moved, search the web for loopMIDI Tobias Erichsen.
+
+Another free cable is LoopBe1, from Nerds.de: https://www.nerds.de/en/loopbe1.html. Its page says it is free for personal use only; for paid work its maker asks you to buy a licence after a 30-day trial. It gives you one cable. Pick it in **SEND TO**, and in your music program, as you would the loopMIDI port.
+
 Leia can also send to its own cable, the **Leia** port, when the Leia MIDI driver is installed (see `D:\000 software projects\MPK225 OpenKlave\docs\LEIA_MIDI_DRIVER.md`). Then you do not need loopMIDI. When both are there, Leia uses the Leia port.
 
 ## 3. Connect the keyboard
@@ -109,7 +113,7 @@ Click a tile, or play a key, and the list shows every chord that note can play:
 - **CHROMATIC**: chords with a note from outside the scale (borrowed, Neapolitan, passing diminished), with RANGE set to IN KEY + CHROMATIC or ANYTHING.
 - **OTHER**: outside the key, only with RANGE set to ANYTHING.
 
-Each row names the chord's job with the standard music-theory word: tonic (home, I), subdominant (IV), dominant (V, pulls home), supertonic or predominant (ii, often before V), mediant and submediant (iii and vi, tonic substitutes), relative major or minor, leading-tone chord (vii°), subtonic (major chord on the lowered 7th), raised fourth (Lydian), secondary dominant (the V of another chord), tritone substitute, passing diminished, borrowed chord (from the other key on the same home note) and Neapolitan (major chord on the lowered 2nd). "3rd, 5th or 7th in bass" means that note, not the root, is at the bottom.
+Each row names the chord's job with the standard music-theory word: tonic (home, I), subdominant (IV), dominant (V, pulls home), supertonic or predominant (ii, often before V), mediant and submediant (iii and vi, tonic substitutes), relative major or minor, leading-tone chord (vii°), subtonic (major chord on the lowered 7th), #IV (raised fourth: a major chord on the 4th raised by a half step, listed under CHROMATIC), secondary dominant (the V of another chord), tritone substitute, passing diminished, borrowed chord (from the other key on the same home note) and Neapolitan (major chord on the lowered 2nd). "3rd, 5th or 7th in bass" means that note, not the root, is at the bottom.
 
 Click a row to make it that note's chord. Every note keeps its own choice, also the notes outside the scale.
 

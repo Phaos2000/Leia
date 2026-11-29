@@ -700,6 +700,25 @@ int main() {
         CHECK(num(cand(10, 10, ChordType::Major, CandidateKind::Spice, SpiceTag::Borrowed)) == "bVII");
         CHECK(why(cand(10, 10, ChordType::Major, CandidateKind::Spice, SpiceTag::Borrowed)) == "borrowed chord (from the parallel key)");
 
+        // Q208: the major chord on the raised 4th is "#IV (raised fourth)" and listed under Chromatic, from
+        // whichever list it comes; the minor or diminished chord there keeps its own group.
+        CHECK(num(cand(6, 6, ChordType::Major)) == "#IV");
+        CHECK(why(cand(6, 6, ChordType::Major)) == "#IV (raised fourth)");
+        CHECK(describeFunction(c, cand(6, 6, ChordType::Major)).group == "Chromatic");
+        CHECK(describeFunction(c, cand(6, 10, ChordType::Major, CandidateKind::Slash)).group == "Chromatic");
+        CHECK(why(cand(6, 6, ChordType::Major7, CandidateKind::Spice)) == "#IV (raised fourth)");
+        CHECK(describeFunction(c, cand(6, 6, ChordType::Major, CandidateKind::Other)).group == "Other");
+        CHECK(listedKind(c, cand(6, 6, ChordType::Major)) == CandidateKind::Spice);
+        CHECK(listedKind(c, cand(6, 6, ChordType::HalfDiminished7)) == CandidateKind::Root);
+        CHECK(why(cand(6, 6, ChordType::HalfDiminished7)) == "raised fourth, leads to V");
+        CHECK(describeFunction(c, cand(6, 6, ChordType::HalfDiminished7)).group == "Main");
+        {
+            SmartChordSettings ly;  // C Lydian: its own chord on #4 is diminished and stays under Main
+            ly.scale = ScaleMode::Lydian;
+            CHECK(describeFunction(ly, cand(6, 6, ChordType::Diminished)).group == "Main");
+            CHECK(describeFunction(ly, cand(6, 6, ChordType::Major)).group == "Chromatic");
+        }
+
         SmartChordSettings a;  // A natural minor
         a.tonic = 9;
         a.scale = ScaleMode::NaturalMinor;

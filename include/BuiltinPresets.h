@@ -2797,8 +2797,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Four-Calendar Cafe", "Dream pop", "ethereal",
-     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Lydian scale, 11th and 13th chords, wide voicing. Keys outside the scale play the nearest scale chord. Chosen chords: maj7#11 on 1.",
+    {"Lydian 11&13, wide", "Dream pop", "ethereal",
+     "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Lydian scale, 11th and 13th chords, wide voicing. Keys outside the scale play the nearest scale chord. Chosen chords: maj7#11 on 1.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=lydian\n"
@@ -2816,8 +2816,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=maj7#11,0\n"
      "choice1=maj7#11,0\n"},
-    {"Evangeline (Lydian, open)", "Dream pop", "ethereal",
-     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Lydian scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
+    {"Lydian 9ths, drop 2&4", "Dream pop", "ethereal",
+     "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Lydian scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=lydian\n"
@@ -2833,8 +2833,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Oil of Angels (Lydian, wide)", "Dream pop", "ethereal",
-     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Lydian scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord.",
+    {"Lydian 9ths, wide", "Dream pop", "ethereal",
+     "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Lydian scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=lydian\n"
@@ -2850,8 +2850,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Pur (Lydian lush, open)", "Dream pop", "ethereal",
-     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Lydian scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
+    {"Lydian 11&13, drop 2&4", "Dream pop", "ethereal",
+     "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Lydian scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=lydian\n"
@@ -2867,8 +2867,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Cherry-coloured Funk", "Dream pop", "ethereal",
-     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Major scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: maj7sus2 on 1.",
+    {"Major 11&13, drop 2&4", "Dream pop", "ethereal",
+     "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Major scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: maj7sus2 on 1.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
@@ -2886,8 +2886,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=maj7sus2,0\n"
      "choice1=maj7sus2,0\n"},
-    {"My Truth (lush, wide)", "Dream pop", "ethereal",
-     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Major scale, 11th and 13th chords, wide voicing. Keys outside the scale play the nearest scale chord.",
+    {"Major 11&13, wide", "Dream pop", "ethereal",
+     "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Major scale, 11th and 13th chords, wide voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
@@ -2903,8 +2903,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Know Who You Are at Every Age", "Dream pop", "ethereal",
-     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Major scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: add9 on 1.",
+    {"Major 9ths, drop 2&4", "Dream pop", "ethereal",
+     "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Major scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: add9 on 1.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
@@ -2922,8 +2922,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=add9,0\n"
      "choice1=add9,0\n"},
-    {"Iceblink Luck (sus, wide)", "Dream pop", "ethereal",
-     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Major scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord. Chosen chords: sus4add9 on 1.",
+    {"Major 9ths, wide", "Dream pop", "ethereal",
+     "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Major scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord. Chosen chords: sus4add9 on 1.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
@@ -2941,8 +2941,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=sus4add9,0\n"
      "choice1=sus4add9,0\n"},
-    {"Squeeze-Wax (Mixolydian, open)", "Dream pop", "ethereal",
-     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Mixolydian scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
+    {"Mixolydian 9ths, drop 2&4", "Dream pop", "ethereal",
+     "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Mixolydian scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
@@ -2958,8 +2958,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Halo Drift (Mixolydian 9ths)", "Dream pop", "ethereal",
-     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Mixolydian scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord.",
+    {"Mixolydian 9ths, wide", "Dream pop", "ethereal",
+     "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Mixolydian scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
@@ -2975,8 +2975,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Road, River and Rail (lush)", "Dream pop", "ethereal",
-     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Mixolydian scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: add9 on 1.",
+    {"Mixolydian 11&13, drop 2&4", "Dream pop", "ethereal",
+     "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Mixolydian scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: add9 on 1.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
@@ -2994,8 +2994,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=add9,0\n"
      "choice1=add9,0\n"},
-    {"Summerhead (Mixolydian, wide)", "Dream pop", "ethereal",
-     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Mixolydian scale, 11th and 13th chords, wide voicing. Keys outside the scale play the nearest scale chord.",
+    {"Mixolydian 11&13, wide", "Dream pop", "ethereal",
+     "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Mixolydian scale, 11th and 13th chords, wide voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
@@ -3011,8 +3011,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Heaven or Las Vegas", "Dream pop", "ethereal",
-     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Major scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
+    {"Major 9ths, wide, bass", "Dream pop", "ethereal",
+     "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Major scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
@@ -3028,8 +3028,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Ella Megalast Burls Forever", "Dream pop", "ethereal",
-     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Lydian scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord. Chosen chords: add9 on 1. Low bass note added.",
+    {"Lydian 9ths, wide, bass", "Dream pop", "ethereal",
+     "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Lydian scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord. Chosen chords: add9 on 1. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=lydian\n"
@@ -3047,8 +3047,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=add9,0\n"
      "choice1=add9,0\n"},
-    {"Pitch the Baby (Lydian, bass)", "Dream pop", "ethereal",
-     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Lydian scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
+    {"Lydian 9ths, drop 2&4, bass", "Dream pop", "ethereal",
+     "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Lydian scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=lydian\n"
@@ -3064,8 +3064,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Glassbloom (Lydian lush, wide)", "Dream pop", "ethereal",
-     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Lydian scale, 11th and 13th chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
+    {"Lydian 11&13, wide, bass", "Dream pop", "ethereal",
+     "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Lydian scale, 11th and 13th chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=lydian\n"
@@ -3081,8 +3081,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Lantern Tide (Lydian, open)", "Dream pop", "ethereal",
-     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Lydian scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 6/9#11 on 1. Low bass note added.",
+    {"Lydian 11&13, drop 2&4, bass", "Dream pop", "ethereal",
+     "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Lydian scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 6/9#11 on 1. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=lydian\n"
@@ -3100,8 +3100,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=6/9#11,0\n"
      "choice1=6/9#11,0\n"},
-    {"Essence (sus2, open)", "Dream pop", "ethereal",
-     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Major scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: sus2 on 1. Low bass note added.",
+    {"Major 9ths, drop 2&4, bass", "Dream pop", "ethereal",
+     "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Major scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: sus2 on 1. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
@@ -3119,8 +3119,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=sus2,0\n"
      "choice1=sus2,0\n"},
-    {"Velvet Undertow (major, wide)", "Dream pop", "ethereal",
-     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Major scale, 11th and 13th chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
+    {"Major 11&13, wide, bass", "Dream pop", "ethereal",
+     "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Major scale, 11th and 13th chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
@@ -3136,8 +3136,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Bluebeard (major lush, open)", "Dream pop", "ethereal",
-     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Major scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
+    {"Major 11&13, drop 2&4, bass", "Dream pop", "ethereal",
+     "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Major scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
@@ -3153,8 +3153,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Mirrorlake (Mixolydian, open)", "Dream pop", "ethereal",
-     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Mixolydian scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
+    {"Mixolydian 9ths, drop 2&4, bass", "Dream pop", "ethereal",
+     "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Mixolydian scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
@@ -3170,8 +3170,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Fifty-fifty Clown (Mixolydian)", "Dream pop", "ethereal",
-     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Mixolydian scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
+    {"Mixolydian 9ths, wide, bass", "Dream pop", "ethereal",
+     "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Mixolydian scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
@@ -3187,8 +3187,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Snowglow (Mixolydian lush)", "Dream pop", "ethereal",
-     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Mixolydian scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
+    {"Mixolydian 11&13, drop 2&4, bass", "Dream pop", "ethereal",
+     "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Mixolydian scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
@@ -3204,8 +3204,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Moth Choir (Mixolydian, wide)", "Dream pop", "ethereal",
-     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Mixolydian scale, 11th and 13th chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
+    {"Mixolydian 11&13, wide, bass", "Dream pop", "ethereal",
+     "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Mixolydian scale, 11th and 13th chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
@@ -3221,8 +3221,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Wolf in the Breast (Dorian)", "Dream pop", "sad, ethereal",
-     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Dorian scale, 11th and 13th chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
+    {"Dorian 11&13, wide, bass", "Dream pop", "sad, ethereal",
+     "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Dorian scale, 11th and 13th chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
@@ -3238,8 +3238,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Theft, and Wandering Around Lost", "Dream pop", "sad, ethereal",
-     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Dorian scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
+    {"Dorian 9ths, wide, bass", "Dream pop", "sad, ethereal",
+     "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Dorian scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
@@ -3255,8 +3255,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Velvet Rain (Dorian, open)", "Dream pop", "sad, ethereal",
-     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Dorian scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
+    {"Dorian 9ths, drop 2&4, bass", "Dream pop", "sad, ethereal",
+     "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Dorian scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
@@ -3272,8 +3272,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"Amber Veil (Dorian lush, open)", "Dream pop", "sad, ethereal",
-     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Dorian scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
+    {"Dorian 11&13, drop 2&4, bass", "Dream pop", "sad, ethereal",
+     "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Dorian scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
@@ -3289,8 +3289,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "latch=off\n"
      "strum=off\n"
      "choicekeys=own\n"},
-    {"I Wear Your Ring (minor, wide)", "Dream pop", "sad, ethereal",
-     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Minor scale, 11th and 13th chords, wide voicing. Keys outside the scale play the nearest scale chord. Chosen chords: madd9 on 1. Low bass note added.",
+    {"Minor 11&13, wide, bass", "Dream pop", "sad, ethereal",
+     "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Minor scale, 11th and 13th chords, wide voicing. Keys outside the scale play the nearest scale chord. Chosen chords: madd9 on 1. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
@@ -3308,8 +3308,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=madd9,0\n"
      "choice1=madd9,0\n"},
-    {"Frostlight (minor 9ths, open)", "Dream pop", "sad, ethereal",
-     "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name says nothing about that song's chords. Minor scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: madd9 on 1. Low bass note added.",
+    {"Minor 9ths, drop 2&4, bass", "Dream pop", "sad, ethereal",
+     "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Minor scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: madd9 on 1. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"

@@ -234,4 +234,47 @@ inline const BuiltinPreset* findBuiltin(const std::string& name) {
 // "<group>: <name>", for the status line. The picker itself is a tree of pop-outs (PresetMenu.h).
 inline std::string builtinLabel(const BuiltinPreset& p) { return std::string(p.group) + ": " + p.name; }
 
+// Built-ins that were renamed (Q209: the Dream pop presets lost their song-title and coined names). A
+// settings file keeps the name of the last preset loaded (preset=); an old name there is read as the new one.
+struct BuiltinRename { const char* oldName; const char* newName; };
+inline constexpr BuiltinRename kBuiltinOldNames[] = {
+    {"Four-Calendar Cafe", "Lydian 11&13, wide"},
+    {"Evangeline (Lydian, open)", "Lydian 9ths, drop 2&4"},
+    {"Oil of Angels (Lydian, wide)", "Lydian 9ths, wide"},
+    {"Pur (Lydian lush, open)", "Lydian 11&13, drop 2&4"},
+    {"Cherry-coloured Funk", "Major 11&13, drop 2&4"},
+    {"My Truth (lush, wide)", "Major 11&13, wide"},
+    {"Know Who You Are at Every Age", "Major 9ths, drop 2&4"},
+    {"Iceblink Luck (sus, wide)", "Major 9ths, wide"},
+    {"Squeeze-Wax (Mixolydian, open)", "Mixolydian 9ths, drop 2&4"},
+    {"Halo Drift (Mixolydian 9ths)", "Mixolydian 9ths, wide"},
+    {"Road, River and Rail (lush)", "Mixolydian 11&13, drop 2&4"},
+    {"Summerhead (Mixolydian, wide)", "Mixolydian 11&13, wide"},
+    {"Heaven or Las Vegas", "Major 9ths, wide, bass"},
+    {"Ella Megalast Burls Forever", "Lydian 9ths, wide, bass"},
+    {"Pitch the Baby (Lydian, bass)", "Lydian 9ths, drop 2&4, bass"},
+    {"Glassbloom (Lydian lush, wide)", "Lydian 11&13, wide, bass"},
+    {"Lantern Tide (Lydian, open)", "Lydian 11&13, drop 2&4, bass"},
+    {"Essence (sus2, open)", "Major 9ths, drop 2&4, bass"},
+    {"Velvet Undertow (major, wide)", "Major 11&13, wide, bass"},
+    {"Bluebeard (major lush, open)", "Major 11&13, drop 2&4, bass"},
+    {"Mirrorlake (Mixolydian, open)", "Mixolydian 9ths, drop 2&4, bass"},
+    {"Fifty-fifty Clown (Mixolydian)", "Mixolydian 9ths, wide, bass"},
+    {"Snowglow (Mixolydian lush)", "Mixolydian 11&13, drop 2&4, bass"},
+    {"Moth Choir (Mixolydian, wide)", "Mixolydian 11&13, wide, bass"},
+    {"Wolf in the Breast (Dorian)", "Dorian 11&13, wide, bass"},
+    {"Theft, and Wandering Around Lost", "Dorian 9ths, wide, bass"},
+    {"Velvet Rain (Dorian, open)", "Dorian 9ths, drop 2&4, bass"},
+    {"Amber Veil (Dorian lush, open)", "Dorian 11&13, drop 2&4, bass"},
+    {"I Wear Your Ring (minor, wide)", "Minor 11&13, wide, bass"},
+    {"Frostlight (minor 9ths, open)", "Minor 9ths, drop 2&4, bass"}};
+
+// The name a settings file's preset= line means now: a renamed built-in's new name, else the name itself.
+inline std::string currentPresetName(const std::string& name) {
+    if (findBuiltin(name)) return name;
+    for (const BuiltinRename& r : kBuiltinOldNames)
+        if (name == r.oldName) return r.newName;
+    return name;
+}
+
 }  // namespace chordsgui

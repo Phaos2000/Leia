@@ -11,6 +11,7 @@
 #include "../tools/presets/BuiltinPresetGenerator.h"
 #include <stdio.h>
 #include <string.h>
+#include <optional>
 #include <set>
 #ifdef _WIN32
 #include <process.h>
@@ -952,6 +953,221 @@ static void testChoiceCaps() {
         }
 }
 
+// M81: HELP's text can be selected and copied as plain text, and its web addresses are links that open in
+// the browser, only the addresses HelpText.h itself writes. A fake clipboard and a fake browser (helpIo).
+static void testHelpCopyLinks() {
+    const HelpIo saved = helpIo();
+    std::vector<std::string> clip, opened;
+    helpIo().copy = [&](const std::string& s) { clip.push_back(s); };
+    helpIo().open = [&](const std::string& s) { opened.push_back(s); };
+    const std::string loop = "https://www.tobias-erichsen.de/software/loopmidi.html";
+    const std::string be1 = "https://www.nerds.de/en/loopbe1.html";
+    // The text is plain ASCII, so a letter is a byte (the selection's columns are both).
+    for (int s = 0; s < H_COUNT; ++s)
+        for (const char* q = kHelpSections[s].text; *q; ++q) CHECK(static_cast<unsigned char>(*q) < 0x80);
+    // Finding the addresses: in full from "https://", the sentence's full stop, comma or bracket left out.
+    {
+        const std::vector<HelpSpan> sp = helpLinkSpans("See https://a.example/x. Or (https://b.example/y), http://c.example and https:// alone");
+        CHECK(sp.size() == 2 && sp[0].url == "https://a.example/x" && sp[1].url == "https://b.example/y");
+        CHECK(sp[0].from == 4 && sp[0].to == 4 + static_cast<int>(sp[0].url.size()));
+    }
+    const std::vector<std::string>& adr = helpAddresses();
+    CHECK(std::find(adr.begin(), adr.end(), loop) != adr.end() && std::find(adr.begin(), adr.end(), be1) != adr.end());
+    for (const std::string& a : adr) CHECK(a.rfind("https://", 0) == 0 && helpAllowed(a));
+    // Only HelpText.h's own https addresses open; anything else is refused before the browser is asked.
+    CHECK(!openHelpLink("https://example.com/") && !openHelpLink("http://www.tobias-erichsen.de/software/loopmidi.html") &&
+          !openHelpLink(loop + "?x") && !openHelpLink("") && opened.empty());
+    CHECK(openHelpLink(be1) && opened.size() == 1 && opened[0] == be1);
+    opened.clear();
+    // Every address in the text is a link at every size, on a full screen and a small one: on one line, or,
+    // where it is longer than a line, in pieces on the lines that follow, which read as the whole address;
+    // a wrapped address is copied whole (no line break in it).
+    bool wrapped = false;
+    for (int size = 0; size < kMetricsCount; ++size) {
+        const UseSize use(size);
+        for (const Rect wa : {Rect{0, 0, 1024, 728}, Rect{0, 0, 800, 560}}) {
+            for (int s = 0; s < H_COUNT; ++s) {
+                const std::vector<HelpLine> ls = helpLines(s, helpTextW(wa));
+                const std::vector<PopLink> lk = helpLinksOf(ls);
+                const std::vector<HelpSpan> want = helpLinkSpans(kHelpSections[s].text);
+                CHECK(helpLinkCount(lk) == static_cast<int>(want.size()));
+                for (size_t i = 0; i < want.size(); ++i) {
+                    std::string read;
+                    int last = -1;
+                    for (const PopLink& l : lk) {
+                        if (l.index != static_cast<int>(i)) continue;
+                        CHECK(l.url == want[i].url && (last < 0 || (l.line == last + 1 && l.from == 0)));
+                        read += ls[static_cast<size_t>(l.line)].s.substr(static_cast<size_t>(l.from), static_cast<size_t>(l.to - l.from));
+                        wrapped = wrapped || last >= 0;
+                        last = l.line;
+                    }
+                    CHECK(read == want[i].url);
+                }
+                if (s != H_CONNECT) continue;
+                PopupMenu m = PopupMenu::helpWindow(s, wa);
+                m.helpSelectAll();
+                const std::string all = m.helpCopyText();
+                for (const HelpSpan& h : want) CHECK(all.find(h.url) != std::string::npos);
+            }
+        }
+    }
+    CHECK(wrapped);  // the loopMIDI address is longer than a line at 1.5X on an 800-pixel screen
+    for (int size = 0; size < kMetricsCount; ++size) {
+        const UseSize use(size);
+        const Rect wa{0, 0, 1024, 728};
+        PopupMenu m = PopupMenu::helpWindow(H_CONNECT, wa);
+        const std::vector<HelpLine>& ls = m.hlines;
+        CHECK(!ls.empty() && m.hlinks.size() >= 2 && m.hlinks[0].url == loop);
+        // The links shown: under the letters of their address, drawn in the link colour and underlined; the
+        // hand over them, the text beam over the rest of the text, the arrow on the parts and CLOSE.
+        m.helpTab(false);  // brings the first link into view
+        m.helpTab(true);
+        CHECK(m.helpLink < 0 && !m.p.links.empty());
+        {
+            Canvas c(wa.w, wa.h, R_BG);
+            drawPopup(c, m.p);
+            for (const PopLink& l : m.p.links) {
+                CHECK(m.helpLinkAt(l.r.x + l.r.w / 2, l.r.y + l.r.h / 2) == l.index && l.r.h == kFontH + kGap);
+                CHECK(m.helpCursorAt(l.r.x + l.r.w / 2, l.r.y + l.r.h / 2) == 2);
+                const PopText* t = nullptr;
+                for (const PopText& x : m.p.texts)
+                    if (x.body && x.line == l.line) t = &x;
+                CHECK(t != nullptr);
+                if (!t) continue;
+                const int adv = helpAdvance(t->bold), x0 = t->x + l.from * adv, x1 = t->x + l.to * adv - kFontSpace();
+                CHECK(l.r.x <= x0 && l.r.x + l.r.w >= x1);
+                int ink = 0, under = 0;
+                const int gy = t->y + kTextDy;
+                for (int x = x0; x < x1; ++x) {
+                    for (int y = gy; y < gy + kFontH; ++y) ink += c.at(x, y) == R_DISP_MID;
+                    under += c.at(x, gy + kFontH) == R_DISP_MID;
+                }
+                CHECK(ink > 0 && under >= (x1 - x0) * 3 / 4);
+            }
+        }
+        const Rect part = m.p.cells[1 + H_START].r;
+        CHECK(m.helpCursorAt(part.x + 1, part.y + 1) == 0 && m.helpCursorAt(m.p.cells[0].r.x + 1, m.p.cells[0].r.y + 1) == 0);
+        // A text line beside the links, and a point on its second letter.
+        // (a copy: a press rebuilds the window's texts)
+        std::optional<PopText> t0;
+        for (const PopText& t : m.p.texts)
+            if (t.body && t.line >= 0 && t.s.size() > 3 && t.s[1] != ' ' && helpLinkSpans(t.s).empty()) {
+                t0 = t;
+                break;
+            }
+        CHECK(t0.has_value());
+        if (!t0) continue;
+        const int line0 = t0->line, adv0 = helpAdvance(t0->bold);
+        const int wx = t0->x + adv0 + 1, wy = t0->y + kTextDy + kFontH / 2;
+        CHECK(m.helpCursorAt(wx, wy) == 1 && m.helpLinkAt(wx, wy) < 0);
+        // A double click selects the word; Shift+click grows the selection from where it started.
+        CHECK(m.helpPress(wx, wy, false, 2) && !m.helpRelease(wx, wy) && m.hasSel());
+        {
+            const std::string w = m.helpCopyText(), &s = ls[static_cast<size_t>(line0)].s;
+            CHECK(!w.empty() && w.find(' ') == std::string::npos && s.rfind(w, 0) == 0 && (w.size() == s.size() || s[w.size()] == ' '));
+        }
+        CHECK(m.helpPress(wx, wy, false, 1) && !m.helpRelease(wx, wy) && !m.hasSel());
+        const int ex = t0->x + 3 * adv0 + 1;
+        CHECK(m.helpPress(ex, wy, true, 1) && !m.helpRelease(ex, wy) && m.hasSel());
+        CHECK(m.helpCopyText() == ls[static_cast<size_t>(line0)].s.substr(1, 2));
+        // A drag selects (and opens nothing, even from a link); press and release on a link opens it.
+        const PopLink lk = m.p.links[0];
+        const int lx = lk.r.x + lk.r.w / 2, ly = lk.r.y + lk.r.h / 2;
+        CHECK(m.helpPress(lx, ly, false, 1) && m.helpDrag(wx, wy) && !m.helpRelease(wx, wy) && m.hasSel() && opened.empty());
+        CHECK(m.helpPress(lx, ly, false, 1) && m.helpRelease(lx, ly) && opened.size() == 1 && opened[0] == lk.url && !m.hasSel());
+        opened.clear();
+        // Not on the text: the press is not the text's (the parts and CLOSE take it as before).
+        CHECK(!m.helpPress(part.x + 1, part.y + 1, false, 1) && !m.textHeld);
+        // The selection is drawn on the theme's head band, its letters in the head's text colour.
+        m.helpSelectAll();
+        {
+            Canvas c(wa.w, wa.h, R_BG);
+            drawPopup(c, m.p);
+            int band = 0, letters = 0;
+            const Rect ta = m.p.textArea;
+            for (int y = ta.y; y < ta.y + ta.h; ++y)
+                for (int x = ta.x; x < ta.x + ta.w; ++x) band += c.at(x, y) == R_HEAD, letters += c.at(x, y) == R_HEAD_TEXT;
+            CHECK(band > 0 && letters > 0);
+        }
+        // SELECT ALL then copy: plain text with Windows line breaks as the lines show, an empty line above a
+        // heading, the steps' numbers kept and their wrapped lines hanging under the words.
+        const std::string all = m.helpCopyText();
+        CHECK(m.helpCopy() && clip.size() == 1 && clip[0] == all);
+        clip.clear();
+        for (size_t i = 0; i < all.size(); ++i)
+            if (all[i] == '\n') CHECK(i > 0 && all[i - 1] == '\r');
+        CHECK(all.find("\r\n1. Download") != std::string::npos && all.find("\r\n2. ") != std::string::npos);
+        CHECK(all.find(loop) != std::string::npos && all.find(be1) != std::string::npos);
+        for (size_t i = 0; i < ls.size(); ++i) {
+            if (ls[i].s.rfind("1. Download", 0) == 0 && i + 1 < ls.size()) {
+                m.selAnchor = PopupMenu::HelpPos{static_cast<int>(i), 0};
+                m.selCaret = PopupMenu::HelpPos{static_cast<int>(i) + 1, m.lineLen(static_cast<int>(i) + 1)};
+                CHECK(m.helpCopyText() == ls[i].s + "\r\n" + std::string(static_cast<size_t>(ls[i + 1].indent), ' ') + ls[i + 1].s);
+            }
+            if (i > 0 && ls[i].head) {
+                m.selAnchor = PopupMenu::HelpPos{static_cast<int>(i) - 1, 0};
+                m.selCaret = PopupMenu::HelpPos{static_cast<int>(i), m.lineLen(static_cast<int>(i))};
+                CHECK(m.helpCopyText() == ls[i - 1].s + "\r\n\r\n" + ls[i].s);
+            }
+        }
+        // Nothing selected: Ctrl+C copies nothing.
+        m.selAnchor = m.selCaret = PopupMenu::HelpPos{};
+        CHECK(!m.helpCopy() && clip.empty());
+        // Tab from the part's row: each link in reading order, then CLOSE, then the row again; Shift+Tab back.
+        PopupMenu k = PopupMenu::helpWindow(H_CONNECT, wa);
+        const int n = static_cast<int>(k.hlinks.size());
+        for (int i = 0; i < n; ++i) {
+            k.helpTab(false);
+            CHECK(k.helpLink == i && k.p.linkFocus == i && k.p.cursor < 0);
+            bool shown = false;
+            for (const PopLink& l : k.p.links) shown = shown || l.index == i;
+            CHECK(shown);
+        }
+        k.helpTab(false);
+        CHECK(k.helpLink < 0 && k.p.info[static_cast<size_t>(k.p.cursor)].list == HZ_CLOSE);
+        k.helpTab(false);
+        CHECK(k.helpLink < 0 && k.p.info[static_cast<size_t>(k.p.cursor)].list == HZ_PARTS);
+        k.helpTab(true);
+        CHECK(k.p.info[static_cast<size_t>(k.p.cursor)].list == HZ_CLOSE);
+        k.helpTab(true);
+        CHECK(k.helpLink == n - 1);
+        // On a link: Enter opens it; an arrow leaves it for the part's row without moving; Esc closes.
+        CHECK(k.key(PK_ENTER) == kPopNone && opened.size() == 1 && opened[0] == k.hlinks[static_cast<size_t>(n - 1)].url);
+        opened.clear();
+        CHECK(k.key(PK_DOWN) == kPopNone && k.helpLink < 0 && k.helpSection == H_CONNECT &&
+              k.p.info[static_cast<size_t>(k.p.cursor)].list == HZ_PARTS);
+        k.helpTab(false);
+        CHECK(k.key(PK_ESC) == kPopClose);
+        // The right-click menu: COPY (grey with nothing selected) and SELECT ALL on the text, OPEN LINK and
+        // COPY LINK on a link; framed buttons three columns wide, on the columns.
+        for (int on = 0; on < 2; ++on)
+            for (int sel = 0; sel < 2; ++sel) {
+                const Popup q = PopupMenu::helpContextPopup(on != 0, sel != 0);
+                CHECK(q.cells.size() == 2 && q.panels.size() == 1);
+                CHECK(q.cells[0].label == (on ? "OPEN LINK" : "COPY") && q.cells[1].label == (on ? "COPY LINK" : "SELECT ALL"));
+                CHECK(q.cells[0].enabled == (on || sel) && q.cells[1].enabled);
+                for (const Control& c : q.cells)
+                    CHECK(c.kind == Kind::Button && c.r.x == kMargin && c.r.w == colsW(3) && textW(c.label) + 2 * gM.boxTextDx <= c.r.w);
+                CHECK(q.cells[1].r.y == q.cells[0].r.y + kPitch && q.panels[0].w == colsW(3) + 2 * kMargin);
+            }
+        PopupMenu d = PopupMenu::helpWindow(H_CONNECT, wa);
+        d.helpDo(PopupMenu::HC_COPY_LINK, loop);
+        d.helpDo(PopupMenu::HC_COPY_LINK, "https://example.com/");
+        d.helpDo(PopupMenu::HC_OPEN_LINK, "https://example.com/");
+        CHECK(clip.size() == 1 && clip[0] == loop && opened.empty());
+        d.helpDo(PopupMenu::HC_OPEN_LINK, loop);
+        d.helpDo(PopupMenu::HC_SELECT_ALL, "");
+        d.helpDo(PopupMenu::HC_COPY, "");
+        CHECK(opened.size() == 1 && clip.size() == 2 && clip[1] == d.helpCopyText() && d.hasSel());
+        clip.clear(), opened.clear();
+        // Another part: nothing selected, no link lit.
+        d.helpTab(false);
+        d.pickHelp(H_START);
+        CHECK(!d.hasSel() && d.helpLink < 0);
+    }
+    helpIo() = saved;
+}
+
 // Q147: MENU > HELP opens a help window Leia draws (helpPopup / PopupMenu::helpWindow): the parts on the
 // left, the text on the right, at every size on a 1024 x 768 screen (work area 728 high), on the grid.
 static void testHelpWindow() {
@@ -1860,6 +2076,26 @@ static void testFocus() {
     }
     CHECK(cur == static_cast<int>(rows.size()) - 1 || rows.back().header);
     CHECK(listMove(rows, first, -1) == first);
+    {  // Q208: a major chord on the raised 4th always sits under "Chromatic chords", in every scale and range
+        unsigned found = 0;
+        for (unsigned sc = 0; sc < static_cast<unsigned>(ScaleMode::Count); ++sc)
+            for (unsigned rg = 0; rg < static_cast<unsigned>(ChordRange::Count); ++rg) {
+                ChordRouter q = appRouter();
+                (void)q.map.setScale(static_cast<ScaleMode>(sc));
+                (void)q.map.setRange(static_cast<ChordRange>(rg));
+                for (uint8_t pc = 0; pc < 12; ++pc) {
+                    std::string head, tt;
+                    for (const Row& row : computeRows(q, pc, tt)) {
+                        if (row.header) head = row.name;
+                        else if (row.purpose == "#IV (raised fourth)" && head.rfind("Lead to", 0) != 0) {
+                            CHECK(head == "Chromatic chords");
+                            ++found;
+                        }
+                    }
+                }
+            }
+        CHECK(found > 0);
+    }
     CHECK(listTopFor(0, 20, 40) == 20 - kListRows + 1);
     CHECK(listTopFor(10, 3, 40) == 3);
     CHECK(listTopFor(30, -1, 40) == 40 - kListRows);
@@ -2851,6 +3087,18 @@ static void testPresetMenu() {
         CHECK(std::count(gospel.begin(), gospel.end(), "Lead-ins") == 1 && std::count(gospel.begin(), gospel.end(), "Mixolydian") == 1);
         const std::vector<std::string> dream = groupHeadings(m.groups[4], unsorted);
         CHECK(std::count(dream.begin(), dream.end(), "Lydian") == 1 && std::count(dream.begin(), dream.end(), "Minor") == 1);
+        // Q209: the renamed Dream pop presets still load by their old names; every new name is a Dream
+        // pop built-in, no old name is still a built-in, and each new name is reached from one old name.
+        std::vector<std::string> renamedTo;
+        for (const BuiltinRename& r : kBuiltinOldNames) {
+            const BuiltinPreset* now = findBuiltin(r.newName);
+            CHECK(now && std::string(now->group) == "Dream pop");
+            CHECK(!findBuiltin(r.oldName) && currentPresetName(r.oldName) == r.newName);
+            renamedTo.push_back(r.newName);
+        }
+        std::sort(renamedTo.begin(), renamedTo.end());
+        CHECK(renamedTo.size() == 30 && std::adjacent_find(renamedTo.begin(), renamedTo.end()) == renamedTo.end());
+        CHECK(currentPresetName("Lydian 11&13, wide") == "Lydian 11&13, wide" && currentPresetName("my own") == "my own");
         CHECK(groupHeadings(m.groups[16], unsorted).size() == 5 && m.groups[16].rows.size() == 9 + 5);  // Bossa
         CHECK(groupHeadings(m.groups[14], unsorted).empty() && m.groups[14].rows.size() == 1);    // Ethiopian
     }
@@ -2982,6 +3230,7 @@ int main(int argc, char** argv) {
     testChoiceCaps();
     testDropDowns();
     testHelpWindow();
+    testHelpCopyLinks();
     testPresetHeadingsAndScrollBars();
     testScrollBarCentred();
     testScrollBarMouse();

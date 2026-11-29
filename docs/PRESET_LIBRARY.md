@@ -72,7 +72,7 @@ prefix keep the old words for now: renaming single presets waits for the preset 
 | Jazz | 6 scales (major, Dorian, Mixolydian, Lydian, melodic minor, minor) x 9ths / lush x rootless / drop 2 / smooth / open; 7ths in rootless and drop 2; a few LEAD TO and tritone-sub presets; FREE planing with one shape on every key (maj7 ... quartal) | 85 |
 | Gospel | major, Mixolydian, minor, Dorian x 7ths / 9ths / lush x smooth / open / drop 2, bass on; passing diminished, walk-up, 2-5-1 | 33 |
 | Melancholy | minor, Dorian, Phrygian, harmonic minor, minor pentatonic x triads / 7ths / 9ths x wide / open / smooth, in key only | 45 |
-| Dream pop | named after song titles and coined words (see below); Lydian, Mixolydian, major, Dorian, minor, sus, open and wide | 30 |
+| Dream pop | named by scale, extensions and voicing (see below); Lydian, Mixolydian, major, Dorian, minor, sus, open and wide | 30 |
 | Hymn | major, minor, Dorian, harmonic minor in close parts; an Amen (IV-I) cadence; V of V | 7 |
 | Chant | organum in fifths and fourths; church-mode triads (Dorian, Phrygian, Lydian, Mixolydian) | 9 |
 | Byzantine | chromatic mode, ison-like drone fifths (approx.) | 2 |
@@ -146,19 +146,23 @@ is ethereal; many Jazz, Gospel and world presets carry one or both (the `mood` f
 ## Dream pop presets and the band
 
 The Dream pop group is in the spirit of 1980s and 1990s dream pop, with the Cocteau Twins as the
-inspiration (the band may be named here, in the doc only). Names are song titles checked against discography sources, or coined dreamlike words
-(Halo Drift, Glassbloom, Lantern Tide, Velvet Undertow, Mirrorlake, Snowglow, Moth Choir, Velvet Rain,
-Amber Veil, Frostlight). The band's name never appears in a preset name or in the window.
+inspiration (the band may be named here, in the doc only). The band's name never appears in a preset
+name or in the window.
 
-**A song title used as a name says nothing about that song's chords.** No sourced chord analysis of
-the band exists; the one detailed interview found says the guitarist builds harmony from single
-notes layered over many tracks, with reverb, chorus and delay, and cares more about the recorded
-sound than the notes. So these presets aim at the texture (open, wide, Lydian and sus colours), not
-at any song. Titles used: Cherry-coloured Funk, Heaven or Las Vegas, Pitch the Baby, Iceblink Luck,
-Fifty-fifty Clown, I Wear Your Ring, Wolf in the Breast, Road, River and Rail (Heaven or Las Vegas,
-1990); Know Who You Are at Every Age, Evangeline, Bluebeard, Theft, and Wandering Around Lost, Oil of
-Angels, Squeeze-Wax, My Truth, Essence, Summerhead, Pur, and the album title Four-Calendar Cafe (1993);
-Ella Megalast Burls Forever (Blue Bell Knoll, 1988). No lyrics are used.
+Each name says what the preset is: scale, extensions, voicing, and ", bass" when a low bass note is
+added, for example "Lydian 11&13, wide" or "Mixolydian 9ths, drop 2&4, bass". Built-in names may be 32
+letters at most, so every Dream pop name uses the same two short forms: "11&13" for 11th and 13th
+chords and "drop 2&4" for the drop-2-and-4 voicing (Q209). No two Dream pop presets share all their
+settings: each scale, extension and voicing comes once without bass and once with it.
+
+No sourced chord analysis of the band was found; the one detailed interview found says the guitarist
+builds harmony from single notes layered over many tracks, with reverb, chorus and delay, and cares
+more about the recorded sound than the notes. So these presets aim at the texture (open, wide, Lydian
+and sus colours), not at any song.
+
+Until Q209 the group used song titles and coined words as names. A settings file that still names one
+of those (preset=) loads the renamed preset: the old and new names are listed in `kBuiltinOldNames` in
+`include\ChordPresets.h`.
 
 ## Sources
 
@@ -173,7 +177,6 @@ Each claim is in our own words. Pages were read, nothing downloaded; no tab site
 | Ethereal | The raised 4th of Lydian sounds dreamy; maj7#11 | fachords.com Lydian scale; splice.com blog, Lydian mode |
 | Dream pop | Blurred chords, texture as important as notes | Wikipedia "Dream pop"; "Cocteau Twins" |
 | Dream (band) | Harmony from single notes layered with effects; nothing on chord shapes | Sound On Sound, July 1989 interview (muzines.co.uk article 5611) |
-| Dream titles | Track lists | musicbrainz and the 4AD shop (Heaven or Las Vegas); cocteautwins.com and Wikipedia "Four-Calendar Cafe"; Wikipedia and cocteautwins.com "Blue Bell Knoll" |
 | Hymn, chorale | Cadences (perfect, plagal / Amen), secondary dominants, close parts | music.web.ox.ac.uk chorale harmonisation guide; lukedahn.net chorale index |
 | Chant, organum | Eight church modes with finals and reciting tones; organum in parallel fourths and fifths | Wikipedia "Gregorian chant", "Gregorian mode"; teoria.com; Lumen Learning, organum |
 | Byzantine | Eight modes (octoechos); the ison is a held drone; intervals outside 12-TET | Wikipedia "Octoechos", "Ison (music)" |

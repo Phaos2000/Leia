@@ -10,7 +10,9 @@
 // sentence, numbered steps in the order you do them. Every technical word is explained where it first comes
 // in a part, or avoided. Nothing leans on a word or control that has not been explained yet: a later part
 // is named ("see the part Sketch") rather than assumed. No exclamation marks or jokes. Keep it that way.
-// No program names apart from loopMIDI, the free virtual cable this guide recommends, and the MPK225.
+// No program names apart from loopMIDI, the free virtual cable this guide recommends, LoopBe1 (the other
+// cable, should loopMIDI's page move) and the MPK225. Web addresses are written in full (https://...): the
+// help window draws them as links, and opens only addresses written here (PopupMenuGui.h helpAddresses).
 #pragma once
 
 namespace leiahelp {
@@ -60,7 +62,7 @@ inline constexpr HelpSection kHelpSections[H_COUNT] = {
      "You make the cable once, with a small free program called loopMIDI.\n"
      "# Make the cable with loopMIDI\n"
      "1. Download loopMIDI from the website of its maker, Tobias Erichsen: "
-     "tobias-erichsen.de/software/loopmidi.html\n"
+     "https://www.tobias-erichsen.de/software/loopmidi.html\n"
      "2. Run the installer and follow its steps. It adds a small driver, the part of Windows that carries "
      "the MIDI.\n"
      "3. Open loopMIDI. Type a name for the cable in the box under its list, or keep the name it offers, "
@@ -68,6 +70,11 @@ inline constexpr HelpSection kHelpSections[H_COUNT] = {
      "4. Press the + button. The new cable appears in the list.\n"
      "5. Leave loopMIDI running. The cable is only there while loopMIDI runs. To have it start with Windows, "
      "right-click its icon by the clock.\n"
+     "If the page has moved, search the web for loopMIDI Tobias Erichsen.\n"
+     "Another free cable is LoopBe1, from Nerds.de: https://www.nerds.de/en/loopbe1.html\n"
+     "Its page says LoopBe1 is free for personal use only. For paid work, its maker asks you to buy a licence "
+     "after a 30-day trial. It gives you one cable. Pick it in SEND TO, and in your music program, as you "
+     "would the loopMIDI port.\n"
      "# Connect Leia\n"
      "1. In SEND TO, pick the cable. Until you pick one, Leia uses its own port, called Leia, if that is "
      "installed. Otherwise it uses loopMIDI Port.\n"
@@ -130,7 +137,8 @@ inline constexpr HelpSection kHelpSections[H_COUNT] = {
      "- Leading-tone chord: the diminished chord on step 7. Its top note is one key below the tonic and "
      "wants to rise to it.\n"
      "- Subtonic: a major chord on the lowered step 7, as in minor keys and much rock music.\n"
-     "- Raised fourth (Lydian): a chord on step 4 raised by one key, the sound of the Lydian scale.\n"
+     "- #IV (raised fourth): a major chord on step 4 raised by one key. Its notes are outside most scales, "
+     "so it is listed with the chromatic chords.\n"
      "- Secondary dominant (V of X): the dominant of another chord of the key. It leads into that chord the "
      "way V leads into I.\n"
      "- Tritone substitute: a dominant seventh chord a half step above its target, standing in for the "

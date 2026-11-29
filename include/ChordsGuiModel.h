@@ -156,7 +156,7 @@ inline std::vector<Row> computeRows(ChordRouter& r, uint8_t pc, std::string& tit
         }
         bool any = false;
         for (size_t i = 0; i < n; ++i) {
-            if (list[i].kind != kOrder[g]) continue;
+            if (listedKind(s, list[i]) != kOrder[g]) continue;
             if (!any) {
                 Row h;
                 h.header = true;

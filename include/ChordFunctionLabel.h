@@ -109,7 +109,7 @@ inline const char* purposeOf(unsigned interval, Quality q) {
         case 3: return q == Quality::Major ? "relative major" : "mediant";
         case 4: return "mediant (tonic substitute)";
         case 5: return "subdominant";
-        case 6: return q == Quality::Major ? "raised fourth (Lydian)" : "raised fourth, leads to V";
+        case 6: return q == Quality::Major ? "#IV (raised fourth)" : "raised fourth, leads to V";
         case 7: return "dominant";
         case 8: return "submediant";
         case 9: return q == Quality::Minor ? "relative minor (tonic substitute)" : "submediant";
@@ -140,10 +140,21 @@ inline const char* candidateGroupName(CandidateKind k) {
     }
 }
 
+// Q208: a major chord on the raised 4th (#IV) is listed with the chromatic chords, even in a scale that
+// holds its notes (the Lydian scale's own chord on #4 is diminished, not major).
+inline bool raisedFourthMajor(const SmartChordSettings& s, const ChordCandidate& c) {
+    return (c.root + 12u - s.tonic % 12u) % 12u == 6u && function_detail::qualityOf(c.type) == function_detail::Quality::Major;
+}
+// The group a candidate is listed under in the chord list.
+inline CandidateKind listedKind(const SmartChordSettings& s, const ChordCandidate& c) {
+    if ((c.kind == CandidateKind::Root || c.kind == CandidateKind::Slash) && raisedFourthMajor(s, c)) return CandidateKind::Spice;
+    return c.kind;
+}
+
 inline ChordFunctionText describeFunction(const SmartChordSettings& s, const ChordCandidate& c) {
     using namespace function_detail;
     ChordFunctionText out;
-    out.group = candidateGroupName(c.kind);
+    out.group = candidateGroupName(listedKind(s, c));
     const unsigned interval = (c.root + 12u - s.tonic % 12u) % 12u;
     const Quality q = qualityOf(c.type);
     const std::string slash = c.bass != c.root ? bassText(c.root, c.bass, c.type) : std::string();
@@ -203,7 +214,7 @@ inline ChordFunctionText describeFunction(const SmartChordSettings& s, const Cho
                 return out;
             default:
                 out.numeral = chordNumeral(s, c.root, c.type) + slash;
-                out.purpose = "chromatic chord";
+                out.purpose = raisedFourthMajor(s, c) ? purposeOf(interval, q) : "chromatic chord";
                 return out;
         }
     }

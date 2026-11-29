@@ -697,7 +697,7 @@ bool loadSettings(const std::string& ini, const std::string& oldIni) {
     g.padSet = p.padSet;
     g.padX = p.padX;
     g.padY = p.padY;
-    if (presetNameOk(p.preset)) g.view.preset = g.view.presetName = p.preset;
+    if (presetNameOk(p.preset)) g.view.preset = g.view.presetName = currentPresetName(p.preset);
     if (fromOld) {
         const std::string now = settingsText();
         if (writeFile(ini, now)) g.savedIni = now;
@@ -2127,6 +2127,16 @@ struct MenuRun {
     std::function<void(MenuRun&, unsigned)> typed;
     std::function<void(MenuRun&)> changed;
     bool nested = false;      // a drop-down list is open over this menu: losing the mouse does not close it
+    // HELP's text (M81): the presses counted into double clicks (the menu class has no CS_DBLCLKS), and the
+    // right-click menu asked for by a release (opened by runMenu's loop at canvas point ctxAt, on link ctxUrl
+    // or on the text when that is empty). ctxScript: the self-test's keys and mouse for that menu.
+    DWORD clickTime = 0;
+    POINT clickPt{};
+    int clicks = 0;
+    bool ctx = false, ctxKeys = false;
+    POINT ctxAt{};
+    std::string ctxUrl;
+    std::vector<MSG> ctxScript;
 };
 MenuRun* g_menu = nullptr;
 
@@ -2198,6 +2208,100 @@ void keepOpen(MenuRun& m) {
                  after.top + MulDiv(pt.y - before.top, after.bottom - after.top, before.bottom - before.top));
 }
 
+// ---- HELP's text: copy and links (M81) ---------------------------------------------------------------
+// Copy puts plain text on the clipboard (as UTF-16, CF_UNICODETEXT); a link opens in the default browser.
+// Installed for the app only (installHelpIo, wWinMain): the self-test puts in fakes, so it never touches the
+// clipboard or opens a browser.
+void copyToClipboard(const std::string& s) {
+    const std::wstring w = widen(s);
+    if (!OpenClipboard(g.hwnd)) return;
+    EmptyClipboard();
+    const size_t bytes = (w.size() + 1) * sizeof(wchar_t);
+    if (HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, bytes)) {
+        if (void* d = GlobalLock(mem)) {
+            memcpy(d, w.c_str(), bytes);
+            GlobalUnlock(mem);
+            if (!SetClipboardData(CF_UNICODETEXT, mem)) GlobalFree(mem);  // else the clipboard owns it
+        } else {
+            GlobalFree(mem);
+        }
+    }
+    CloseClipboard();
+}
+void installHelpIo() {
+    helpIo().copy = copyToClipboard;
+    // openHelpLink has already checked the address is https and written in HELP's own text.
+    helpIo().open = [](const std::string& url) {
+        if (!g.selftest) ShellExecuteW(g.hwnd, L"open", widen(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    };
+}
+
+// A press in HELP's text: 1, or 2 and more for a double (triple...) click, by the system's double-click
+// time and distance.
+int countClick(MenuRun& m, LPARAM lp) {
+    const DWORD t = GetMessageTime();
+    const POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+    const bool again = m.clicks > 0 && t - m.clickTime <= GetDoubleClickTime() &&
+                       std::abs(pt.x - m.clickPt.x) <= GetSystemMetrics(SM_CXDOUBLECLK) / 2 &&
+                       std::abs(pt.y - m.clickPt.y) <= GetSystemMetrics(SM_CYDOUBLECLK) / 2;
+    m.clicks = again ? m.clicks + 1 : 1;
+    m.clickTime = t;
+    m.clickPt = pt;
+    return m.clicks;
+}
+
+// The pointer's shape over HELP: the arrow, the text beam over the text, the hand over a link.
+void helpSetCursor(const MenuRun& m, int x, int y) {
+    static const HCURSOR shapes[3] = {LoadCursorW(nullptr, IDC_ARROW), LoadCursorW(nullptr, IDC_IBEAM),
+                                      LoadCursorW(nullptr, IDC_HAND)};
+    if (m.menu.help && !g.selftest) SetCursor(shapes[std::clamp(m.menu.helpCursorAt(x, y), 0, 2)]);
+}
+
+// The right-click menu (PopupMenu::helpContextPopup) with its top-left corner at canvas point `at`, kept on
+// the screen: it opens left of or above the point where there is no room right of or below it. From the
+// keys, its first usable cell is lit; from the mouse, none is.
+Rect screenArea();
+
+PopupMenu helpContextAt(const PopupMenu& help, POINT at, const std::string& url, bool keys, const Rect& area) {
+    PopupMenu c = PopupMenu::flat(PopupMenu::helpContextPopup(!url.empty(), help.hasSel()));
+    const Rect b = c.p.bounds();
+    int x = static_cast<int>(at.x), y = static_cast<int>(at.y);
+    if (x + b.w > area.x + area.w) x = std::max<int>(area.x, x - b.w);
+    if (y + b.h > area.y + area.h) y = std::max<int>(area.y, y - b.h);
+    movePopup(c.p, x - b.x, y - b.y);
+    c.p.cursor = -1;
+    if (keys)
+        for (size_t i = 0; i < c.p.cells.size(); ++i)
+            if (c.p.cells[i].enabled) {
+                c.p.cursor = static_cast<int>(i);
+                break;
+            }
+    return c;
+}
+
+// Ctrl+A selects all of the part, Ctrl+C (or Ctrl+Insert) copies the selection, Tab and Shift+Tab step through
+// the part's row, its links and CLOSE, the menu key (or Shift+F10) opens the right-click menu at the link the
+// keys are on, or at the text's corner. True when the key was one of these.
+bool helpShortcut(MenuRun& m, WPARAM vk, bool ctrl, bool shift) {
+    const UseSize use(m.size);
+    PopupMenu& h = m.menu;
+    if (ctrl && vk == 'A') h.helpSelectAll();
+    else if (ctrl && (vk == 'C' || vk == VK_INSERT)) (void)h.helpCopy();
+    else if (vk == VK_TAB && !ctrl) h.helpTab(shift);
+    else if (vk == VK_APPS || (shift && vk == VK_F10)) {
+        m.ctx = true;
+        m.ctxKeys = true;
+        m.ctxUrl = h.helpLinkUrl(h.helpLink);
+        Rect r = h.p.textArea;
+        for (const PopLink& l : h.p.links)
+            if (l.index == h.helpLink) r = l.r;
+        m.ctxAt = POINT{r.x + kGap, r.y + r.h};
+    } else {
+        return false;
+    }
+    return true;
+}
+
 LRESULT CALLBACK menuWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     MenuRun* m = reinterpret_cast<MenuRun*>(GetWindowLongPtrW(h, GWLP_USERDATA));  // MENU still paints under a list
     if (!m || m->hwnd != h) return DefWindowProcW(h, msg, wp, lp);
@@ -2210,9 +2314,13 @@ LRESULT CALLBACK menuWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             // M76: the cell under the pointer lights while it is there; off the cells, or outside the window (it
             // has the mouse captured), nothing does. The keys' cursor and the lit choice stay where they are.
             // With the scroll bar held (Q190) the thumb follows instead, and nothing lights.
+            // M81: with a press held in HELP's text, the selection follows the pointer instead.
+            const bool selecting = m->menu.textHeld;
             if (m->menu.bar.held()) m->menu.barMove(p.x, p.y);
+            else if (selecting) m->menu.helpDrag(p.x, p.y);
             else m->menu.hover(p.x, p.y);
-            if (!m->done && m->menu.rev != revWas) InvalidateRect(m->hwnd, nullptr, FALSE);
+            if (!m->done && (m->menu.rev != revWas || selecting)) InvalidateRect(m->hwnd, nullptr, FALSE);
+            helpSetCursor(*m, p.x, p.y);
             TRACKMOUSEEVENT t{sizeof(t), TME_LEAVE, h, 0};
             TrackMouseEvent(&t);
             return 0;
@@ -2233,6 +2341,9 @@ LRESULT CALLBACK menuWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 if (m->menu.barPress(p.x, p.y)) {
                     if (m->menu.bar.paging() && !g.selftest) SetTimer(h, kMenuBarTimer, kScrollFirstDelayMs, nullptr);
                     InvalidateRect(h, nullptr, FALSE);
+                } else if (m->menu.help && m->menu.helpPress(p.x, p.y, (wp & MK_SHIFT) != 0, countClick(*m, lp))) {
+                    InvalidateRect(h, nullptr, FALSE);  // M81: the text takes the press (a selection, a link)
+                    helpSetCursor(*m, p.x, p.y);
                 }
             }
             return 0;
@@ -2247,6 +2358,21 @@ LRESULT CALLBACK menuWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 KillTimer(h, kMenuBarTimer);
                 m->menu.barRelease(p.x, p.y);
                 InvalidateRect(h, nullptr, FALSE);
+                return 0;
+            }
+            if (msg == WM_LBUTTONUP && m->menu.textHeld) {  // M81: the end of a selection, or a click on a link
+                const UseSize use(m->size);
+                (void)m->menu.helpRelease(p.x, p.y);
+                InvalidateRect(h, nullptr, FALSE);
+                helpSetCursor(*m, p.x, p.y);
+                return 0;
+            }
+            if (msg == WM_RBUTTONUP && m->menu.help && m->menu.p.textArea.contains(p.x, p.y)) {
+                const UseSize use(m->size);  // M81: runMenu's loop opens the right-click menu here
+                m->ctx = true;
+                m->ctxKeys = false;
+                m->ctxAt = p;
+                m->ctxUrl = m->menu.helpLinkUrl(m->menu.helpLinkAt(p.x, p.y));
                 return 0;
             }
             if (!m->menu.p.inside(p.x, p.y)) return 0;
@@ -2296,6 +2422,8 @@ LRESULT CALLBACK menuWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     }
     return DefWindowProcW(h, msg, wp, lp);
 }
+
+void runHelpContext(MenuRun& m);
 
 // Shows the menu and waits for a pick (its command) or a close (kPopClose). Opened while another menu runs (a
 // MENU drop-down), it takes the mouse and keys until it closes, then hands them back.
@@ -2361,6 +2489,12 @@ int runMenu(MenuRun& m) {
             if (m.changed) m.changed(m);
             continue;
         }
+        if (m.menu.help && (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) &&
+            helpShortcut(m, msg.wParam, GetKeyState(VK_CONTROL) < 0, GetKeyState(VK_SHIFT) < 0)) {
+            InvalidateRect(m.hwnd, nullptr, FALSE);
+            if (m.ctx) runHelpContext(m);
+            continue;
+        }
         if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) {
             int k = -1;
             switch (msg.wParam) {
@@ -2410,6 +2544,7 @@ int runMenu(MenuRun& m) {
         if (msg.message == WM_CHAR || msg.message == WM_SYSCHAR || msg.message == WM_MOUSEWHEEL) continue;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
+        if (m.ctx && !m.done) runHelpContext(m);
         if (m.kept != kPopNone && !m.done) keepOpen(m);
         if (m.changed && !m.done && msg.hwnd == m.hwnd) m.changed(m);
         if (GetForegroundWindow() != m.front && !m.done) menuClose(m), g.eatRelease = false;
@@ -2433,6 +2568,38 @@ int runMenu(MenuRun& m) {
         outer->nested = false;
     }
     return m.result;
+}
+
+// HELP's right-click menu (M81), over the help window m as a MENU drop-down opens over MENU: COPY and SELECT
+// ALL on the text, OPEN LINK and COPY LINK on a link. The pick is done on m's text; m stays open.
+void runHelpContext(MenuRun& m) {
+    m.ctx = false;
+    MenuRun c;
+    c.size = m.size;
+    c.k = m.k;
+    c.origin = m.origin;
+    const std::string url = m.ctxUrl;
+    {
+        const UseSize use(c.size);
+        c.menu = helpContextAt(m.menu, m.ctxAt, url, m.ctxKeys, screenArea());
+    }
+    c.script = std::move(m.ctxScript);
+    m.ctxScript.clear();
+    // The self-test posts all of HELP's keys and mouse at once: those still queued wait until this menu
+    // closes, so its own script comes first. A person's input is never queued ahead like that.
+    std::vector<MSG> held;
+    if (!c.script.empty() && m.hwnd) {
+        MSG x;
+        while (PeekMessageW(&x, m.hwnd, WM_KEYFIRST, WM_KEYLAST, PM_REMOVE) || PeekMessageW(&x, m.hwnd, WM_MOUSEFIRST, WM_MOUSELAST, PM_REMOVE))
+            held.push_back(x);
+    }
+    const int pick = runMenu(c);
+    for (const MSG& x : held) PostMessageW(m.hwnd, x.message, x.wParam, x.lParam);
+    if (pick >= 0) {
+        const UseSize use(m.size);
+        m.menu.helpDo(pick, url);
+    }
+    if (m.hwnd) InvalidateRect(m.hwnd, nullptr, FALSE);
 }
 
 // A menu drawn at the main window's size, canvas (0, 0) at its client corner, the control c shown held in.
@@ -5052,6 +5219,90 @@ int selftest() {
             if (hs.helpFirst != std::max(0, hs.p.listTotal - hs.p.listShown)) return fail(14, "HELP: End should show the last rows");
             (void)hs.key(PK_DOWN);
             if (hs.helpSection != leiahelp::H_CONNECT || hs.helpFirst != 0) return fail(14, "HELP: Down should pick the next part");
+            // M81: the text can be selected and copied, and its links opened, through the menu window's own
+            // mouse and keys, with a fake clipboard and a fake browser (helpIo): nothing reaches the real ones.
+            {
+                const HelpIo saved = helpIo();
+                std::vector<std::string> clip, opened;
+                helpIo().copy = [&](const std::string& s) { clip.push_back(s); };
+                helpIo().open = [&](const std::string& s) { opened.push_back(s); };
+                const std::string loop = "https://www.tobias-erichsen.de/software/loopmidi.html";
+                auto runHelp = [&](PopupMenu pm, std::vector<MSG> s, std::vector<MSG> ctx, PopupMenu& out) {
+                    MenuRun m;
+                    m.menu = std::move(pm);
+                    m.size = size;
+                    m.k = k;
+                    m.origin = POINT{-30000, -30000};
+                    m.script = std::move(s);
+                    m.ctxScript = std::move(ctx);
+                    const int r = runMenu(m);
+                    out = m.menu;
+                    return r;
+                };
+                bool ok = !openHelpLink("https://example.com/") && !openHelpLink("http://www.tobias-erichsen.de/software/loopmidi.html") &&
+                          opened.empty() && openHelpLink(loop) && opened.size() == 1 && opened[0] == loop;
+                opened.clear();
+                // Tab from the part's row lights the first link (scrolled into view); Enter opens it.
+                PopupMenu tl = hwin();
+                tl.helpTab(false);
+                ok = ok && tl.helpLink == 0 && tl.helpLinkUrl(0) == loop && !tl.p.links.empty() && tl.p.linkFocus == 0;
+                ok = ok && tl.key(PK_ENTER) == kPopNone && opened.size() == 1 && opened[0] == loop;
+                opened.clear();
+                if (!ok) return fail(14, "M81: HELP should open only https addresses written in its text, and Tab then Enter should open the first link");
+                // A click on a link opens it (the hand over it, the text beam over the text, the arrow on CLOSE);
+                // a press on it dragged away selects instead.
+                const PopLink lk = tl.p.links[0];
+                const int lx = lk.r.x + lk.r.w / 2, ly = lk.r.y + lk.r.h / 2;
+                const PopText* t0 = nullptr;
+                for (const PopText& t : tl.p.texts)
+                    if (t.body && t.line >= 0 && !t.s.empty() && t.line != lk.line) {
+                        t0 = &t;
+                        break;
+                    }
+                if (!t0) return fail(14, "M81: HELP should show a text line beside the link");
+                const int wx = t0->x + helpAdvance(t0->bold) + 1, wy = t0->y + kTextDy + kFontH / 2;
+                ok = tl.helpCursorAt(lx, ly) == 2 && tl.helpCursorAt(wx, wy) == 1 &&
+                     tl.helpCursorAt(tl.p.cells[0].r.x + 1, tl.p.cells[0].r.y + 1) == 0 && tl.helpLinkAt(wx, wy) < 0;
+                PopupMenu out = tl;
+                const Rect helpB = tl.p.bounds();
+                ok = ok && runHelp(tl, {mouse(WM_LBUTTONDOWN, helpB, lx, ly), mouse(WM_LBUTTONUP, helpB, lx, ly), key(VK_ESCAPE)}, {}, out) == kPopClose &&
+                     opened.size() == 1 && opened[0] == loop && !out.hasSel();
+                opened.clear();
+                ok = ok && runHelp(tl, {mouse(WM_LBUTTONDOWN, helpB, lx, ly), mouse(WM_MOUSEMOVE, helpB, wx, wy), mouse(WM_LBUTTONUP, helpB, wx, wy), key(VK_ESCAPE)}, {}, out) == kPopClose &&
+                     opened.empty() && out.hasSel() && !out.textHeld;
+                if (!ok) return fail(14, "M81: a click on a HELP link should open it, a drag from it select, and the pointer show the hand, the text beam or the arrow");
+                // A double click selects the word; the right-click menu's COPY copies the selection as shown.
+                const std::vector<MSG> dbl = {mouse(WM_LBUTTONDOWN, helpB, wx, wy), mouse(WM_LBUTTONUP, helpB, wx, wy),
+                                              mouse(WM_LBUTTONDOWN, helpB, wx, wy), mouse(WM_LBUTTONUP, helpB, wx, wy)};
+                std::vector<MSG> s = dbl;
+                s.push_back(mouse(WM_RBUTTONUP, helpB, wx, wy));
+                s.push_back(key(VK_ESCAPE));
+                const Popup cq = helpContextAt(tl, POINT{wx, wy}, "", false, screenArea()).p;
+                const Rect cb = cq.bounds(), copyCell = cq.cells[0].r;
+                ok = runHelp(tl, s, {mouse(WM_LBUTTONUP, cb, copyCell.x + 1, copyCell.y + 1)}, out) == kPopClose &&
+                     out.hasSel() && clip.size() == 1 && !clip[0].empty() && clip[0].find(' ') == std::string::npos &&
+                     clip[0] == out.helpCopyText() && cq.cells[0].label == "COPY" && cq.cells[1].label == "SELECT ALL";
+                clip.clear();
+                // The right-click menu on a link: COPY LINK copies its address.
+                const Popup cl = helpContextAt(tl, POINT{lx, ly}, loop, false, screenArea()).p;
+                const Rect clb = cl.bounds(), copyLink = cl.cells[1].r;
+                ok = ok && cl.cells[0].label == "OPEN LINK" && cl.cells[1].label == "COPY LINK" &&
+                     runHelp(tl, {mouse(WM_RBUTTONUP, helpB, lx, ly), key(VK_ESCAPE)}, {mouse(WM_LBUTTONUP, clb, copyLink.x + 1, copyLink.y + 1)}, out) == kPopClose &&
+                     clip.size() == 1 && clip[0] == loop && opened.empty();
+                clip.clear();
+                // The menu key opens it from the keys (here closed with Esc, HELP staying open); then SELECT ALL
+                // and copy: every line, the steps' numbers kept, Windows line breaks.
+                PopupMenu all = hwin();
+                ok = ok && runHelp(all, {key(VK_APPS), key(VK_ESCAPE)}, {key(VK_ESCAPE)}, out) == kPopClose;
+                all.helpSelectAll();
+                const std::string text = all.helpCopyText();
+                ok = ok && all.helpCopy() && clip.size() == 1 && clip[0] == text && text.find("1. Download") != std::string::npos &&
+                     text.find(loop) != std::string::npos && text.find("\r\n") != std::string::npos;
+                for (size_t i = 0; i < text.size(); ++i)
+                    if (text[i] == '\n' && (i == 0 || text[i - 1] != '\r')) ok = false;
+                helpIo() = saved;
+                if (!ok) return fail(14, "M81: HELP's text should select by double click and copy from the right-click menu, its links copy, and SELECT ALL copy every line with Windows line breaks");
+            }
         }
         // Q190 at 1X, 1.2X and 1.5X: every scroll bar takes the mouse, in the drawn menu window (a long
         // drop-down, PRESET, HELP) and in CHORDS FOR. A press on the thumb and a drag past either end stops at
@@ -6721,6 +6972,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         std::fflush(stdout);
         return rc;
     }
+    installHelpIo();  // M81: HELP copies to the clipboard and opens its links in the browser
 
     // One copy only: the keyboard input can be opened by one program at a time.
     HANDLE once = CreateMutexW(nullptr, TRUE, L"Local\\LeiaApp");

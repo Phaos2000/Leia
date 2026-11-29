@@ -24,6 +24,7 @@
 #include "HelpText.h"
 #include "PresetMenu.h"
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -41,6 +42,17 @@ struct PopText {
     bool bold = false;        // HELP: a heading or the part's title, bright and bold (drawBold) rather than dim
     bool screen = false;      // on a list's screen: a band is a heading band (R_DISP_OFF, CHORDS FOR's), an
                               // empty text a separator line, other text dim screen text
+    // M81, HELP's text: the line's place in the part (helpLines), and the letters selected on it
+    // [selFrom, selTo) (none when selTo <= selFrom).
+    int line = -1;
+    int selFrom = -1, selTo = -1;
+};
+// M81: a web address in HELP's text, drawn as a link: its box (the line's band over its letters), the
+// address, its place among the part's links, its line and letters [from, to).
+struct PopLink {
+    Rect r;
+    std::string url;
+    int index = -1, line = -1, from = 0, to = 0;
 };
 struct PopInfo {
     int cmd = -1;          // what picking the cell does (a menu's command, or a preset's place in PresetMenu::order)
@@ -71,6 +83,11 @@ struct Popup {
     bool trackOnScreen = true;    // the track on a screen (R_DISP_OFF), else sunk in the face (HELP's text)
     // The keys' cursor shows (the focus ring) only after a key was pressed, until the next click.
     bool keys = false;
+    // M81, HELP: the links on the lines shown, the one the keys are on (its index, -1 none), and the text's
+    // area (where the pointer selects; the scroll bar is not in it).
+    std::vector<PopLink> links;
+    int linkFocus = -1;
+    Rect textArea;
     Rect bounds() const {
         if (panels.empty()) return Rect{};
         int x0 = panels[0].x, y0 = panels[0].y, x1 = x0 + panels[0].w, y1 = y0 + panels[0].h;
@@ -102,6 +119,8 @@ inline void movePopup(Popup& p, int dx, int dy) {
     p.track.x += dx, p.track.y += dy;
     for (Control& k : p.cells) k.r.x += dx, k.r.y += dy;
     for (PopText& t : p.texts) t.x += dx, t.y += dy;
+    for (PopLink& l : p.links) l.r.x += dx, l.r.y += dy;
+    p.textArea.x += dx, p.textArea.y += dy;
 }
 
 // Fills one panel row by row from its content corner.
@@ -736,6 +755,12 @@ inline int drawBold(Canvas& c, int x, int y, const std::string& s, uint8_t col, 
 }
 // The width a PopText's text takes: bold or plain.
 inline int popTextW(const PopText& t) { return t.bold ? boldW(t.s) : textW(t.s); }
+// M81: one letter's step on a line of HELP's text (a bold heading's letters are one pixel wider apart), and
+// the band of a line whose row top is y: its letters with half a gap above and below, so the bands of a
+// paragraph's lines (kFontH + kGap apart, helpLineH) meet without overlapping. A selection fills it; a link's
+// box is it over the link's letters, half a gap wider each side.
+inline int helpAdvance(bool bold) { return bold ? kFontAdvance + 1 : kFontAdvance; }
+inline Rect helpBand(int x, int y, int w) { return Rect{x, y + kTextDy - kGap / 2, w, kFontH + kGap}; }
 // dx, dy: where the popup's (0, 0) is on the canvas.
 inline void drawPopup(Canvas& c, const Popup& p, int dx = 0, int dy = 0) {
     View v;
@@ -762,8 +787,29 @@ inline void drawPopup(Canvas& c, const Popup& p, int dx = 0, int dy = 0) {
             continue;
         }
         if (t.body) {
-            if (t.bold) (void)drawBold(c, x, y + kTextDy, t.s, R_TEXT, t.w);
-            else (void)drawText(c, x, y + kTextDy, t.s, R_TEXT, t.w);
+            // M81: the selection is a title-bar band (R_HEAD) over its letters, which are drawn in its text
+            // colour; a link's letters are the screen's mid green, underlined.
+            const int adv = helpAdvance(t.bold), gy = y + kTextDy;
+            const std::vector<int> g = glyphs(t.s);
+            const int n = static_cast<int>(g.size());
+            const int a = std::clamp(t.selFrom, 0, n), b = std::clamp(t.selTo, 0, n);
+            if (b > a) c.fill(helpBand(x + a * adv, y, (b - a) * adv), R_HEAD);
+            if (t.bold) (void)drawBold(c, x, gy, t.s, R_TEXT, t.w);
+            else (void)drawText(c, x, gy, t.s, R_TEXT, t.w);
+            auto letter = [&](int i, uint8_t col) {
+                drawGlyph(c, x + i * adv, gy, g[static_cast<size_t>(i)], col);
+                if (t.bold) drawGlyph(c, x + i * adv + 1, gy, g[static_cast<size_t>(i)], col);
+            };
+            for (const PopLink& l : p.links) {
+                if (l.line != t.line) continue;
+                for (int i = std::max(0, l.from); i < std::min(n, l.to); ++i) {
+                    const uint8_t col = i >= a && i < b ? R_HEAD_TEXT : R_DISP_MID;
+                    letter(i, col);
+                    c.hline(x + i * adv, gy + kFontH, i + 1 < l.to ? adv : adv - kFontSpace(), col);
+                }
+                if (p.keys && l.index == p.linkFocus) c.frame(Rect{l.r.x + dx, l.r.y + dy, l.r.w, l.r.h}, R_TEXT);
+            }
+            for (int i = a; i < b; ++i) letter(i, R_HEAD_TEXT);
             continue;
         }
         if (t.value) {
@@ -908,6 +954,107 @@ inline std::vector<HelpLine> helpLines(int section, int w) {
     }
     return out;
 }
+
+// ---- HELP's links and copying (M81) ------------------------------------------------------------------
+// A web address in the text is written in full, "https://" to the next space or line end, less a full stop,
+// comma, colon, semicolon or bracket that ends the sentence. Only addresses written in HelpText.h open
+// (helpAllowed): nothing is ever built from what the user typed or picked.
+struct HelpSpan {
+    int from = 0, to = 0;  // letters [from, to) of the string
+    std::string url;
+};
+inline std::vector<HelpSpan> helpLinkSpans(const std::string& s) {
+    std::vector<HelpSpan> out;
+    static const std::string kScheme = "https://";
+    size_t at = 0;
+    while ((at = s.find(kScheme, at)) != std::string::npos) {
+        size_t e = at;
+        while (e < s.size() && s[e] != ' ' && s[e] != '\n') ++e;
+        while (e > at + kScheme.size() && std::string(".,:;)").find(s[e - 1]) != std::string::npos) --e;
+        if (e > at + kScheme.size()) out.push_back(HelpSpan{static_cast<int>(at), static_cast<int>(e), s.substr(at, e - at)});
+        at = std::max(e, at + kScheme.size());
+    }
+    return out;
+}
+// Every address written in HelpText.h, each once, in the order written.
+inline const std::vector<std::string>& helpAddresses() {
+    static const std::vector<std::string> all = [] {
+        std::vector<std::string> v;
+        for (int i = 0; i < leiahelp::H_COUNT; ++i)
+            for (const HelpSpan& h : helpLinkSpans(leiahelp::kHelpSections[i].text))
+                if (std::find(v.begin(), v.end(), h.url) == v.end()) v.push_back(h.url);
+        return v;
+    }();
+    return all;
+}
+inline bool helpAllowed(const std::string& url) {
+    if (url.rfind("https://", 0) != 0) return false;
+    const std::vector<std::string>& a = helpAddresses();
+    return std::find(a.begin(), a.end(), url) != a.end();
+}
+// What copying and opening a link do: the app puts the text on the Windows clipboard and opens the address
+// in the default browser; the tests and the self-test put fakes here, so they never touch either.
+struct HelpIo {
+    std::function<void(const std::string&)> copy, open;
+};
+inline HelpIo& helpIo() {
+    static HelpIo io;
+    return io;
+}
+// Opens a link only when it is one of HelpText.h's own addresses. True when it was passed on to open.
+inline bool openHelpLink(const std::string& url) {
+    if (!helpAllowed(url) || !helpIo().open) return false;
+    helpIo().open(url);
+    return true;
+}
+// The links of a part's lines, in reading order, one entry per line a link is on: an address longer than a
+// line wraps after a '/', '-' or '.' (helpLongBreak) and is one link in pieces, each piece with the link's
+// index and its whole address. index counts the links (helpLinkCount), not the pieces.
+inline bool helpAddressStart(const std::string& s) {
+    for (const std::string& a : helpAddresses())
+        if (a.size() > s.size() && a.compare(0, s.size(), s) == 0) return true;
+    return false;
+}
+inline std::vector<PopLink> helpLinksOf(const std::vector<HelpLine>& lines) {
+    std::vector<PopLink> out;
+    int index = 0;
+    auto piece = [&](const std::string& url, size_t line, int from, int to) {
+        PopLink l;
+        l.url = url, l.index = index, l.line = static_cast<int>(line), l.from = from, l.to = to;
+        out.push_back(l);
+    };
+    for (size_t i = 0; i < lines.size(); ++i)
+        for (const HelpSpan& h : helpLinkSpans(lines[i].s)) {
+            if (helpAllowed(h.url)) {
+                piece(h.url, i, h.from, h.to);
+                ++index;
+                continue;
+            }
+            // Runs to the line's end and starts an address: the rest is at the start of the lines below.
+            const std::string& s = lines[i].s;
+            if (s.find(' ', static_cast<size_t>(h.from)) != std::string::npos) continue;
+            std::string join = s.substr(static_cast<size_t>(h.from));
+            if (!helpAddressStart(join)) continue;
+            std::vector<std::pair<size_t, int>> rest;  // (line, letters) of the pieces below
+            std::string url;
+            for (size_t j = i + 1; j < lines.size() && url.empty(); ++j) {
+                const std::string& t = lines[j].s;
+                const size_t sp = std::min(t.find(' '), t.size());
+                std::string cand = join + t.substr(0, sp);
+                size_t n = sp;
+                while (n > 0 && std::string(".,:;)").find(cand.back()) != std::string::npos) cand.pop_back(), --n;
+                if (helpAllowed(cand)) url = cand, rest.emplace_back(j, static_cast<int>(n));
+                else if (sp == t.size() && helpAddressStart(join + t)) join += t, rest.emplace_back(j, static_cast<int>(sp));
+                else break;
+            }
+            if (url.empty()) continue;
+            piece(url, i, h.from, static_cast<int>(s.size()));
+            for (const auto& [j, n] : rest) piece(url, j, 0, n);
+            ++index;
+        }
+    return out;
+}
+inline int helpLinkCount(const std::vector<PopLink>& links) { return links.empty() ? 0 : links.back().index + 1; }
 // Q176: the parts' screen is the fewest columns that hold the longest part name as a list row draws it (the
 // text inset, the name, the box inset, one gap each side inside the screen): three at every size. One empty
 // The text follows one gutter after it (Q182, as PRESET's presets after its groups), on eight columns:
@@ -1000,19 +1147,30 @@ inline Popup helpPopup(int section, int first, Rect area) {
     const int n = static_cast<int>(lines.size()), h = rows * kPitch - kGap, maxFirst = n ? helpMaxFirst(lines, h) : 0;
     first = std::clamp(first, 0, maxFirst);
     p.listTotal = n, p.listShown = n - maxFirst, p.listFirst = first;
+    const std::vector<PopLink> links = helpLinksOf(lines);
     for (int i = first; i < n && helpFits(lines, first, i, h); ++i) {
         const HelpLine& l = lines[static_cast<size_t>(i)];
         const int dx = l.indent * kFontAdvance;
         PopText t{tx + dx, y0 + l.y - lines[static_cast<size_t>(first)].y, tw - l.indent * kFontAdvance, l.s};
         t.body = true;
         t.bold = l.head;
+        t.line = i;
         p.texts.push_back(t);
+        // M81: the links on this line, each boxed by the line's band over its letters, half a gap wider
+        // each side (the keys' ring is drawn on the box).
+        for (PopLink k : links) {
+            if (k.line != i) continue;
+            const int adv = helpAdvance(l.head);
+            k.r = helpBand(t.x + k.from * adv - kGap / 2, t.y, glyphsW(static_cast<size_t>(k.to - k.from)) + 2 * (kGap / 2));
+            p.links.push_back(k);
+        }
     }
     // The one scroll bar down the text box's right side (sunk in the face: the text is not on a screen),
     // always there, as on PRESET's screen.
     const Rect box = helpTextBox(bx, y0, cols, rows);
     p.track = scrollTrack(box);
     p.trackOnScreen = false;
+    p.textArea = Rect{box.x, box.y, p.track.x - box.x, box.h};
     r.y = box.y + box.h + kGap;
     r.close(top);
     const Rect f = p.panels[0];
@@ -1086,21 +1244,249 @@ struct PopupMenu {
         rehot();
         helpFirst = p.listFirst;
         p.cursor = had ? find(list, kid) : -1;
+        hlines = helpLines(helpSection, helpTextW(area));
+        hlinks = helpLinksOf(hlines);
+        // The selection on the lines shown, and the link the keys are on (it holds the cursor alone).
+        const HelpPos s = selStart(), e = selEnd();
+        for (PopText& t : p.texts) {
+            if (!t.body || !hasSel() || t.line < s.line || t.line > e.line) continue;
+            t.selFrom = t.line == s.line ? s.col : 0;
+            t.selTo = t.line == e.line ? e.col : lineLen(t.line);
+        }
+        p.linkFocus = helpLink;
+        if (helpLink >= 0) p.cursor = -1;
         ++rev;
     }
-    // Show help part s from its top, the cursor on it.
+    // Show help part s from its top, the cursor on it. Another part drops the selection.
     void pickHelp(int s) {
         if (s < 0 || s >= leiahelp::H_COUNT) return;
-        if (s != helpSection) helpSection = s, helpFirst = 0;
+        if (s != helpSection) helpSection = s, helpFirst = 0, selAnchor = selCaret = HelpPos{}, helpLink = -1;
         rebuildHelp();
         p.cursor = find(HZ_PARTS, s);
     }
+
+    // ---- M81: selecting, copying and the links ----
+    // A place in the part's text: a line of helpLines and a letter boundary on it (0 .. its length).
+    struct HelpPos {
+        int line = -1, col = 0;
+        bool operator==(const HelpPos& o) const { return line == o.line && col == o.col; }
+        bool operator<(const HelpPos& o) const { return line < o.line || (line == o.line && col < o.col); }
+    };
+    std::vector<HelpLine> hlines;  // the part's lines, as helpPopup wraps them
+    std::vector<PopLink> hlinks;   // the part's links (helpLinksOf), all of them, shown or not
+    HelpPos selAnchor, selCaret;   // where the selection started and where it ends now
+    int helpLink = -1;             // the link the keys are on (Tab), or -1
+    bool textHeld = false;         // a press in the text is held: moving selects
+    bool textDragged = false;      // and the selection grew since the press
+    int pressLink = -1;            // the link the press was on, or -1
+    int lineLen(int line) const {
+        return line >= 0 && line < static_cast<int>(hlines.size()) ? static_cast<int>(glyphs(hlines[static_cast<size_t>(line)].s).size()) : 0;
+    }
+    bool hasSel() const { return selAnchor.line >= 0 && selCaret.line >= 0 && !(selAnchor == selCaret); }
+    HelpPos selStart() const { return selCaret < selAnchor ? selCaret : selAnchor; }
+    HelpPos selEnd() const { return selCaret < selAnchor ? selAnchor : selCaret; }
+    // The text line shown at canvas row y (the last whose band starts at or above it; the first shown when
+    // y is above them all), or nullptr when no line shows.
+    const PopText* helpLineAt(int y) const {
+        const PopText* best = nullptr;
+        for (const PopText& t : p.texts) {
+            if (!t.body || t.line < 0) continue;
+            if (!best) best = &t;
+            if (helpBand(t.x, t.y, 0).y <= y) best = &t;
+        }
+        return best;
+    }
+    // The place under (x, y): the nearest letter boundary on that line.
+    HelpPos helpPosAt(int x, int y) const {
+        const PopText* t = helpLineAt(y);
+        if (!t) return HelpPos{};
+        const int adv = helpAdvance(t->bold), n = lineLen(t->line);
+        const int col = x < t->x ? 0 : std::clamp((x - t->x + adv / 2) / adv, 0, n);
+        return HelpPos{t->line, col};
+    }
+    // The link under (x, y) on the lines shown: its index, or -1.
+    int helpLinkAt(int x, int y) const {
+        for (const PopLink& l : p.links)
+            if (l.r.contains(x, y)) return l.index;
+        return -1;
+    }
+    std::string helpLinkUrl(int index) const {
+        for (const PopLink& l : hlinks)
+            if (l.index == index) return l.url;
+        return std::string();
+    }
+    // A link wrapped over lines: line `line` ends in a piece that goes on at the start of the next line.
+    bool helpLinkGoesOn(int line) const {
+        for (size_t i = 0; i + 1 < hlinks.size(); ++i)
+            if (hlinks[i].line == line && hlinks[i + 1].index == hlinks[i].index && hlinks[i + 1].line == line + 1) return true;
+        return false;
+    }
+    // A press in the text (true when the text took it): one click puts the caret there (Shift: the
+    // selection grows to it from where it started), a double click selects the word.
+    bool helpPress(int x, int y, bool shift, int clicks) {
+        if (!help || !p.textArea.contains(x, y)) return false;
+        useKeys(false);
+        const HelpPos q = helpPosAt(x, y);
+        if (q.line < 0) return false;
+        textHeld = true;
+        textDragged = false;
+        pressLink = helpLinkAt(x, y);
+        helpLink = -1;
+        if (clicks >= 2) {
+            const std::string& s = hlines[static_cast<size_t>(q.line)].s;
+            int a = q.col, b = q.col;
+            while (a > 0 && s[static_cast<size_t>(a - 1)] != ' ') --a;
+            while (b < static_cast<int>(s.size()) && s[static_cast<size_t>(b)] != ' ') ++b;
+            selAnchor = HelpPos{q.line, a}, selCaret = HelpPos{q.line, b};
+            textDragged = true;  // a word picked: not a click on a link
+        } else if (shift && selAnchor.line >= 0) {
+            selCaret = q;
+            textDragged = true;
+        } else selAnchor = selCaret = q;
+        p.cursor = find(HZ_PARTS, helpSection);
+        rebuildHelp();
+        return true;
+    }
+    // The pointer moved with the press held: the selection follows it. Above or below the text, the text
+    // scrolls a line at a time.
+    bool helpDrag(int x, int y) {
+        if (!textHeld) return false;
+        if (y < p.textArea.y) wheel(-1);
+        else if (y >= p.textArea.y + p.textArea.h) wheel(1);
+        const HelpPos q = helpPosAt(x, y);
+        if (q.line < 0 || q == selCaret) return true;
+        selCaret = q;
+        textDragged = true;
+        rebuildHelp();
+        return true;
+    }
+    // The button went up: true when it opened a link (pressed and let go on the same link, nothing selected
+    // between).
+    bool helpRelease(int x, int y) {
+        if (!textHeld) return false;
+        textHeld = false;
+        const int l = helpLinkAt(x, y);
+        const bool open = !textDragged && pressLink >= 0 && l == pressLink;
+        pressLink = -1;
+        hover(x, y);
+        return open && openHelpLink(helpLinkUrl(l));
+    }
+    // The pointer's shape at (x, y): 0 the arrow, 1 the text beam, 2 the hand (on a link).
+    int helpCursorAt(int x, int y) const {
+        if (!help || bar.held()) return 0;
+        if (textHeld) return 1;
+        if (helpLinkAt(x, y) >= 0) return 2;
+        return p.textArea.contains(x, y) ? 1 : 0;
+    }
+    void helpSelectAll() {
+        if (hlines.empty()) return;
+        selAnchor = HelpPos{0, 0};
+        selCaret = HelpPos{static_cast<int>(hlines.size()) - 1, lineLen(static_cast<int>(hlines.size()) - 1)};
+        rebuildHelp();
+    }
+    // The selected text as plain text: a line break where a line ends on screen, an empty line above a
+    // heading, a wrapped line's hang as spaces, the steps' numbers and the bullets' dashes as written; a web
+    // address wrapped over lines is copied whole, with no break in it.
+    std::string helpCopyText() const {
+        if (!hasSel()) return std::string();
+        const HelpPos s = selStart(), e = selEnd();
+        std::string out;
+        for (int i = s.line; i <= e.line; ++i) {
+            const HelpLine& l = hlines[static_cast<size_t>(i)];
+            const int a = i == s.line ? s.col : 0, b = i == e.line ? e.col : lineLen(i);
+            const bool joined = i > s.line && helpLinkGoesOn(i - 1);
+            if (i > s.line && !joined) out += l.head ? "\r\n\r\n" : "\r\n";
+            if (a == 0 && l.indent > 0 && b > 0 && !joined) out += std::string(static_cast<size_t>(l.indent), ' ');
+            if (b > a) out += l.s.substr(static_cast<size_t>(a), static_cast<size_t>(b - a));
+        }
+        return out;
+    }
+    // Ctrl+C: true when something was copied.
+    bool helpCopy() const {
+        const std::string s = helpCopyText();
+        if (s.empty() || !helpIo().copy) return false;
+        helpIo().copy(s);
+        return true;
+    }
+    // Tab and Shift+Tab: the part's row, then each link of the part in reading order, then CLOSE, round
+    // again. A link the keys move to scrolls into view.
+    void helpTab(bool back) {
+        useKeys(true);
+        const int n = helpLinkCount(hlinks), stops = n + 2;
+        const bool onClose = helpLink < 0 && p.cursor >= 0 && p.cursor < static_cast<int>(p.info.size()) &&
+                             p.info[static_cast<size_t>(p.cursor)].list == HZ_CLOSE;
+        const int now = helpLink >= 0 ? 1 + helpLink : onClose ? n + 1 : 0;
+        const int to = (now + (back ? -1 : 1) + stops) % stops;
+        if (to == 0 || to == n + 1) {
+            helpLink = -1;
+            rebuildHelp();
+            p.cursor = to == 0 ? find(HZ_PARTS, helpSection) : find(HZ_CLOSE, 0);
+            return;
+        }
+        helpLink = to - 1;
+        int top = -1, line = -1;  // the link's first and last lines
+        for (const PopLink& l : hlinks)
+            if (l.index == helpLink) top = top < 0 ? l.line : top, line = l.line;
+        const int h = helpRows(area) * kPitch - kGap;
+        if (top < helpFirst) helpFirst = top;
+        else if (!helpFits(hlines, std::min(helpFirst, line), line, h)) {
+            int f = helpFirst;
+            while (f < line && !helpFits(hlines, f, line, h)) ++f;
+            helpFirst = f;
+        }
+        rebuildHelp();
+    }
+    // The right-click menu on the text: COPY (grey with nothing selected) and SELECT ALL; on a link, OPEN
+    // LINK and COPY LINK. Framed buttons (what you press, Q175), three columns wide, at (0, 0): the app moves
+    // it to the pointer.
+    enum HelpCtxCmd : int { HC_COPY, HC_SELECT_ALL, HC_OPEN_LINK, HC_COPY_LINK };
+    static Popup helpContextPopup(bool onLink, bool hasSelection) {
+        Popup q;
+        PopRows r{q, kMargin, kMargin, colsW(3)};
+        if (onLink) {
+            r.cell(0, 3, Kind::Button, "OPEN LINK", HC_OPEN_LINK, false);
+            r.next();
+            r.cell(0, 3, Kind::Button, "COPY LINK", HC_COPY_LINK, false);
+        } else {
+            r.cell(0, 3, Kind::Button, "COPY", HC_COPY, false, hasSelection);
+            r.next();
+            r.cell(0, 3, Kind::Button, "SELECT ALL", HC_SELECT_ALL, false);
+        }
+        r.next();
+        r.close(0);
+        return q;
+    }
+    // Does what the right-click menu's cmd says; url: the link it was opened on.
+    void helpDo(int cmd, const std::string& url) {
+        switch (cmd) {
+            case HC_COPY: (void)helpCopy(); break;
+            case HC_SELECT_ALL: helpSelectAll(); break;
+            case HC_OPEN_LINK: (void)openHelpLink(url); break;
+            case HC_COPY_LINK:
+                if (helpAllowed(url) && helpIo().copy) helpIo().copy(url);
+                break;
+            default: break;
+        }
+    }
+
     int helpKey(PopKey k) {
         // A page: the lines that show now, less one kept for context.
         const int shown = static_cast<int>(std::count_if(p.texts.begin(), p.texts.end(), [](const PopText& t) { return t.body; }));
         const int page = std::max(1, shown - 1);
         const bool onClose = p.cursor >= 0 && p.cursor < static_cast<int>(p.info.size()) &&
                              p.info[static_cast<size_t>(p.cursor)].list == HZ_CLOSE;
+        if (helpLink >= 0) {
+            // On a link: Enter opens it, Esc closes; any other key leaves it for the part's row first.
+            if (k == PK_ENTER) {
+                (void)openHelpLink(helpLinkUrl(helpLink));
+                return kPopNone;
+            }
+            if (k == PK_ESC) return kPopClose;
+            helpLink = -1;
+            rebuildHelp();
+            p.cursor = find(HZ_PARTS, helpSection);
+            if (k == PK_UP || k == PK_DOWN || k == PK_LEFT || k == PK_RIGHT) return kPopNone;
+        }
         switch (k) {
             case PK_ESC: return kPopClose;
             case PK_UP: pickHelp(onClose ? helpSection : std::max(0, helpSection - 1)); return kPopNone;
@@ -1598,8 +1984,9 @@ struct PopupMenu {
 
 // ---- mockups ---------------------------------------------------------------------------------------
 // chords-menu, chords-preset-menu, chords-preset-loaded (the window with that menu open, as on a 1080p
-// screen), chords-dropdown (SCALE's list), chords-help and chords-tray-menu and chords-saved-cell-menu (the
-// menu alone), dark and light, at one native size (sizeTag as writeMockups).
+// screen), chords-dropdown (SCALE's list), chords-help, chords-help-select (HELP with text selected, the keys
+// on a link and the right-click menu open) and chords-tray-menu and chords-saved-cell-menu (the menu alone),
+// dark and light, at one native size (sizeTag as writeMockups).
 inline bool writeMenuMockups(const std::string& dir, std::string& error, int size = 0) {
     const UseSize use(size);
     for (int t = 0; t < 2; ++t) {
@@ -1674,6 +2061,30 @@ inline bool writeMenuMockups(const std::string& dir, std::string& error, int siz
             Canvas c(b.w, b.h, R_BG);
             drawPopup(c, m.p, -b.x, -b.y);
             const std::string path = dir + "/chords-help" + sizeTag(size) + theme;
+            if (!writeFile(path, encodePng(c, palette(v.light), 16))) { error = "could not write " + path; return false; }
+        }
+        {
+            // M81: the same part with step 1 and the next step selected and the keys on the first link, and
+            // the right-click menu beside it, as on a link.
+            PopupMenu m = PopupMenu::helpWindow(leiahelp::H_CONNECT, Rect{0, 0, 1024, 728});
+            int step = -1;
+            for (size_t i = 0; i < m.hlines.size(); ++i)
+                if (step < 0 && m.hlines[i].s.rfind("1. Download", 0) == 0) step = static_cast<int>(i);
+            if (step >= 0) {
+                m.selAnchor = PopupMenu::HelpPos{step, 3};
+                m.selCaret = PopupMenu::HelpPos{step + 2, 10};
+            }
+            m.helpTab(false);
+            Popup ctx = PopupMenu::helpContextPopup(true, true);
+            ctx.cursor = 0, ctx.keys = true;
+            const Rect b = m.p.bounds();
+            const Rect cb = ctx.bounds();
+            const int cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+            movePopup(ctx, cx - cb.x, cy - cb.y);
+            Canvas c(b.w, b.h, R_BG);
+            drawPopup(c, m.p, -b.x, -b.y);
+            drawPopup(c, ctx, -b.x, -b.y);
+            const std::string path = dir + "/chords-help-select" + sizeTag(size) + theme;
             if (!writeFile(path, encodePng(c, palette(v.light), 16))) { error = "could not write " + path; return false; }
         }
         {

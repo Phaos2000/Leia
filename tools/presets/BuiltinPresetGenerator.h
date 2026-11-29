@@ -164,9 +164,7 @@ inline std::vector<Spec> catalogue() {
         "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony.";
     const char* const tGospel = "Gospel: church piano colour with a low bass note and passing chords.";
     const char* const tSad = "Melancholy: minor-key chords, spread voicings, nothing from outside the scale.";
-    const char* const tDream =
-        "Dream pop: open, ringing chords in the spirit of 1980s and 1990s dream pop. A song title used as a name "
-        "says nothing about that song's chords.";
+    const char* const tDream = "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop.";
     const char* const tHymn = "Hymn and chorale: plain church harmony in close parts.";
     const char* const tChant = "Plainchant and organum: church modes, parallel fifths and fourths.";
     const char* const tByz =
@@ -246,43 +244,49 @@ inline std::vector<Spec> catalogue() {
                 add("Melancholy", name, tSad, std::string("range=in-key scale=") + s + " colour=" + col + " voicing=" + voi);
             }
 
-    // Dream pop: names from song titles (checked against the discography sources in the doc) and coined words.
-    struct Dream { const char* name; const char* scale; const char* colour; const char* voicing; bool bass; const char* choice; };
+    // Dream pop (Q209): plain names made from the settings: scale, extensions, voicing, and ", bass" when the
+    // low bass note is on. To fit every name in kPresetNameMax letters the same way, "11ths & 13ths" is
+    // written "11&13" (the box shows "11/13"; '/' cannot be in a name) and drop-2-and-4 is "drop 2&4".
+    // The old names (song titles and coined words) still load from a settings file: kBuiltinOldNames
+    // in include\ChordPresets.h.
+    struct Dream { const char* scale; const char* colour; const char* voicing; bool bass; const char* choice; };
     const Dream dreams[] = {
-        {"Four-Calendar Cafe", "lydian", "lush", "wide", false, "0:maj7#11:0"},
-        {"Evangeline (Lydian, open)", "lydian", "9ths", "open", false, nullptr},
-        {"Oil of Angels (Lydian, wide)", "lydian", "9ths", "wide", false, nullptr},
-        {"Pur (Lydian lush, open)", "lydian", "lush", "open", false, nullptr},
-        {"Cherry-coloured Funk", "major", "lush", "open", false, "0:maj7sus2:0"},
-        {"My Truth (lush, wide)", "major", "lush", "wide", false, nullptr},
-        {"Know Who You Are at Every Age", "major", "9ths", "open", false, "0:add9:0"},
-        {"Iceblink Luck (sus, wide)", "major", "9ths", "wide", false, "0:sus4add9:0"},
-        {"Squeeze-Wax (Mixolydian, open)", "mixolydian", "9ths", "open", false, nullptr},
-        {"Halo Drift (Mixolydian 9ths)", "mixolydian", "9ths", "wide", false, nullptr},
-        {"Road, River and Rail (lush)", "mixolydian", "lush", "open", false, "0:add9:0"},
-        {"Summerhead (Mixolydian, wide)", "mixolydian", "lush", "wide", false, nullptr},
-        {"Heaven or Las Vegas", "major", "9ths", "wide", true, nullptr},
-        {"Ella Megalast Burls Forever", "lydian", "9ths", "wide", true, "0:add9:0"},
-        {"Pitch the Baby (Lydian, bass)", "lydian", "9ths", "open", true, nullptr},
-        {"Glassbloom (Lydian lush, wide)", "lydian", "lush", "wide", true, nullptr},
-        {"Lantern Tide (Lydian, open)", "lydian", "lush", "open", true, "0:6/9#11:0"},
-        {"Essence (sus2, open)", "major", "9ths", "open", true, "0:sus2:0"},
-        {"Velvet Undertow (major, wide)", "major", "lush", "wide", true, nullptr},
-        {"Bluebeard (major lush, open)", "major", "lush", "open", true, nullptr},
-        {"Mirrorlake (Mixolydian, open)", "mixolydian", "9ths", "open", true, nullptr},
-        {"Fifty-fifty Clown (Mixolydian)", "mixolydian", "9ths", "wide", true, nullptr},
-        {"Snowglow (Mixolydian lush)", "mixolydian", "lush", "open", true, nullptr},
-        {"Moth Choir (Mixolydian, wide)", "mixolydian", "lush", "wide", true, nullptr},
-        {"Wolf in the Breast (Dorian)", "dorian", "lush", "wide", true, nullptr},
-        {"Theft, and Wandering Around Lost", "dorian", "9ths", "wide", true, nullptr},
-        {"Velvet Rain (Dorian, open)", "dorian", "9ths", "open", true, nullptr},
-        {"Amber Veil (Dorian lush, open)", "dorian", "lush", "open", true, nullptr},
-        {"I Wear Your Ring (minor, wide)", "minor", "lush", "wide", true, "0:madd9:0"},
-        {"Frostlight (minor 9ths, open)", "minor", "9ths", "open", true, "0:madd9:0"}};
+        {"lydian", "lush", "wide", false, "0:maj7#11:0"},
+        {"lydian", "9ths", "open", false, nullptr},
+        {"lydian", "9ths", "wide", false, nullptr},
+        {"lydian", "lush", "open", false, nullptr},
+        {"major", "lush", "open", false, "0:maj7sus2:0"},
+        {"major", "lush", "wide", false, nullptr},
+        {"major", "9ths", "open", false, "0:add9:0"},
+        {"major", "9ths", "wide", false, "0:sus4add9:0"},
+        {"mixolydian", "9ths", "open", false, nullptr},
+        {"mixolydian", "9ths", "wide", false, nullptr},
+        {"mixolydian", "lush", "open", false, "0:add9:0"},
+        {"mixolydian", "lush", "wide", false, nullptr},
+        {"major", "9ths", "wide", true, nullptr},
+        {"lydian", "9ths", "wide", true, "0:add9:0"},
+        {"lydian", "9ths", "open", true, nullptr},
+        {"lydian", "lush", "wide", true, nullptr},
+        {"lydian", "lush", "open", true, "0:6/9#11:0"},
+        {"major", "9ths", "open", true, "0:sus2:0"},
+        {"major", "lush", "wide", true, nullptr},
+        {"major", "lush", "open", true, nullptr},
+        {"mixolydian", "9ths", "open", true, nullptr},
+        {"mixolydian", "9ths", "wide", true, nullptr},
+        {"mixolydian", "lush", "open", true, nullptr},
+        {"mixolydian", "lush", "wide", true, nullptr},
+        {"dorian", "lush", "wide", true, nullptr},
+        {"dorian", "9ths", "wide", true, nullptr},
+        {"dorian", "9ths", "open", true, nullptr},
+        {"dorian", "lush", "open", true, nullptr},
+        {"minor", "lush", "wide", true, "0:madd9:0"},
+        {"minor", "9ths", "open", true, "0:madd9:0"}};
     for (const Dream& d : dreams) {
         std::vector<std::string> ch;
         if (d.choice) ch.push_back(d.choice);
-        add("Dream pop", d.name, tDream,
+        const std::string name = cap(scaleName(d.scale)) + (std::string(d.colour) == "lush" ? " 11&13" : " 9ths") +
+                                 (std::string(d.voicing) == "open" ? ", drop 2&4" : ", wide") + (d.bass ? ", bass" : "");
+        add("Dream pop", name, tDream,
             std::string("range=in-key scale=") + d.scale + " colour=" + d.colour + " voicing=" + d.voicing +
                 (d.bass ? " bass=on" : ""),
             ch);
