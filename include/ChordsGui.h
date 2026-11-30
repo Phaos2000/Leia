@@ -770,7 +770,7 @@ struct View {
     bool playPad = false;      // MENU > PLAY PAD: the play pad window is open
     bool anywhere = false;     // the play pad's KEYS: ALL WINDOWS: the note rows play in every window (PlayAnywhere.h)
     int anywhereKey = 0;       // MENU > SWITCH KEY: index into mpk225::kAnywhereToggles
-    bool startup = false;      // MENU > START WITH WINDOWS: Leia starts in the tray when Windows starts
+    bool startup = false;      // MENU > OPEN LEIA ON STARTUP: Leia starts in the tray when Windows starts
     int keysChannel = 0, sendChannel = 16;  // MENU > MIDI: 0-15 = channel 1-16; 16 = ANY / SAME
     int mode = 1;  // 0 OFF, 1 SMART, 2 FREE
     std::string input, output, status;

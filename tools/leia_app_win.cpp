@@ -307,7 +307,7 @@ struct App {
     std::string exportDir;  // self-test: a temporary exports folder instead of the one next to the settings file
     ExportPrefs exportPrefs;  // the EXPORT panel's tempo, step and channel (export= in the settings file)
 
-    // MENU > APP > START WITH WINDOWS: whether the Run value names this exe (read at start and after a change).
+    // MENU > APP > OPEN LEIA ON STARTUP: whether the Run value names this exe (read at start and after a change).
     // The self-test never touches the registry: fakeStartup stands in for it and startupWrites counts changes.
     bool startup = false;
     bool fakeStartup = false;
@@ -3009,7 +3009,7 @@ bool memoryKey(WPARAM key, LPARAM lp, bool repeat, bool digits = true) {
     return true;
 }
 
-// ---- MENU > APP > START WITH WINDOWS ----------------------------------------------------------------
+// ---- MENU > APP > OPEN LEIA ON STARTUP --------------------------------------------------------------
 // HKCU\Software\Microsoft\Windows\CurrentVersion\Run, value "Leia" = "<this exe>" --tray. Written only
 // when the user ticks it; unticking removes it. The self-test uses g.fakeStartup and never the registry.
 constexpr wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -3176,10 +3176,10 @@ void applyTitleMenu(int pick, MenuRun* from = nullptr) {
         case MC_STARTUP:
             if (writeStartup(!g.startup)) {
                 g.startup = readStartup();
-                g.router.note(g.startup ? "Start with Windows on: Leia starts in the tray when you sign in"
-                                        : "Start with Windows off");
+                g.router.note(g.startup ? "Open Leia on startup on: Leia starts in the tray when you sign in"
+                                        : "Open Leia on startup off");
             } else {
-                g.router.note("Could not change Start with Windows");
+                g.router.note("Could not change Open Leia on startup");
             }
             break;
         case MC_QUIT: DestroyWindow(g.hwnd); break;
@@ -5096,7 +5096,7 @@ int selftest() {
         if (pm.cells.size() != MC_COUNT || pm.cells[MC_DARK].label != "DARK" || pm.cells[MC_LIGHT].label != "LIGHT" ||
             pm.cells[MC_ZOOM0].label != "1X" || pm.cells[MC_PLAY_PAD].label != "PLAY PAD" ||
             pm.cells[MC_REMEMBER].label != "REMEMBER SETTINGS" || pm.cells[MC_TRAY_ON_CLOSE].label != "X HIDES TO TRAY" ||
-            pm.cells[MC_STARTUP].label != "START WITH WINDOWS" || pm.cells[MC_QUIT].label != "QUIT" ||
+            pm.cells[MC_STARTUP].label != "OPEN LEIA ON STARTUP" || pm.cells[MC_QUIT].label != "QUIT" ||
             pm.cells[MC_OPEN_EXPORTS].label != "OPEN EXPORTS FOLDER")
             return fail(14, "MENU should hold DARK, LIGHT, the sizes, PLAY PAD, the SKETCH, MIDI and APP groups");
         if (!g.remember || g.trayOnClose || !menuOn(MC_REMEMBER) || menuOn(MC_TRAY_ON_CLOSE))
@@ -5165,12 +5165,12 @@ int selftest() {
                 return fail(14, "MENU > PEDALS AND KNOBS > CONTROL should pick the job from its list");
             menuPick(MC_LEARN_FOR, was);
         }
-        // MENU > APP > START WITH WINDOWS: off by default; ticking writes (here the stand-in, never the
+        // MENU > APP > OPEN LEIA ON STARTUP: off by default; ticking writes (here the stand-in, never the
         // registry), unticking removes it.
-        if (g.startup || menuOn(MC_STARTUP)) return fail(14, "START WITH WINDOWS should start off");
+        if (g.startup || menuOn(MC_STARTUP)) return fail(14, "OPEN LEIA ON STARTUP should start off");
         menuPick(MC_STARTUP);
         if (!g.startup || !g.fakeStartup || !menuOn(MC_STARTUP) || g.startupWrites != 1)
-            return fail(14, "MENU > START WITH WINDOWS should tick it");
+            return fail(14, "MENU > OPEN LEIA ON STARTUP should tick it");
         menuPick(MC_STARTUP);
         if (g.startup || g.fakeStartup || g.startupWrites != 2) return fail(14, "a second pick should untick it");
         if (!titleMenuKeeps(MC_STARTUP) || !titleMenuKeeps(MC_KEYS_CH) || !titleMenuKeeps(MC_SEND_CH) ||
@@ -5707,7 +5707,7 @@ int selftest() {
             std::printf("  Q190/M90 scroll bars: drag, clamp and paging by the mouse in every drop-down (MENU's too), PRESET, HELP and CHORDS FOR; no bar on pop-ups that never scroll\n");
         }
     }
-    // HELP opens from MENU (one HELP, the last group, directly above QUIT) and from the tray at Start here, even
+    // HELP opens from MENU (HELP | QUIT, the last row, no group label) and from the tray at Start here, even
     // with NO OUTPUT; a click on the status line (opened on the release; a release off the line opens nothing)
     // opens at the part that matters now.
     {
@@ -5725,13 +5725,13 @@ int selftest() {
         const bool tray = g.helpOpened == leiahelp::H_START;
         const Popup mp = titleMenuPopup(v), tp = trayPopup(TrayState{});
         const Rect hr = mp.cells[MC_HELP].r, qr = mp.cells[MC_QUIT].r;
-        bool last = hr.x == colX(6) && hr.w == colsW(6) && qr.x == hr.x && qr.w == hr.w && qr.y == hr.y + kPitch &&
-                    mp.texts.back().s == "HELP" && mp.texts.back().y == hr.y - kPitch;
+        bool last = hr.x == colX(6) && hr.w == colsW(3) && qr.x == colX(9) && qr.w == hr.w && qr.y == hr.y &&
+                    mp.texts.back().s == "APP";
         for (const Control& k : mp.cells)
             if (k.id != MC_HELP && k.id != MC_QUIT && k.r.y >= hr.y) last = false;
         if (!start || !tray || !last || mp.cells[MC_HELP].label != "HELP" || mp.cells[MC_QUIT].label != "QUIT" ||
             tp.cells[T_HELP].label != "HELP" || tp.cells[T_SHOW].r.y != tp.cells[T_QUIT].r.y)
-            return fail(14, "MENU > HELP (the last group, above QUIT) and the tray's HELP should open the help at Start here");
+            return fail(14, "MENU > HELP (beside QUIT on the last row) and the tray's HELP should open the help at Start here");
         const int sy = layout(v).rowStatus + 1;
         g.helpOpened = -1;
         onMouseDown(kMargin + 1, sy);

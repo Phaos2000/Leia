@@ -175,9 +175,9 @@ struct PopRows {
 //   MIDI              KEYBOARD CHANNEL: 1-16 / ANY | SEND CHANNEL: 1-16 / SAME (drop-downs)
 //   PEDALS AND KNOBS  CONTROL: the job LEARN and CLEAR act on (a drop-down) | SET TO: what it is set to (a
 //                     boxed readout), then LEARN (CANCEL while it waits) | CLEAR
-//   APP               REMEMBER SETTINGS | X HIDES TO TRAY, then START WITH WINDOWS
-//   HELP              HELP, the full width: opens the help window (helpPopup) at the part that matters now. Always
-//                     the last group, directly above QUIT, which is alone on the very last row.
+//   APP               REMEMBER SETTINGS | X HIDES TO TRAY, then OPEN LEIA ON STARTUP, then HELP | QUIT, the
+//                     closing row (as in the tray menu). HELP opens the help window (helpPopup) at the part that
+//                     matters now.
 // A drop-down opens the same Leia list as the main window's (listPopup) over the menu; MENU stays open.
 enum TitleMenuCmd : int {
     MC_DARK, MC_LIGHT, MC_ZOOM0, MC_PLAY_PAD = MC_ZOOM0 + kZoomCount, MC_ANYWHERE_KEY,
@@ -254,12 +254,11 @@ inline Popup titleMenuPopup(const View& v, const bool* fits = nullptr) {
     r.cell(0, 3, Kind::Toggle, "REMEMBER SETTINGS", MC_REMEMBER, v.remember);
     r.cell(3, 3, Kind::Toggle, "X HIDES TO TRAY", MC_TRAY_ON_CLOSE, v.trayOnClose);
     r.next();
-    r.cell(0, 6, Kind::Toggle, "START WITH WINDOWS", MC_STARTUP, v.startup);
+    r.cell(0, 6, Kind::Toggle, "OPEN LEIA ON STARTUP", MC_STARTUP, v.startup);
     r.next();
-    r.label("HELP");  // always the last group
-    r.cell(0, 6, Kind::Button, "HELP", MC_HELP, false);
-    r.next();
-    r.cell(0, 6, Kind::Button, "QUIT", MC_QUIT, false);  // on its own last row, away from the ticks
+    // The closing row, like the tray's SHOW WINDOW | HELP | QUIT: no group label of its own.
+    r.cell(0, 3, Kind::Button, "HELP", MC_HELP, false);
+    r.cell(3, 3, Kind::Button, "QUIT", MC_QUIT, false);
     r.next();
     r.close(top);
     return p;

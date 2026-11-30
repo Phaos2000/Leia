@@ -474,7 +474,8 @@ mouse while it is open.
   six), so its columns are the window's columns 6 to 11. VIEW: DARK | LIGHT, then the six sizes. TOOLS:
   PLAY PAD. SAVED LIST: WRAP AT THE ENDS | CLEAR LIST, EXPORT .MID | EXPORT SHEET (the last three greyed
   while the saved list is empty), OPEN EXPORTS FOLDER. MIDI: `-` KEYBOARD CHANNEL n|ANY `+`, `-` SEND
-  CHANNEL n|SAME `+`. APP: REMEMBER SETTINGS | X HIDES TO TRAY, START WITH WINDOWS | QUIT. A setting
+  CHANNEL n|SAME `+`. APP: REMEMBER SETTINGS | X HIDES TO TRAY, OPEN LEIA ON STARTUP (the full width), then
+  HELP | QUIT, the closing row, with no group label of its own, like the tray's APP row (Q236). A setting
   keeps it open (below); PLAY PAD, CLEAR LIST, OPEN EXPORTS FOLDER and QUIT close it, and the two
   exports open the export panel in its place.
 - **Export panel.** The same six columns in MENU's place: TEMPO (-10, -1, the BPM readout, +1, +10),
@@ -499,7 +500,7 @@ mouse while it is open.
   lights the cell under it. A click picks exactly the drawn cell: its corner pixels hit, the pixel past
   any edge does not. A greyed cell and the panel's frame pick nothing; a click outside every panel
   closes the menu.
-- **Settings stay open.** A setting cell (MENU: DARK, LIGHT, a size, WRAP AT THE ENDS, a channel step, REMEMBER SETTINGS, X HIDES TO TRAY, START WITH WINDOWS;
+- **Settings stay open.** A setting cell (MENU: DARK, LIGHT, a size, WRAP AT THE ENDS, a channel step, REMEMBER SETTINGS, X HIDES TO TRAY, OPEN LEIA ON STARTUP;
   tray: a MODE, KEY, SCALE or MIDDLE C NAME) applies at once and the menu stays open, drawn again with the
   new state lit and the same cell lit for the pointer and the keys. After a size change MENU is drawn at the
   new scale, still flush under the title bar at the window's right edge, and the pointer moves with the

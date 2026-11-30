@@ -533,8 +533,8 @@ static void testPopups() {
     }
     // MENU: VIEW (DARK, LIGHT, the six sizes), TOOLS (PLAY PAD, SWITCH KEY), SKETCH (WRAP AT THE ENDS, CLEAR SKETCH,
     // EXPORT .MID, EXPORT SHEET, OPEN EXPORTS FOLDER), MIDI (the two channel drop-downs), PEDALS AND KNOBS
-    // (CONTROL, SET TO, LEARN, CLEAR), APP (REMEMBER SETTINGS, X HIDES TO TRAY, START WITH WINDOWS), HELP (HELP),
-    // then QUIT alone.
+    // (CONTROL, SET TO, LEARN, CLEAR), APP (REMEMBER SETTINGS, X HIDES TO TRAY, OPEN LEIA ON STARTUP), then
+    // HELP | QUIT, the closing row with no group label of its own (Q236).
     {
         const Popup p = titleMenuPopup(v);
         checkPopupCells(p, "MENU");
@@ -543,19 +543,19 @@ static void testPopups() {
                                               "PLAY PAD", "SWITCH KEY", "WRAP AT THE ENDS", "CLEAR SKETCH", "EXPORT SKETCH .MID",
                                               "EXPORT SKETCH SHEET", "OPEN EXPORTS FOLDER", "KEYBOARD CHANNEL", "SEND CHANNEL",
                                               "CONTROL", "LEARN", "CLEAR", "REMEMBER SETTINGS", "X HIDES TO TRAY",
-                                              "START WITH WINDOWS", "HELP", "QUIT"};
+                                              "OPEN LEIA ON STARTUP", "HELP", "QUIT"};
         for (int i = 0; i < MC_COUNT; ++i)
             CHECK(p.cells[static_cast<size_t>(i)].label == labels[i] && p.info[static_cast<size_t>(i)].cmd == i);
         // Every group has its dim label and rule; SET TO is the one boxed readout.
-        CHECK(p.texts.size() == 8);
-        const char* const groups[] = {"VIEW", "TOOLS", "SKETCH", "MIDI", "PEDALS AND KNOBS", "APP", "HELP"};
+        CHECK(p.texts.size() == 7);
+        const char* const groups[] = {"VIEW", "TOOLS", "SKETCH", "MIDI", "PEDALS AND KNOBS", "APP"};
         size_t g = 0;
         for (const PopText& t : p.texts) {
             if (t.box) {
                 CHECK(t.s == "SET TO" && t.x == colX(9) && t.w == colsW(3) && t.y == p.cells[MC_LEARN_FOR].r.y);
                 continue;
             }
-            CHECK(t.rule && !t.value && g < 7 && t.s == groups[g] && t.x == colX(6) && t.w == colsW(6));
+            CHECK(t.rule && !t.value && g < 6 && t.s == groups[g] && t.x == colX(6) && t.w == colsW(6));
             // M106: "---- VIEW ----", the word centred between two equal rules of at least a gap each.
             const LabelSpans ls = labelSpans(t);
             const int tw = popTextW(t);
@@ -563,15 +563,14 @@ static void testPopups() {
                   ls.textX + tw + kLabelGap <= ls.rightFrom && ls.rightFrom - (ls.textX + tw) - kLabelGap <= 1);
             ++g;
         }
-        CHECK(g == 7);
-        // HELP last: one full-width button under every other group, directly above QUIT, the very last row.
-        CHECK(p.cells[MC_HELP].r.x == colX(6) && p.cells[MC_HELP].r.w == colsW(6) && p.cells[MC_HELP].kind == Kind::Button &&
-              p.cells[MC_QUIT].r.y == p.cells[MC_HELP].r.y + kPitch && p.texts.back().s == "HELP" &&
-              p.texts.back().y == p.cells[MC_HELP].r.y - kPitch);
-        for (const Control& k : p.cells) {
-            CHECK(k.r.y <= p.cells[MC_QUIT].r.y);
+        CHECK(g == 6);
+        // Q236: HELP | QUIT, half the row each, the very last row, directly under OPEN LEIA ON STARTUP; no HELP label.
+        CHECK(p.cells[MC_HELP].r.x == colX(6) && p.cells[MC_HELP].r.w == colsW(3) && p.cells[MC_HELP].kind == Kind::Button &&
+              p.cells[MC_QUIT].r.x == colX(9) && p.cells[MC_QUIT].r.w == colsW(3) && p.cells[MC_QUIT].kind == Kind::Button &&
+              p.cells[MC_QUIT].r.y == p.cells[MC_HELP].r.y && p.cells[MC_HELP].r.y == p.cells[MC_STARTUP].r.y + kPitch &&
+              p.texts.back().s == "APP");
+        for (const Control& k : p.cells)
             if (k.id != MC_HELP && k.id != MC_QUIT) CHECK(k.r.y < p.cells[MC_HELP].r.y);
-        }
         // MIDI and PEDALS AND KNOBS: the main window's drop-downs, LABEL: VALUE, half the row each.
         for (int c : {MC_KEYS_CH, MC_SEND_CH, MC_LEARN_FOR}) {
             const Control& k = p.cells[static_cast<size_t>(c)];
@@ -597,9 +596,9 @@ static void testPopups() {
             const Popup ap = titleMenuPopup(av);
             CHECK(ap.cells[MC_ANYWHERE_KEY].value == "SCROLL LOCK");
         }
-        // APP: START WITH WINDOWS the full width; then the HELP group, then QUIT on its own last row.
-        CHECK(p.cells[MC_STARTUP].r.w == colsW(6) && p.cells[MC_QUIT].r.w == colsW(6) &&
-              p.cells[MC_QUIT].r.y == p.cells[MC_STARTUP].r.y + 3 * kPitch && p.cells[MC_QUIT].r.x == colX(6));
+        // APP: OPEN LEIA ON STARTUP the full width, then the HELP | QUIT row.
+        CHECK(p.cells[MC_STARTUP].r.w == colsW(6) && p.cells[MC_STARTUP].r.x == colX(6) &&
+              p.cells[MC_QUIT].r.y == p.cells[MC_STARTUP].r.y + kPitch);
         CHECK(keysChannelText(15) == "KEYBOARD CHANNEL 16" && keysChannelText(16) == "KEYBOARD CHANNEL ANY" &&
               sendChannelText(0) == "SEND CHANNEL 1");
         {
