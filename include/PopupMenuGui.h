@@ -172,8 +172,10 @@ struct PopRows {
 //                     (a drop-down: the key that flips the pad's KEYS switch from any window)
 //   SKETCH            WRAP AT THE ENDS (ticked while on) | CLEAR SKETCH, then EXPORT SKETCH .MID | EXPORT SKETCH
 //                     SHEET (greyed while the sketch is empty), then OPEN EXPORTS FOLDER
-//   MIDI              KEYBOARD CHANNEL: 1-16 / ANY | SEND CHANNEL: 1-16 / SAME (drop-downs), then TUNING: OFF /
-//                     SYNTH (a drop-down), then LOAD .SCL... | SAVE .SCL (greyed while TUNING is OFF)
+//   MIDI              KEYBOARD CHANNEL: 1-16 / ANY | SEND CHANNEL: 1-16 / SAME (drop-downs), then CLOCK IN: NONE /
+//                     a port | WITHOUT CLOCK: VELOCITY / the ms gaps (drop-downs), then TEMPO: OFF / 20-300 BPM
+//                     (a drop-down) | TAP, then TUNING: OFF / SYNTH (a drop-down), then LOAD .SCL... | SAVE .SCL
+//                     (greyed while TUNING is OFF)
 //   PEDALS AND KNOBS  CONTROL: the job LEARN and CLEAR act on (a drop-down) | SET TO: what it is set to (a
 //                     boxed readout), then LEARN (CANCEL while it waits) | CLEAR
 //   APP               REMEMBER SETTINGS | X HIDES TO TRAY, then OPEN LEIA ON STARTUP, then HELP | QUIT, the
@@ -183,12 +185,13 @@ struct PopRows {
 enum TitleMenuCmd : int {
     MC_DARK, MC_LIGHT, MC_ZOOM0, MC_PLAY_PAD = MC_ZOOM0 + kZoomCount, MC_ANYWHERE_KEY,
     MC_MEM_WRAP, MC_MEM_CLEAR, MC_EXPORT_MID,
-    MC_EXPORT_SHEET, MC_OPEN_EXPORTS, MC_KEYS_CH, MC_SEND_CH, MC_TUNING, MC_LOAD_SCL, MC_SAVE_SCL, MC_LEARN_FOR,
-    MC_LEARN, MC_LEARN_CLEAR, MC_REMEMBER, MC_TRAY_ON_CLOSE, MC_STARTUP, MC_HELP, MC_QUIT, MC_COUNT
+    MC_EXPORT_SHEET, MC_OPEN_EXPORTS, MC_KEYS_CH, MC_SEND_CH, MC_CLOCK_IN, MC_WITHOUT_CLOCK, MC_TEMPO, MC_TAP,
+    MC_TUNING, MC_LOAD_SCL, MC_SAVE_SCL, MC_LEARN_FOR, MC_LEARN, MC_LEARN_CLEAR, MC_REMEMBER, MC_TRAY_ON_CLOSE,
+    MC_STARTUP, MC_HELP, MC_QUIT, MC_COUNT
 };
 inline bool titleMenuDropDown(int cmd) {
-    return cmd == MC_KEYS_CH || cmd == MC_SEND_CH || cmd == MC_TUNING || cmd == MC_LEARN_FOR ||
-           cmd == MC_ANYWHERE_KEY;
+    return cmd == MC_KEYS_CH || cmd == MC_SEND_CH || cmd == MC_CLOCK_IN || cmd == MC_WITHOUT_CLOCK ||
+           cmd == MC_TEMPO || cmd == MC_TUNING || cmd == MC_LEARN_FOR || cmd == MC_ANYWHERE_KEY;
 }
 // The KEYS switch key's drop-down (index into kAnywhereToggles).
 inline std::vector<std::string> anywhereKeyChoices() {
@@ -245,6 +248,15 @@ inline Popup titleMenuPopup(const View& v, const bool* fits = nullptr) {
     r.label("MIDI");
     r.picker(0, 3, "KEYBOARD CHANNEL", keysChannelValue(v.keysChannel), MC_KEYS_CH);
     r.picker(3, 3, "SEND CHANNEL", sendChannelValue(v.sendChannel), MC_SEND_CH);
+    r.next();
+    // CLOCK IN: the port the music program sends MIDI clock to (NONE, or an input that is not SEND TO's,
+    // Leia's own or KEYBOARD IN's); WITHOUT CLOCK: the ms gap while no tempo is known (strum-plan.md 2.1).
+    r.picker(0, 3, "CLOCK IN", v.clockIn, MC_CLOCK_IN);
+    r.picker(3, 3, "WITHOUT CLOCK", v.withoutClock, MC_WITHOUT_CLOCK);
+    r.next();
+    // TEMPO: a tempo for note-value RATEs with no clock (OFF, or 20-300 BPM); TAP sets it from four clicks.
+    r.picker(0, 3, "TEMPO", v.tempo, MC_TEMPO);
+    r.cell(3, 3, Kind::Button, "TAP", MC_TAP, false);
     r.next();
     // TUNING: OFF plays 12-equal as always; SYNTH means the synth plays the tuning from the .scl and .kbm
     // SAVE .SCL writes (Leia sends nothing extra). LOAD and SAVE are greyed while it is OFF.

@@ -11,7 +11,9 @@
 // in a part, or avoided. Nothing leans on a word or control that has not been explained yet: a later part
 // is named ("see the part Sketch") rather than assumed. No exclamation marks or jokes. Keep it that way.
 // No program names apart from loopMIDI, the free virtual cable this guide recommends, LoopBe1 (the other
-// cable, should loopMIDI's page move) and the MPK225. Web addresses are written in full (https://...): the
+// cable, should loopMIDI's page move), the MPK225, and the music programs in Follow the tempo (strum-plan.md
+// 2.6: steps checked against each maker's online manual, 2026-11-29; Reaper and Cubase not checked, so
+// named without steps). Web addresses are written in full (https://...): the
 // help window draws them as links, and opens only addresses written here (PopupMenuGui.h helpAddresses).
 #pragma once
 
@@ -22,7 +24,7 @@ struct HelpSection {
     const char* text;
 };
 
-enum HelpId : int { H_START, H_CONNECT, H_MODES, H_PRESETS, H_KEYS, H_SKETCH, H_PAD, H_PEDALS, H_TRAY, H_MESSAGES, H_COUNT };
+enum HelpId : int { H_START, H_CONNECT, H_CLOCK, H_MODES, H_PRESETS, H_KEYS, H_SKETCH, H_PAD, H_PEDALS, H_TRAY, H_MESSAGES, H_COUNT };
 
 inline constexpr HelpSection kHelpSections[H_COUNT] = {
     {"Start here",
@@ -98,6 +100,49 @@ inline constexpr HelpSection kHelpSections[H_COUNT] = {
      "input in that program. Leia tries again every two seconds and connects on its own.\n"
      "Leia changes only the keys. Everything else on your keyboard reaches your music program unchanged: "
      "the clock, play and stop, the pitch and mod wheels, the sustain pedal and the knobs."},
+
+    {"Follow the tempo",
+     "STRUM can follow the tempo of your music program, its speed in beats a minute (BPM). RATE then lists "
+     "note values, such as 1/16 or 1/8 TRIPLET, instead of milliseconds. A strum of 1/16 notes stays in time "
+     "when the song speeds up or slows down.\n"
+     "Your music program sends its tempo as MIDI clock: 24 small ticks for every beat, while it plays.\n"
+     "# Set it up\n"
+     "1. In loopMIDI, make a second cable, for example named Leia Clock. The part Connect a music program "
+     "shows how.\n"
+     "2. In your music program, send MIDI clock to Leia Clock only. Switch Leia Clock off as a MIDI input "
+     "there.\n"
+     "3. In Leia, open MENU > MIDI > CLOCK IN and pick Leia Clock.\n"
+     "4. Press play in your music program. The display shows CLOCK and the tempo, for example CLOCK 120.0 "
+     "BPM.\n"
+     "Never send the clock to the cable in SEND TO. CLOCK IN does not offer that cable, nor KEYBOARD IN's "
+     "port, nor Leia's own port. Leia never passes the clock on.\n"
+     "# In some music programs\n"
+     "These steps come from each maker's manual. Menu names can change between versions.\n"
+     "- Ableton Live: open Settings, then Link, Tempo & MIDI. Under MIDI Ports, turn Sync on for the Leia "
+     "Clock output. Leave Track, Sync and Remote off for the Leia Clock input.\n"
+     "- FL Studio: open Options > MIDI settings. In Output, pick Leia Clock, tick Send master sync, and set "
+     "Synchronization type to MIDI clock. In the Options menu, tick Enable MIDI master sync. Do not enable "
+     "Leia Clock in Input.\n"
+     "- Bitwig Studio: in the Dashboard, open Settings, then Synchronization. Under MIDI Sync (OUT), switch "
+     "on the clock and start and stop for Leia Clock. Make sure no controller uses Leia Clock as its input.\n"
+     "- Other programs, such as Reaper and Cubase: look in the MIDI or synchronization settings for sending "
+     "MIDI clock to an output. These steps have not been checked here.\n"
+     "# What the display shows\n"
+     "- CLOCK 120.0 BPM: the clock is coming in and your music program is playing.\n"
+     "- CLOCK STOPPED: your music program stopped. Strums keep its last tempo.\n"
+     "- CLOCK --: the cable is open, but no clock has come in yet.\n"
+     "- CLOCK X: the cable in CLOCK IN is missing. Leia opens it again when it comes back.\n"
+     "# Without a clock\n"
+     "Until a clock has come in, or when the cable is lost, strums use TEMPO if it is set.\n"
+     "TEMPO, in MENU > MIDI, is a tempo of your own, from 20 to 300 BPM. Pick it from the list, or click TAP "
+     "four times in time with the beat.\n"
+     "With neither a clock nor TEMPO, strums use WITHOUT CLOCK, a gap in milliseconds. With CLOCK IN at NONE "
+     "and TEMPO off, RATE lists milliseconds, as before.\n"
+     "# Messages\n"
+     "- CLOCK IN MISSING: the cable is not there. Start loopMIDI, or pick another in CLOCK IN.\n"
+     "- CLOCK IN IN USE: another program has the cable open as an input. Switch it off there.\n"
+     "- CLOCK IN REFUSED: the cable is SEND TO, KEYBOARD IN or Leia's own port, or Windows would not open it. "
+     "Pick another."},
 
     {"Modes and music",
      "# Mode\n"
@@ -400,6 +445,9 @@ inline constexpr HelpSection kHelpSections[H_COUNT] = {
      "- REFUSED, IS THE INPUT KEYBOARD: the output is your keyboard itself. Pick the cable instead.\n"
      "- REFUSED, COULD NOT BE OPENED: pick another output.\n"
      "- LOST: the output stopped working. Leia reconnects on its own.\n"
+     "# CLOCK IN\n"
+     "CLOCK IN MISSING, IN USE and REFUSED are explained in the part Follow the tempo. Strums then use TEMPO, "
+     "or WITHOUT CLOCK, until the clock is back.\n"
      "# Other\n"
      "- TOO BIG FOR THIS SCREEN: pick a smaller size in MENU > VIEW.\n"
      "- Notes keep sounding: press ALL NOTES OFF. It ends every note, and lifts the sustain pedal, on all "

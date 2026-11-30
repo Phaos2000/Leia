@@ -296,6 +296,11 @@ static void checkGrid(bool inside, int t) {
     CHECK(lay.r[C_STRUM_RATE].x == cellX(3) && lay.r[C_STRUM_RATE].w == cellsW(2) && lay.r[C_STRUM_RATE].y == lay.rowStrum);
     CHECK(lay.r[C_STRUM_RATE].x + lay.r[C_STRUM_RATE].w + kGap == lay.r[C_STRUM].x);  // side by side
     CHECK(lay.r[C_STRUM].x == cellX(5) && lay.r[C_STRUM].w == cellsW(1) && lay.r[C_STRUM].y == lay.rowStrum);
+    // strum-plan.md 2.5: the CLOCK readout, under FREE, fits to the display's right text edge.
+    {
+        const int xc = cellX(4) + kPanelTextDx + 2 * kColPitch, x1 = lay.vfd.x + lay.vfd.w - kPanelTextDx;
+        for (const char* s : {"CLOCK 300.0 BPM", "CLOCK STOPPED", "CLOCK --", "CLOCK X"}) CHECK(textW(s) <= x1 - xc);
+    }
     if (inside) CHECK(lay.rowStrum == kRowStrum && kRowStrum == (gM.id == 0 ? 219 : gM.id == 1 ? 253 : 333));
     CHECK(lay.r[C_FAMILY].x == cellX(0) && lay.r[C_FAMILY].w == cellsW(2) && lay.r[C_FAMILY].y == lay.rowFree);
     CHECK(lay.r[C_SNAP].x == cellX(2) && lay.r[C_SNAP].w == cellsW(1) && lay.r[C_SNAP].y == lay.rowFree);
@@ -542,7 +547,7 @@ static void testPopups() {
         const char* const labels[MC_COUNT] = {"DARK", "LIGHT", "1X", "1.2X", "1.5X", "2X", "3X", "4X",
                                               "PLAY PAD", "SWITCH KEY", "WRAP AT THE ENDS", "CLEAR SKETCH", "EXPORT SKETCH .MID",
                                               "EXPORT SKETCH SHEET", "OPEN EXPORTS FOLDER", "KEYBOARD CHANNEL", "SEND CHANNEL",
-                                              "TUNING", "LOAD .SCL...", "SAVE .SCL", "CONTROL", "LEARN", "CLEAR", "REMEMBER SETTINGS", "X HIDES TO TRAY",
+                                              "CLOCK IN", "WITHOUT CLOCK", "TEMPO", "TAP", "TUNING", "LOAD .SCL...", "SAVE .SCL", "CONTROL", "LEARN", "CLEAR", "REMEMBER SETTINGS", "X HIDES TO TRAY",
                                               "OPEN LEIA ON STARTUP", "HELP", "QUIT"};
         for (int i = 0; i < MC_COUNT; ++i)
             CHECK(p.cells[static_cast<size_t>(i)].label == labels[i] && p.info[static_cast<size_t>(i)].cmd == i);
@@ -585,7 +590,7 @@ static void testPopups() {
             const Control& lo = p.cells[MC_LOAD_SCL];
             const Control& sa = p.cells[MC_SAVE_SCL];
             CHECK(t.kind == Kind::Picker && titleMenuDropDown(MC_TUNING) && t.value == "OFF" && t.r.x == colX(6) &&
-                  t.r.w == colsW(6) && t.r.y == p.cells[MC_KEYS_CH].r.y + kPitch);
+                  t.r.w == colsW(6) && t.r.y == p.cells[MC_KEYS_CH].r.y + 3 * kPitch);
             CHECK(lo.kind == Kind::Button && sa.kind == Kind::Button && lo.r.x == colX(6) && sa.r.x == colX(9) &&
                   lo.r.w == colsW(3) && sa.r.w == colsW(3) && lo.r.y == t.r.y + kPitch && sa.r.y == lo.r.y);
             CHECK(!lo.enabled && !sa.enabled && !titleMenuDropDown(MC_LOAD_SCL) && !titleMenuDropDown(MC_SAVE_SCL));
@@ -594,6 +599,68 @@ static void testPopups() {
             tv.tuningSynth = true;
             const Popup tp = titleMenuPopup(tv);
             CHECK(tp.cells[MC_TUNING].value == "SYNTH" && tp.cells[MC_LOAD_SCL].enabled && tp.cells[MC_SAVE_SCL].enabled);
+        }
+        // STRUM release 2 (strum-plan.md 2.1, 2.7): CLOCK IN | WITHOUT CLOCK, then TEMPO | TAP, under the channels.
+        {
+            const Control& ci = p.cells[MC_CLOCK_IN];
+            const Control& wc = p.cells[MC_WITHOUT_CLOCK];
+            const Control& te = p.cells[MC_TEMPO];
+            const Control& ta = p.cells[MC_TAP];
+            CHECK(ci.kind == Kind::Picker && wc.kind == Kind::Picker && te.kind == Kind::Picker && ta.kind == Kind::Button);
+            CHECK(titleMenuDropDown(MC_CLOCK_IN) && titleMenuDropDown(MC_WITHOUT_CLOCK) && titleMenuDropDown(MC_TEMPO) &&
+                  !titleMenuDropDown(MC_TAP));
+            CHECK(ci.r.x == colX(6) && wc.r.x == colX(9) && te.r.x == colX(6) && ta.r.x == colX(9) && ci.r.w == colsW(3) &&
+                  wc.r.w == colsW(3) && te.r.w == colsW(3) && ta.r.w == colsW(3));
+            CHECK(ci.r.y == p.cells[MC_KEYS_CH].r.y + kPitch && wc.r.y == ci.r.y && te.r.y == ci.r.y + kPitch && ta.r.y == te.r.y);
+            CHECK(ci.value == "NONE" && wc.value == "VELOCITY" && te.value == "OFF");
+            // The longest values fit their boxes, as drawn (NAME:, the gap, the value, the arrow), at every size.
+            for (int z = 0; z < kZoomCount; ++z) {
+                const UseSize use(kZoomMetrics[z]);
+                CHECK(gM.boxTextDx + textW("WITHOUT CLOCK:") + gM.nameGap + textW("VELOCITY") + gM.pickerPad <= colsW(3));
+                CHECK(gM.boxTextDx + textW("TEMPO:") + gM.nameGap + textW("300 BPM") + gM.pickerPad <= colsW(3));
+                CHECK(gM.boxTextDx + textW("CLOCK IN:") + gM.nameGap + textW("LEIA CLOCK") + gM.pickerPad <= colsW(3));
+            }
+            const std::vector<std::string> tc = tempoChoices();
+            CHECK(tc.size() == 58 && tc[0] == "OFF" && tc[1] == "20 BPM" && tc.back() == "300 BPM");
+            CHECK(tempoAt(0) == 0 && tempoAt(1) == 20 && tempoAt(21) == 120 && tempoChoice(120) == 21 && tempoChoice(0) == 0 &&
+                  tempoChoice(122) == 21 && tempoChoice(123) == 22 && tempoAt(tempoChoice(300)) == 300);
+            TapTempo tap;
+            CHECK(tap.tap(1000) == 0 && tap.tap(1500) == 0 && tap.tap(2000) == 0 && tap.tap(2500) == 120);
+            CHECK(tap.tap(3000) == 120 && tap.tap(9000) == 0);  // a gap over 2 s starts again
+            CHECK(tap.tap(9100) == 0 && tap.tap(9200) == 0 && tap.tap(9300) == 300);  // clamped to 300
+            // RATE: the ms list while CLOCK IN and TEMPO are off, the note values (full words) while either is set;
+            // the box shows the short form (Q221). The readout and status words follow the port and the clock.
+            static ChordRouter rr;  // this block runs once per size: start from no clock each time
+            rr.clockPort.clear();
+            rr.tempo = 0;
+            rr.clock.reset();
+            rr.strumMs = 20;
+            CHECK(choicesFor(C_STRUM_RATE, &rr) == choicesFor(C_STRUM_RATE) && currentChoice(C_STRUM_RATE, rr) == strumRateChoice(20));
+            bool run = true;
+            CHECK(clockReadout(rr, 0, false, run).empty() && !run && clockStatusText(rr, 0, false) == "CLOCK IN: NONE");
+            rr.tempo = 120;
+            const std::vector<std::string> nv = choicesFor(C_STRUM_RATE, &rr);
+            CHECK(nv.size() == kNoteValueCount && nv[0] == "1/1 DOTTED" && nv[24] == "1/128 TRIPLET" &&
+                  currentChoice(C_STRUM_RATE, rr) == static_cast<int>(kNoteValueDefault));
+            {
+                View rv;
+                fillFromRouter(rv, rr, 0, KnobLearn{});
+                CHECK(rv.strumRate == "1/128T" && rv.withoutClock == "20 MS" && rv.tempo == "120 BPM" && rv.clockIn == "NONE");
+            }
+            rr.tempo = 0;
+            rr.clockPort = "Leia Clock";
+            CHECK(choicesFor(C_STRUM_RATE, &rr).size() == kNoteValueCount);
+            CHECK(clockReadout(rr, 0, false, run) == "CLOCK X" && !run && clockReadout(rr, 0, true, run) == "CLOCK --" && !run);
+            CHECK(clockStatusText(rr, 0, true) == "CLOCK IN: Leia Clock, NO TEMPO YET");
+            int64_t us = 1000000;
+            rr.clockByte(0xFA, us);
+            for (int i = 0; i < 96; ++i, us += 20833) rr.clockByte(0xF8, us);  // 120 BPM
+            CHECK(clockReadout(rr, us, true, run) == "CLOCK 120.0 BPM" && run);
+            CHECK(clockStatusText(rr, us, true) == "CLOCK IN: Leia Clock, 120.0 BPM, RUNNING");
+            rr.clockByte(0xFC, us);
+            CHECK(clockReadout(rr, us, true, run) == "CLOCK STOPPED" && !run);
+            CHECK(clockStatusText(rr, us, true) == "CLOCK IN: Leia Clock, 120.0 BPM, STOPPED");
+            CHECK(clockReadout(rr, us + 5000000, true, run) == "CLOCK STOPPED");  // Q219: the last tempo is kept
         }
         // TOOLS: PLAY PAD | SWITCH KEY on one row; the longest value fits its box.
         {

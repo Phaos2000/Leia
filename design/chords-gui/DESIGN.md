@@ -327,7 +327,7 @@ to the exe use icon 1, the light SMART icon. The tray icon follows the app's lig
 | CLEAR | The chosen job has no control: that control goes to your music program again |
 | BASS | Add the root an octave below |
 | LATCH | Chords keep sounding after you let go, until the next one |
-| STRUM | Play chord notes one after another, low to high |
+| STRUM | Play chord notes one after another (RATE, DIRECTION, LENGTH); RATE is in milliseconds, or in note values when MENU > MIDI > CLOCK IN or TEMPO gives a tempo |
 | PRESET | Load a preset: USER (the saved ones) or a built-in group, each a list of at most 24 that Leia draws itself ("Pop-up menus" below; docs\PRESET_LIBRARY.md, "The PRESET picker"); the wheel steps through them |
 | NAME | Type a preset name; Enter saves |
 | SAVE / OVERWRITE | Save under the typed name, With KEY or Without KEY (a small menu asks; Enter in NAME saves the ticked way); reads OVERWRITE when that name is already saved, and only then replaces it |

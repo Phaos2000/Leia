@@ -119,10 +119,12 @@ constexpr UINT WM_APP_TICK = WM_APP + 1;
 constexpr UINT WM_APP_TRAY = WM_APP + 2;
 constexpr UINT WM_APP_SHOW = WM_APP + 3;
 constexpr UINT WM_APP_KEYS = WM_APP + 4;  // KEYS: ALL WINDOWS: a key the hook handed over (wParam vkey, lParam scan | flags)
+constexpr UINT WM_APP_CLOCK = WM_APP + 5;  // CLOCK IN: clock bytes wait in the ring (or the driver closed the port)
 constexpr UINT_PTR TIMER_REFRESH = 1, TIMER_RESCAN = 2, TIMER_RESCAN_SOON = 3, TIMER_SAVE = 4,  // 5 was the SKETCH flash (gone, Q230)
                    TIMER_ANYWHERE = 6,  // ALL WINDOWS: checks that Windows still runs the keyboard hook
                    TIMER_SCROLL = 7,    // CHORDS FOR's scroll bar held on its track: the next page (Q190)
-                   TIMER_STRUM = 8;     // no multimedia timer was free: wakes the window when the strum note is due
+                   TIMER_STRUM = 8,     // no multimedia timer was free: wakes the window when the strum note is due
+                   TIMER_CLOCK = 9;     // CLOCK IN is open: the display's clock readout, ten times a second
 constexpr UINT_PTR kMenuBarTimer = 2;   // a pop-up's scroll bar held on its track (timer 1 watches the front window)
 constexpr int kAnywhereHotkey = 1;      // RegisterHotKey id of the KEYS switch key (F9)
 constexpr unsigned kInBufs = 4, kInBufSize = 4096, kOutBufs = 8;
@@ -221,6 +223,26 @@ struct App {
         uint64_t notes = 0, duringPaint = 0, mismatches = 0;
         int64_t maxLateUs = 0, sumLateUs = 0;
     } strumOut;
+
+    // CLOCK IN (strum-plan.md 2.2): a second MIDI input, read only for its clock bytes. The driver's thread
+    // (clockInProc) stores each byte with the time it arrived in the ring; WM_APP_CLOCK hands them to the
+    // router on the window thread. head is written only by the callback, tail only by the window thread.
+    struct ClockIn {
+        HMIDIIN h = nullptr;
+        std::string name;
+        PortState state = PortState::Missing;
+        struct Entry { uint8_t b; uint32_t lost; int64_t us; };
+        static constexpr unsigned kRing = 256;
+        Entry ring[kRing]{};
+        std::atomic<unsigned> head{0}, tail{0};
+        std::atomic<uint32_t> dropped{0};  // clock ticks that found the ring full (passed on with the next one)
+        std::atomic<bool> posted{false};   // a WM_APP_CLOCK is on its way
+        std::atomic<bool> closing{false};  // our own close: its MIM_CLOSE means nothing
+        std::atomic<bool> closed{false};   // the driver closed the port: reopen it by name
+        bool fake = false;                 // self-test: no window to post to; it drains by hand
+        bool period = false;               // timeBeginPeriod(1) is held while it is open
+    } clockIn;
+    TapTempo tap;  // MENU > TAP
 
     // Where the main window and the pad were last put by the player (C29), saved as window= and padwindow=.
     bool winSet = false, padSet = false;
@@ -587,6 +609,115 @@ PortState openOutput(UINT id, const std::string& name) {
     return PortState::Open;
 }
 
+// ---- CLOCK IN (strum-plan.md 2.2) --------------------------------------------
+// Never SEND TO's port (its input side carries what Leia sends), never the Leia port, never KEYBOARD IN's.
+bool clockRefused(const std::string& name) {
+    return isLeiaPort(name) || samePortName(name, g.router.outputPort) || samePortName(name, g.router.inputPort) ||
+           (g.in && samePortName(name, g.inName));
+}
+// The inputs CLOCK IN may list.
+std::vector<std::string> clockChoices() {
+    std::vector<std::string> v{"NONE"};
+    for (const std::string& n : g.inNames)
+        if (!n.empty() && !clockRefused(n)) v.push_back(n);
+    return v;
+}
+
+// The driver's thread. Microsoft's MidiInProc page allows only a few calls here (PostMessage among them),
+// so it stores the byte and its time, and posts once until the window thread has drained the ring.
+void clockInPost() {
+    App::ClockIn& c = g.clockIn;
+    if (!c.posted.exchange(true) && !c.fake && g.hwnd) PostMessageW(g.hwnd, WM_APP_CLOCK, 0, 0);
+}
+void clockInByte(uint8_t b, int64_t us) {
+    if (b != 0xF8 && b != 0xFA && b != 0xFB && b != 0xFC && b != 0xFF) return;
+    App::ClockIn& c = g.clockIn;
+    const unsigned h = c.head.load(std::memory_order_relaxed);
+    if (h - c.tail.load(std::memory_order_acquire) >= App::ClockIn::kRing) {
+        if (b == 0xF8) c.dropped.fetch_add(1);  // a full ring: the router hears of the gap with the next tick
+    } else {
+        c.ring[h % App::ClockIn::kRing] = App::ClockIn::Entry{b, b == 0xF8 ? c.dropped.exchange(0) : 0u, us};
+        c.head.store(h + 1, std::memory_order_release);
+    }
+    clockInPost();
+}
+void CALLBACK clockInProc(HMIDIIN, UINT msg, DWORD_PTR, DWORD_PTR p1, DWORD_PTR) {
+    if (msg == MIM_DATA) clockInByte(static_cast<uint8_t>(p1 & 0xFF), static_cast<int64_t>(nowUs()));
+    else if (msg == MIM_CLOSE && !g.clockIn.closing.load()) { g.clockIn.closed = true; clockInPost(); }
+}
+
+void closeClock() {
+    App::ClockIn& c = g.clockIn;
+    if (!c.h) return;
+    c.closing = true;  // its MIM_CLOSE comes during midiInClose
+    g.midi->inStop(c.h);
+    g.midi->inReset(c.h);
+    g.midi->inClose(c.h);
+    c.h = nullptr;
+    c.name.clear();
+    c.tail.store(c.head.load());  // no more callbacks: whatever waits is dropped
+    c.dropped = 0;
+    c.closed = false;
+    if (c.period) timeEndPeriod(1);
+    c.period = false;
+    if (g.hwnd) KillTimer(g.hwnd, TIMER_CLOCK);
+    g.router.clockPortLost();
+}
+
+PortState openClock(UINT id, const std::string& name) {
+    App::ClockIn& c = g.clockIn;
+    (void)nowUs();  // its clock frequency is read here, never first on the driver's thread
+    c.head = 0, c.tail = 0, c.dropped = 0;
+    c.posted = false, c.closing = false, c.closed = false;
+    HMIDIIN h = nullptr;
+    const MMRESULT r = g.midi->inOpen(&h, id, reinterpret_cast<DWORD_PTR>(&clockInProc), 0, CALLBACK_FUNCTION);
+    if (r == MMSYSERR_ALLOCATED) return PortState::Busy;
+    if (r != MMSYSERR_NOERROR) return PortState::Failed;
+    c.h = h;
+    c.name = name;
+    if (g.midi->inStart(h) != MMSYSERR_NOERROR) { closeClock(); return PortState::Failed; }
+    // strum-plan.md 2.2: a 1 ms system timer while CLOCK IN is open, so the driver's callbacks (and their
+    // time stamps) are not held back to the default 15.6 ms tick. Not in the self-test.
+    c.period = !c.fake && timeBeginPeriod(1) == TIMERR_NOERROR;
+    if (g.hwnd) SetTimer(g.hwnd, TIMER_CLOCK, 100, nullptr);
+    g.router.clockPortLost();  // a new port: no tempo until its clock runs
+    return PortState::Open;
+}
+
+// WM_APP_CLOCK (and the self-test): the waiting bytes go to the router in order. A strum note waiting on the
+// timer is settled first, because a tick can move it; wndProc re-arms the timer after every message.
+void drainClock() {
+    App::ClockIn& c = g.clockIn;
+    c.posted = false;  // bytes from here on post again
+    unsigned t = c.tail.load(std::memory_order_relaxed);
+    const unsigned head = c.head.load(std::memory_order_acquire);
+    if (t != head && c.h) {
+        settleStrum();
+        for (; t != head; ++t) {
+            const App::ClockIn::Entry e = c.ring[t % App::ClockIn::kRing];
+            g.router.clockByte(e.b, e.us, e.lost);
+        }
+    }
+    c.tail.store(head, std::memory_order_release);
+    if (c.closed.exchange(false) && c.h) {  // fast unplug and replug: the name may still be listed
+        const std::string name = c.name;
+        closeClock();
+        c.state = PortState::Missing;
+        g.router.note("CLOCK IN: " + name + " was closed by the driver: reconnecting");
+        if (g.hwnd) SetTimer(g.hwnd, TIMER_RESCAN_SOON, 300, nullptr);
+    }
+}
+
+// The display's readout next to OUT (empty: CLOCK IN is NONE). True: it changed.
+bool clockReadoutNow() {
+    bool running = false;
+    const std::string t = clockReadout(g.router, static_cast<int64_t>(nowUs()), g.clockIn.h != nullptr, running);
+    if (t == g.view.clockText && running == g.view.clockRunning) return false;
+    g.view.clockText = t;
+    g.view.clockRunning = running;
+    return true;
+}
+
 void refreshAll();
 void updateTray();
 void refreshPad();
@@ -651,7 +782,25 @@ void rescan() {
             if (g.outState == PortState::Open) g.router.note("Sending to " + g.outName);
         }
     }
-    if ((!g.in && !noInput) || !g.out) SetTimer(g.hwnd, TIMER_RESCAN, 2000, nullptr);  // NONE waits for no input
+    // CLOCK IN: closed when NONE, changed, gone or now refused (KEYBOARD IN or SEND TO moved onto it).
+    const std::string& cp = g.router.clockPort;
+    const int wantClock = cp.empty() ? -1 : findPortByName(g.inNames, cp);
+    if (g.clockIn.h && (cp.empty() || !samePortName(g.clockIn.name, cp) || clockRefused(cp))) closeClock();
+    if (g.clockIn.h && wantClock < 0) {
+        closeClock();
+        g.router.note("CLOCK IN disconnected: waiting for " + cp);
+    }
+    if (!g.clockIn.h) {
+        if (cp.empty() || wantClock < 0) g.clockIn.state = PortState::Missing;
+        else if (clockRefused(cp)) g.clockIn.state = PortState::Refused;
+        else {
+            g.clockIn.state = openClock(static_cast<UINT>(wantClock), g.inNames[static_cast<size_t>(wantClock)]);
+            if (g.clockIn.state == PortState::Open) g.router.note("CLOCK IN: following the clock on " + g.clockIn.name);
+        }
+    }
+    const bool clockWaiting = !cp.empty() && !g.clockIn.h && g.clockIn.state != PortState::Refused;
+    (void)clockReadoutNow();
+    if ((!g.in && !noInput) || !g.out || clockWaiting) SetTimer(g.hwnd, TIMER_RESCAN, 2000, nullptr);  // NONE waits for no input
     else KillTimer(g.hwnd, TIMER_RESCAN);
     g.router.dirty = true;
 }
@@ -708,6 +857,27 @@ std::string statusText(bool& ok) {
         default:
             add("SEND TO REFUSED: " + outN + " COULD NOT BE OPENED. PICK ANOTHER IN SEND TO",
                 "SEND TO REFUSED: " + outN + " COULD NOT BE OPENED");
+            break;
+    }
+    // CLOCK IN: a problem only while a port is chosen and not open (strums then use the last tempo, TEMPO or
+    // WITHOUT CLOCK).
+    const std::string clkN = upper(g.router.clockPort);
+    if (!clkN.empty() && !g.clockIn.h) switch (g.clockIn.state) {
+        case PortState::Busy:
+            add("CLOCK IN IN USE: " + clkN + " IS OPEN IN ANOTHER PROGRAM. STRUMS USE TEMPO OR WITHOUT CLOCK",
+                "CLOCK IN IN USE: " + clkN);
+            break;
+        case PortState::Refused:
+            add("CLOCK IN REFUSED: " + clkN + " IS SEND TO, KEYBOARD IN OR THE LEIA PORT. PICK ANOTHER IN MENU > CLOCK IN",
+                "CLOCK IN REFUSED: " + clkN);
+            break;
+        case PortState::Failed:
+            add("CLOCK IN REFUSED: " + clkN + " COULD NOT BE OPENED. PICK ANOTHER IN MENU > CLOCK IN",
+                "CLOCK IN REFUSED: " + clkN);
+            break;
+        default:
+            add("CLOCK IN MISSING: " + clkN + " NOT FOUND. STRUMS USE TEMPO OR WITHOUT CLOCK UNTIL IT IS BACK",
+                "CLOCK IN MISSING: " + clkN + " NOT FOUND");
             break;
     }
     ok = problems.empty();
@@ -1031,6 +1201,11 @@ void setChoice(int ctl, int i) {
             r.note(i == 0 ? std::string("Lead-to chords off") : "Lead-to chords aim at " + choicesFor(ctl, &r)[static_cast<size_t>(i)]);
             break;
         case C_STRUM_RATE:  // the next gap uses it; notes already waiting keep their times
+            if (r.noteValuesShown()) {  // a note value (WITHOUT CLOCK keeps the ms, in MENU)
+                r.strumRate = static_cast<unsigned>(i);
+                r.note(std::string("Strum rate: ") + kNoteValues[i].list + " between notes");
+                break;
+            }
             r.strumMs = strumRateAt(i);
             r.note(r.strumMs == kStrumVelocity ? std::string("Strum rate: velocity (harder playing strums faster)")
                                                : "Strum rate: " + std::to_string(r.strumMs) + " ms between notes");
@@ -1502,6 +1677,7 @@ void refreshAll() {
     v.output = upper(r.outputPort) + (outRunning() ? "" : " (NOT RUNNING)");
     v.inOk = g.in != nullptr || noInput;
     v.outOk = outRunning();
+    (void)clockReadoutNow();
     bool ok = false;
     const std::string st = statusText(ok);
     v.statusOk = g.selftest || ok;
@@ -3241,11 +3417,13 @@ Rect titleMenuCell(int cmd, const MenuRun* from) {
 }
 
 // The help part that answers the trouble now, for a click on the status line: CONNECT A MUSIC PROGRAM while
-// the output or the keyboard is not open, else MODES AND MUSIC while the line explains a STRUM row control
-// (strum-plan.md 1.10), else START HERE. MENU > HELP and the tray's HELP open at START HERE.
+// the output or the keyboard is not open, else FOLLOW THE TEMPO while CLOCK IN is set and not open (strum-plan.md
+// 2.6), else MODES AND MUSIC while the line explains a STRUM row control (strum-plan.md 1.10), else START HERE.
+// MENU > HELP and the tray's HELP open at START HERE. (MENU > CLOCK IN with no cable to offer names the part.)
 int helpPartNow() {
     const View& v = g.view;
     if (!v.outOk || !v.inOk) return leiahelp::H_CONNECT;
+    if (!g.router.clockPort.empty() && !g.clockIn.h) return leiahelp::H_CLOCK;
     const int id = v.hover >= 0 ? v.hover : v.focus;
     return v.popupHint.empty() && strumRowControl(id) ? leiahelp::H_MODES : leiahelp::H_START;
 }
@@ -3313,6 +3491,56 @@ void applyTitleMenu(int pick, MenuRun* from = nullptr) {
             setMidiChannel(false, listUnder(titleMenuCell(pick, from), channelChoices(true), g.router.sendChannel, {},
                                             C_MENU, from));
             break;
+        case MC_CLOCK_IN: {  // NONE, or an input to follow the clock of (never SEND TO, KEYBOARD IN or the Leia port)
+            g.inNames = inputNames();
+            const std::vector<std::string> items = clockChoices();
+            int cur = 0;
+            for (size_t k = 1; k < items.size(); ++k)
+                if (samePortName(items[k], g.router.clockPort)) cur = static_cast<int>(k);
+            const int i = listUnder(titleMenuCell(pick, from), items, cur, {}, C_MENU, from);
+            if (items.size() == 1)
+                g.router.note("CLOCK IN: no other MIDI input to follow. Make a second loopMIDI cable (HELP > Follow the tempo)");
+            if (i < 0 || i == cur) break;
+            g.router.clockPort = i == 0 ? std::string() : items[static_cast<size_t>(i)];
+            settleStrum();
+            closeClock();
+            rescan();
+            g.router.note(i == 0 ? std::string("CLOCK IN: none (strums use TEMPO or WITHOUT CLOCK)")
+                                 : "CLOCK IN: " + g.router.clockPort + " (set your music program to send MIDI clock to it)");
+            saveIfChanged();
+            break;
+        }
+        case MC_WITHOUT_CLOCK: {  // the old millisecond RATE: used while no tempo is known
+            const int i = listUnder(titleMenuCell(pick, from), choicesFor(C_STRUM_RATE, nullptr),
+                                    strumRateChoice(g.router.strumMs), {}, C_MENU, from);
+            if (i < 0) break;
+            g.router.strumMs = strumRateAt(i);
+            g.router.note(g.router.strumMs == kStrumVelocity
+                              ? std::string("Without clock: velocity (harder playing strums faster)")
+                              : "Without clock: " + std::to_string(g.router.strumMs) + " ms between notes");
+            saveIfChanged();
+            break;
+        }
+        case MC_TEMPO: {
+            const int i = listUnder(titleMenuCell(pick, from), tempoChoices(), tempoChoice(g.router.tempo), {}, C_MENU, from);
+            if (i < 0) break;
+            g.router.tempo = tempoAt(i);
+            g.router.note(g.router.tempo ? "Tempo: " + std::to_string(g.router.tempo) + " BPM (while no clock comes in)"
+                                         : std::string("Tempo: off"));
+            saveIfChanged();
+            break;
+        }
+        case MC_TAP: {  // four taps in a row set TEMPO from their mean gap
+            const unsigned bpm = g.tap.tap(nowMs());
+            if (bpm) {
+                g.router.tempo = bpm;
+                g.router.note("Tempo: " + std::to_string(bpm) + " BPM (tapped)");
+                saveIfChanged();
+            } else {
+                g.router.note("Tap: keep tapping the beat (four taps set TEMPO)");
+            }
+            break;
+        }
         case MC_TUNING:
             setTuningMode(listUnder(titleMenuCell(pick, from), tuningChoices(), static_cast<int>(g.router.tuningMode), {},
                                     C_MENU, from));
@@ -3359,7 +3587,7 @@ void applyTitleMenu(int pick, MenuRun* from = nullptr) {
 bool titleMenuKeeps(int pick) {
     return pick == MC_DARK || pick == MC_LIGHT || (pick >= MC_ZOOM0 && pick < MC_ZOOM0 + kZoomCount) ||
            pick == MC_REMEMBER || pick == MC_TRAY_ON_CLOSE || pick == MC_MEM_WRAP || pick == MC_STARTUP ||
-           titleMenuDropDown(pick) || pick == MC_LEARN || pick == MC_LEARN_CLEAR;
+           titleMenuDropDown(pick) || pick == MC_LEARN || pick == MC_LEARN_CLEAR || pick == MC_TAP;
 }
 
 // The MENU pop-up at the window's size now, canvas (0, 0) at its client corner. No size is greyed: one too
@@ -4260,6 +4488,7 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_APP_TICK:  // the timer sent a strum note: recorded (and the window redrawn); the next is armed after
             if (g.strumOut.state == App::StrumOut::Sent) settleStrum();
             return 0;
+        case WM_APP_CLOCK: drainClock(); return 0;  // a start or stop redraws through router.dirty
         case WM_APP_TRAY:
             // One click toggles. A double-click also sends two button-ups, so its own message is ignored
             // (taking it too toggled the window three times).
@@ -4298,6 +4527,7 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             else if (wp == TIMER_SAVE) saveIfChanged();
             else if (wp == TIMER_SCROLL) listBarRepeat();
             else if (wp == TIMER_STRUM) KillTimer(h, TIMER_STRUM);  // armStrum runs after this message
+            else if (wp == TIMER_CLOCK) { if (clockReadoutNow()) g.router.dirty = true; }  // CLOCK -- once ticks stop
             else if (wp == TIMER_ANYWHERE && g.witness.lost(GetTickCount())) {
                 anywhereOff("KEYS: PAD IN FRONT: Windows removed the keyboard hook; turn ALL WINDOWS on again");
                 refreshAll();
@@ -4415,6 +4645,7 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             if (wp) {
                 anywhereOff("");  // the hook goes and its notes end before the output closes
                 settleStrum();
+                closeClock();
                 closeInput();
                 closeOutput();  // note-offs for everything still sounding go out first
                 saveIfChanged();
@@ -4423,6 +4654,8 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_POWERBROADCAST:  // after sleep the ports are often dead though still open: reopen both
             if (wp == PBT_APMSUSPEND) anywhereOff("KEYS: PAD IN FRONT: the PC went to sleep");
             if (wp == PBT_APMRESUMEAUTOMATIC || wp == PBT_APMRESUMESUSPEND) {
+                settleStrum();
+                closeClock();
                 closeInput();
                 closeOutput();
                 rescan();
@@ -4441,6 +4674,7 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             g.hotkeyOn = false;
             if (!g.selftest) WTSUnRegisterSessionNotification(h);
             closePad();  // normally gone already (owned windows are destroyed first); keys=pad stays as it was
+            closeClock();
             closeInput();
             closeOutput();
             saveIfChanged();
@@ -5302,6 +5536,41 @@ int selftest() {
             return fail(14, "MENU > MIDI: a channel picked from its drop-down should set it, show it and save it");
         menuPick(MC_KEYS_CH, -1);
         if (r.inputChannel != 1) return fail(14, "MENU > MIDI: a channel list closed should change nothing");
+        // MENU > CLOCK IN, WITHOUT CLOCK, TEMPO and TAP (strum-plan.md 2.7): NONE and OFF by default (RATE lists
+        // milliseconds); TEMPO picked is set, shown and saved, and RATE then lists note values; WITHOUT CLOCK sets
+        // the milliseconds; four taps set TEMPO; TAP and the drop-downs keep MENU open.
+        if (menuValue(MC_CLOCK_IN) != "NONE" || menuValue(MC_TEMPO) != "OFF" || r.noteValuesShown() ||
+            titleMenuPopup(v).cells[MC_TAP].kind != Kind::Button || !titleMenuKeeps(MC_TAP) ||
+            !titleMenuKeeps(MC_TEMPO) || !titleMenuKeeps(MC_CLOCK_IN) || !titleMenuKeeps(MC_WITHOUT_CLOCK))
+            return fail(38, "MENU should start at CLOCK IN: NONE and TEMPO: OFF; TAP a button; all four keep MENU open");
+        {
+            const unsigned msWas = r.strumMs, rateWas = r.strumRate;
+            menuPick(MC_TEMPO, tempoChoice(120));
+            if (r.tempo != 120 || menuValue(MC_TEMPO) != "120 BPM" ||
+                settingsText().find("\ntempo=120\n") == std::string::npos || !r.noteValuesShown() ||
+                choicesFor(C_STRUM_RATE, &r).size() != std::size(kNoteValues) || v.strumRate != kNoteValues[r.strumRate].box)
+                return fail(38, "MENU > TEMPO should set 120 BPM, save it, and turn RATE into note values");
+            menuPick(MC_TEMPO, -1);
+            if (r.tempo != 120) return fail(38, "MENU > TEMPO closed should change nothing");
+            menuPick(MC_WITHOUT_CLOCK, 2);
+            if (r.strumMs != strumRateAt(2) || menuValue(MC_WITHOUT_CLOCK) != strumRateName(strumRateAt(2)))
+                return fail(38, "MENU > WITHOUT CLOCK should set RATE's milliseconds");
+            const uint64_t t = nowMs();
+            g.tap = TapTempo{};
+            (void)g.tap.tap(t - 1500), (void)g.tap.tap(t - 1000), (void)g.tap.tap(t - 500);
+            menuPick(MC_TAP);  // the fourth tap, about 500 ms after the third: about 120 BPM
+            if (r.tempo < 116 || r.tempo > 121) return fail(38, "MENU > TAP: four taps 500 ms apart should set about 120 BPM");
+            g.tap = TapTempo{};
+            menuPick(MC_TAP);
+            if (r.tempo < 116 || r.tempo > 121 || r.log.empty() || r.log.back().find("keep tapping") == std::string::npos)
+                return fail(38, "MENU > TAP: one tap should only ask for more");
+            r.strumMs = msWas;
+            r.strumRate = rateWas;
+            menuPick(MC_TEMPO, 0);
+            if (r.tempo || r.noteValuesShown() || settingsText().find("\ntempo=off\n") == std::string::npos ||
+                choicesFor(C_STRUM_RATE, &r).size() == std::size(kNoteValues))
+                return fail(38, "MENU > TEMPO: OFF should clear it and bring RATE's milliseconds back");
+        }
         menuPick(MC_KEYS_CH, 16);
         if (r.inputChannel != ChordRouter::kAnyChannel || menuValue(MC_KEYS_CH) != "ANY")
             return fail(14, "MENU > MIDI: ANY should be the last row of KEYBOARD CHANNEL");
@@ -6294,6 +6563,92 @@ int selftest() {
         if (!g.in || g.inState != PortState::Open || fk.inOpens != 3) return fail(25, "rescan should reopen the input by name");
         wndProc(g.hwnd, MM_MIM_CLOSE, 0x1234, 0);  // a stranger handle: ignored
         if (!g.in || fk.inCloses != 2) return fail(25, "an unknown close notice closed the input");
+        closeInput();
+        closeOutput();
+        g.closedIn.clear();
+        g.capture = &sent;
+        g.inState = g.outState = PortState::Missing;
+        refreshAll();
+        KillTimer(g.hwnd, TIMER_RESCAN);
+        KillTimer(g.hwnd, TIMER_RESCAN_SOON);
+    }
+    // 38. CLOCK IN (fake ports, strum-plan.md 2.2): it never lists or opens KEYBOARD IN's or SEND TO's port;
+    //     the driver's callback fills the ring and WM_APP_CLOCK drains it into the router; a full ring passes
+    //     its dropped ticks on with the next one; the readout follows start, tempo and stop; a close by the
+    //     driver reconnects; a missing or refused port says so on the status line; NONE closes it.
+    {
+        fk = FakeMidi{};
+        fk.inNames = {r.inputPort, "Host Clock", r.outputPort};
+        fk.outNames = {r.outputPort};
+        g.capture = nullptr;
+        g.closedIn.clear();
+        g.clockIn.fake = true;
+        rescan();
+        const std::vector<std::string> cc = clockChoices();
+        if (cc.size() != 2 || cc[0] != "NONE" || cc[1] != "Host Clock")
+            return fail(38, "CLOCK IN should list NONE and the inputs that are not KEYBOARD IN or SEND TO");
+        g.testPick = MC_CLOCK_IN;
+        g.testThen = 1;
+        act(C_MENU);
+        refreshAll();
+        if (r.clockPort != "Host Clock" || !g.clockIn.h || g.clockIn.state != PortState::Open || fk.inOpens != 2 ||
+            settingsText().find("\nclockin=Host Clock\n") == std::string::npos || g.view.clockText != "CLOCK --" ||
+            !r.noteValuesShown())
+            return fail(38, "MENU > CLOCK IN should open the port, save it and show CLOCK --");
+        const int64_t gap = 20833;  // 120 BPM
+        int64_t t = static_cast<int64_t>(nowUs()) - 49 * gap;
+        clockInByte(0xFA, t);
+        clockInByte(0x90, t);  // not a clock byte: never stored
+        for (int i = 0; i < 48; ++i) clockInByte(0xF8, t += gap);
+        if (!g.clockIn.posted || g.clockIn.head - g.clockIn.tail != 49) return fail(38, "the ring should hold FA and 48 ticks");
+        drainClock();
+        if (g.clockIn.posted || g.clockIn.head != g.clockIn.tail || !r.clockTempo() || std::fabs(r.clock.bpm() - 120.0) > 0.2)
+            return fail(38, "WM_APP_CLOCK should hand the ring to the router: 120 BPM");
+        refreshAll();
+        if (g.view.clockText != "CLOCK 120.0 BPM" || !g.view.clockRunning) return fail(38, "the readout should say CLOCK 120.0 BPM");
+        for (int i = 0; i < 300; ++i) clockInByte(0xF8, t += gap);  // no drain: the ring fills
+        if (g.clockIn.head - g.clockIn.tail != App::ClockIn::kRing || g.clockIn.dropped != 300 - App::ClockIn::kRing)
+            return fail(38, "a full ring should count the ticks it drops");
+        drainClock();
+        clockInByte(0xF8, t += gap);
+        if (g.clockIn.dropped || g.clockIn.ring[(g.clockIn.head - 1) % App::ClockIn::kRing].lost != 300 - App::ClockIn::kRing)
+            return fail(38, "the next tick should carry the dropped count");
+        drainClock();
+        clockInByte(0xFC, t += gap);
+        drainClock();
+        refreshAll();
+        if (g.view.clockText != "CLOCK STOPPED" || g.view.clockRunning || !r.clockTempo())
+            return fail(38, "a stop should show CLOCK STOPPED and keep the tempo (Q219)");
+        clockInProc(nullptr, MIM_CLOSE, 0, 0, 0);  // the driver closed it
+        drainClock();
+        if (g.clockIn.h || r.clockTempo() || std::none_of(r.log.begin(), r.log.end(), [](const std::string& l) {
+                return l.find("CLOCK IN: Host Clock was closed by the driver") != std::string::npos; }))
+            return fail(38, "a close by the driver should close CLOCK IN and say so");
+        rescan();
+        if (!g.clockIn.h || fk.inOpens != 3) return fail(38, "rescan should reopen CLOCK IN by name");
+        bool ok = true;
+        r.clockPort = r.outputPort;  // saved by hand onto SEND TO's port
+        rescan();
+        if (g.clockIn.h || g.clockIn.state != PortState::Refused || statusText(ok).find("CLOCK IN REFUSED") == std::string::npos || ok)
+            return fail(38, "CLOCK IN on SEND TO's port should be refused and say so");
+        r.clockPort = "Gone Clock";
+        rescan();
+        if (g.clockIn.h || statusText(ok).find("CLOCK IN MISSING: GONE CLOCK") == std::string::npos || ok ||
+            g.view.clockText != "CLOCK X")
+            return fail(38, "a missing CLOCK IN should say so");
+        refreshAll();
+        if (g.view.inOk && g.view.outOk && helpPartNow() != leiahelp::H_CLOCK)
+            return fail(38, "a click on the status line should open the help at Follow the tempo");
+        r.clockPort = "Host Clock";
+        rescan();
+        g.testPick = MC_CLOCK_IN;
+        g.testThen = 0;
+        act(C_MENU);
+        refreshAll();
+        if (g.clockIn.h || !r.clockPort.empty() || r.noteValuesShown() || !g.view.clockText.empty() ||
+            settingsText().find("\nclockin=") != std::string::npos || fk.inCloses != fk.inOpens - 1)
+            return fail(38, "MENU > CLOCK IN: NONE should close the port and forget it");
+        g.clockIn.fake = false;
         closeInput();
         closeOutput();
         g.closedIn.clear();

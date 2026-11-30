@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -774,6 +775,11 @@ struct View {
     int keysChannel = 0, sendChannel = 16;  // MENU > MIDI: 0-15 = channel 1-16; 16 = ANY / SAME
     // MENU > MIDI > TUNING is SYNTH; the router holds a tuning table (a tuned preset or a loaded .scl).
     bool tuningSynth = false, tuningAny = false;
+    // MENU > MIDI > CLOCK IN (the port name or NONE), WITHOUT CLOCK (strumRateName) and TEMPO ("120 BPM" or OFF).
+    // clockText: the display's readout ("CLOCK 120.0 BPM", "CLOCK STOPPED", "CLOCK --", "CLOCK X"; empty while
+    // CLOCK IN is NONE), bright while clockRunning (strum-plan.md 2.5).
+    std::string clockIn = "NONE", withoutClock = "VELOCITY", tempo = "OFF", clockText;
+    bool clockRunning = false;
     int mode = 1;  // 0 OFF, 1 SMART, 2 FREE
     std::string input, output, status;
     bool statusOk = true, inOk = true, outOk = true;
@@ -1563,6 +1569,10 @@ inline void drawVfd(Canvas& c, const View& v, const Layout& lay) {
     drawGlyph(c, xr + gM.inCheckDx, yTop + 3 * pitch, v.inOk ? kGlyphCheck : 'X', v.inOk ? R_DISP_ON : R_DISP_MID);
     drawText(c, xv, yTop + 3 * pitch, "OUT", R_DISP_MID);
     drawGlyph(c, xv + gM.outCheckDx, yTop + 3 * pitch, v.outOk ? kGlyphCheck : 'X', v.outOk ? R_DISP_ON : R_DISP_MID);
+    // CLOCK IN's readout (strum-plan.md 2.5) under FREE: "CLOCK 120.0 BPM" bright while the host runs, else dim.
+    if (!v.clockText.empty())
+        drawText(c, xr + 2 * kColPitch, yTop + 3 * pitch, v.clockText, v.clockRunning ? R_DISP_ON : R_DISP_MID,
+                 x1 - (xr + 2 * kColPitch));
     c.fill(Rect{xr, yBottom + gM.modeLampDy, gM.modeLamp, gM.modeLamp}, v.playing ? R_DISP_ON : R_DISP_OFF);
     drawText(c, xr + gM.modeTextDx, yBottom, "PLAYING", v.playing ? R_DISP_ON : R_DISP_MID);
 }
@@ -1802,7 +1812,11 @@ inline std::vector<std::string> choicesFor(int ctl, const ChordRouter* r = nullp
         case C_LEARN_FOR:
             for (int t = 0; t < kLearnTargets; ++t) out.push_back(learnTargetName(static_cast<LearnTarget>(t)));
             break;
-        case C_STRUM_RATE:
+        case C_STRUM_RATE:  // the note values while CLOCK IN or TEMPO is set (strum-plan.md 2.1), else the ms list
+            if (r && r->noteValuesShown()) {
+                for (unsigned i = 0; i < kNoteValueCount; ++i) out.push_back(kNoteValues[i].list);
+                break;
+            }
             out.push_back(strumRateName(kStrumVelocity));
             for (unsigned i = 0; i < kStrumRateCount; ++i) out.push_back(strumRateName(kStrumRates[i]));
             break;
@@ -1827,11 +1841,70 @@ inline int currentChoice(int ctl, const ChordRouter& r) {
             if (s.target == kNoLeadTarget) return 0;
             return targetChoiceText(s, s.target).empty() ? -1 : s.target + 1;
         }
-        case C_STRUM_RATE: return strumRateChoice(r.strumMs);
+        case C_STRUM_RATE:
+            return r.noteValuesShown() ? static_cast<int>(r.strumRate < kNoteValueCount ? r.strumRate : kNoteValueDefault)
+                                       : strumRateChoice(r.strumMs);
         case C_STRUM_DIR: return static_cast<int>(r.strumDir);
         case C_STRUM_LENGTH: return static_cast<int>(r.strumLength);
         default: return -1;
     }
+}
+
+// ---- CLOCK IN and TEMPO (strum-plan.md 2.1, 2.5, 2.7) -------------------------------------------------
+// TEMPO's value: "120 BPM" or OFF. Its list: OFF, then 20-300 BPM in steps of 5 (index 0 OFF, i: 15 + 5i).
+inline std::string tempoValue(unsigned bpm) { return bpm ? std::to_string(bpm) + " BPM" : std::string("OFF"); }
+inline std::vector<std::string> tempoChoices() {
+    std::vector<std::string> out{"OFF"};
+    for (unsigned b = kTempoMin; b <= kTempoMax; b += 5) out.push_back(tempoValue(b));
+    return out;
+}
+inline unsigned tempoAt(int choice) {
+    return choice <= 0 ? 0u : std::min(kTempoMax, kTempoMin + 5u * static_cast<unsigned>(choice - 1));
+}
+inline int tempoChoice(unsigned bpm) {
+    return bpm < kTempoMin ? 0 : static_cast<int>((std::min(bpm, kTempoMax) - kTempoMin + 2) / 5) + 1;
+}
+// TAP: four clicks set TEMPO from the mean gap between them; a gap over 2 s starts again. tap() returns the
+// tempo (20-300) once four clicks are in, else 0.
+struct TapTempo {
+    uint64_t t[4]{};
+    unsigned n = 0;
+    unsigned tap(uint64_t ms) {
+        if (n && (ms < t[n - 1] || ms - t[n - 1] > 2000)) n = 0;
+        if (n == 4) { for (int i = 0; i < 3; ++i) t[i] = t[i + 1]; n = 3; }
+        t[n++] = ms;
+        if (n < 4) return 0;
+        const double gap = static_cast<double>(t[3] - t[0]) / 3.0;
+        if (gap <= 0) return 0;
+        const long bpm = std::lround(60000.0 / gap);
+        return static_cast<unsigned>(std::clamp(bpm, static_cast<long>(kTempoMin), static_cast<long>(kTempoMax)));
+    }
+};
+// A tempo to 0.1 BPM: "120.0".
+inline std::string bpmText(double bpm) {
+    char b[24];
+    std::snprintf(b, sizeof b, "%.1f", bpm);
+    return b;
+}
+// The display's CLOCK readout and whether it is bright. portOpen: CLOCK IN's port is open now.
+inline std::string clockReadout(const ChordRouter& r, int64_t nowUs, bool portOpen, bool& running) {
+    running = false;
+    if (r.clockPort.empty()) return {};
+    if (!portOpen) return "CLOCK X";
+    switch (r.clock.show(nowUs)) {
+        case midiclock::ClockShow::Tempo: running = true; return "CLOCK " + bpmText(r.clock.bpm()) + " BPM";
+        case midiclock::ClockShow::Stopped: return "CLOCK STOPPED";
+        default: return "CLOCK --";
+    }
+}
+// The status line's full words: "CLOCK IN: Leia Clock, 120.0 BPM, RUNNING".
+inline std::string clockStatusText(const ChordRouter& r, int64_t nowUs, bool portOpen) {
+    if (r.clockPort.empty()) return "CLOCK IN: NONE";
+    std::string s = "CLOCK IN: " + r.clockPort;
+    if (!portOpen) return s + ", NOT FOUND";
+    const midiclock::ClockShow sh = r.clock.show(nowUs);
+    if (sh == midiclock::ClockShow::NoTempo) return s + ", NO TEMPO YET";
+    return s + ", " + bpmText(r.clock.bpm()) + " BPM, " + (sh == midiclock::ClockShow::Tempo ? "RUNNING" : "STOPPED");
 }
 
 // ---- router -> view --------------------------------------------------------------------------------
@@ -1854,7 +1927,8 @@ inline void fillFromRouter(View& v, ChordRouter& r, int selKey, const KnobLearn&
     v.bass = r.bassNote;
     v.latch = r.latch;
     v.strum = r.strum;
-    v.strumRate = strumRateName(r.strumMs);
+    v.strumRate = r.noteValuesShown() ? kNoteValues[r.strumRate < kNoteValueCount ? r.strumRate : kNoteValueDefault].box
+                                      : strumRateName(r.strumMs);
     v.strumDir = kStrumDirectionNames[static_cast<unsigned>(r.strumDir)];
     v.strumLength = kStrumLengthNames[static_cast<unsigned>(r.strumLength)];
     v.selKey = selKey % 12;
@@ -1889,6 +1963,9 @@ inline void fillFromRouter(View& v, ChordRouter& r, int selKey, const KnobLearn&
     v.knobShort = learnShortText(r, k);
     v.tuningSynth = r.tuningMode == tuning::TuningMode::Synth;
     v.tuningAny = r.tuning.any();
+    v.clockIn = r.clockPort.empty() ? std::string("NONE") : r.clockPort;
+    v.withoutClock = strumRateName(r.strumMs);
+    v.tempo = tempoValue(r.tempo);
     v.learning = k.learning;
     v.learnTarget = static_cast<int>(k.target);
     // The Trail row (newest left) and the pin marks. A cell shows "C4 Am7", cut to the 17 characters a
