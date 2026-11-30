@@ -206,6 +206,13 @@ public:
 
     bool isHeld(uint8_t key) const { return key < kInputKeys && held_[key].active; }
     uint8_t noteReferences(uint8_t note) const { return note < 128 ? references_[note] : 0; }
+    // The notes key holds now, in the order its voicing gave them (low to high, BASS included); out
+    // needs room for kVoicesPerKey. Returns how many; 0 when the key holds nothing. Read only.
+    uint8_t heldNotes(uint8_t key, uint8_t* out) const {
+        if (key >= kInputKeys || !held_[key].active || out == nullptr) return 0;
+        for (uint8_t i = 0; i < held_[key].count; ++i) out[i] = held_[key].notes[i];
+        return held_[key].count;
+    }
 
 private:
     struct HeldKey {

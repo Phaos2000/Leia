@@ -58,6 +58,8 @@ static ChordCandidate cand(uint8_t root, uint8_t bass, ChordType t, CandidateKin
 TEST_NOINLINE static void testTwoSources();
 TEST_NOINLINE static void testAuditFixes();
 TEST_NOINLINE static void testRenamedWords();
+TEST_NOINLINE static void testStrumR1();
+TEST_NOINLINE static void testStrumR1Settings();
 // main's frame is already near the 1 MB stack, so these routers live on the heap.
 static std::unique_ptr<ChordRouter> newRouter() {
     auto r = std::make_unique<ChordRouter>();
@@ -321,6 +323,8 @@ int main() {
             "choice0=maj", "choicex=maj,0", "colour=purple", "voicing=x", "family=x", "layout=x", "range=x",
             "latch=maybe", "bypass=2", "strum=", "chordnames=3", "chord=zz", "nokey=1", "garbage line",
             "middlec=6", "middlec=",
+            "strumms=0", "strumms=7", "strumms=2001", "strumms=", "strumms=fast", "strumms=-5",
+            "strumdirection=sideways", "strumdirection=", "strumdirection=UP", "strumlength=long", "strumlength=",
         };
         std::vector<std::string> lines(std::begin(bad), std::end(bad));
         lines.push_back("input=" + longName);
@@ -1058,10 +1062,385 @@ int main() {
     testTwoSources();
     testAuditFixes();
     testRenamedWords();
+    testStrumR1();
 
     if (failures) { printf("pc chord router: %d failures\n", failures); return 1; }
     printf("pc chord router: ok\n");
     return 0;
+}
+
+// STRUM release 1 (D:\000 software projects\MPK225 OpenKlave\.goal\strum-plan.md, "Release 1 router tests").
+// Pinned keys play exactly their stored notes, so each strum's notes are known. Channel 1 throughout.
+static unsigned countMsg(const std::vector<uint32_t>& m, uint8_t status, uint8_t note) {
+    unsigned n = 0;
+    for (uint32_t x : m) if ((x & 0xFFu) == status && ((x >> 8) & 0x7Fu) == note) ++n;
+    return n;
+}
+static void pinNotes(ChordRouter& r, uint8_t key, std::initializer_list<uint8_t> notes) {
+    std::vector<uint8_t> v(notes);
+    (void)r.pins.set(key, v.data(), static_cast<uint8_t>(v.size()), "");
+}
+static bool nothingSounds(const ChordRouter& r) {
+    for (bool b : r.sounding) if (b) return false;
+    return !r.needsTick();
+}
+
+TEST_NOINLINE static void testStrumR1() {
+    {   // The line-456 bug: A plays C E G with G waiting; B's chord has G; A is released before G plays.
+        // G plays at B's time, not A's, and gets exactly one note-off, when B is released.
+        auto rp = newRouter();
+        ChordRouter& r = *rp;
+        r.strum = true;
+        pinNotes(r, 60, {60, 64, 67});
+        pinNotes(r, 62, {62, 67, 71});
+        Sink s;
+        r.consume(pack(0x90, 60, 127), 1000, s);  // VELOCITY at 127: 5 ms apart
+        CHECK(s.shortMsgs.size() == 1 && s.shortMsgs[0] == pack(0x90, 60, 127));
+        r.tick(1005, s);
+        CHECK(countMsg(s.shortMsgs, 0x90, 64) == 1 && countMsg(s.shortMsgs, 0x90, 67) == 0);
+        r.consume(pack(0x90, 62, 127), 1007, s);  // B: 62 now, 67 at 1012, 71 at 1017
+        r.consume(pack(0x80, 60, 0), 1008, s);    // A up before its G
+        CHECK(countMsg(s.shortMsgs, 0x90, 67) == 0);
+        CHECK(countMsg(s.shortMsgs, 0x80, 60) == 1 && countMsg(s.shortMsgs, 0x80, 64) == 1);
+        r.tick(1011, s);
+        CHECK(countMsg(s.shortMsgs, 0x90, 67) == 0);
+        r.tick(1012, s);
+        CHECK(countMsg(s.shortMsgs, 0x90, 67) == 1);
+        r.tick(1017, s);
+        CHECK(countMsg(s.shortMsgs, 0x90, 71) == 1 && !r.needsTick());
+        r.tick(9000, s);
+        CHECK(countMsg(s.shortMsgs, 0x90, 67) == 1 && countMsg(s.shortMsgs, 0x80, 67) == 0);
+        r.consume(pack(0x80, 62, 0), 9000, s);
+        CHECK(countMsg(s.shortMsgs, 0x80, 67) == 1 && countMsg(s.shortMsgs, 0x80, 62) == 1 &&
+              countMsg(s.shortMsgs, 0x80, 71) == 1);
+        CHECK(nothingSounds(r));
+    }
+    {   // A new chord drops the old chord's waiting notes; the old chord's played notes ring until its
+        // key is released.
+        auto rp = newRouter();
+        ChordRouter& r = *rp;
+        r.strum = true;
+        pinNotes(r, 60, {60, 64, 67});
+        pinNotes(r, 70, {70, 74});
+        Sink s;
+        r.consume(pack(0x90, 60, 1), 1000, s);  // VELOCITY at 1: 24 ms apart
+        r.consume(pack(0x90, 70, 127), 1010, s);
+        r.tick(9000, s);
+        CHECK(countMsg(s.shortMsgs, 0x90, 64) == 0 && countMsg(s.shortMsgs, 0x90, 67) == 0);
+        CHECK(countMsg(s.shortMsgs, 0x90, 70) == 1 && countMsg(s.shortMsgs, 0x90, 74) == 1);
+        CHECK(r.sounding[60] && countMsg(s.shortMsgs, 0x80, 60) == 0);
+        r.consume(pack(0x80, 60, 0), 9100, s);
+        CHECK(countMsg(s.shortMsgs, 0x80, 60) == 1 && countMsg(s.shortMsgs, 0x80, 64) == 0 &&
+              countMsg(s.shortMsgs, 0x80, 67) == 0);
+        r.consume(pack(0x80, 70, 0), 9200, s);
+        CHECK(nothingSounds(r));
+    }
+    {   // The trap: notes dropped from the old chord but still held by the engine sound in the new chord.
+        auto rp = newRouter();
+        ChordRouter& r = *rp;
+        r.strum = true;
+        pinNotes(r, 60, {60, 64, 67});
+        pinNotes(r, 61, {64, 67, 72});
+        Sink s;
+        r.consume(pack(0x90, 60, 127), 1000, s);
+        r.consume(pack(0x90, 61, 127), 1002, s);  // 64 now, 67 at 1007, 72 at 1012
+        CHECK(countMsg(s.shortMsgs, 0x90, 64) == 1);
+        r.tick(1006, s);
+        CHECK(countMsg(s.shortMsgs, 0x90, 67) == 0);
+        r.tick(1012, s);
+        static const uint8_t all[] = {60, 64, 67, 72};
+        for (uint8_t n : all) CHECK(countMsg(s.shortMsgs, 0x90, n) == 1);
+        r.consume(pack(0x80, 60, 0), 2000, s);  // 64 and 67 stay: the other key still uses them
+        CHECK(countMsg(s.shortMsgs, 0x80, 60) == 1 && countMsg(s.shortMsgs, 0x80, 64) == 0);
+        r.consume(pack(0x80, 61, 0), 2001, s);
+        for (uint8_t n : all) CHECK(countMsg(s.shortMsgs, 0x80, n) == 1);
+        CHECK(nothingSounds(r));
+    }
+    {   // A key released mid-strum: its waiting notes never sound, and nothing gets a stray note-off.
+        auto rp = newRouter();
+        ChordRouter& r = *rp;
+        r.strum = true;
+        pinNotes(r, 60, {60, 64, 67});
+        Sink s;
+        r.consume(pack(0x90, 60, 127), 1000, s);
+        CHECK(r.needsTick());
+        r.consume(pack(0x80, 60, 0), 1003, s);
+        CHECK(!r.needsTick());
+        r.tick(9000, s);
+        CHECK(s.shortMsgs.size() == 2 && s.shortMsgs[1] == pack(0x80, 60, 0));
+        CHECK(nothingSounds(r));
+    }
+    {   // The same for a latched chord ended by the next chord, and for a source going away.
+        auto rp = newRouter();
+        ChordRouter& r = *rp;
+        r.strum = true;
+        r.latch = true;
+        pinNotes(r, 60, {60, 64, 67});
+        pinNotes(r, 70, {70, 74});
+        Sink s;
+        r.consume(pack(0x90, 60, 127), 1000, s);
+        r.consume(pack(0x80, 60, 0), 1001, s);  // latched: keeps strumming
+        r.tick(1005, s);
+        CHECK(countMsg(s.shortMsgs, 0x90, 64) == 1 && r.needsTick());
+        r.consume(pack(0x90, 70, 127), 1006, s);  // ends the latched chord: 67 never sounds
+        r.tick(9000, s);
+        CHECK(countMsg(s.shortMsgs, 0x90, 67) == 0 && countMsg(s.shortMsgs, 0x80, 60) == 1 &&
+              countMsg(s.shortMsgs, 0x80, 64) == 1);
+        r.consume(pack(0x90, 60, 127), 9001, s, KeySource::Pc);
+        r.releaseSource(KeySource::Pc, 9002, s);
+        r.releaseSource(KeySource::Midi, 9003, s);
+        r.tick(20000, s);
+        CHECK(countMsg(s.shortMsgs, 0x90, 64) == 1 && countMsg(s.shortMsgs, 0x90, 67) == 0);
+        CHECK(nothingSounds(r));
+    }
+    testStrumR1Settings();
+}
+
+// The notes switched on, in the order they went out.
+static std::vector<uint8_t> onsInOrder(const std::vector<uint32_t>& m) {
+    std::vector<uint8_t> v;
+    for (uint32_t x : m)
+        if ((x & 0xF0u) == 0x90u && ((x >> 16) & 0x7Fu) != 0) v.push_back(static_cast<uint8_t>((x >> 8) & 0x7Fu));
+    return v;
+}
+// One chord: key down at t, every note played, key up at t + 50.
+static std::vector<uint8_t> strumOnce(ChordRouter& r, uint8_t key, uint64_t t) {
+    Sink s;
+    r.consume(pack(0x90, key, 100), t, s);
+    r.tick(t + 49, s);
+    r.consume(pack(0x80, key, 0), t + 50, s);
+    return onsInOrder(s.shortMsgs);
+}
+
+// DIRECTION, ALTERNATE and its resets, NOTE LENGTH, setStrum, a passed-through ALL NOTES OFF, RATE.
+TEST_NOINLINE static void testStrumR1Settings() {
+    const std::vector<uint8_t> up{60, 64, 67}, down{67, 64, 60};
+    auto fresh = [](StrumDirection d) {
+        auto rp = newRouter();
+        rp->strum = true;
+        rp->strumMs = 10;
+        rp->strumDir = d;
+        pinNotes(*rp, 60, {60, 64, 67});
+        pinNotes(*rp, 61, {61, 65, 68});
+        return rp;
+    };
+    {   // UP and DOWN; RATE in exact ms.
+        auto rp = fresh(StrumDirection::Up);
+        ChordRouter& r = *rp;
+        CHECK(strumOnce(r, 60, 1000) == up);
+        r.strumDir = StrumDirection::Down;
+        CHECK(strumOnce(r, 60, 2000) == down);
+        r.strumMs = 300;
+        Sink s;
+        r.consume(pack(0x90, 60, 100), 3000, s);
+        r.tick(3299, s);
+        CHECK(onsInOrder(s.shortMsgs).size() == 1);
+        r.tick(3300, s);
+        CHECK(onsInOrder(s.shortMsgs).size() == 2);
+        r.tick(3599, s);
+        CHECK(onsInOrder(s.shortMsgs).size() == 2);
+        r.tick(3600, s);
+        CHECK(onsInOrder(s.shortMsgs) == down && !r.needsTick());
+        r.consume(pack(0x80, 60, 0), 3700, s);
+        CHECK(nothingSounds(r));
+    }
+    {   // VELOCITY: 5 ms hit hard, 14 ms at 64, 25 ms at the softest.
+        CHECK(ChordRouter::strumGap(127) == 5 && ChordRouter::strumGap(64) == 14 && ChordRouter::strumGap(0) == 25);
+        auto rp = fresh(StrumDirection::Up);
+        ChordRouter& r = *rp;
+        r.strumMs = kStrumVelocity;
+        Sink s;
+        r.consume(pack(0x90, 60, 64), 1000, s);
+        r.tick(1013, s);
+        CHECK(onsInOrder(s.shortMsgs).size() == 1);
+        r.tick(1014, s);
+        CHECK(onsInOrder(s.shortMsgs).size() == 2);
+        r.tick(1028, s);
+        CHECK(onsInOrder(s.shortMsgs).size() == 3);
+        r.consume(pack(0x80, 60, 0), 1100, s);
+        CHECK(nothingSounds(r));
+    }
+    {   // ALTERNATE over 4 chords, each new chord within 500 ms of the last key-up.
+        auto rp = fresh(StrumDirection::Alternate);
+        ChordRouter& r = *rp;
+        CHECK(strumOnce(r, 60, 1000) == up);
+        CHECK(strumOnce(r, 60, 1100) == down);
+        CHECK(strumOnce(r, 60, 1200) == up);
+        CHECK(strumOnce(r, 60, 1300) == down);
+        // 500 ms with no chord key down: UP again (the last key-up was at 1350).
+        CHECK(strumOnce(r, 60, 1850) == up);
+        CHECK(strumOnce(r, 60, 1950) == down);
+        CHECK(nothingSounds(r));
+    }
+    {   // A chord key still down counts as playing: no reset, however long ago the last key-up was.
+        auto rp = fresh(StrumDirection::Alternate);
+        ChordRouter& r = *rp;
+        Sink s;
+        r.consume(pack(0x90, 61, 100), 1000, s);  // UP
+        r.tick(1100, s);
+        CHECK(strumOnce(r, 60, 5000) == down);
+        r.consume(pack(0x80, 61, 0), 5100, s);
+        CHECK(nothingSounds(r));
+    }
+    {   // Both sources count: a PC key held keeps ALTERNATE going; LATCH does not count as a key down.
+        auto rp = fresh(StrumDirection::Alternate);
+        ChordRouter& r = *rp;
+        Sink s;
+        r.consume(pack(0x90, 61, 100), 1000, s, KeySource::Pc);  // UP
+        r.tick(1100, s);
+        CHECK(strumOnce(r, 60, 5000) == down);
+        r.consume(pack(0x80, 61, 0), 5100, s, KeySource::Pc);
+        r.latch = true;
+        CHECK(strumOnce(r, 60, 5200) == up);   // within 500 ms: flips
+        r.tick(9000, s);                        // 60 still latched and sounding, no key down
+        Sink t;
+        r.consume(pack(0x90, 61, 100), 9000, t);  // ends the latched chord; 3.75 s since a key-up: UP
+        r.tick(9100, t);
+        CHECK(onsInOrder(t.shortMsgs) == (std::vector<uint8_t>{61, 65, 68}));
+        r.latch = false;
+        r.consume(pack(0x80, 61, 0), 9200, t);
+        CHECK(nothingSounds(r));
+    }
+    {   // Resets to UP: STRUM switched on, PANIC, a passed ALL NOTES OFF on the chord channel.
+        auto rp = fresh(StrumDirection::Alternate);
+        ChordRouter& r = *rp;
+        Sink s;
+        CHECK(strumOnce(r, 60, 1000) == up);
+        r.setStrum(false, 1060, s);
+        r.setStrum(true, 1070, s);
+        CHECK(strumOnce(r, 60, 1100) == up);
+        r.panic(s);
+        CHECK(strumOnce(r, 60, 1200) == up);
+        r.consume(pack(0xB0, 123, 0), 1260, s);
+        CHECK(strumOnce(r, 60, 1300) == up);
+        r.consume(pack(0xB1, 123, 0), 1360, s);  // another channel: no reset
+        CHECK(strumOnce(r, 60, 1400) == down);
+        CHECK(nothingSounds(r));
+    }
+    {   // No flip while STRUM is off; CHORD SELECT replaying a held chord keeps its direction.
+        auto rp = fresh(StrumDirection::Alternate);
+        ChordRouter& r = *rp;
+        r.strum = false;
+        Sink s;
+        for (int i = 0; i < 3; ++i) {
+            r.consume(pack(0x90, 60, 100), 1000 + 10 * i, s);
+            r.consume(pack(0x80, 60, 0), 1005 + 10 * i, s);
+        }
+        CHECK(!r.altNextDown);
+        r.strum = true;
+        CHECK(strumOnce(r, 60, 1100) == up);
+        CHECK(!r.lastStrumDown && r.altNextDown);
+        CHECK(nothingSounds(r));
+    }
+    {   // ONE STEP: each note's off goes out just before the next note's on; the last ends at key-up.
+        auto rp = fresh(StrumDirection::Up);
+        ChordRouter& r = *rp;
+        r.strumMs = 100;
+        r.strumLength = StrumLength::OneStep;
+        Sink s;
+        r.consume(pack(0x90, 60, 100), 1000, s);
+        r.tick(1100, s);
+        r.tick(1200, s);
+        const std::vector<uint32_t> want{pack(0x90, 60, 100), pack(0x80, 60, 0), pack(0x90, 64, 100),
+                                         pack(0x80, 64, 0), pack(0x90, 67, 100)};
+        CHECK(s.shortMsgs == want);
+        r.consume(pack(0x80, 60, 0), 1300, s);
+        CHECK(s.shortMsgs.size() == 6 && s.shortMsgs[5] == pack(0x80, 67, 0));
+        CHECK(nothingSounds(r));
+    }
+    {   // ONE STEP: a note another held key also uses is not cut; every on still has exactly one off.
+        auto rp = fresh(StrumDirection::Up);
+        ChordRouter& r = *rp;
+        r.strumLength = StrumLength::OneStep;
+        pinNotes(r, 62, {64, 67, 72});
+        Sink s;
+        r.consume(pack(0x90, 60, 100), 1000, s);  // 60 now; the rest dropped by the next chord
+        r.consume(pack(0x90, 62, 100), 1002, s);  // 64 now, 67 at 1012 (64 shared: not cut), 72 at 1022
+        r.tick(9000, s);
+        CHECK(countMsg(s.shortMsgs, 0x80, 64) == 0 && countMsg(s.shortMsgs, 0x80, 67) == 0);
+        CHECK(countMsg(s.shortMsgs, 0x80, 60) == 0);  // 60 is not part of this strum
+        r.consume(pack(0x80, 60, 0), 9100, s);
+        r.consume(pack(0x80, 62, 0), 9200, s);
+        static const uint8_t all[] = {60, 64, 67, 72};
+        for (uint8_t n : all) CHECK(countMsg(s.shortMsgs, 0x90, n) == 1 && countMsg(s.shortMsgs, 0x80, n) == 1);
+        CHECK(nothingSounds(r));
+    }
+    {   // STRUM switched off mid-strum: the waiting notes never sound, the played ones ring until key-up.
+        auto rp = fresh(StrumDirection::Up);
+        ChordRouter& r = *rp;
+        Sink s;
+        r.consume(pack(0x90, 60, 100), 1000, s);
+        r.tick(1010, s);
+        r.setStrum(false, 1015, s);
+        CHECK(!r.strum && !r.needsTick());
+        r.tick(9000, s);
+        CHECK(onsInOrder(s.shortMsgs) == (std::vector<uint8_t>{60, 64}));
+        r.consume(pack(0x80, 60, 0), 9100, s);
+        CHECK(countMsg(s.shortMsgs, 0x80, 60) == 1 && countMsg(s.shortMsgs, 0x80, 64) == 1 &&
+              countMsg(s.shortMsgs, 0x80, 67) == 0);
+        CHECK(nothingSounds(r));
+    }
+    {   // ALL NOTES OFF, ALL SOUND OFF or SYSTEM RESET passed through mid-strum: the waiting notes are
+        // dropped and nothing gets a second note-off at key-up. Another channel changes nothing.
+        static const uint32_t clears[] = {pack(0xB0, 123, 0), pack(0xB0, 120, 0), pack(0xFF, 0, 0)};
+        for (uint32_t c : clears) {
+            auto rp = fresh(StrumDirection::Up);
+            ChordRouter& r = *rp;
+            Sink s;
+            r.consume(pack(0x90, 60, 100), 1000, s);
+            r.tick(1010, s);
+            r.consume(c, 1015, s);
+            CHECK(s.shortMsgs.back() == (c & 0xFFFFFFu) && !r.needsTick() && nothingSounds(r));
+            const size_t n = s.shortMsgs.size();
+            r.consume(pack(0x80, 60, 0), 1100, s);
+            CHECK(s.shortMsgs.size() == n);
+        }
+        auto rp = fresh(StrumDirection::Up);
+        ChordRouter& r = *rp;
+        Sink s;
+        r.consume(pack(0x90, 60, 100), 1000, s);
+        r.consume(pack(0xB2, 123, 0), 1001, s);
+        CHECK(r.needsTick());
+        r.tick(1100, s);
+        r.consume(pack(0x80, 60, 0), 1200, s);
+        CHECK(countStatus(s.shortMsgs, 0x80) == 3 && nothingSounds(r));
+    }
+    {   // With STRUM off a passed ALL NOTES OFF changes nothing, as before: the key-up still sends its offs.
+        auto rp = fresh(StrumDirection::Up);
+        ChordRouter& r = *rp;
+        r.strum = false;
+        Sink s;
+        r.consume(pack(0x90, 60, 100), 1000, s);
+        r.consume(pack(0xB0, 123, 0), 1001, s);
+        r.consume(pack(0x80, 60, 0), 1002, s);
+        CHECK(countStatus(s.shortMsgs, 0x80) == 3 && nothingSounds(r));
+    }
+    {   // Settings file: every RATE, DIRECTION and LENGTH goes out and comes back.
+        CHECK(saveIni(appRouter()).find("strumms=velocity\nstrumdirection=up\nstrumlength=ring\n") != std::string::npos);
+        for (unsigned i = 0; i <= kStrumRateCount; ++i)
+            for (unsigned d = 0; d < static_cast<unsigned>(StrumDirection::Count); ++d)
+                for (unsigned l = 0; l < static_cast<unsigned>(StrumLength::Count); ++l) {
+                    ChordRouter a = appRouter();
+                    a.strum = (i + d + l) & 1;
+                    a.strumMs = i == kStrumRateCount ? kStrumVelocity : kStrumRates[i];
+                    a.strumDir = static_cast<StrumDirection>(d);
+                    a.strumLength = static_cast<StrumLength>(l);
+                    const std::string text = saveIni(a);
+                    ChordRouter b = appRouter();
+                    CHECK(loadIni(text, b) == 0);
+                    CHECK(b.strum == a.strum && b.strumMs == a.strumMs && b.strumDir == a.strumDir &&
+                          b.strumLength == a.strumLength && saveIni(b) == text);
+                }
+        ChordRouter c = appRouter();
+        CHECK(loadIni("strumms=2\nstrumms=2000\nstrumdirection=alternate\nstrumlength=onestep\n", c) == 0);
+        CHECK(c.strumMs == 2000 && c.strumDir == StrumDirection::Alternate && c.strumLength == StrumLength::OneStep);
+    }
+    {   // A settings file from before STRUM release 1 (only strum=on) plays VELOCITY, UP, RING.
+        ChordRouter r = appRouter();
+        CHECK(loadIni("strum=on\n", r) == 0);
+        CHECK(r.strum && r.strumMs == kStrumVelocity && r.strumDir == StrumDirection::Up &&
+              r.strumLength == StrumLength::Ring);
+    }
 }
 
 // Two sources (MIDI keyboard, PC keyboard) on the same key. Kept out of main so

@@ -47,6 +47,7 @@
 #include <cstring>
 #include <filesystem>
 #include <functional>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -102,6 +103,14 @@ uint64_t nowMs() {
     QueryPerformanceCounter(&c);
     return ticksToMs(static_cast<uint64_t>(c.QuadPart), static_cast<uint64_t>(freq));
 }
+// The same clock in microseconds (STRUM's lateness log). Any thread may call QueryPerformanceCounter.
+uint64_t nowUs() {
+    static const LONGLONG freq = [] { LARGE_INTEGER f; QueryPerformanceFrequency(&f); return f.QuadPart; }();
+    LARGE_INTEGER c;
+    QueryPerformanceCounter(&c);
+    const uint64_t t = static_cast<uint64_t>(c.QuadPart), f = static_cast<uint64_t>(freq);
+    return t / f * 1000000 + t % f * 1000000 / f;
+}
 
 // ---- app state ---------------------------------------------------------------
 constexpr wchar_t kClassName[] = L"LeiaApp";
@@ -112,7 +121,8 @@ constexpr UINT WM_APP_SHOW = WM_APP + 3;
 constexpr UINT WM_APP_KEYS = WM_APP + 4;  // KEYS: ALL WINDOWS: a key the hook handed over (wParam vkey, lParam scan | flags)
 constexpr UINT_PTR TIMER_REFRESH = 1, TIMER_RESCAN = 2, TIMER_RESCAN_SOON = 3, TIMER_SAVE = 4, TIMER_FLASH = 5,
                    TIMER_ANYWHERE = 6,  // ALL WINDOWS: checks that Windows still runs the keyboard hook
-                   TIMER_SCROLL = 7;    // CHORDS FOR's scroll bar held on its track: the next page (Q190)
+                   TIMER_SCROLL = 7,    // CHORDS FOR's scroll bar held on its track: the next page (Q190)
+                   TIMER_STRUM = 8;     // no multimedia timer was free: wakes the window when the strum note is due
 constexpr UINT_PTR kMenuBarTimer = 2;   // a pop-up's scroll bar held on its track (timer 1 watches the front window)
 constexpr int kAnywhereHotkey = 1;      // RegisterHotKey id of the KEYS switch key (F9)
 constexpr unsigned kInBufs = 4, kInBufSize = 4096, kOutBufs = 8;
@@ -190,8 +200,27 @@ struct App {
     SysexAssembler sysex;
     std::vector<uint32_t>* capture = nullptr;  // selftest: collect output instead of sending
 
-    UINT tickTimer = 0;
-    std::atomic<bool> tickPosted{false};
+    // STRUM's note sender (strum-plan.md 1.7; see "strum note sender" below). The fields from step to
+    // inPaint are shared with the timer callback and read or written only under lock.
+    struct StrumOut {
+        enum State : uint8_t { Idle, Armed, Sent, Cancelled };
+        std::mutex lock;
+        State state = Idle;
+        ChordRouter::StrumStep step;   // the note's 0-2 messages, and what they change in the router
+        uint64_t dueMs = 0;
+        HMIDIOUT port = nullptr;       // where the callback sends (none: the output is not running)
+        bool failed = false;           // a send failed in the callback: outputFailed() runs on the window thread
+        int64_t lateUs = 0;            // how late the note went out
+        bool inPaint = false;          // it went out while a window was drawing
+        // Window thread only.
+        UINT timer = 0;
+        bool fake = false, fakePosted = false;  // self-test: a timer driven by hand (strumFire), and its WM_APP_TICK
+        std::atomic<bool> painting{false};      // a WM_PAINT is running
+        // The lateness log: notes sent by the timer, the largest and the total lateness, and how many went
+        // out while a window was drawing.
+        uint64_t notes = 0, duringPaint = 0, mismatches = 0;
+        int64_t maxLateUs = 0, sumLateUs = 0;
+    } strumOut;
 
     // Where the main window and the pad were last put by the player (C29), saved as window= and padwindow=.
     bool winSet = false, padSet = false;
@@ -317,7 +346,12 @@ void sendShortRaw(uint32_t m) {
     if (g.capture) { g.capture->push_back(m); return; }
     if (outRunning() && g.midi->outShort(g.out, m) != MMSYSERR_NOERROR) outputFailed();
 }
+void settleStrum();
+// Every router change on the window thread is handed one of these, so making one first settles STRUM's
+// note sender (a waiting timer note is cancelled, or recorded if it already went out): the router never
+// changes under a note the timer is about to send.
 struct ShortSender {
+    ShortSender() { settleStrum(); }
     void operator()(uint32_t m) const { sendShortRaw(m); }
 };
 
@@ -358,17 +392,119 @@ struct LongSender {
     void operator()(const uint8_t* d, size_t n) const { sendLongRaw(d, n); }
 };
 
-// ---- strum timer -------------------------------------------------------------
-void CALLBACK tickProc(UINT, UINT, DWORD_PTR, DWORD_PTR, DWORD_PTR) {
-    if (!g.tickPosted.exchange(true)) PostMessageW(g.hwnd, WM_APP_TICK, 0, 0);
+// ---- strum note sender (strum-plan.md 1.7) ------------------------------------
+// The next waiting strum note goes out from a one-shot multimedia timer armed for its exact time, so it is
+// on time while a window draws. Microsoft's TimeProc page names midiOutShortMsg, PostMessage, timeSetEvent
+// and timeKillEvent among the few calls a timer callback may make; the callback makes only those (plus
+// QueryPerformanceCounter and a mutex) and touches no router state.
+//   1. armStrum (window thread, after each message): the first waiting note's step (its messages, from
+//      ChordRouter::nextStep) and time go into the slot, then the timer is armed. A note already due plays
+//      at once instead.
+//   2. strumFire (the callback): under the lock, unless the slot was cancelled, it sends, marks the slot
+//      sent and posts WM_APP_TICK.
+//   3. settleStrum (WM_APP_TICK, and before any other router change: see ShortSender): under the lock an
+//      armed slot is cancelled; timeKillEvent (TIME_KILL_SYNCHRONOUS: once it returns the callback is not
+//      running); a note that had gone out is recorded in the router (takeNextStep) and the window is redrawn.
+// So sounding[] always matches what the synth heard, and the window redraws only when a note played.
+void strumFire() {
+    App::StrumOut& s = g.strumOut;
+    {
+        std::lock_guard<std::mutex> hold(s.lock);
+        if (s.state != App::StrumOut::Armed) return;  // cancelled
+        const uint64_t t = nowUs();
+        for (uint8_t i = 0; i < s.step.count; ++i) {
+            if (g.capture) g.capture->push_back(s.step.msgs[i]);
+            else if (s.port && g.midi->outShort(s.port, s.step.msgs[i]) != MMSYSERR_NOERROR) { s.failed = true; break; }
+        }
+        s.lateUs = static_cast<int64_t>(t) - static_cast<int64_t>(s.dueMs * 1000);
+        s.inPaint = s.painting.load();
+        s.state = App::StrumOut::Sent;
+    }
+    if (s.fake) s.fakePosted = true;
+    else if (g.hwnd) PostMessageW(g.hwnd, WM_APP_TICK, 0, 0);  // no window (the self-test): it polls the slot
 }
-void ensureTick() {
-    if (g.router.needsTick() && !g.tickTimer && !g.selftest)
-        g.tickTimer = timeSetEvent(2, 1, tickProc, 0, TIME_PERIODIC | TIME_CALLBACK_FUNCTION | TIME_KILL_SYNCHRONOUS);
+void CALLBACK strumTimerProc(UINT, UINT, DWORD_PTR, DWORD_PTR, DWORD_PTR) { strumFire(); }
+
+void settleStrum() {
+    App::StrumOut& s = g.strumOut;
+    if (s.state == App::StrumOut::Idle) return;
+    bool wentOut;
+    {
+        std::lock_guard<std::mutex> hold(s.lock);
+        wentOut = s.state == App::StrumOut::Sent;
+        if (!wentOut) s.state = App::StrumOut::Cancelled;
+    }
+    // A timer that fired is gone already (its number may be reused), so only an unfired one is killed.
+    if (s.timer && !wentOut && !s.fake) timeKillEvent(s.timer);
+    s.timer = 0;
+    if (wentOut) {
+        if (!g.router.takeNextStep(s.step)) {  // cannot happen (every change settles first); counted for the self-test
+            ++s.mismatches;
+            g.router.takeStep(s.step);
+        }
+        ++s.notes;
+        s.sumLateUs += s.lateUs;
+        if (s.lateUs > s.maxLateUs) s.maxLateUs = s.lateUs;
+        if (s.inPaint) ++s.duringPaint;
+        if (s.failed) outputFailed();
+        g.router.dirty = true;
+    }
+    std::lock_guard<std::mutex> hold(s.lock);
+    s.state = App::StrumOut::Idle;
+    s.failed = false;
 }
-void stopTick() {
-    if (g.tickTimer) { timeKillEvent(g.tickTimer); g.tickTimer = 0; }
+
+void armStrum() {
+    App::StrumOut& s = g.strumOut;
+    if (s.state != App::StrumOut::Idle) return;
+    while (g.router.needsTick()) {
+        const uint64_t due = g.router.pending.front().due;
+        const int64_t waitUs = static_cast<int64_t>(due * 1000) - static_cast<int64_t>(nowUs());
+        if (waitUs <= 500 && !s.fake) {  // due now, or overdue after a long message: it plays here and now
+            ShortSender send;
+            g.router.playPending(g.router.pending.front(), send);
+            g.router.pending.erase(g.router.pending.begin());
+            g.router.dirty = true;
+            continue;
+        }
+        {
+            std::lock_guard<std::mutex> hold(s.lock);
+            s.step = g.router.nextStep();
+            s.dueMs = due;
+            s.port = outRunning() ? g.out : nullptr;
+            s.failed = false;
+            s.state = App::StrumOut::Armed;
+        }
+        if (s.fake) { s.timer = 1; return; }
+        // Rounded to the nearest millisecond, the timer's step: the note goes out within half a millisecond
+        // of its time either way, plus the timer's own jitter.
+        const UINT delay = static_cast<UINT>(std::min<int64_t>((waitUs + 500) / 1000, 60000));
+        s.timer = timeSetEvent(delay, 1, strumTimerProc, 0, TIME_ONESHOT | TIME_CALLBACK_FUNCTION | TIME_KILL_SYNCHRONOUS);
+        if (s.timer) return;
+        // No multimedia timer free: the note waits for the next message and plays then (late, never lost).
+        std::lock_guard<std::mutex> hold(s.lock);
+        s.state = App::StrumOut::Idle;
+        if (g.hwnd) SetTimer(g.hwnd, TIMER_STRUM, delay, nullptr);
+        return;
+    }
 }
+
+// The lateness log, for the LATEST line (when STRUM is switched off) and the self-test.
+std::string strumTimingText() {
+    const App::StrumOut& s = g.strumOut;
+    if (!s.notes) return std::string();
+    char t[160];
+    std::snprintf(t, sizeof(t), "STRUM timing: %llu notes, at most %.2f ms late, %.2f ms on average, %llu while drawing",
+                  static_cast<unsigned long long>(s.notes), static_cast<double>(s.maxLateUs) / 1000.0,
+                  static_cast<double>(s.sumLateUs) / 1000.0 / static_cast<double>(s.notes),
+                  static_cast<unsigned long long>(s.duringPaint));
+    return t;
+}
+// RAII: a WM_PAINT is running (the lateness log counts notes sent meanwhile).
+struct PaintMark {
+    PaintMark() { g.strumOut.painting = true; }
+    ~PaintMark() { g.strumOut.painting = false; }
+};
 
 // ---- ports -------------------------------------------------------------------
 std::vector<std::string> realInputNames() {
@@ -903,6 +1039,20 @@ void setChoice(int ctl, int i) {
             (void)r.map.setTarget(i == 0 ? kNoLeadTarget : static_cast<uint8_t>(i - 1));
             r.note(i == 0 ? std::string("Lead-to chords off") : "Lead-to chords aim at " + choicesFor(ctl, &r)[static_cast<size_t>(i)]);
             break;
+        case C_STRUM_RATE:  // the next gap uses it; notes already waiting keep their times
+            r.strumMs = strumRateAt(i);
+            r.note(r.strumMs == kStrumVelocity ? std::string("Strum rate: velocity (harder playing strums faster)")
+                                               : "Strum rate: " + std::to_string(r.strumMs) + " ms between notes");
+            break;
+        case C_STRUM_DIR:
+            r.strumDir = static_cast<StrumDirection>(i);
+            r.resetAlternate();  // ALTERNATE starts again from UP
+            r.note(std::string("Strum direction: ") + kStrumDirectionNames[i]);
+            break;
+        case C_STRUM_LENGTH:
+            r.strumLength = static_cast<StrumLength>(i);
+            r.note(std::string("Strum note length: ") + kStrumLengthNames[i]);
+            break;
         case C_LEARN_FOR:
             if (g.knob.learning) r.note("Learn cancelled");
             g.knob.learning = false;
@@ -1136,7 +1286,6 @@ void onShortIn(uint32_t m) {
         r.dirty = true;
     }
     r.consume(m, nowMs(), ShortSender{});
-    ensureTick();
     if ((status & 0xE0u) == 0x80u) r.dirty = true;  // note on / off: held keys light up
     runLearnedButtons();
 }
@@ -1506,7 +1655,6 @@ void padNote(uint8_t note, uint8_t velocity, bool on) {
     const uint32_t m = ((on ? 0x90u : 0x80u) | r.keysChannel()) | (static_cast<uint32_t>(note) << 8) |
                        (static_cast<uint32_t>(velocity) << 16);
     r.consume(m, nowMs(), ShortSender{}, KeySource::Pc);
-    ensureTick();
     r.dirty = true;
 }
 
@@ -1589,7 +1737,6 @@ bool padKey(UINT msg, WPARAM wp, LPARAM lp) {
         case QwertyAction::SelectUp: case QwertyAction::SelectDown: {
             ShortSender s;
             r.selectStep(a == QwertyAction::SelectUp ? -1 : 1, nowMs(), s);
-            ensureTick();
             r.dirty = true;
             return true;
         }
@@ -1983,7 +2130,13 @@ bool edgeDragEnd() {
 }
 
 void armRefresh();
+LRESULT padHandle(HWND h, UINT msg, WPARAM wp, LPARAM lp);
 LRESULT CALLBACK padWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+    const LRESULT res = padHandle(h, msg, wp, lp);
+    if (g.hwnd && msg != WM_DESTROY && msg != WM_NCDESTROY) armStrum();  // a pad key may have started a strum
+    return res;
+}
+LRESULT padHandle(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     LRESULT res = 0;
     bool done = true;
     switch (msg) {
@@ -2030,6 +2183,7 @@ LRESULT CALLBACK padWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_ERASEBKGND: res = 1; break;
         case WM_PAINT: {
             PAINTSTRUCT ps;
+            const PaintMark mark;
             HDC dc = BeginPaint(h, &ps);
             if (g.padPainted) paint(dc, ps.rcPaint, g.padCanvas, g.padDrawnLight);
             EndPaint(h, &ps);
@@ -2303,7 +2457,13 @@ bool helpShortcut(MenuRun& m, WPARAM vk, bool ctrl, bool shift) {
     return true;
 }
 
+LRESULT menuHandle(HWND h, UINT msg, WPARAM wp, LPARAM lp);
 LRESULT CALLBACK menuWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+    const LRESULT res = menuHandle(h, msg, wp, lp);
+    if (g.hwnd && msg != WM_DESTROY && msg != WM_NCDESTROY) armStrum();  // a list may have played a chord
+    return res;
+}
+LRESULT menuHandle(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     MenuRun* m = reinterpret_cast<MenuRun*>(GetWindowLongPtrW(h, GWLP_USERDATA));  // MENU still paints under a list
     if (!m || m->hwnd != h) return DefWindowProcW(h, msg, wp, lp);
     const POINT p{floorDiv(GET_X_LPARAM(lp), m->k) + m->shown.x, floorDiv(GET_Y_LPARAM(lp), m->k) + m->shown.y};
@@ -2409,6 +2569,7 @@ LRESULT CALLBACK menuWndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         case WM_PAINT: {
             PAINTSTRUCT ps;
+            const PaintMark mark;
             HDC dc = BeginPaint(h, &ps);
             {
                 const UseSize use(m->size);
@@ -2569,6 +2730,7 @@ int runMenu(MenuRun& m) {
     if (GetCapture() == m.hwnd) ReleaseCapture();
     DestroyWindow(m.hwnd);
     m.hwnd = nullptr;
+    settleStrum();  // a note armed while the list was open is settled before its caller changes the router
     if (outer) {
         if (!outer->done && outer->hwnd) SetCapture(outer->hwnd);
         outer->nested = false;
@@ -2952,10 +3114,13 @@ Rect titleMenuCell(int cmd, const MenuRun* from) {
 }
 
 // The help part that answers the trouble now, for a click on the status line: CONNECT A MUSIC PROGRAM while
-// the output or the keyboard is not open, else START HERE. MENU > HELP and the tray's HELP open at START HERE.
+// the output or the keyboard is not open, else MODES AND MUSIC while the line explains a STRUM row control
+// (strum-plan.md 1.10), else START HERE. MENU > HELP and the tray's HELP open at START HERE.
 int helpPartNow() {
     const View& v = g.view;
-    return v.outOk && v.inOk ? leiahelp::H_START : leiahelp::H_CONNECT;
+    if (!v.outOk || !v.inOk) return leiahelp::H_CONNECT;
+    const int id = v.hover >= 0 ? v.hover : v.focus;
+    return v.popupHint.empty() && strumRowControl(id) ? leiahelp::H_MODES : leiahelp::H_START;
 }
 
 // The help window (PopupMenu::helpWindow, include\PopupMenuGui.h) under the title bar at the window's size,
@@ -3376,7 +3541,7 @@ void act(int id) {
         case C_SMART: setMode(1); break;
         case C_FREE: setMode(2); break;
         case C_KEY: case C_SCALE: case C_LAYOUT: case C_COLOUR: case C_RANGE: case C_VOICING: case C_FAMILY:
-        case C_TARGET:
+        case C_TARGET: case C_STRUM_RATE: case C_STRUM_DIR: case C_STRUM_LENGTH:
             setChoice(id, popupUnder(c, choicesFor(id, &r), currentChoice(id, r)));
             break;
         case C_SNAP: r.snap = !r.snap; break;
@@ -3422,7 +3587,13 @@ void act(int id) {
             r.latch = !r.latch;
             if (!r.latch) r.releaseLatched(nowMs(), send, -1);
             break;
-        case C_STRUM: r.strum = !r.strum; break;
+        case C_STRUM: {  // switched off: how late the strummed notes went out (strum-plan.md 1.7)
+            const bool was = r.strum;
+            r.setStrum(!was, nowMs(), send);
+            const std::string t = was ? strumTimingText() : std::string();
+            if (!t.empty()) r.note(t);
+            break;
+        }
         case C_PRESET: pickPreset(c); break;
         case C_PRESET_NAME: break;  // a click only puts the caret there; Enter saves (onKey)
         case C_SAVE: {  // with or without the KEY; the way it would save anyway is ticked
@@ -3944,8 +4115,9 @@ void onKey(WPARAM key, LPARAM lp) {
 
 // ---- window procedure ------------------------------------------------------------------
 // Every change of router state happens while handling a window message (MIDI input, strum
-// tick, clicks, timers), so after each message: if something changed, make sure the refresh
+// note, clicks, timers), so after each message: if something changed, make sure the refresh
 // timer runs. The timer limits redraws to 20 a second and stops itself when idle (audit P4).
+// The next strum note's timer is armed then too (the play pad, the pop-ups and the keyboard hook do the same).
 void armRefresh() {
     if (!g.router.dirty || g.refreshTimerOn || !g.hwnd) return;
     g.refreshTimerOn = SetTimer(g.hwnd, TIMER_REFRESH, 50, nullptr) != 0;
@@ -3954,7 +4126,10 @@ void armRefresh() {
 LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp);
 LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     const LRESULT res = handleMessage(h, msg, wp, lp);
-    if (msg != WM_DESTROY && msg != WM_NCDESTROY) armRefresh();
+    if (msg != WM_DESTROY && msg != WM_NCDESTROY) {
+        if (g.hwnd) armStrum();
+        armRefresh();
+    }
     return res;
 }
 
@@ -4002,11 +4177,8 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             SetTimer(h, TIMER_RESCAN_SOON, 300, nullptr);
             return 0;
         }
-        case WM_APP_TICK:
-            g.tickPosted = false;
-            g.router.tick(nowMs(), ShortSender{});
-            if (!g.router.needsTick()) stopTick();
-            g.router.dirty = true;
+        case WM_APP_TICK:  // the timer sent a strum note: recorded (and the window redrawn); the next is armed after
+            if (g.strumOut.state == App::StrumOut::Sent) settleStrum();
             return 0;
         case WM_APP_TRAY:
             // One click toggles. A double-click also sends two button-ups, so its own message is ignored
@@ -4045,6 +4217,7 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             else if (wp == TIMER_RESCAN) rescan();
             else if (wp == TIMER_SAVE) saveIfChanged();
             else if (wp == TIMER_SCROLL) listBarRepeat();
+            else if (wp == TIMER_STRUM) KillTimer(h, TIMER_STRUM);  // armStrum runs after this message
             else if (wp == TIMER_FLASH) { KillTimer(h, TIMER_FLASH); g.view.drawerFlash = false; g.router.dirty = true; refreshAll(); }
             else if (wp == TIMER_ANYWHERE && g.witness.lost(GetTickCount())) {
                 anywhereOff("KEYS: PAD IN FRONT: Windows removed the keyboard hook; turn ALL WINDOWS on again");
@@ -4071,6 +4244,7 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_ERASEBKGND: return 1;  // the canvas covers the whole client area
         case WM_PAINT: {
             PAINTSTRUCT ps;
+            const PaintMark mark;
             HDC dc = BeginPaint(h, &ps);
             paint(dc, ps.rcPaint, g.canvas, g.drawnLight);
             EndPaint(h, &ps);
@@ -4162,7 +4336,7 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_ENDSESSION:  // shutdown or sign-out: WM_DESTROY may never arrive, so end the notes, close and save now
             if (wp) {
                 anywhereOff("");  // the hook goes and its notes end before the output closes
-                stopTick();
+                settleStrum();
                 closeInput();
                 closeOutput();  // note-offs for everything still sounding go out first
                 saveIfChanged();
@@ -4179,7 +4353,7 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return TRUE;
         case WM_DESTROY:
-            stopTick();
+            settleStrum();
             KillTimer(h, TIMER_REFRESH);
             g.refreshTimerOn = false;
             KillTimer(h, TIMER_RESCAN);
@@ -4357,6 +4531,7 @@ static bool gripCentred(const Canvas& c, Rect th, int ox, int oy) {
 int selftest() {
     g.selftest = true;
     g.midi = &kFakeMidi;  // first: from here on no MIDI call can reach a real device
+    g.strumOut.fake = true;  // no real timer: the strum checks below fire the armed note by hand
     applyAppDefaults(g.router);
     g.knob = KnobLearn{};
     std::vector<uint32_t> sent;
@@ -4372,6 +4547,112 @@ int selftest() {
         if (wheelNotches(-120) != -1 || wheelNotches(240) != 2 || wheelNotches(-30) != 0 || wheelNotches(-90) != -1)
             return fail(18, "wheel direction or size");
         g.wheelRest = 0;
+    }
+    // 37. STRUM's note sender (strum-plan.md 1.7). With the timer faked: an armed note sends nothing until it
+    //     fires; a change before it fires cancels it; a note that fired is recorded before any change (a new
+    //     chord or a key-up between the send and WM_APP_TICK included), so what the synth heard and sounding[]
+    //     agree; the window redraws only when a note played. Then the real multimedia timer, for lateness.
+    {
+        App::StrumOut& so = g.strumOut;
+        const unsigned rateWas = r.strumMs;
+        const StrumLength lengthWas = r.strumLength;
+        const uint8_t ch = static_cast<uint8_t>(r.chordChannel());
+        const auto key = [&](uint8_t n, bool down) {
+            ShortSender s;
+            r.consume(pack(static_cast<uint8_t>((down ? 0x90 : 0x80) | ch), n, down ? 100 : 0), nowMs(), s);
+        };
+        const auto fireAndSettle = [&] { armStrum(); strumFire(); so.fakePosted = false; settleStrum(); };
+        // Per pitch on the chord channel: the notes on minus the notes off in sent, never above 1 or below 0,
+        // and the same as sounding[] at the end.
+        const auto balanced = [&]() {
+            int on[128]{};
+            for (uint32_t m : sent) {
+                const unsigned st = m & 0xF0u, n = (m >> 8) & 0x7Fu, vel = (m >> 16) & 0x7Fu;
+                if ((m & 0x0Fu) != ch || (st != 0x90 && st != 0x80)) continue;
+                on[n] += st == 0x90 && vel ? 1 : -1;
+                if (on[n] < 0 || on[n] > 1) return false;
+            }
+            for (int n = 0; n < 128; ++n) if ((on[n] == 1) != r.sounding[n]) return false;
+            return true;
+        };
+        { ShortSender s; r.setStrum(true, nowMs(), s); }
+        for (int pass = 0; pass < 2; ++pass) {
+            r.strumLength = pass ? StrumLength::OneStep : StrumLength::Ring;
+            r.strumMs = 100;
+            sent.clear();
+            key(60, true);
+            const size_t waiting = r.pending.size();
+            if (waiting < 2) return fail(37, "STRUM: a chord should leave notes waiting");
+            const size_t first = sent.size();
+            armStrum();
+            if (so.state != App::StrumOut::Armed || so.step.note != r.pending.front().note)
+                return fail(37, "STRUM: the first waiting note should be armed");
+            { ShortSender s; }  // any change before the timer fires: cancelled, nothing sent
+            if (so.state != App::StrumOut::Idle || sent.size() != first || r.pending.size() != waiting)
+                return fail(37, "STRUM: a cancelled note must not go out");
+            r.dirty = false;
+            armStrum();
+            if (r.dirty) return fail(37, "STRUM: arming alone must not redraw");
+            const ChordRouter::StrumStep st = so.step;
+            strumFire();
+            if (so.state != App::StrumOut::Sent || !so.fakePosted || sent.size() != first + st.count)
+                return fail(37, "STRUM: a fired note should go out once");
+            so.fakePosted = false;
+            settleStrum();  // its WM_APP_TICK
+            if (!r.dirty || r.pending.size() != waiting - 1 || !r.sounding[st.note] || !balanced())
+                return fail(37, "STRUM: a note that went out should be recorded");
+            r.dirty = false;
+            if (so.state == App::StrumOut::Sent) settleStrum();  // a second, stale WM_APP_TICK
+            if (r.dirty) return fail(37, "STRUM: a stale tick must not redraw");
+            // The race: the timer sends, then a new chord comes before WM_APP_TICK; then again with a key-up.
+            armStrum();
+            strumFire();
+            key(64, true);
+            if (so.state != App::StrumOut::Idle || !balanced()) return fail(37, "STRUM: a note sent just before a new chord was lost");
+            armStrum();
+            strumFire();
+            key(60, false);
+            key(64, false);
+            if (so.state != App::StrumOut::Idle || !balanced()) return fail(37, "STRUM: a note sent just before a key-up was lost");
+            for (int guard = 0; r.needsTick() && guard < 64; ++guard) fireAndSettle();
+            bool any = false;
+            for (bool b : r.sounding) any = any || b;
+            if (any || r.needsTick() || !balanced()) return fail(37, "STRUM: notes still sounding after every key is up");
+        }
+        if (so.mismatches) return fail(37, "STRUM: the router changed under an armed note");
+        // The real timer: a 6-chord run at 20 ms with no window, the slot polled. The lateness goes in the log.
+        so.fake = false;
+        so.notes = so.duringPaint = 0;
+        so.maxLateUs = so.sumLateUs = 0;
+        r.strumLength = StrumLength::Ring;
+        r.strumMs = 20;
+        sent.clear();
+        const uint8_t roots[] = {60, 62, 64, 65, 67, 69};
+        for (uint8_t n : roots) {
+            key(n, true);
+            const uint64_t until = nowMs() + 400;
+            while (nowMs() < until) {
+                bool out;
+                {
+                    std::lock_guard<std::mutex> hold(so.lock);
+                    out = so.state == App::StrumOut::Sent;
+                }
+                if (out) settleStrum();
+                armStrum();
+                if (!r.needsTick() && so.state == App::StrumOut::Idle) break;
+                Sleep(0);
+            }
+            key(n, false);
+        }
+        settleStrum();
+        so.fake = true;
+        if (r.needsTick() || so.mismatches || !balanced()) return fail(37, "STRUM: the real timer lost or doubled a note");
+        if (!so.notes) return fail(37, "STRUM: the real timer sent nothing");
+        std::printf("  %s\n", strumTimingText().c_str());
+        { ShortSender s; r.setStrum(false, nowMs(), s); }
+        r.strumMs = rateWas;
+        r.strumLength = lengthWas;
+        sent.clear();
     }
     // 1. Pass-through: pads (always), knobs K1-K4, wheels, sustain, real-time. None of these
     //    may be taken as K5 while the chord knob waits to be learned.
@@ -6730,9 +7011,11 @@ int selftest() {
             click(WM_LBUTTONDOWN);
             if (!v.drawerOpen) return fail(34, "one click on SKETCH should open it");
             g.drawerToggledAt = GetTickCount() - 2 * GetDoubleClickTime();
+            if (!centre(C_DRAWER, x, y)) return fail(34, "SKETCH should be on");  // opening may change the size
             click(WM_LBUTTONDOWN);
             click(WM_LBUTTONDBLCLK);
             if (v.drawerOpen) return fail(34, "a double click long after a toggle: one shut, then a second toggle");
+            if (!centre(C_DRAWER, x, y)) return fail(34, "SKETCH should be on");
             click(WM_LBUTTONDOWN);
             if (!v.drawerOpen) return fail(34, "one click on SKETCH should open it again");
         }

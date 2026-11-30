@@ -253,7 +253,7 @@ static void checkGrid(bool inside, int t, bool open) {
         if (c != C_LOGO && c != C_PRESET && c != C_MENU && !offCanvas(c) && (open || !inDrawer(c))) CHECK(lay.r[c].y >= kHeadH);
     CHECK(lay.r[C_LOGO].x + lay.r[C_LOGO].w <= cellX(2));
     // Every row of boxes fills all six cells, from the left margin to the right margin, with kGap between.
-    std::vector<int> rowTops = {lay.rowPorts, lay.rowKey,  lay.rowPlay,    lay.rowMode,
+    std::vector<int> rowTops = {lay.rowPorts, lay.rowKey,  lay.rowPlay,    lay.rowMode,  lay.rowStrum,
                                 lay.rowActions, lay.rowTrail, lay.rowMemActions};
     if (open) rowTops.insert(rowTops.end(), {lay.rowMem, lay.rowFit});
     else CHECK(lay.rowMem == 0 && lay.rowFit == 0);
@@ -263,13 +263,15 @@ static void checkGrid(bool inside, int t, bool open) {
             if (r.y == y && r.h == kCtlH) row.push_back(r);
         std::sort(row.begin(), row.end(), [](const Rect& a, const Rect& b) { return a.x < b.x; });
         const bool labelled = y == lay.rowTrail || (open && y == lay.rowFit);  // label in cell 0, boxes in 1-5
-        CHECK(!row.empty() && row.front().x == (labelled ? cellX(1) : kMargin) && row.back().x + row.back().w == kW - kMargin);
+        // Exception 21: the SMART row ends with LEAD TO in cell 4; its cell 5 is empty (STRUM has its own row).
+        const int rightEdge = y == lay.rowMode ? cellX(5) - kGap : kW - kMargin;
+        CHECK(!row.empty() && row.front().x == (labelled ? cellX(1) : kMargin) && row.back().x + row.back().w == rightEdge);
         int cells = 0;
         for (size_t i = 0; i < row.size(); ++i) {
             cells += row[i].w == kTileW ? 0 : (row[i].w + kGap) / (cellsW(1) + kGap);
             if (i) CHECK(row[i].x - (row[i - 1].x + row[i - 1].w) == kGap);
         }
-        const int want = open && y == lay.rowMem ? 1 : labelled ? 5 : 6;  // the memory row: ten one-column boxes and STORE
+        const int want = open && y == lay.rowMem ? 1 : labelled || y == lay.rowMode ? 5 : 6;  // the memory row: ten one-column boxes and STORE
         if (open && y == lay.rowMem) CHECK(row.size() == 11);
         if (cells != want) printf("row y=%d fills %d cells\n", y, cells);
         CHECK(cells == want);
@@ -289,7 +291,14 @@ static void checkGrid(bool inside, int t, bool open) {
     CHECK(lay.rowStatus == lay.rowPorts + kPitch && lay.vfd.y == lay.rowStatus + kPitch);
     CHECK(lay.rowKey == lay.vfd.y + kVfdH + kGap + (inside ? 0 : kPitch));
     // Q206 A: the FREE row (FAMILY in cells 0-1, SNAP TO KEY in cell 2) under the SMART row; cells 3-5 stay empty.
-    CHECK(lay.rowFree == lay.rowMode + (inside ? 1 : 2) * kPitch && lay.rowCaption == lay.rowFree + kPitch);
+    CHECK(lay.rowFree == lay.rowMode + (inside ? 1 : 2) * kPitch && lay.rowStrum == lay.rowFree + (inside ? 1 : 2) * kPitch);
+    CHECK(lay.rowCaption == lay.rowStrum + kPitch);
+    // The STRUM row (strum-plan.md 1.9): RATE cells 0-1, DIRECTION 2-3, LENGTH 4, STRUM 5.
+    CHECK(lay.r[C_STRUM_RATE].x == cellX(0) && lay.r[C_STRUM_RATE].w == cellsW(2) && lay.r[C_STRUM_RATE].y == lay.rowStrum);
+    CHECK(lay.r[C_STRUM_DIR].x == cellX(2) && lay.r[C_STRUM_DIR].w == cellsW(2) && lay.r[C_STRUM_DIR].y == lay.rowStrum);
+    CHECK(lay.r[C_STRUM_LENGTH].x == cellX(4) && lay.r[C_STRUM_LENGTH].w == cellsW(1) && lay.r[C_STRUM_LENGTH].y == lay.rowStrum);
+    CHECK(lay.r[C_STRUM].x == cellX(5) && lay.r[C_STRUM].w == cellsW(1) && lay.r[C_STRUM].y == lay.rowStrum);
+    if (inside) CHECK(lay.rowStrum == kRowStrum && kRowStrum == (gM.id == 0 ? 219 : gM.id == 1 ? 253 : 333));
     CHECK(lay.r[C_FAMILY].x == cellX(0) && lay.r[C_FAMILY].w == cellsW(2) && lay.r[C_FAMILY].y == lay.rowFree);
     CHECK(lay.r[C_SNAP].x == cellX(2) && lay.r[C_SNAP].w == cellsW(1) && lay.r[C_SNAP].y == lay.rowFree);
     for (int c : {C_VOICING, C_LAYOUT, C_COLOUR, C_RANGE}) CHECK(lay.r[c].w == cellsW(2));
@@ -305,7 +314,7 @@ static void checkGrid(bool inside, int t, bool open) {
         CHECK(layout(inside, true).foot - lay.foot == 2 * kPitch);
     }
     // Labels sit flush with the left edge of the box one row below them, and fit inside it.
-    CHECK(inside ? lay.labels.empty() : lay.labels.size() == 12);
+    CHECK(inside ? lay.labels.empty() : lay.labels.size() == 15);
     for (const LayoutLabel& l : lay.labels) {
         bool found = false;
         for (const Rect& r : boxes)
@@ -318,7 +327,7 @@ static void checkGrid(bool inside, int t, bool open) {
     if (!open) {
         CHECK(lay.h == (inside ? gM.HClosed : gM.HAboveClosed));
         if (inside) CHECK(lay.foot == gM.footYClosed && lay.rowMemActions == kRowMemActions);
-        if (gM.id == 0) CHECK(lay.h == (inside ? 552 : 647));
+        if (gM.id == 0) CHECK(lay.h == (inside ? 571 : 685));
     } else if (inside) {
         CHECK(lay.rowPorts == kRowPorts && lay.rowStatus == kRowStatus && lay.vfd.y == kVfdY && lay.rowKey == kRowKey);
         CHECK(lay.rowPlay == kRowPlay && lay.rowMode == kRowMode && lay.rowFree == kRowFree && lay.rowCaption == kRowCaption &&
@@ -326,7 +335,7 @@ static void checkGrid(bool inside, int t, bool open) {
         CHECK(lay.rowListTitle == kRowListTitle && lay.list.y == kListY && lay.rowActions == kRowActions);
         CHECK(lay.rowTrail == kRowTrail);
         CHECK(lay.rowMemActions == kRowMemActions && lay.rowMem == kRowMem && lay.rowFit == kRowFit);
-        const int wantH[kMetricsCount] = {590, 683, 899};
+        const int wantH[kMetricsCount] = {609, 705, 928};
         CHECK(lay.foot == kFootY && lay.h == kH && lay.h == wantH[gM.id]);
         CHECK(lay.listRow0 == kListRow0 && lay.list.h == kListRect.h && lay.vfd.h == kVfdRect.h);
         CHECK(lay.list.y == kListRect.y && lay.vfd.y == kVfdRect.y);
@@ -334,9 +343,9 @@ static void checkGrid(bool inside, int t, bool open) {
         // Variant F at 1X: the lower rows follow one pitch apart, as in layout B.
         CHECK(lay.rowTrail == lay.rowActions + kPitch && lay.rowMemActions == lay.rowTrail + kPitch);
         CHECK(lay.rowMem == lay.rowMemActions + kPitch && lay.rowFit == lay.rowMem + kPitch && lay.foot == lay.rowFit + kPitch);
-        CHECK(lay.h == kHAbove && lay.h == 685);
+        CHECK(lay.h == kHAbove && lay.h == 723);
     } else {
-        CHECK(lay.h == kHAbove && lay.h == kH + 5 * kPitch);  // five label rows: ports, key, play, mode, FREE
+        CHECK(lay.h == kHAbove && lay.h == kH + 6 * kPitch);  // six label rows: ports, key, play, mode, FREE, STRUM
     }
     // The bottom margin equals the side margins (exception 4: the footer has its own pitch, 12 px at 1X).
     CHECK(sc(lay.h) - sc(lay.foot + (kFootLines - 1) * kFootPitch + kFontH) == sc(kMargin));
@@ -884,7 +893,8 @@ static void testPopups() {
 }
 
 static void testPickerFit() {
-    const int pickers[] = {C_KEY, C_SCALE, C_LAYOUT, C_COLOUR, C_RANGE, C_VOICING, C_FAMILY, C_TARGET};
+    const int pickers[] = {C_KEY,    C_SCALE,  C_LAYOUT,     C_COLOUR,    C_RANGE,       C_VOICING,
+                           C_FAMILY, C_TARGET, C_STRUM_RATE, C_STRUM_DIR, C_STRUM_LENGTH};
     size_t longest = 0;
     std::string longestText;
     for (int d = 0; d < 2; ++d) {
@@ -923,6 +933,39 @@ static void testPickerFit() {
     CHECK(std::string(boxName(cs[C_VOICING])) == "VOICING" && std::string(boxName(cs[C_COLOUR])) == "EXTENSIONS");
     const std::vector<std::string> ranges = choicesFor(C_RANGE);
     CHECK(std::find(ranges.begin(), ranges.end(), "In key + chromatic") != ranges.end());
+    // Q221 A: LENGTH shows STEP in the box and ONE STEP in its list; the other STRUM values show whole.
+    Control length = cs[C_STRUM_LENGTH], rate = cs[C_STRUM_RATE], dir = cs[C_STRUM_DIR];
+    length.value = "ONE STEP";
+    CHECK(boxText(length, true) == "STEP" && boxText(length, false) == "ONE STEP");
+    length.value = "RING";
+    CHECK(boxText(length, true) == "RING");
+    rate.value = "2000 MS";
+    dir.value = "DOWN: HIGH TO LOW";
+    CHECK(boxText(rate, true) == "2000 MS" && boxText(dir, true) == "DOWN: HIGH TO LOW");
+    CHECK(std::string(boxName(rate)) == "RATE" && std::string(boxName(dir)) == "DIRECTION" &&
+          std::string(boxName(length)) == "LENGTH");
+    // The STRUM lists (strum-plan.md 1.9): RATE is VELOCITY then the 20 gaps; each list marks the router value.
+    const std::vector<std::string> rates = choicesFor(C_STRUM_RATE);
+    CHECK(rates.size() == 21 && rates.front() == "VELOCITY" && rates[1] == "2 MS" && rates.back() == "2000 MS");
+    CHECK(choicesFor(C_STRUM_DIR) == (std::vector<std::string>{"UP: LOW TO HIGH", "DOWN: HIGH TO LOW", "ALTERNATE"}));
+    CHECK(choicesFor(C_STRUM_LENGTH) == (std::vector<std::string>{"RING", "ONE STEP"}));
+    ChordRouter r = appRouter();
+    CHECK(currentChoice(C_STRUM_RATE, r) == 0 && currentChoice(C_STRUM_DIR, r) == 0 &&
+          currentChoice(C_STRUM_LENGTH, r) == 0);
+    for (unsigned i = 0; i < kStrumRateCount; ++i) {
+        r.strumMs = kStrumRates[i];
+        const int at = currentChoice(C_STRUM_RATE, r);
+        CHECK(at == static_cast<int>(i) + 1 && strumRateAt(at) == r.strumMs);
+        CHECK(rates[static_cast<size_t>(at)] == strumRateName(r.strumMs));
+    }
+    r.strumDir = StrumDirection::Alternate;
+    r.strumLength = StrumLength::OneStep;
+    CHECK(currentChoice(C_STRUM_DIR, r) == 2 && currentChoice(C_STRUM_LENGTH, r) == 1);
+    View fv;
+    KnobLearn kl;
+    fillFromRouter(fv, r, 0, kl);
+    CHECK(fv.strumRate == "2000 MS" && fv.strumDir == "ALTERNATE" && fv.strumLength == "ONE STEP");
+    CHECK(controls(fv)[C_STRUM_LENGTH].value == "ONE STEP");
 }
 
 // Q159 A: every drop-down value in capitals, in the box and in its list; chord and note names keep their
@@ -938,7 +981,8 @@ static void testChoiceCaps() {
             ChordRouter r = appRouter();
             (void)r.map.setScale(static_cast<ScaleMode>(sc));
             CHECK(r.map.setTonic(tonic));
-            for (int ctl : {C_KEY, C_SCALE, C_LAYOUT, C_COLOUR, C_RANGE, C_VOICING, C_FAMILY, C_TARGET, C_LEARN_FOR})
+            for (int ctl : {C_KEY, C_SCALE, C_LAYOUT, C_COLOUR, C_RANGE, C_VOICING, C_FAMILY, C_TARGET, C_LEARN_FOR,
+                            C_STRUM_RATE, C_STRUM_DIR, C_STRUM_LENGTH})
                 for (const std::string& s : choicesFor(ctl, &r)) {
                     const std::string c = choiceCaps(ctl, s);
                     const size_t open = s.find('(');
@@ -2025,7 +2069,12 @@ static void testFocus() {
     CHECK(tabNext(cs, C_MENU, false) == C_INPUT && tabNext(cs, C_OUTPUT, false) == C_NEVER_SEND &&
           tabNext(cs, C_NEVER_SEND, false) == C_KEY);
     CHECK(tabNext(cs, C_FREE, false) == C_VOICING && tabNext(cs, C_LATCH, false) == C_COLOUR);
-    CHECK(tabNext(cs, C_TARGET, false) == C_STRUM && tabNext(cs, C_STRUM, false) == C_FAMILY);
+    // The STRUM row comes after the FREE row: SNAP TO KEY, RATE, DIRECTION, LENGTH, STRUM, then the tiles.
+    CHECK(tabNext(cs, C_TARGET, false) == C_FAMILY && tabNext(cs, C_FAMILY, false) == C_SNAP);
+    CHECK(tabNext(cs, C_SNAP, false) == C_STRUM_RATE && tabNext(cs, C_STRUM_RATE, false) == C_STRUM_DIR &&
+          tabNext(cs, C_STRUM_DIR, false) == C_STRUM_LENGTH && tabNext(cs, C_STRUM_LENGTH, false) == C_STRUM &&
+          tabNext(cs, C_STRUM, false) == C_TILE0);
+    CHECK(tabNext(cs, C_STRUM_RATE, true) == C_SNAP);
     // With nothing played, PIN LAST, UNDO PIN, UNPIN ALL and LAST PLAYED are greyed but still take the focus.
     CHECK(tabNext(cs, C_PANIC, false) == C_KEEP && tabNext(cs, C_CLEAR_PINS, false) == C_TRAIL0);
     CHECK(tabNext(cs, C_TRAIL0 + 4, false) == C_DRAWER);
@@ -2036,13 +2085,19 @@ static void testFocus() {
     CHECK(arrowNext(cs, C_KEY, 0, 1) == C_VOICING && arrowNext(cs, C_VOICING, 0, 1) == C_COLOUR);
     CHECK(arrowNext(cs, C_OFF, 0, 1) == C_LAYOUT && arrowNext(cs, C_FREE, 0, 1) == C_LATCH);
     CHECK(arrowNext(cs, C_LATCH, 0, -1) == C_FREE && arrowNext(cs, C_LATCH, 0, 1) == C_STRUM);
-    CHECK(arrowNext(cs, C_COLOUR, 0, 1) == C_FAMILY && arrowNext(cs, C_FAMILY, 0, -1) == C_COLOUR);
+    // Exception 13: in SMART the arrows skip the greyed FREE row (Tab still stops there).
+    CHECK(arrowNext(cs, C_COLOUR, 0, 1) == C_STRUM_RATE && arrowNext(cs, C_RANGE, 0, 1) == C_STRUM_DIR);
+    CHECK(arrowNext(cs, C_TARGET, 0, 1) == C_STRUM_LENGTH && arrowNext(cs, C_STRUM_RATE, 0, -1) == C_COLOUR);
+    CHECK(arrowNext(cs, C_STRUM_DIR, 0, -1) == C_RANGE && arrowNext(cs, C_FAMILY, 0, -1) == C_COLOUR);
+    CHECK(arrowNext(cs, C_STRUM_RATE, 1, 0) == C_STRUM_DIR && arrowNext(cs, C_STRUM_LENGTH, 1, 0) == C_STRUM);
+    CHECK(arrowNext(cs, C_STRUM_RATE, 0, 1) == C_TILE0 + 2);  // the tile nearest RATE's centre
     CHECK(arrowNext(cs, C_TARGET, -1, 0) == C_RANGE);
     CHECK(arrowNext(cs, C_TILE0 + 4, 1, 0) == C_TILE0 + 5);
     CHECK(arrowNext(cs, C_TILE0, 0, 1) == C_LIST);
     CHECK(arrowNext(cs, C_LIST, 0, 1) == C_RESET_NOTE || arrowNext(cs, C_LIST, 0, 1) == C_RESET_ALL ||
           arrowNext(cs, C_LIST, 0, 1) == C_PANIC);
-    CHECK(arrowNext(cs, C_STRUM, 1, 0) == C_STRUM);  // nothing further right
+    // Nothing further right on the STRUM row: the last tile, below and within 45 degrees, is next.
+    CHECK(arrowNext(cs, C_STRUM, 1, 0) == C_TILE0 + 11 && arrowNext(cs, C_TILE0 + 11, 1, 0) == C_TILE0 + 11);
     // Down from RESET NOTE passes the LAST PLAYED label (not a control) to the sketch header.
     CHECK(arrowNext(cs, C_RESET_NOTE, 0, 1) == C_DRAWER);
     {
@@ -2068,10 +2123,16 @@ static void testFocus() {
         View fv;
         fv.mode = 2;
         const std::vector<Control> fc = controls(fv);
-        // In FREE the SMART row is greyed but still takes the focus, so Up from FAMILY goes to EXTENSIONS and
-        // Up from SNAP to RANGE; Right from FAMILY reaches SNAP beside it.
+        // In FREE the SMART row is greyed: Tab still stops there, the arrows skip it (Exception 13), so Up
+        // from FAMILY and SNAP goes to the play row; Right from FAMILY reaches SNAP beside it.
         CHECK(arrowNext(fc, C_FAMILY, 1, 0) == C_SNAP && arrowNext(fc, C_SNAP, -1, 0) == C_FAMILY);
-        CHECK(arrowNext(fc, C_FAMILY, 0, -1) == C_COLOUR && arrowNext(fc, C_SNAP, 0, -1) == C_RANGE);  // greyed, still takes it
+        CHECK(arrowNext(fc, C_FAMILY, 0, -1) == C_VOICING && fc[static_cast<size_t>(arrowNext(fc, C_SNAP, 0, -1))].r.y == kRowPlay);
+        CHECK(arrowNext(fc, C_VOICING, 0, 1) == C_FAMILY && arrowNext(fc, C_FAMILY, 0, 1) == C_STRUM_RATE);
+        CHECK(tabNext(fc, C_LATCH, false) == C_COLOUR);  // Tab still takes the greyed row
+        // OFF leaves the SMART row as it is: Down from VOICING reaches EXTENSIONS.
+        View ov;
+        ov.mode = 0;
+        CHECK(arrowNext(controls(ov), C_VOICING, 0, 1) == C_COLOUR);
     }
     // List cursor skips headers.
     ChordRouter r = appRouter();
@@ -2373,6 +2434,33 @@ static void testPresets() {
     ChordRouter c = appRouter();
     CHECK(applyPresetText(text + "nonsense=1\nlatch=maybe\n", c) == 2);
     CHECK(c.latch);
+
+    // STRUM: DIRECTION and LENGTH travel in presets, RATE does not; a preset from before them plays UP, RING.
+    {
+        ChordRouter s = appRouter();
+        s.strum = true;
+        s.strumMs = 300;
+        s.strumDir = StrumDirection::Down;
+        s.strumLength = StrumLength::OneStep;
+        const std::string saved = presetText(s);
+        CHECK(saved.find("strumms=") == std::string::npos);
+        CHECK(saved.find("strumdirection=down\n") != std::string::npos && saved.find("strumlength=onestep\n") != std::string::npos);
+        ChordRouter t = appRouter();
+        t.strumMs = 50;
+        CHECK(applyPresetText(saved + "strumms=2000\n", t) == 0);  // a hand-written RATE line is ignored
+        CHECK(t.strum && t.strumMs == 50 && t.strumDir == StrumDirection::Down && t.strumLength == StrumLength::OneStep);
+        std::string old;  // the same preset without its two STRUM release 1 lines
+        size_t at = 0;
+        while (at < saved.size()) {
+            size_t end = saved.find('\n', at);
+            if (end == std::string::npos) end = saved.size();
+            const std::string line = saved.substr(at, end - at);
+            if (line.rfind("strumdirection=", 0) != 0 && line.rfind("strumlength=", 0) != 0) old += line + "\n";
+            at = end + 1;
+        }
+        CHECK(applyPresetText(old, t) == 0);
+        CHECK(t.strum && t.strumMs == 50 && t.strumDir == StrumDirection::Up && t.strumLength == StrumLength::Ring);
+    }
 
     // The settings file remembers the last preset; it is a window line, so loadIni never sees it.
     GuiPrefs p;
@@ -2781,9 +2869,9 @@ static void testZoomSteps() {
         q = nextZoom(q, qhd);
         CHECK(kZoomNames[q] == std::string(name));
     }
-    // A 1024 x 768 screen (the picture may be 699 high): only 1X fits, so ZOOM stays at 1X.
+    // A 1024 x 768 screen (the picture may be 699 high): with the STRUM row only 1X fits, so ZOOM stays at 1X.
     auto xga = [](int z) { return zoomW(z) <= 1008 && zoomH(z) <= 699; };
-    CHECK(nextZoom(0, xga) == 1 && nextZoom(1, xga) == 0 && xga(1) && !xga(2));  // layout B: 1X and 1.2X fit
+    CHECK(nextZoom(0, xga) == 0 && xga(0) && !xga(1));
     // Everything fits: every size is visited in order, then back to 1X.
     auto all = [](int) { return true; };
     int z = 0, steps = 0;

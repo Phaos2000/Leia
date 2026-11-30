@@ -226,7 +226,36 @@ struct Controls {
     int knobs[4] = {-1, -1, -1, -1};             // CC numbers; -1 = not learned
 };
 
-struct PendingNote { uint64_t due; uint8_t note; uint8_t velocity; };
+// One strummed note still to play: when, which key's chord it belongs to, the pitch and velocity. cut: the
+// note before it in the strum, which ONE STEP ends as this one starts (0xFF: none). repeats is fixed at 1
+// (play the chord once, a strum); a later arpeggiator can use it without changing the data.
+struct PendingNote {
+    uint64_t due;
+    uint8_t key;
+    uint8_t note;
+    uint8_t velocity;
+    uint8_t cut = 0xFF;
+    uint8_t repeats = 1;
+};
+
+// STRUM's settings (strum-plan.md 1.1-1.3). RATE: the gap between notes in ms, or VELOCITY (0): 5 ms hit
+// hard, 25 ms soft, as before. DIRECTION: which pitch goes first; ALTERNATE flips every new chord and goes
+// back to UP after 500 ms with no chord key down. NOTE LENGTH: RING (every note sounds until its key is
+// released) or ONE STEP (each note ends as the next starts; the last at key-up).
+enum class StrumDirection : uint8_t { Up = 0, Down = 1, Alternate = 2, Count = 3 };
+enum class StrumLength : uint8_t { Ring = 0, OneStep = 1, Count = 2 };
+inline constexpr unsigned kStrumVelocity = 0;
+inline constexpr unsigned kStrumRates[] = {2, 3, 5, 8, 10, 15, 20, 30, 40, 50, 75, 100,
+                                           150, 200, 300, 500, 750, 1000, 1500, 2000};
+inline constexpr unsigned kStrumRateCount = sizeof(kStrumRates) / sizeof(kStrumRates[0]);
+inline constexpr uint64_t kAlternateResetMs = 500;
+inline constexpr const char* kStrumDirectionWords[] = {"up", "down", "alternate"};   // settings file
+inline constexpr const char* kStrumLengthWords[] = {"ring", "onestep"};
+inline bool strumRateValid(unsigned ms) {
+    if (ms == kStrumVelocity) return true;
+    for (unsigned r : kStrumRates) if (r == ms) return true;
+    return false;
+}
 
 // Where a note came from: the MIDI keyboard, or the PC keyboard through the play pad (QwertyKeys.h).
 enum class KeySource : uint8_t { Midi = 0, Pc = 1 };
@@ -259,6 +288,13 @@ struct ChordRouter {
     bool snap = false;
     KeyLayout layout = KeyLayout::Chromatic;
     bool bassNote = false, latch = false, strum = false;
+    unsigned strumMs = kStrumVelocity;              // RATE: a kStrumRates value, or VELOCITY
+    StrumDirection strumDir = StrumDirection::Up;   // DIRECTION
+    StrumLength strumLength = StrumLength::Ring;    // NOTE LENGTH
+    // ALTERNATE: the next new chord goes DOWN; lastStrumDown: the last strum went down (a CHORD SELECT
+    // replay keeps it); lastKeyUp: when the last chord key went up (both sources; LATCH does not count).
+    bool altNextDown = false, lastStrumDown = false;
+    uint64_t lastKeyUp = 0;
     Controls controls;
     unsigned middleC = kMiddleCDefault;  // octave number shown for MIDI note 60 (C3, C4 or C5); display only
     // OFF: everything passes through unchanged, keys included. rawHeld[source][channel][note] marks
@@ -446,32 +482,129 @@ struct ChordRouter {
         if (!outOn(chordChannel(), n)) out(send, static_cast<uint8_t>(0x80 | chordChannel()), n, 0);
     }
 
-    // Offs first: a note still waiting in the strum queue is simply dropped.
+    // Waiting strum notes for one key dropped (a release: its notes never sound).
+    void dropPendingKey(uint8_t key) {
+        pending.erase(std::remove_if(pending.begin(), pending.end(),
+                                     [&](const PendingNote& p) { return p.key == key; }),
+                      pending.end());
+    }
+    // Every waiting copy of pitch n dropped (the engine let go of it: no held key uses it any more).
+    void dropPendingNote(uint8_t n) {
+        pending.erase(std::remove_if(pending.begin(), pending.end(),
+                                     [&](const PendingNote& p) { return p.note == n; }),
+                      pending.end());
+    }
+
+    // The engine's note changes. A note-off drops any waiting copy of that pitch and then ends the
+    // note if it sounds. Note-ons go out at once; with STRUM on, play() builds the strum itself and
+    // sends only this batch's note-offs here.
     template <typename Send>
     void emitBatch(const MidiBatch& batch, uint64_t now, Send& send) {
-        unsigned onIndex = 0;
+        (void)now;
         for (uint8_t i = 0; i < batch.count; ++i) {
             const MidiEvent& e = batch.events[i];
             if (e.status == 0x80) {
-                auto it = std::find_if(pending.begin(), pending.end(),
-                                       [&](const PendingNote& p) { return p.note == e.note; });
-                if (it != pending.end()) { pending.erase(it); continue; }
+                dropPendingNote(e.note);
                 chordNoteOff(send, e.note);
             } else {
-                if (strum && onIndex > 0) {
-                    const uint64_t gap = 5u + 20u * (127u - e.velocity) / 127u;
-                    pending.push_back(PendingNote{now + gap * onIndex, e.note, e.velocity});
-                } else {
-                    chordNoteOn(send, e.note, e.velocity);
-                }
-                ++onIndex;
+                chordNoteOn(send, e.note, e.velocity);
             }
         }
+    }
+    template <typename Send>
+    void emitOffs(const MidiBatch& batch, Send& send) {
+        for (uint8_t i = 0; i < batch.count; ++i)
+            if (batch.events[i].status == 0x80) {
+                dropPendingNote(batch.events[i].note);
+                chordNoteOff(send, batch.events[i].note);
+            }
+    }
+    // The gap between strummed notes, in ms: today's VELOCITY rule (5 ms hit hard, 25 ms soft).
+    static uint64_t strumGap(uint8_t velocity) {
+        return 5u + 20u * (127u - (velocity > 127 ? 127u : velocity)) / 127u;
+    }
+    // ALTERNATE starts again at UP (STRUM switched on, ALL NOTES OFF, PANIC, a preset load).
+    void resetAlternate() { altNextDown = false; lastStrumDown = false; }
+    bool otherChordKeyDown(uint8_t key) const {
+        for (unsigned k = 0; k < 128; ++k)
+            if (k != key && heldBits[k]) return true;
+        return false;
+    }
+    // STRUM on: key's chord, as the engine now holds it (BASS included, the lowest), spread over time.
+    // Every other waiting note is dropped first; a note already sounding is skipped; a held note not
+    // sounding (one dropped from the chord before) is queued like the rest. The first goes out at once.
+    // replay: CHORD SELECT changed the held chord; it keeps the last direction and ALTERNATE does not flip.
+    template <typename Send>
+    void strumChord(uint8_t key, uint8_t velocity, uint64_t now, Send& send, bool replay) {
+        pending.clear();
+        bool down = strumDir == StrumDirection::Down;
+        if (strumDir == StrumDirection::Alternate) {
+            if (replay) {
+                down = lastStrumDown;
+            } else {
+                if (!otherChordKeyDown(key) && now >= lastKeyUp + kAlternateResetMs) altNextDown = false;
+                down = altNextDown;
+                altNextDown = !altNextDown;
+            }
+        }
+        lastStrumDown = down;
+        uint8_t held[ChordEngine::kVoicesPerKey];
+        const uint8_t count = engine.heldNotes(key, held);
+        if (down) std::reverse(held, held + count);
+        const uint64_t gap = strumMs != kStrumVelocity ? strumMs : strumGap(velocity);
+        unsigned step = 0;
+        uint8_t prev = 0xFF;
+        for (uint8_t i = 0; i < count; ++i) {
+            const uint8_t n = held[i];
+            if (sounding[n]) continue;
+            if (step == 0) chordNoteOn(send, n, velocity);
+            else pending.push_back(PendingNote{now + gap * step, key, n, velocity, prev});
+            prev = n;
+            ++step;
+        }
+    }
+    // One strummed note plays. ONE STEP first ends the note before it, unless another held key still
+    // uses that pitch (the engine's count is then above 1): the off goes out, then this note's on.
+    // stepFor says what playing p would do, changing nothing: the pitch ONE STEP ends (cut, 0xFF: none), the
+    // pitch that starts, and the 0-2 messages that go out (the off first). takeStep then makes it so without
+    // sending: the app's note sender (strum-plan.md 1.7) sends the bytes from its timer and records here
+    // exactly what went out, so sounding[] always matches what the synth heard.
+    struct StrumStep {
+        uint8_t cut = 0xFF, note = 0, count = 0;
+        uint32_t msgs[2]{};
+    };
+    bool otherHolder(uint8_t n) const {  // the note is held at the output by something besides the chord engine
+        const unsigned c = chordChannel();
+        return rawHeld[0][c][n] || rawHeld[1][c][n] || auditioning(n);
+    }
+    StrumStep stepFor(const PendingNote& p) const {
+        StrumStep s;
+        s.note = p.note;
+        const uint8_t c = static_cast<uint8_t>(chordChannel());
+        if (strumLength == StrumLength::OneStep && p.cut < 128 && engine.noteReferences(p.cut) == 1 &&
+            sounding[p.cut]) {
+            s.cut = p.cut;
+            if (!otherHolder(p.cut)) s.msgs[s.count++] = pack(static_cast<uint8_t>(0x80 | c), p.cut, 0);
+        }
+        const bool was = p.note == s.cut ? otherHolder(p.note) : outOn(c, p.note);
+        if (!was) s.msgs[s.count++] = pack(static_cast<uint8_t>(0x90 | c), p.note, p.velocity);
+        return s;
+    }
+    void takeStep(const StrumStep& s) {
+        if (s.cut < 128) sounding[s.cut] = false;
+        sounding[s.note & 0x7F] = true;
+        emitted += s.count;
+    }
+    template <typename Send>
+    void playPending(const PendingNote& p, Send& send) {
+        const StrumStep s = stepFor(p);
+        takeStep(s);
+        for (uint8_t i = 0; i < s.count; ++i) send(s.msgs[i]);
     }
 
     // Build and play the chord for one physical key.
     template <typename Send>
-    void play(uint8_t key, uint8_t velocity, uint64_t now, Send& send) {
+    void play(uint8_t key, uint8_t velocity, uint64_t now, Send& send, bool replay = false) {
         VoicedChord v{};
         char name[48] = "";
         unsigned index = 0, count = 0;
@@ -564,8 +697,16 @@ struct ChordRouter {
             entry.name = name;
             (void)trail.push(entry);
         }
+        bool accepted = v.count > 0 && v.count <= ChordEngine::kVoicesPerKey;  // what noteOnVoicing takes
+        for (uint8_t i = 0; accepted && i < v.count; ++i)
+            accepted = v.notes[i] <= 127 && (i == 0 || v.notes[i] > v.notes[i - 1]);
         const MidiBatch batch = engine.noteOnVoicing(key, velocity, v.notes, v.count);
-        emitBatch(batch, now, send);
+        if (strum && accepted) {
+            emitOffs(batch, send);
+            strumChord(key, velocity, now, send, replay);
+        } else {
+            emitBatch(batch, now, send);
+        }
         // "SMART: A4 plays Am7 (2 of 26), 4 notes: A4 C5 E5 G5", note names from the Middle C setting.
         const std::string who = std::string(pinned ? "PINNED" : kPlayModeNames[static_cast<unsigned>(mode)]) +
                                 ": " + keyName(key) + " plays ";
@@ -586,6 +727,7 @@ struct ChordRouter {
     void releaseLatched(uint64_t now, Send& send, int except) {
         for (uint8_t k : latched) {
             if (static_cast<int>(k) == except) continue;
+            dropPendingKey(k);
             emitBatch(engine.noteOff(k), now, send);
             latchedFrom[k] = 0;
         }
@@ -611,6 +753,7 @@ struct ChordRouter {
     void keyOff(uint8_t key, uint64_t now, Send& send, KeySource src = KeySource::Midi) {
         heldBits[key] &= static_cast<uint8_t>(~sourceBit(src));
         if (heldBits[key]) return;  // the other source still holds it
+        lastKeyUp = now;  // ALTERNATE's 500 ms count starts (a latched chord still sounding does not count)
         if (latch && engine.isHeld(key)) {
             if (std::find(latched.begin(), latched.end(), key) == latched.end()) latched.push_back(key);
             latchedFrom[key] = static_cast<uint8_t>(latchedFrom[key] | pressBits[key] | sourceBit(src));
@@ -618,6 +761,7 @@ struct ChordRouter {
             return;
         }
         pressBits[key] = 0;
+        dropPendingKey(key);  // a key released mid-strum: its waiting notes never sound
         emitBatch(engine.noteOff(key), now, send);
     }
     void clearHeldBits() {
@@ -637,11 +781,14 @@ struct ChordRouter {
             heldBits[k] &= static_cast<uint8_t>(~bit);
             if (heldBits[k]) continue;
             pressBits[k] = 0;
+            lastKeyUp = now;
+            dropPendingKey(static_cast<uint8_t>(k));
             emitBatch(engine.noteOff(static_cast<uint8_t>(k)), now, send);
         }
         for (size_t i = 0; i < latched.size();) {
             const uint8_t k = latched[i];
             if (latchedFrom[k] & bit) {
+                dropPendingKey(k);
                 emitBatch(engine.noteOff(k), now, send);
                 latchedFrom[k] = 0;
                 latched.erase(latched.begin() + static_cast<std::ptrdiff_t>(i));
@@ -714,6 +861,7 @@ struct ChordRouter {
     template <typename Send>
     void panic(Send& send) {
         pending.clear();
+        resetAlternate();
         latched.clear();
         clearHeldBits();
         for (unsigned c = 0; c < 16; ++c)
@@ -795,7 +943,7 @@ struct ChordRouter {
         dirty = true;
         chordStep(delta);
         if (lastKey >= 0 && engine.isHeld(static_cast<uint8_t>(lastKey)))
-            play(static_cast<uint8_t>(lastKey), lastVelocity, now, send);
+            play(static_cast<uint8_t>(lastKey), lastVelocity, now, send, true);
     }
     // The list group (SMART: colour; FREE: family) one or more steps (knob 2, or Left / Right).
     void groupStep(int delta) {
@@ -917,6 +1065,7 @@ struct ChordRouter {
             // SysEx arrives whole through consumeSysex(); a stray short F0/F7 is dropped.
             // Clock, start/stop/continue, song position, MTC and the rest pass unchanged.
             if (status == 0xF0 || status == 0xF7) return;
+            if (status == 0xFF) strumCleared(-1);
             send(raw & 0x00FFFFFFu);
             ++emitted;
             return;
@@ -961,8 +1110,31 @@ struct ChordRouter {
         }
         if (noteMsg) { rawNote(raw, s, channel, key, on, send); return; }  // notes on other channels
         if (src == KeySource::Midi) trackPassed(type, channel, key, velocity);
+        if (type == 0xB0 && (key == 123 || key == 120)) strumCleared(channel);
         send(raw & 0x00FFFFFFu); // pass through CC, pitch wheel
         ++emitted;
+    }
+    // A passed-through All Notes Off / All Sound Off on the chord channel, or a System Reset (channel -1):
+    // the music program has silenced the chord notes itself. With STRUM on, the waiting notes are dropped,
+    // the chord notes are marked as not sounding (no second note-off later) and ALTERNATE starts at UP.
+    // With STRUM off nothing changes, so Leia sends exactly what it sent before STRUM release 1.
+    void strumCleared(int channel) {
+        if (!strum || (channel >= 0 && static_cast<unsigned>(channel) != chordChannel())) return;
+        pending.clear();
+        for (bool& s : sounding) s = false;
+        resetAlternate();
+    }
+    // STRUM switched by its button, pad 7 or a setting. Off: waiting notes never sound (the notes already
+    // sounding ring until their keys go up). On: ALTERNATE starts at UP.
+    template <typename Send>
+    void setStrum(bool on, uint64_t now, Send& send) {
+        (void)now;
+        (void)send;
+        if (on == strum) return;
+        strum = on;
+        pending.clear();
+        resetAlternate();
+        dirty = true;
     }
     template <typename Send>
     void consume(uint32_t raw, Send&& send) { consume(raw, 0, send); }
@@ -989,16 +1161,22 @@ struct ChordRouter {
 
     template <typename Send>
     void tick(uint64_t now, Send&& send) {
-        for (size_t i = 0; i < pending.size();) {
-            if (pending[i].due <= now) {
-                chordNoteOn(send, pending[i].note, pending[i].velocity);
-                pending.erase(pending.begin() + static_cast<std::ptrdiff_t>(i));
-            } else {
-                ++i;
-            }
+        // Due notes in strum order (the queue is kept in time order).
+        while (!pending.empty() && pending.front().due <= now) {
+            const PendingNote p = pending.front();
+            pending.erase(pending.begin());
+            playPending(p, send);
         }
     }
     bool needsTick() const { return !pending.empty(); }
+    // The app's note sender: the first waiting note's step, and that note taken off the queue as played.
+    StrumStep nextStep() const { return pending.empty() ? StrumStep{} : stepFor(pending.front()); }
+    bool takeNextStep(const StrumStep& s) {  // false: the queue no longer starts with that note (nothing taken)
+        if (pending.empty() || pending.front().note != s.note) return false;
+        pending.erase(pending.begin());
+        takeStep(s);
+        return true;
+    }
 
     template <typename Send>
     void stop(Send&& send) {
@@ -1095,6 +1273,10 @@ inline std::string saveIni(const ChordRouter& r) {
     o << "bass=" << sw(r.bassNote) << "\n";
     o << "latch=" << sw(r.latch) << "\n";
     o << "strum=" << sw(r.strum) << "\n";
+    if (r.strumMs == kStrumVelocity) o << "strumms=velocity\n";
+    else o << "strumms=" << r.strumMs << "\n";
+    o << "strumdirection=" << kStrumDirectionWords[static_cast<unsigned>(r.strumDir)] << "\n";
+    o << "strumlength=" << kStrumLengthWords[static_cast<unsigned>(r.strumLength)] << "\n";
     o << "middlec=" << (middleCOk(r.middleC) ? r.middleC : kMiddleCDefault) << "\n";
     o << "# choiceN = saved chord for scale degree N (semitones above the tonic): type,root offset above the bass\n";
     o << "# choicekeys=own: every key keeps its own choice (files without it are read the old way)\n";
@@ -1198,6 +1380,24 @@ inline bool applySetting(ChordRouter& r, const std::string& key, const std::stri
     if (key == "bass") return tryParseSwitch(value, r.bassNote);
     if (key == "latch") return tryParseSwitch(value, r.latch);
     if (key == "strum") return tryParseSwitch(value, r.strum);
+    // strumms=velocity or one of RATE's listed ms values; strumdirection=up|down|alternate;
+    // strumlength=ring|onestep. Anything else is not understood and changes nothing.
+    if (key == "strumms") {
+        if (value == "velocity") { r.strumMs = kStrumVelocity; return true; }
+        if (!parseUnsigned(value, 2000, n) || n == kStrumVelocity || !strumRateValid(n)) return false;
+        r.strumMs = n;
+        return true;
+    }
+    if (key == "strumdirection") {
+        for (unsigned i = 0; i < static_cast<unsigned>(StrumDirection::Count); ++i)
+            if (value == kStrumDirectionWords[i]) { r.strumDir = static_cast<StrumDirection>(i); return true; }
+        return false;
+    }
+    if (key == "strumlength") {
+        for (unsigned i = 0; i < static_cast<unsigned>(StrumLength::Count); ++i)
+            if (value == kStrumLengthWords[i]) { r.strumLength = static_cast<StrumLength>(i); return true; }
+        return false;
+    }
     if (key.compare(0, 6, "choice") == 0) {
         if (!parseUnsigned(key.substr(6), 11, n)) return false;
         const auto parts = splitComma(value);

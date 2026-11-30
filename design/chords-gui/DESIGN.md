@@ -109,10 +109,12 @@ Rows, top to bottom (y of the row's top edge):
 | 48 | Status line | lamp and text |
 | 67-138 | Display | 72 px (four rows less a gap): chord name, function, SENT; mode, key, keys, ports, PLAYING from cell 4 |
 | 143 | Key row | KEY 1, SCALE 2, OFF 1, SMART 1, FREE 1 |
-| 162 | Play row | VOICE 1, KEYS 2, BASS 1, LATCH 1, STRUM 1 |
-| 181 | Mode row | COLOUR 1, RANGE 1, LEAD TO 1 (SMART half); FAMILY 2, SNAP TO KEY 1 (FREE half) |
-| 200 | Caption line | |
-| 219 | Note tiles | twelve tiles, 55 x 53, one per column |
+| 162 | Play row | VOICING 2, KEYS 2, BASS 1, LATCH 1 |
+| 181 | SMART row | EXTENSIONS 2, RANGE 2, LEAD TO 1; cell 5 empty (exception 21) |
+| 200 | FREE row | FAMILY 2, SNAP TO KEY 1; cells 3-5 empty (exception 22) |
+| 219 | STRUM row | RATE 2, DIRECTION 2, LENGTH 1, STRUM 1 |
+| 238 | Caption line | |
+| 257 | Note tiles | twelve tiles, 55 x 53, one per column |
 | 276 | List title | |
 | 295-442 | Chord list | 704 x 148 (eight rows less a gap): 13 rows of 11 px, 10 px scroll bar |
 | 447 | Actions | RESET NOTE, RESET ALL, PANIC, PIN LAST, UNDO PIN (UNDO LOAD after a preset load), CLEAR PINS: one cell each |
@@ -127,8 +129,8 @@ Rows, top to bottom (y of the row's top edge):
 
 The window is 640 px tall with the saved list open and two rows (38 px) shorter with it shut.
 
-Columns line up down the window: SAVE sits under LEARN; MENU heads the right-hand column, over FREE, STRUM,
-SNAP TO KEY, CLEAR PINS, CLEAR and DELETE, so the title bar's one button ends on the right margin like
+Columns line up down the window: SAVE sits under LEARN; MENU heads the right-hand column, over FREE, LATCH,
+STRUM, CLEAR PINS, CLEAR and DELETE, so the title bar's one button ends on the right margin like
 every row below it, and the title on the left and MENU on the right frame the bar; the mode
 words in the display sit on columns 8, 9 and 10; the list's name, function, use and tag columns start
 10 px into cells 0, 1, 2 and 4, like the display above it.
@@ -173,14 +175,18 @@ words in the display sit on columns 8, 9 and 10; the list's name, function, use 
     taskbar; those sizes are greyed in MENU there and the app opens at 1.5X. At 1.5X a control is
     23 px and its capitals 10, so they have 6 px above and 7 below (the spare pixel goes below, as in the
     1X title bar); at 1X and 1.2X the capitals are exactly centred.
-13. Arrow and Tab order follow the rows: MENU (the title bar) comes first, LEAD TO is in the mode row. In FREE,
-    Left from FAMILY goes to BASS in the play row just above (the SMART half of the mode row is off).
+13. Arrow and Tab order follow the rows: MENU (the title bar) comes first, then row by row; STRUM has its
+    own row under the FREE row (RATE, DIRECTION, LENGTH, STRUM), so Tab goes SNAP TO KEY, RATE, DIRECTION,
+    LENGTH, STRUM, then the tiles. Up and Down step over a row whose every control the mode greys out (the
+    FREE row in SMART, the SMART row in FREE), so Down from EXTENSIONS reaches RATE in SMART and Up from
+    FAMILY reaches VOICING in FREE; Tab still stops on the greyed controls. OFF greys neither row.
 14. Short forms in the boxes. With the name inside, a one-cell picker has room for 8 characters after
     "RANGE:" and 6 after "LEAD TO:", so three values have a short form in the box; the menu that opens
     from the box keeps the full text:
     - VOICING is named "VOICE" in its box ("VOICE: Rootless"); the control and its help keep "VOICING".
     - RANGE "In key + spice" shows "Spice" ("In key" and "Anything" fit as they are).
     - LEAD TO shows the numeral only ("LEAD TO: III" for "III (F#quartal)"); the chord stays in the menu.
+    - STRUM LENGTH "ONE STEP" shows "STEP" ("LENGTH: STEP", Q221 A); "RING" fits as it is.
 15. A note tile whose key is pinned gets a 3 x 3 ACCENT square 3 px right of its lamp, off the grid: it is
     a mark on the tile, not a control.
 16. The Trail caption is one text row split in two halves on column 6: the Trail's description on cells
@@ -201,6 +207,14 @@ words in the display sit on columns 8, 9 and 10; the list's name, function, use 
     readout, LEARN and CLEAR one cell each. The mouse wheel steps it.
 20. A saved cell's name is squeezed 1 px per letter when too long, and cut with "..." only when squeezing
     is not enough; WHAT FITS NEXT cells do the same.
+21. The SMART row leaves cell 5 empty: EXTENSIONS and RANGE need two cells each for their longest values
+    and LEAD TO one, and STRUM, which had that cell, moved to its own row (strum-plan.md 1.9). The empty
+    cell keeps the row on the grid; nothing is stretched to fill it.
+22. The FREE row leaves cells 3-5 empty: it holds only FAMILY (two cells) and SNAP TO KEY (one). The STRUM
+    controls are not put there, because the FREE row is greyed in SMART and STRUM works in every mode.
+    The STRUM row costs one row step (19 px at 1X): the window is 609 px open and 571 shut at 1X, 705 and
+    661 at 1.2X, 928 and 870 at 1.5X. On a 1024 x 768 screen (728 px usable) 1.2X now fits only with the
+    saved list shut.
 
 ### Variant F (mockup only)
 

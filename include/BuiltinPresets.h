@@ -33,6 +33,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Major 11&13, drop 2", "Jazz", "",
      "Jazz: chords built on the scale, with passing chords on the other keys. Major scale, 11th and 13th chords, drop-2 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
@@ -50,6 +52,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Dorian 9ths, rootless", "Jazz", "",
      "Jazz: chords built on the scale, with passing chords on the other keys. Dorian scale, ninth chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
@@ -67,6 +71,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Dorian 11&13, drop 2&4", "Jazz", "sad, ethereal",
      "Jazz: chords built on the scale, with passing chords on the other keys. Dorian scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
@@ -84,6 +90,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Mixolydian 9ths, rootless", "Jazz", "",
      "Jazz: chords built on the scale, with passing chords on the other keys. Mixolydian scale, ninth chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
@@ -101,6 +109,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Mixolydian 11&13, voice-led", "Jazz", "",
      "Jazz: chords built on the scale, with passing chords on the other keys. Mixolydian scale, 11th and 13th chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
@@ -118,6 +128,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Lydian 9ths, drop 2&4", "Jazz", "ethereal",
      "Jazz: chords built on the scale, with passing chords on the other keys. Lydian scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
@@ -135,6 +147,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Lydian 11&13, rootless", "Jazz", "",
      "Jazz: chords built on the scale, with passing chords on the other keys. Lydian scale, 11th and 13th chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
@@ -152,6 +166,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Melodic minor 9ths, rootless", "Jazz", "",
      "Jazz: chords built on the scale, with passing chords on the other keys. Melodic minor scale, ninth chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
@@ -169,6 +185,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Melodic minor 11&13, drop 2", "Jazz", "",
      "Jazz: chords built on the scale, with passing chords on the other keys. Melodic minor scale, 11th and 13th chords, drop-2 voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
@@ -186,6 +204,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Minor 9ths, rootless", "Jazz", "",
      "Jazz: chords built on the scale, with passing chords on the other keys. Minor scale, ninth chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed.",
@@ -203,6 +223,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Backdoor and tritone subs", "Jazz", "",
      "Jazz: chords built on the scale, with passing chords on the other keys. Major scale, 11th and 13th chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed. Passing chords lead to the chord on scale step 1. Chosen chords: m11 on 4, 7 on b2, 7 on #4 over its 3rd.",
@@ -220,6 +242,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice1=7,0\n"
      "choice5=m11,0\n"
@@ -240,6 +264,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice9=7b9,0\n"},
     {"Lead to IV, 9ths, drop 2", "Jazz", "",
@@ -258,6 +284,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=9,0\n"},
     {"Lead to vi, minor turn", "Jazz", "",
@@ -276,6 +304,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice4=7b9,0\n"},
     {"Parallel maj7, voice-led", "Planing", "",
@@ -294,6 +324,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Parallel maj9, drop 2&4", "Planing", "ethereal",
      "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a maj9 chord; drop-2-and-4 voicing.",
@@ -311,6 +343,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Parallel maj9#11, wide", "Planing", "ethereal",
      "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a maj9#11 chord; wide voicing.",
@@ -328,6 +362,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Parallel m7, drop 2", "Planing", "",
      "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a m7 chord; drop-2 voicing.",
@@ -345,6 +381,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Parallel m9, voice-led", "Planing", "sad",
      "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a m9 chord; voice-leading voicing.",
@@ -362,6 +400,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Parallel m11, drop 2&4", "Planing", "sad, ethereal",
      "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a m11 chord; drop-2-and-4 voicing.",
@@ -379,6 +419,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Parallel 9, rootless", "Planing", "",
      "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a 9 chord; rootless voicing. Also: Planing (Parallel 13, rootless).",
@@ -396,6 +438,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Parallel 7#9, close", "Planing", "",
      "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a 7#9 chord; close voicing.",
@@ -413,6 +457,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Parallel 9sus4, drop 2&4", "Planing", "ethereal",
      "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a 9sus4 chord; drop-2-and-4 voicing.",
@@ -430,6 +476,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Parallel 13sus4, rootless", "Planing", "",
      "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a 13sus4 chord; rootless voicing.",
@@ -447,6 +495,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Parallel six-nine, drop 2&4", "Planing", "ethereal",
      "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a 6/9 chord; drop-2-and-4 voicing.",
@@ -464,6 +514,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Parallel quartal, drop 2&4", "Planing", "ethereal",
      "Jazz planing: one chord shape moved to every key, as in modal jazz and impressionist harmony. Every key plays a quartal chord; drop-2-and-4 voicing.",
@@ -481,6 +533,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Gospel major 7ths, close", "Gospel", "",
      "Gospel: church piano colour with a low bass note and passing chords. Major scale, seventh chords, close voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added. Also: Hymn & chant (Chorale 7ths, close).",
@@ -498,6 +552,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Gospel major 9ths, drop 2&4", "Gospel", "ethereal",
      "Gospel: church piano colour with a low bass note and passing chords. Major scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
@@ -515,6 +571,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Gospel major 9ths, drop 2", "Gospel", "",
      "Gospel: church piano colour with a low bass note and passing chords. Major scale, ninth chords, drop-2 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added. Also: Gospel (Gospel major 11&13, drop 2).",
@@ -532,6 +590,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Gospel major 11&13, drop 2&4", "Gospel", "ethereal",
      "Gospel: church piano colour with a low bass note and passing chords. Major scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
@@ -549,6 +609,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Gospel Mixolydian 9ths, drop 2&4", "Gospel", "ethereal",
      "Gospel: church piano colour with a low bass note and passing chords. Mixolydian scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
@@ -566,6 +628,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Gospel minor 9ths, drop 2&4", "Gospel", "sad, ethereal",
      "Gospel: church piano colour with a low bass note and passing chords. Minor scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
@@ -583,6 +647,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Gospel Dorian 9ths, drop 2&4", "Gospel", "sad, ethereal",
      "Gospel: church piano colour with a low bass note and passing chords. Dorian scale, ninth chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
@@ -600,6 +666,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Gospel Dorian 11&13, drop 2&4", "Gospel", "sad, ethereal",
      "Gospel: church piano colour with a low bass note and passing chords. Dorian scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
@@ -617,6 +685,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Gospel minor 9ths, wide", "Gospel", "sad, ethereal",
      "Gospel: church piano colour with a low bass note and passing chords. Minor scale, ninth chords, wide voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
@@ -634,6 +704,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Gospel passing dim to ii", "Gospel", "",
      "Gospel: church piano colour with a low bass note and passing chords. Major scale, seventh chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed. Passing chords lead to the chord on scale step 2. Chosen chords: dim7 on b2. Low bass note added.",
@@ -651,6 +723,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice1=dim7,0\n"},
     {"Gospel walk-up to IV", "Gospel", "",
@@ -669,6 +743,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice4=7,8\n"},
     {"Gospel 2-5-1 to V", "Gospel", "ethereal",
@@ -687,6 +763,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice2=9,0\n"},
     {"Sunday six-nine, wide", "Gospel", "ethereal",
@@ -705,6 +783,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=6/9,0\n"},
     {"Bossa major 9ths", "Bossa", "",
@@ -723,6 +803,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Bossa major 11&13", "Bossa", "",
      "Bossa nova: rootless jazz chords over a low bass note. Major scale, 11th and 13th chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
@@ -740,6 +822,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Bossa Dorian 9ths", "Bossa", "",
      "Bossa nova: rootless jazz chords over a low bass note. Dorian scale, ninth chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
@@ -757,6 +841,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Bossa Dorian 11&13", "Bossa", "",
      "Bossa nova: rootless jazz chords over a low bass note. Dorian scale, 11th and 13th chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
@@ -774,6 +860,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Bossa minor 9ths", "Bossa", "",
      "Bossa nova: rootless jazz chords over a low bass note. Minor scale, ninth chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
@@ -791,6 +879,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Bossa minor 11&13", "Bossa", "",
      "Bossa nova: rootless jazz chords over a low bass note. Minor scale, 11th and 13th chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
@@ -808,6 +898,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Bossa melodic minor 9ths", "Bossa", "",
      "Bossa nova: rootless jazz chords over a low bass note. Melodic minor scale, ninth chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
@@ -825,6 +917,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Bossa melodic minor 11&13", "Bossa", "",
      "Bossa nova: rootless jazz chords over a low bass note. Melodic minor scale, 11th and 13th chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
@@ -842,6 +936,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Bossa tritone subs, 11&13", "Bossa", "",
      "Bossa nova: rootless jazz chords over a low bass note. Major scale, 11th and 13th chords, rootless voicing. Keys outside the scale play chromatic chords: passing and borrowed. Passing chords lead to the chord on scale step 1. Chosen chords: 7 on b2, 7 on #4 over its 3rd. Low bass note added.",
@@ -859,6 +955,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice1=7,0\n"
      "choice6=7,8\n"},
@@ -878,6 +976,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Minor 7ths, drop 2&4", "Melancholy", "sad",
      "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Minor scale, seventh chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
@@ -895,6 +995,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Minor 9ths, voice-led", "Melancholy", "sad",
      "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Minor scale, ninth chords, voice-leading voicing. Keys outside the scale play the nearest scale chord.",
@@ -912,6 +1014,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Dorian triads, drop 2&4", "Melancholy", "sad",
      "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Dorian scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
@@ -929,6 +1033,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Dorian 7ths, voice-led", "Melancholy", "sad",
      "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Dorian scale, seventh chords, voice-leading voicing. Keys outside the scale play the nearest scale chord.",
@@ -946,6 +1052,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Dorian 9ths, wide", "Melancholy", "sad, ethereal",
      "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Dorian scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord.",
@@ -963,6 +1071,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Phrygian triads, voice-led", "Melancholy", "sad",
      "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Phrygian scale, three-note chords, voice-leading voicing. Keys outside the scale play the nearest scale chord.",
@@ -980,6 +1090,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Phrygian triads, wide", "Melancholy", "sad",
      "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Phrygian scale, three-note chords, wide voicing. Keys outside the scale play the nearest scale chord.",
@@ -997,6 +1109,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Phrygian 7ths, drop 2&4", "Melancholy", "sad",
      "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Phrygian scale, seventh chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
@@ -1014,6 +1128,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Harmonic minor triads, wide", "Melancholy", "sad",
      "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Harmonic minor scale, three-note chords, wide voicing. Keys outside the scale play the nearest scale chord.",
@@ -1031,6 +1147,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Harmonic minor 7ths, drop 2&4", "Melancholy", "sad",
      "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Harmonic minor scale, seventh chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
@@ -1048,6 +1166,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Harmonic minor 9ths, voice-led", "Melancholy", "sad",
      "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Harmonic minor scale, ninth chords, voice-leading voicing. Keys outside the scale play the nearest scale chord.",
@@ -1065,6 +1185,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Minor pentatonic triads, wide", "Melancholy", "sad",
      "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Minor pentatonic scale, three-note chords, wide voicing. Keys outside the scale play the nearest scale chord.",
@@ -1082,6 +1204,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Minor pentatonic 7ths, drop 2&4", "Melancholy", "sad",
      "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Minor pentatonic scale, seventh chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
@@ -1099,6 +1223,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Minor pentatonic 9ths, voice-led", "Melancholy", "sad",
      "Melancholy: minor-key chords, spread voicings, nothing from outside the scale. Minor pentatonic scale, ninth chords, voice-leading voicing. Keys outside the scale play the nearest scale chord.",
@@ -1116,6 +1242,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Lydian 11&13, wide", "Dream pop", "ethereal",
      "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Lydian scale, 11th and 13th chords, wide voicing. Keys outside the scale play the nearest scale chord. Chosen chords: maj7#11 on 1.",
@@ -1133,6 +1261,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=maj7#11,0\n"
      "choice1=maj7#11,0\n"},
@@ -1152,6 +1282,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Major 11&13, drop 2&4", "Dream pop", "ethereal",
      "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Major scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: maj7sus2 on 1.",
@@ -1169,6 +1301,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=maj7sus2,0\n"
      "choice1=maj7sus2,0\n"},
@@ -1188,6 +1322,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=add9,0\n"
      "choice1=add9,0\n"},
@@ -1207,6 +1343,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=sus4add9,0\n"
      "choice1=sus4add9,0\n"},
@@ -1226,6 +1364,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Mixolydian 11&13, drop 2&4", "Dream pop", "ethereal",
      "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Mixolydian scale, 11th and 13th chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: add9 on 1.",
@@ -1243,6 +1383,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=add9,0\n"
      "choice1=add9,0\n"},
@@ -1262,6 +1404,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Lydian 9ths, wide, bass", "Dream pop", "ethereal",
      "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Lydian scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord. Chosen chords: add9 on 1. Low bass note added.",
@@ -1279,6 +1423,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=add9,0\n"
      "choice1=add9,0\n"},
@@ -1298,6 +1444,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=6/9#11,0\n"
      "choice1=6/9#11,0\n"},
@@ -1317,6 +1465,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=sus2,0\n"
      "choice1=sus2,0\n"},
@@ -1336,6 +1486,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Dorian 9ths, wide, bass", "Dream pop", "sad, ethereal",
      "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Dorian scale, ninth chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
@@ -1353,6 +1505,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Minor 11&13, wide, bass", "Dream pop", "sad, ethereal",
      "Dream pop: spread, ringing chords in the spirit of 1980s and 1990s dream pop. Minor scale, 11th and 13th chords, wide voicing. Keys outside the scale play the nearest scale chord. Chosen chords: madd9 on 1. Low bass note added.",
@@ -1370,6 +1524,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=madd9,0\n"
      "choice1=madd9,0\n"},
@@ -1389,6 +1545,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=madd9,0\n"
      "choice1=madd9,0\n"},
@@ -1408,6 +1566,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Hymn, minor, close", "Hymn & chant", "",
      "Hymn and chorale: plain church harmony in close parts. Minor scale, three-note chords, close voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
@@ -1425,6 +1585,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Chorale, harmonic minor", "Hymn & chant", "",
      "Hymn and chorale: plain church harmony in close parts. Harmonic minor scale, three-note chords, close voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added. Also: Hymn & chant (Chorale, harmonic minor, smooth).",
@@ -1442,6 +1604,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Amen cadence, drop 2&4", "Hymn & chant", "",
      "Hymn and chorale: plain church harmony in close parts. Major scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added. Also: maqam Ajam on a piano.",
@@ -1459,6 +1623,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Chorale, V of V", "Hymn & chant", "",
      "Hymn and chorale: plain church harmony in close parts. Major scale, three-note chords, close voicing. Keys outside the scale play chromatic chords: passing and borrowed. Passing chords lead to the chord on scale step 5. Chosen chords: 7 on 2, 7 on #4 over its 3rd. Low bass note added.",
@@ -1476,6 +1642,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice2=7,0\n"
      "choice6=7,8\n"},
@@ -1495,6 +1663,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Organum fifths, Dorian", "Hymn & chant", "",
      "Plainchant and organum: church modes, parallel fifths and fourths. Every key plays a 5 chord, moved onto the Dorian scale; close voicing. Also: Hymn & chant (Organum fifths, Mixolydian). Also: Folk & dance (Celtic fifths, Dorian). Also: Folk & dance (Celtic fifths, Mixolydian).",
@@ -1512,6 +1682,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Organum fifths, Phrygian", "Hymn & chant", "",
      "Plainchant and organum: church modes, parallel fifths and fourths. Every key plays a 5 chord, moved onto the Phrygian scale; close voicing.",
@@ -1529,6 +1701,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Chant, Dorian triads", "Hymn & chant", "",
      "Plainchant and organum: church modes, parallel fifths and fourths. Dorian scale, three-note chords, close voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
@@ -1546,6 +1720,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Chant, Phrygian triads", "Hymn & chant", "",
      "Plainchant and organum: church modes, parallel fifths and fourths. Phrygian scale, three-note chords, close voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
@@ -1563,6 +1739,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Chant, Lydian triads", "Hymn & chant", "",
      "Plainchant and organum: church modes, parallel fifths and fourths. Lydian scale, three-note chords, close voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
@@ -1580,6 +1758,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Chant, Mixolydian triads", "Hymn & chant", "",
      "Plainchant and organum: church modes, parallel fifths and fourths. Mixolydian scale, three-note chords, close voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
@@ -1597,6 +1777,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Quartal organum, Dorian", "Hymn & chant", "",
      "Plainchant and organum: church modes, parallel fifths and fourths. Every key plays a quartal chord, moved onto the Dorian scale; close voicing.",
@@ -1614,6 +1796,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Quartal organum, Phrygian", "Hymn & chant", "",
      "Plainchant and organum: church modes, parallel fifths and fourths. Every key plays a quartal chord, moved onto the Phrygian scale; close voicing.",
@@ -1631,6 +1815,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Ison-like fifths (approx.)", "Hymn & chant", "",
      "Byzantine chant, approximated: the tradition uses intervals that 12-note equal temperament does not have. Dorian scale, three-note chords, wide voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 5 on 1, 5 on b3, 5 on 4, 5 on 5, 5 on b7. Low bass note added.",
@@ -1648,6 +1834,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=5,0\n"
      "choice1=5,0\n"
@@ -1675,6 +1863,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=maj,0\n"},
     {"Nahawand (approx.)", "Maqam, klezmer, flamenco", "",
@@ -1693,6 +1883,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Kurd (approx.)", "Maqam, klezmer, flamenco", "",
      "Arabic maqam, approximated: maqam is melody with quarter tones, so these chords only suggest it. Phrygian scale, seventh chords, close voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
@@ -1710,6 +1902,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Byzantine chromatic (approx.)", "Maqam, klezmer, flamenco", "",
      "Byzantine chant, approximated: the tradition uses intervals that 12-note equal temperament does not have. Phrygian scale, seventh chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Chosen chords: 7 on 1. Low bass note added.",
@@ -1727,6 +1921,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=7,0\n"},
     {"Freygish, wide (approx.)", "Maqam, klezmer, flamenco", "",
@@ -1745,6 +1941,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=maj,0\n"},
     {"Mi sheberakh (approx.)", "Maqam, klezmer, flamenco", "sad",
@@ -1763,6 +1961,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice2=7,0\n"
      "choice6=7,8\n"},
@@ -1782,6 +1982,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=7,0\n"},
     {"Magen avot (approx.)", "Maqam, klezmer, flamenco", "sad",
@@ -1800,6 +2002,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice7=maj,0\n"},
     {"Andalusian cadence, triads", "Maqam, klezmer, flamenco", "",
@@ -1818,6 +2022,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=on\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=maj,0\n"},
     {"Andalusian cadence, bass", "Maqam, klezmer, flamenco", "",
@@ -1836,6 +2042,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=maj,0\n"},
     {"Phrygian dominant 7ths", "Maqam, klezmer, flamenco", "",
@@ -1854,6 +2062,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=7,0\n"},
     {"Flamenco 7b9, drop 2", "Maqam, klezmer, flamenco", "",
@@ -1872,6 +2082,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=7b9,0\n"},
     {"Kalyan thaat, Sa-Pa drone", "Asia", "ethereal",
@@ -1890,6 +2102,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=5,0\n"
      "choice1=5,0\n"},
@@ -1909,6 +2123,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=5,0\n"
      "choice1=5,0\n"},
@@ -1928,6 +2144,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=5,0\n"
      "choice1=5,0\n"},
@@ -1947,6 +2165,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=5,0\n"
      "choice1=5,0\n"},
@@ -1966,6 +2186,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=5,0\n"
      "choice1=5,0\n"},
@@ -1985,6 +2207,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=5,0\n"},
     {"Slendro-like, drop 2&4 (approx.)", "Asia", "",
@@ -2003,6 +2227,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Slendro-like, white keys", "Asia", "",
      "Javanese gamelan, approximated: slendro and pelog are not tuned to 12 equal steps. Major pentatonic scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. White keys play the scale steps.",
@@ -2020,6 +2246,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Pelog-like fifths (approx.)", "Asia", "",
      "Javanese gamelan, approximated: slendro and pelog are not tuned to 12 equal steps. Every key plays a 5 chord, moved onto the Phrygian scale; wide voicing.",
@@ -2037,6 +2265,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Gamelan quartal shimmer", "Asia", "ethereal",
      "Javanese gamelan, approximated: slendro and pelog are not tuned to 12 equal steps. Every key plays a quartal chord, moved onto the major pentatonic scale; wide voicing.",
@@ -2054,6 +2284,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Japanese In (approx.)", "Asia", "",
      "Japanese pentatonic scale, approximated with open sus and fourth-stacked chords. Phrygian scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: sus4 on 1, maj7 on b2, sus2 on 4, quartal on 5, maj7 on b6.",
@@ -2071,6 +2303,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=sus4,0\n"
      "choice1=maj7,0\n"
@@ -2096,6 +2330,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=madd9,0\n"
      "choice1=madd9,0\n"
@@ -2121,6 +2357,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=sus4add9,0\n"
      "choice1=sus4add9,0\n"
@@ -2146,6 +2384,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Celtic Mixolydian triads, wide", "Folk & dance", "",
      "Celtic folk: modal triads and drone fifths. Mixolydian scale, three-note chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
@@ -2163,6 +2403,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Celtic major triads, wide", "Folk & dance", "",
      "Celtic folk: modal triads and drone fifths. Major scale, three-note chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
@@ -2180,6 +2422,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Celtic minor triads, wide", "Folk & dance", "sad",
      "Celtic folk: modal triads and drone fifths. Minor scale, three-note chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
@@ -2197,6 +2441,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Highlife triads, close", "Folk & dance", "",
      "West African highlife: bright major triads and sevenths. Major scale, three-note chords, close voicing. Keys outside the scale play the nearest scale chord. Strummed.",
@@ -2214,6 +2460,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=on\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Highlife 7ths, drop 2&4", "Folk & dance", "",
      "West African highlife: bright major triads and sevenths. Major scale, seventh chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
@@ -2231,6 +2479,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Highlife, Mixolydian triads", "Folk & dance", "",
      "West African highlife: bright major triads and sevenths. Mixolydian scale, three-note chords, close voicing. Keys outside the scale play the nearest scale chord.",
@@ -2248,6 +2498,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=off\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Tizita major (approx.)", "Folk & dance", "ethereal",
      "Ethiopian tizita major, approximated as a major pentatonic scale. Major pentatonic scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: add9 on 1. Low bass note added.",
@@ -2265,6 +2517,8 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "bass=on\n"
      "latch=off\n"
      "strum=off\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=add9,0\n"
      "choice1=add9,0\n"

@@ -40,7 +40,7 @@ struct Result {
 // Every setting a preset sets. A built-in writes all of them, so nothing from the last preset stays.
 inline const char* const kBase =
     "mode=smart scale=major colour=7ths voicing=smooth range=spice target=off family=major shape=0 "
-    "snap=off layout=chromatic bass=off latch=off strum=off";
+    "snap=off layout=chromatic bass=off latch=off strum=off strumdirection=up strumlength=ring";
 
 inline std::vector<std::string> words(const std::string& s) {
     std::vector<std::string> out;

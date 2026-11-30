@@ -76,7 +76,8 @@ inline bool presetNameKey(std::string& name, unsigned ch) {
 
 // ---- preset text ---------------------------------------------------------------------------------
 inline bool presetSkipsKey(const std::string& key) {
-    static const char* const kSkip[] = {"input", "inputchosen", "output", "outputchosen", "protectinput", "keyboardchannel", "sendchannel", "bypass", "theme", "zoom", "drawer", "window", "padwindow", "preset", "middlec",
+    // strumms: STRUM's RATE is how the player likes to strum, not part of a chord set (strum-plan.md 1.11).
+    static const char* const kSkip[] = {"input", "inputchosen", "output", "outputchosen", "protectinput", "keyboardchannel", "sendchannel", "bypass", "theme", "zoom", "drawer", "window", "padwindow", "preset", "middlec", "strumms",
                                         "knobname", "knobwait", "knobs", "knobchannel",
                                         "pads", "padchannel", "padcontrols",
                                         "pin", "pinname", "keepcc", "undocc", "storecc", "nextcc", "prevcc",
@@ -152,6 +153,11 @@ inline unsigned applyPresetText(const std::string& text, ChordRouter& r) {
         kept += '\n';
     }
     r.map.resetAll();
+    // A preset older than STRUM release 1 has no strumdirection= or strumlength=: it plays UP and RING.
+    // RATE (strumms) is not in presets and stays as the player set it. ALTERNATE starts again at UP.
+    r.strumDir = StrumDirection::Up;
+    r.strumLength = StrumLength::Ring;
+    r.resetAlternate();
     const unsigned bad = loadIni(kept, r);
     r.previous = VoicedChord{};
     r.dirty = true;

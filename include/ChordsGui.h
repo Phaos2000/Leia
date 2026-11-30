@@ -106,7 +106,7 @@ struct Metrics {
     int fontW = 0, fontH = 0, advance = 0, contentW = 0, pitch = 0, tileH = 0, colW = 0, colPitch = 0, cellW = 0,
         row0 = 0;
     int rowPorts = 0, rowStatus = 0, vfdY = 0, vfdH = 0, rowKey = 0, rowPlay = 0, rowMode = 0, rowFree = 0,
-        rowCaption = 0, tileY = 0, rowListTitle = 0, listY = 0, listH = 0, rowActions = 0, rowTrail = 0, rowMemActions = 0,
+        rowStrum = 0, rowCaption = 0, tileY = 0, rowListTitle = 0, listY = 0, listH = 0, rowActions = 0, rowTrail = 0, rowMemActions = 0,
         rowMem = 0, rowFit = 0, footY = 0, footValueX = 0, H = 0, HAbove = 0, listRow0 = 0, titleBtnY = 0, titleX = 0;
     // The sketch shut (the drawer shut): its two rows (the sketch cells, FITS NEXT) are gone and the
     // foot moves up two row pitches. H and HAbove are the open heights.
@@ -137,21 +137,22 @@ inline constexpr Metrics finishMetrics(Metrics m) {
     m.rowPlay = row(7);
     m.rowMode = row(8);
     m.rowFree = row(9);         // Q206 A: the FREE row, FAMILY and SNAP TO KEY
-    m.rowCaption = row(10);
-    m.tileY = row(11);
-    m.rowListTitle = row(14);
-    m.listY = row(15);
+    m.rowStrum = row(10);       // strum-plan.md 1.9: RATE, DIRECTION, LENGTH, STRUM
+    m.rowCaption = row(11);
+    m.tileY = row(12);
+    m.rowListTitle = row(15);
+    m.listY = row(16);
     m.listH = 8 * m.pitch - m.gap;
-    m.rowActions = row(23);
-    m.rowTrail = row(24);       // LAST PLAYED: and the last five chords
-    m.rowMemActions = row(25);  // the sketch header and its buttons
-    m.rowMem = row(26);         // the sketch cells (open only)
-    m.rowFit = row(27);         // FITS NEXT: (open only)
-    m.footY = row(28);
+    m.rowActions = row(24);
+    m.rowTrail = row(25);       // LAST PLAYED: and the last five chords
+    m.rowMemActions = row(26);  // the sketch header and its buttons
+    m.rowMem = row(27);         // the sketch cells (open only)
+    m.rowFit = row(28);         // FITS NEXT: (open only)
+    m.footY = row(29);
     m.footValueX = m.margin + m.colPitch;
     m.H = m.footY + (kFootLines - 1) * m.footPitch + m.fontH + m.margin;
-    m.HAbove = m.H + 5 * m.pitch;  // five label rows: ports, key, play, mode, FREE
-    m.footYClosed = row(26);
+    m.HAbove = m.H + 6 * m.pitch;  // six label rows: ports, key, play, mode, FREE, STRUM
+    m.footYClosed = row(27);
     m.HClosed = m.H - 2 * m.pitch;
     m.HAboveClosed = m.HAbove - 2 * m.pitch;
     m.listRow0 = m.listY + m.listPadTop;
@@ -171,7 +172,7 @@ inline constexpr Metrics finishMetrics(Metrics m) {
     return m;
 }
 
-// 1X: the original grid. Column k starts at x 8 + 59k, rows at 29 + 19k; canvas 720 x 590 (552 with the sketch shut).
+// 1X: the original grid. Column k starts at x 8 + 59k, rows at 29 + 19k; canvas 720 x 609 (571 with the sketch shut).
 inline constexpr Metrics metrics1x() {
     Metrics m;
     m.id = 0, m.name = "1X", m.font = &kFont5x9;
@@ -195,7 +196,7 @@ inline constexpr Metrics metrics1x() {
     return finishMetrics(m);
 }
 // 1.2X: redrawn, not stretched. The 6 x 10 font keeps the 1X letter shape (capitals 6 wide and 8 tall
-// against 5 and 7, 7 px a letter); column k starts at x 10 + 69k, rows at 33 + 22k; canvas 844 x 683 (639 with the sketch shut).
+// against 5 and 7, 7 px a letter); column k starts at x 10 + 69k, rows at 33 + 22k; canvas 844 x 705 (661 with the sketch shut).
 // Rules that carry over from 1X: a lamp is the capital height less 2 and centred on the capitals; a tick
 // box is the capital height plus 2; the status lamp is the capital height; a value starts one whole letter
 // step after its "NAME:". A control is 18 px and its 8 px capitals have 5 px above and 5 below.
@@ -222,7 +223,7 @@ inline constexpr Metrics metrics12x() {
     return finishMetrics(m);
 }
 // 1.5X: redrawn, not stretched. The 7 x 13 font keeps the 1X letter shape (capitals 7 wide and 10 tall,
-// 9 px a letter); column k starts at x 13 + 89k, rows at 43 + 29k; canvas 1088 x 899 (841 with the sketch shut). Every 1X number
+// 9 px a letter); column k starts at x 13 + 89k, rows at 43 + 29k; canvas 1088 x 928 (870 with the sketch shut). Every 1X number
 // times one and a half, to the nearest pixel that keeps the grid. A control is 23 px, an odd number, so
 // its 10 px capitals have 6 px above and 7 below (a spare pixel always goes below the text).
 inline constexpr Metrics metrics15x() {
@@ -287,13 +288,18 @@ static_assert(gridOk(kMetrics[2]), "1.5X grid");
 // Layout B (presets in the title bar, the pedal-or-knob row in MENU > MIDI, no caption above the last
 // chords, two foot lines) made every size three row pitches and one foot line shorter than layout D.
 // Q206 A (the long names VOICING, EXTENSIONS and RANGE in two-cell pickers) added the FREE row: one pitch taller.
-static_assert(kMetrics[1].H == 683 && kMetrics[1].padW == 448 && kMetrics[1].padH == 347, "1.2X: canvas heights");
-static_assert(kMetrics[2].H == 899 && kMetrics[2].padW == 548 && kMetrics[2].padH == 454, "1.5X: canvas heights");
-static_assert(kMetrics[0].H == 590 && kMetrics[0].HAbove == 685 && kMetrics[0].padW == 372 && kMetrics[0].padH == 298,
+// STRUM release 1 (strum-plan.md 1.9) added the STRUM row: one pitch taller again (two with names above).
+static_assert(kMetrics[1].H == 705 && kMetrics[1].HAbove == 837 && kMetrics[1].padW == 448 && kMetrics[1].padH == 347,
+              "1.2X: canvas heights");
+static_assert(kMetrics[2].H == 928 && kMetrics[2].HAbove == 1102 && kMetrics[2].padW == 548 && kMetrics[2].padH == 454,
+              "1.5X: canvas heights");
+static_assert(kMetrics[0].H == 609 && kMetrics[0].HAbove == 723 && kMetrics[0].padW == 372 && kMetrics[0].padH == 298,
               "1X window heights of the app's layout and variant F, and the play pad");
-static_assert(kMetrics[0].HClosed == 552 && kMetrics[1].HClosed == 639 && kMetrics[2].HClosed == 841 &&
-                  kMetrics[0].HAboveClosed == 647,
+static_assert(kMetrics[0].HClosed == 571 && kMetrics[1].HClosed == 661 && kMetrics[2].HClosed == 870 &&
+                  kMetrics[0].HAboveClosed == 685 && kMetrics[1].HAboveClosed == 793 && kMetrics[2].HAboveClosed == 1044,
               "the sketch shut: two row pitches shorter at every size");
+static_assert(kMetrics[0].rowStrum == 219 && kMetrics[1].rowStrum == 253 && kMetrics[2].rowStrum == 333,
+              "the STRUM row's top at each size");
 // Exception 5: one- and two-cell boxes are 114 and 232 px, even widths, while text is always odd, so
 // centred text cannot be exactly centred. The rule: the spare pixel goes to the right of the text
 // (drawCentred rounds the left gap down); tests/test_chords_gui.cpp checks right gap = left gap + 1.
@@ -335,22 +341,23 @@ inline const int& kVfdY = gM.vfdY;                        // 67
 inline const int& kVfdH = gM.vfdH;                        // 72 tall
 inline const int& kRowKey = gM.rowKey;                    // 143
 inline const int& kRowPlay = gM.rowPlay;                  // 162
-inline const int& kRowMode = gM.rowMode;                  // 181: EXTENSIONS, RANGE, LEAD TO, STRUM
-inline const int& kRowFree = gM.rowFree;                  // 200: FAMILY, SNAP TO KEY
-inline const int& kRowCaption = gM.rowCaption;            // 219, slot
-inline const int& kTileY = gM.tileY;                      // 238
-inline const int& kRowListTitle = gM.rowListTitle;        // 295, slot
-inline const int& kListY = gM.listY;                      // 314
+inline const int& kRowMode = gM.rowMode;                  // 181: EXTENSIONS, RANGE, LEAD TO (cell 5 empty, Exception 21)
+inline const int& kRowFree = gM.rowFree;                  // 200: FAMILY, SNAP TO KEY (cells 3-5 empty, Exception 22)
+inline const int& kRowStrum = gM.rowStrum;                // 219: RATE, DIRECTION, LENGTH, STRUM
+inline const int& kRowCaption = gM.rowCaption;            // 238, slot
+inline const int& kTileY = gM.tileY;                      // 257
+inline const int& kRowListTitle = gM.rowListTitle;        // 314, slot
+inline const int& kListY = gM.listY;                      // 333
 inline const int& kListH = gM.listH;                      // 148 tall: 13 rows of 11 px, 3 px top, 2 bottom
-inline const int& kRowActions = gM.rowActions;            // 466: RESET NOTE ... PIN LAST, UNDO PIN, UNPIN ALL
-inline const int& kRowTrail = gM.rowTrail;                // 485: LAST PLAYED: and the last five chords, newest left
-inline const int& kRowMemActions = gM.rowMemActions;      // 504: the sketch header; ADD, PLAY PREVIOUS, PLAY NEXT, UNDO
-inline const int& kRowMem = gM.rowMem;                    // 523: PAGE <, eight sketch cells, PAGE >, REDO SKETCH
-inline const int& kRowFit = gM.rowFit;                    // 542: FITS NEXT: and five suggestions
-inline const int& kFootY = gM.footY;                      // 561: two text lines on the foot pitch
+inline const int& kRowActions = gM.rowActions;            // 485: RESET NOTE ... PIN LAST, UNDO PIN, UNPIN ALL
+inline const int& kRowTrail = gM.rowTrail;                // 504: LAST PLAYED: and the last five chords, newest left
+inline const int& kRowMemActions = gM.rowMemActions;      // 523: the sketch header; ADD, PLAY PREVIOUS, PLAY NEXT, UNDO
+inline const int& kRowMem = gM.rowMem;                    // 542: PAGE <, eight sketch cells, PAGE >, REDO SKETCH
+inline const int& kRowFit = gM.rowFit;                    // 561: FITS NEXT: and five suggestions
+inline const int& kFootY = gM.footY;                      // 580: two text lines on the foot pitch
 inline const int& kFootValueX = gM.footValueX;            // 67: footer values after their labels
-inline const int& kH = gM.H;                              // 590: the bottom margin is kMargin too
-inline const int& kHAbove = gM.HAbove;                    // 685: variant F, five label rows more
+inline const int& kH = gM.H;                              // 609: the bottom margin is kMargin too
+inline const int& kHAbove = gM.HAbove;                    // 723: variant F, six label rows more
 
 // ---- palettes ------------------------------------------------------------------------------------
 // Sixteen roles; each theme gives every role one colour, and nothing else is ever drawn.
@@ -657,8 +664,9 @@ inline void drawIcon(Canvas& c, int x, int y, int mode, int size, int scale = 1,
 
 // ---- controls ------------------------------------------------------------------------------------
 // In reading order, row by row: Tab follows this order. Exception 13: the order follows the new rows,
-// so MENU (the title bar) comes first, LEAD TO and STRUM are in the SMART row and FAMILY and SNAP TO KEY
-// in the FREE row under it (Q206 A).
+// so MENU (the title bar) comes first, LEAD TO ends the SMART row, FAMILY and SNAP TO KEY are in the FREE row
+// under it (Q206 A), and the STRUM row (RATE, DIRECTION, LENGTH, STRUM) comes under that (strum-plan.md 1.9).
+// Up and Down skip a row that the mode greys out (the FREE row in SMART, the SMART row in FREE).
 // Layout B: the presets sit in the title bar and the pedal-or-knob row in MENU > MIDI > PEDALS AND KNOBS.
 // Their controls stay here, hidden (visible = false: never drawn on the canvas), so the drop-down and the
 // panel act through the same ids.
@@ -668,8 +676,9 @@ enum Ctl : int {
     C_INPUT, C_OUTPUT, C_NEVER_SEND,                             // ports
     C_KEY, C_SCALE, C_OFF, C_SMART, C_FREE,                      // key row
     C_VOICING, C_LAYOUT, C_BASS, C_LATCH,                        // play row
-    C_COLOUR, C_RANGE, C_TARGET, C_STRUM,                        // SMART row, STRUM at its end
-    C_FAMILY, C_SNAP,                                            // FREE row
+    C_COLOUR, C_RANGE, C_TARGET,                                 // SMART row (cell 5 empty, Exception 21)
+    C_FAMILY, C_SNAP,                                            // FREE row (cells 3-5 empty, Exception 22)
+    C_STRUM_RATE, C_STRUM_DIR, C_STRUM_LENGTH, C_STRUM,          // STRUM row
     C_TILE0, C_LIST = C_TILE0 + 12,                              // tiles, chord list
     C_RESET_NOTE, C_RESET_ALL, C_PANIC, C_KEEP, C_UNDO, C_CLEAR_PINS,  // actions
     C_TRAIL0, C_LEARN_FOR = C_TRAIL0 + 5,                        // LAST PLAYED; what LEARN / CLEAR act on
@@ -785,6 +794,8 @@ struct View {
     bool statusOk = true, inOk = true, outOk = true;
     std::string tonic, scale, layout, layoutShort, colour, range, voicing, family, target;
     bool snap = false, bass = false, latch = false, strum = false;
+    // The STRUM row's values as their lists say them: "VELOCITY" or "20 MS", "UP: LOW TO HIGH", "ONE STEP".
+    std::string strumRate = "VELOCITY", strumDir = "UP: LOW TO HIGH", strumLength = "RING";
     Tile tiles[12];
     int selKey = 0, tonicPc = 0;
     bool held[12]{};
@@ -871,7 +882,8 @@ struct Layout {
     bool inside = false, open = true;
     Rect r[C_COUNT];
     Rect knob, vfd, list;
-    int rowPorts = 0, rowStatus = 0, rowKey = 0, rowPlay = 0, rowMode = 0, rowFree = 0, rowCaption = 0, rowTiles = 0;
+    int rowPorts = 0, rowStatus = 0, rowKey = 0, rowPlay = 0, rowMode = 0, rowFree = 0, rowStrum = 0, rowCaption = 0,
+        rowTiles = 0;
     int rowListTitle = 0, rowActions = 0, rowTrail = 0, foot = 0, h = 0, listRow0 = 0;
     int rowMemActions = 0, rowMem = 0, rowFit = 0;  // rowMem and rowFit: 0 while the drawer is closed
     std::vector<int> rows;             // the top of every row used (label rows too), for the test and the overlay
@@ -945,13 +957,22 @@ inline Layout buildLayout(bool inside, bool open = true) {
     row(g.rowMode);
     g.r[C_COLOUR] = cellRect(0, 2, g.rowMode);
     g.r[C_RANGE] = cellRect(2, 2, g.rowMode);
-    g.r[C_TARGET] = cellRect(4, 1, g.rowMode);
-    g.r[C_STRUM] = cellRect(5, 1, g.rowMode);
+    g.r[C_TARGET] = cellRect(4, 1, g.rowMode);  // Exception 21: cell 5 stays empty
     labelRow();
     label(0, "FAMILY");
     row(g.rowFree);
     g.r[C_FAMILY] = cellRect(0, 2, g.rowFree);
-    g.r[C_SNAP] = cellRect(2, 1, g.rowFree);
+    g.r[C_SNAP] = cellRect(2, 1, g.rowFree);  // Exception 22: cells 3-5 stay empty
+    // strum-plan.md 1.9: every strum control in one row, STRUM at its end.
+    labelRow();
+    label(0, "RATE");
+    label(2, "DIRECTION");
+    label(4, "LENGTH");
+    row(g.rowStrum);
+    g.r[C_STRUM_RATE] = cellRect(0, 2, g.rowStrum);
+    g.r[C_STRUM_DIR] = cellRect(2, 2, g.rowStrum);
+    g.r[C_STRUM_LENGTH] = cellRect(4, 1, g.rowStrum);
+    g.r[C_STRUM] = cellRect(5, 1, g.rowStrum);
     row(g.rowCaption);
     row(g.rowTiles);
     k += 2;  // the tiles are three rows tall
@@ -1075,6 +1096,9 @@ inline std::vector<Control> controls(const View& v) {
     put(C_CLEAR, Kind::Button, "CLEAR");
     put(C_BASS, Kind::Toggle, "BASS").on = v.bass;
     put(C_LATCH, Kind::Toggle, "LATCH").on = v.latch;
+    put(C_STRUM_RATE, Kind::Picker, "RATE").value = v.strumRate;
+    put(C_STRUM_DIR, Kind::Picker, "DIRECTION").value = v.strumDir;
+    put(C_STRUM_LENGTH, Kind::Picker, "LENGTH").value = v.strumLength;
     put(C_STRUM, Kind::Toggle, "STRUM").on = v.strum;
     put(C_PRESET, Kind::Picker, "PRESET").value = v.preset.empty() ? std::string("NONE") : v.preset;
     put(C_PRESET_NAME, Kind::Edit, "NAME").value = v.presetName;
@@ -1189,7 +1213,10 @@ inline const char* controlHelp(int id) {
         case C_CLEAR: return "Forget the control: it reaches the output again";
         case C_BASS: return "Add the lowest chord note again, an octave lower";
         case C_LATCH: return "Chords keep sounding after you let go, until the next one";
-        case C_STRUM: return "Play chord notes one after another, low to high";
+        case C_STRUM: return "Play chord notes one after another, as RATE, DIRECTION and LENGTH say";
+        case C_STRUM_RATE: return "Time between the strummed notes";
+        case C_STRUM_DIR: return "Which note plays first; ALTERNATE flips every chord";
+        case C_STRUM_LENGTH: return "RING: notes sound until you let go; ONE STEP: each note stops when the next starts";
         case C_PRESET: return "Opens the presets: pick a group, click a preset to load it. Mouse wheel here: the next or previous preset";
         case C_PRESET_NAME: return "The PRESET panel's NAME: type a preset name; Enter saves it, Backspace deletes a letter";
         case C_SAVE: return "Save the chord setup under the name in NAME, with its KEY or without; asks before saving over a preset";
@@ -1202,12 +1229,14 @@ inline const char* controlHelp(int id) {
 // include/HelpText.h, parts TRAY ICON and PC KEYBOARD KEYS.
 // Exception 14: in the app's layout a picker shows "NAME: value" in one or two cells, so three values have
 // a short form in the box; their menus keep the full text. EXTENSIONS "11ths & 13ths" shows "11/13", RANGE
-// "In key + chromatic" shows "Chromatic", and LEAD TO shows only the numeral ("III" for "III (F#quartal)").
+// "In key + chromatic" shows "Chromatic", LEAD TO shows only the numeral ("III" for "III (F#quartal)"), and
+// LENGTH "ONE STEP" shows "STEP" (Q221 A: short forms in the boxes, full words in the lists).
 // tests/test_chords_gui.cpp testPickerFit checks every value of every picker over all keys and scales.
 inline const char* boxName(const Control& k) { return k.label.c_str(); }
 inline std::string boxText(const Control& k, bool inside) {
     if (!inside) return k.value;
     if (k.id == C_RANGE && k.value == "In key + chromatic") return "Chromatic";
+    if (k.id == C_STRUM_LENGTH && k.value == "ONE STEP") return "STEP";
     if (k.id == C_TARGET) {
         const size_t p = k.value.find(" (");
         if (p != std::string::npos) return k.value.substr(0, p);
@@ -1673,6 +1702,23 @@ inline int tabNext(const std::vector<Control>& cs, int cur, bool back) {
 // A control level with the current one (same row for Left / Right, overlapping columns for Up / Down)
 // beats one that is not, so Right from a wide picker reaches the button beside it, not the row below.
 // Ties go to the control whose centre is closer sideways.
+// The controls the mode greys out: the SMART row's in FREE, the FREE row's in SMART.
+inline constexpr bool strumRowControl(int id) {
+    return id == C_STRUM_RATE || id == C_STRUM_DIR || id == C_STRUM_LENGTH || id == C_STRUM;
+}
+inline constexpr bool modeControl(int id) {
+    return id == C_COLOUR || id == C_RANGE || id == C_TARGET || id == C_FAMILY || id == C_SNAP;
+}
+// Exception 13: a row whose every control the mode greys out. Up and Down step over it (Tab still stops there).
+inline bool modeGreyRow(const std::vector<Control>& cs, int y) {
+    bool any = false;
+    for (const Control& c : cs) {
+        if (!canFocus(c) || c.r.y != y || c.r.h != kCtlH) continue;
+        if (c.enabled || !modeControl(c.id)) return false;
+        any = true;
+    }
+    return any;
+}
 inline int arrowNext(const std::vector<Control>& cs, int cur, int dx, int dy) {
     if (cur < 0 || cur >= static_cast<int>(cs.size())) return tabNext(cs, -1, false);
     const Rect a = cs[static_cast<size_t>(cur)].r;
@@ -1681,6 +1727,7 @@ inline int arrowNext(const std::vector<Control>& cs, int cur, int dx, int dy) {
     bool bestLevel = false;
     for (const Control& c : cs) {
         if (c.id == cur || !canFocus(c)) continue;
+        if (dy && c.r.y != a.y && modeGreyRow(cs, c.r.y)) continue;
         const int cx = c.r.x + c.r.w / 2, cy = c.r.y + c.r.h / 2;
         const int primary = dx ? (cx - ax) * dx : (cy - ay) * dy;
         if (primary <= 0) continue;
@@ -1737,6 +1784,26 @@ inline std::string targetChoiceText(const SmartChordSettings& s, unsigned degree
     if (pc > 11) return std::string();
     return function_detail::targetNumeral(s, pc) + " (" + function_detail::targetChordName(s, pc) + ")";
 }
+// The STRUM row's list words (strum-plan.md 1.1-1.3). Each DIRECTION says which pitch goes first.
+inline constexpr const char* kStrumDirectionNames[] = {"UP: LOW TO HIGH", "DOWN: HIGH TO LOW", "ALTERNATE"};
+inline constexpr const char* kStrumLengthNames[] = {"RING", "ONE STEP"};
+static_assert(sizeof(kStrumDirectionNames) / sizeof(kStrumDirectionNames[0]) == static_cast<size_t>(StrumDirection::Count),
+              "one DIRECTION name per value");
+static_assert(sizeof(kStrumLengthNames) / sizeof(kStrumLengthNames[0]) == static_cast<size_t>(StrumLength::Count),
+              "one LENGTH name per value");
+// RATE's list: VELOCITY (the default, today's rule) first, then the gaps from the shortest.
+inline std::string strumRateName(unsigned ms) {
+    return ms == kStrumVelocity ? std::string("VELOCITY") : std::to_string(ms) + " MS";
+}
+inline unsigned strumRateAt(int choice) {
+    return choice <= 0 || choice > static_cast<int>(kStrumRateCount) ? kStrumVelocity
+                                                                     : kStrumRates[static_cast<size_t>(choice - 1)];
+}
+inline int strumRateChoice(unsigned ms) {
+    for (unsigned i = 0; i < kStrumRateCount; ++i)
+        if (kStrumRates[i] == ms) return static_cast<int>(i) + 1;
+    return 0;
+}
 inline std::vector<std::string> choicesFor(int ctl, const ChordRouter* r = nullptr) {
     std::vector<std::string> out;
     auto add = [&](const char* const* names, unsigned n) {
@@ -1762,6 +1829,12 @@ inline std::vector<std::string> choicesFor(int ctl, const ChordRouter* r = nullp
         case C_LEARN_FOR:
             for (int t = 0; t < kLearnTargets; ++t) out.push_back(learnTargetName(static_cast<LearnTarget>(t)));
             break;
+        case C_STRUM_RATE:
+            out.push_back(strumRateName(kStrumVelocity));
+            for (unsigned i = 0; i < kStrumRateCount; ++i) out.push_back(strumRateName(kStrumRates[i]));
+            break;
+        case C_STRUM_DIR: add(kStrumDirectionNames, static_cast<unsigned>(StrumDirection::Count)); break;
+        case C_STRUM_LENGTH: add(kStrumLengthNames, static_cast<unsigned>(StrumLength::Count)); break;
         default: break;
     }
     return out;
@@ -1781,6 +1854,9 @@ inline int currentChoice(int ctl, const ChordRouter& r) {
             if (s.target == kNoLeadTarget) return 0;
             return targetChoiceText(s, s.target).empty() ? -1 : s.target + 1;
         }
+        case C_STRUM_RATE: return strumRateChoice(r.strumMs);
+        case C_STRUM_DIR: return static_cast<int>(r.strumDir);
+        case C_STRUM_LENGTH: return static_cast<int>(r.strumLength);
         default: return -1;
     }
 }
@@ -1805,6 +1881,9 @@ inline void fillFromRouter(View& v, ChordRouter& r, int selKey, const KnobLearn&
     v.bass = r.bassNote;
     v.latch = r.latch;
     v.strum = r.strum;
+    v.strumRate = strumRateName(r.strumMs);
+    v.strumDir = kStrumDirectionNames[static_cast<unsigned>(r.strumDir)];
+    v.strumLength = kStrumLengthNames[static_cast<unsigned>(r.strumLength)];
     v.selKey = selKey % 12;
     for (uint8_t pc = 0; pc < 12; ++pc) {
         v.tiles[pc] = computeTile(r, pc);
