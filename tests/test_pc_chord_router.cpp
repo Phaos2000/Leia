@@ -5,6 +5,7 @@
 #include "PcChordRouter.h"
 #include "ChordFunctionLabel.h"
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <stdio.h>
 #include <memory>
@@ -60,6 +61,9 @@ TEST_NOINLINE static void testAuditFixes();
 TEST_NOINLINE static void testRenamedWords();
 TEST_NOINLINE static void testStrumR1();
 TEST_NOINLINE static void testStrumR1Settings();
+TEST_NOINLINE static void testStrumR2();
+TEST_NOINLINE static void testMainLater();
+TEST_NOINLINE static void testMainEarly();
 // main's frame is already near the 1 MB stack, so these routers live on the heap.
 static std::unique_ptr<ChordRouter> newRouter() {
     auto r = std::make_unique<ChordRouter>();
@@ -173,7 +177,7 @@ static void testChannels() {
     }
 }
 
-int main() {
+TEST_NOINLINE static void testMainEarly() {
     testChannels();
     // ---- pass-through with the app defaults (no control taken) ----
     {
@@ -325,10 +329,13 @@ int main() {
             "middlec=6", "middlec=",
             "strumms=0", "strumms=7", "strumms=2001", "strumms=", "strumms=fast", "strumms=-5",
             "strumdirection=sideways", "strumdirection=", "strumdirection=UP", "strumlength=long", "strumlength=",
+            "strumrate=1/3", "strumrate=1/512", "strumrate=", "strumrate=1/16x", "tempo=19", "tempo=301", "tempo=",
+            "tempo=fast", "tempo=120.5",
         };
         std::vector<std::string> lines(std::begin(bad), std::end(bad));
         lines.push_back("input=" + longName);
         lines.push_back("output=" + longName);
+        lines.push_back("clockin=" + longName);
         for (const std::string& line : lines) {
             ChordRouter r = appRouter();
             const std::string before = saveIni(r);
@@ -582,7 +589,24 @@ int main() {
         CHECK(text.find("padcontrols=") == std::string::npos && text.find("pads=") == std::string::npos &&
               text.find("padchannel=") == std::string::npos);
     }
+}
 
+int main() {
+    testMainEarly();
+    testMainLater();
+    testTwoSources();
+    testAuditFixes();
+    testRenamedWords();
+    testStrumR1();
+
+    if (failures) { printf("pc chord router: %d failures\n", failures); return 1; }
+    printf("pc chord router: ok\n");
+    return 0;
+}
+
+// The rest of main's old checks, in a frame of their own (testMainEarly holds the first half): one frame
+// with all of them passed the 1 MB stack once each ChordRouter (now about 20 KB) held the clock follower.
+TEST_NOINLINE static void testMainLater() {
     // ---- "maj7#11" is the true maj7#11 (C E G B F#) in old files too (no chordnames=2 line) ----
     {
         ChordRouter a = appRouter();
@@ -1059,14 +1083,6 @@ int main() {
         CHECK(m.press(127) && !m.press(100) && !m.press(64) && !m.press(63) && m.press(64));
     }
 
-    testTwoSources();
-    testAuditFixes();
-    testRenamedWords();
-    testStrumR1();
-
-    if (failures) { printf("pc chord router: %d failures\n", failures); return 1; }
-    printf("pc chord router: ok\n");
-    return 0;
 }
 
 // STRUM release 1 (D:\000 software projects\MPK225 OpenKlave\.goal\strum-plan.md, "Release 1 router tests").
@@ -1194,6 +1210,7 @@ TEST_NOINLINE static void testStrumR1() {
         CHECK(nothingSounds(r));
     }
     testStrumR1Settings();
+    testStrumR2();
 }
 
 // The notes switched on, in the order they went out.
@@ -1416,7 +1433,8 @@ TEST_NOINLINE static void testStrumR1Settings() {
         CHECK(countStatus(s.shortMsgs, 0x80) == 3 && nothingSounds(r));
     }
     {   // Settings file: every RATE, DIRECTION and LENGTH goes out and comes back.
-        CHECK(saveIni(appRouter()).find("strumms=velocity\nstrumdirection=up\nstrumlength=ring\n") != std::string::npos);
+        CHECK(saveIni(appRouter()).find("strumms=velocity\nstrumrate=1/128t\ntempo=off\nstrumdirection=up\nstrumlength=ring\n") !=
+              std::string::npos);
         for (unsigned i = 0; i <= kStrumRateCount; ++i)
             for (unsigned d = 0; d < static_cast<unsigned>(StrumDirection::Count); ++d)
                 for (unsigned l = 0; l < static_cast<unsigned>(StrumLength::Count); ++l) {
@@ -1440,6 +1458,263 @@ TEST_NOINLINE static void testStrumR1Settings() {
         CHECK(loadIni("strum=on\n", r) == 0);
         CHECK(r.strum && r.strumMs == kStrumVelocity && r.strumDir == StrumDirection::Up &&
               r.strumLength == StrumLength::Ring);
+    }
+}
+
+// A music program's clock for the router: true tick times in microseconds (from 1 s), each fed to clockByte
+// at its own time, as the app's QPC stamp would be.
+struct FakeClock {
+    double t = 1e6;  // the next tick's true time
+    std::vector<double> at;
+    bool tick(ChordRouter& r, double bpm) {
+        at.push_back(t);
+        const bool moved = r.clockByte(0xF8, static_cast<int64_t>(std::llround(t)));
+        t += usPerTickAtBpm(bpm);
+        return moved;
+    }
+    void ticks(ChordRouter& r, int n, double bpm) { for (int i = 0; i < n; ++i) tick(r, bpm); }
+    uint64_t lastMs() const { return static_cast<uint64_t>(std::ceil(at.back() / 1000.0)); }
+};
+static std::vector<uint64_t> duesOf(const ChordRouter& r) {
+    std::vector<uint64_t> v;
+    for (const PendingNote& p : r.pending) v.push_back(p.due);
+    return v;
+}
+static bool within(uint64_t got, uint64_t want, uint64_t by) { return got + by >= want && got <= want + by; }
+
+// STRUM release 2 (strum-plan.md 2.1-2.5): RATE as a note value, TEMPO, CLOCK IN placing notes in clock
+// ticks, stop / continue / lost / port lost, ALTERNATE's one-beat pause, the settings file.
+TEST_NOINLINE static void testStrumR2() {
+    {   // The note values: 27, longest first, the default 1/128 TRIPLET; words in any case; lengths in ms.
+        CHECK(kNoteValueCount == 27 && std::string(kNoteValues[kNoteValueDefault].word) == "1/128t");
+        for (unsigned i = 1; i < kNoteValueCount; ++i) CHECK(kNoteValues[i].sixteenths < kNoteValues[i - 1].sixteenths);
+        unsigned i = 99;
+        CHECK(tryParseNoteValue("1/16T", i) && i == 15);
+        CHECK(tryParseNoteValue("1/4d", i) && i == 5);
+        CHECK(!tryParseNoteValue("1/3", i) && !tryParseNoteValue("", i) && i == 5);
+        CHECK(std::fabs(noteValueMs(13, usPerTickAtBpm(120)) - 125.0) < 1e-9);
+        CHECK(std::fabs(noteValueMs(7, usPerTickAtBpm(60)) - 1000.0) < 1e-9);
+        CHECK(usPerTickAtBpm(0) == 0);
+    }
+    const std::vector<uint8_t> up{60, 64, 67}, down{67, 64, 60};
+    auto fresh = [] {
+        auto rp = newRouter();
+        rp->strum = true;
+        rp->strumMs = 10;
+        pinNotes(*rp, 60, {60, 64, 67});
+        return rp;
+    };
+    const uint32_t keyDown = pack(0x90, 60, 100), keyUp = pack(0x80, 60, 0);
+    {   // TEMPO: none, WITHOUT CLOCK's 10 ms; TEMPO 120 at 1/16, 125 ms; the default 1/128 TRIPLET, 10.4 ms.
+        auto rp = fresh();
+        ChordRouter& r = *rp;
+        Sink s;
+        CHECK(!r.noteValuesShown() && r.alternateResetMs() == 500);
+        r.consume(keyDown, 1000, s);
+        CHECK(r.lastGapSource == StrumGapSource::Fixed && duesOf(r) == (std::vector<uint64_t>{1010, 1020}));
+        r.consume(keyUp, 1500, s);
+        r.tempo = 120;
+        r.strumRate = 13;
+        CHECK(r.noteValuesShown() && !r.clockTempo() && r.alternateResetMs() == 500);
+        r.consume(keyDown, 2000, s);
+        CHECK(r.lastGapSource == StrumGapSource::Tempo && duesOf(r) == (std::vector<uint64_t>{2125, 2250}));
+        r.consume(keyUp, 2500, s);
+        r.strumRate = kNoteValueDefault;
+        r.consume(keyDown, 3000, s);
+        CHECK(r.lastGapSource == StrumGapSource::Tempo && duesOf(r) == (std::vector<uint64_t>{3010, 3021}));
+        r.consume(keyUp, 3500, s);
+        CHECK(nothingSounds(r));
+    }
+    {   // CLOCK IN running: 1/4 is placed in ticks, 500 ms apart at 120 BPM, and wins over TEMPO. With no
+        // port chosen the clock's ticks are not used.
+        auto rp = fresh();
+        ChordRouter& r = *rp;
+        r.strumRate = 7;
+        FakeClock c;
+        c.ticks(r, 48, 120.0);
+        Sink s;
+        const uint64_t now = c.lastMs();
+        r.consume(keyDown, now, s);
+        CHECK(r.lastGapSource == StrumGapSource::Fixed);
+        r.consume(keyUp, now, s);
+        r.clockPort = "Leia Clock";
+        r.tempo = 90;
+        CHECK(r.clockTempo() && r.alternateResetMs() == 500);
+        r.consume(keyDown, now, s);
+        CHECK(r.lastGapSource == StrumGapSource::Ticks && r.pending.size() == 2);
+        if (r.pending.size() == 2) {
+            CHECK(r.pending[0].tick > 0 && within(r.pending[0].due, now + 500, 1) && within(r.pending[1].due, now + 1000, 1));
+            const std::vector<uint64_t> before = duesOf(r);
+            for (int i = 0; i < 12; ++i) c.tick(r, 120.0);  // steady ticks: the times stay (to a ms)
+            CHECK(within(r.pending[0].due, before[0], 1) && within(r.pending[1].due, before[1], 1));
+        }
+        r.consume(keyUp, c.lastMs(), s);
+        CHECK(nothingSounds(r) && !r.needsTick());
+    }
+    {   // A tempo ramp, 120 to 132 BPM over 16 beats: notes 1/2 apart follow the host's ticks. The same strum
+        // at the tempo known at the key-down (TEMPO's way) drifts. Both errors are printed.
+        auto rp = newRouter();
+        ChordRouter& r = *rp;
+        r.strum = true;
+        r.strumRate = 4;  // 1/2: 48 ticks
+        r.clockPort = "Leia Clock";
+        pinNotes(r, 60, {60, 62, 64, 65, 67});
+        std::vector<double> at;
+        double t = 1e6;
+        for (int i = 0; i < 96; ++i) at.push_back(t), t += usPerTickAtBpm(120.0);
+        const int n = 16 * midiclock::kTicksPerQuarter;
+        for (int i = 0; i < n; ++i) at.push_back(t), t += usPerTickAtBpm(120.0 + 12.0 * i / n);
+        for (int i = 0; i < 96; ++i) at.push_back(t), t += usPerTickAtBpm(132.0);
+        size_t next = 0;
+        auto feed = [&](uint64_t ms) {
+            while (next < at.size() && std::llround(at[next]) <= static_cast<int64_t>(ms) * 1000)
+                r.clockByte(0xF8, std::llround(at[next])), ++next;
+        };
+        Sink s;
+        uint64_t ms = static_cast<uint64_t>(std::ceil(at[95] / 1000.0));
+        feed(ms);  // ticks 0-95
+        r.consume(keyDown, ms, s);
+        CHECK(r.lastGapSource == StrumGapSource::Ticks && r.pending.size() == 4);
+        const double startTick = r.pending.empty() ? 0.0 : r.pending[0].tick - 48.0;
+        std::vector<uint64_t> played{ms};
+        const uint64_t end = static_cast<uint64_t>(at.back() / 1000.0);
+        for (++ms; ms < end && r.needsTick(); ++ms) {
+            feed(ms);
+            const size_t before = s.shortMsgs.size();
+            r.tick(ms, s);
+            if (s.shortMsgs.size() > before) played.push_back(ms);
+        }
+        auto trueMs = [&](double x) {
+            const size_t k = static_cast<size_t>(std::floor(x));
+            return (at[k] + (x - static_cast<double>(k)) * (at[k + 1] - at[k])) / 1000.0;
+        };
+        double worstTicks = 0, worstFixed = 0;
+        for (size_t k = 1; k < played.size(); ++k) {
+            const double want = trueMs(startTick + 48.0 * static_cast<double>(k));
+            worstTicks = std::max(worstTicks, std::fabs(static_cast<double>(played[k]) - want));
+            worstFixed = std::max(worstFixed, std::fabs(static_cast<double>(played[0]) + 1000.0 * static_cast<double>(k) - want));
+        }
+        printf("strum ramp 120 to 132 BPM, 1/2 notes: worst %.2f ms placed in ticks, %.2f ms at the key-down tempo\n",
+               worstTicks, worstFixed);
+        CHECK(played.size() == 5 && worstTicks <= 6.0 && worstFixed > 3.0 * worstTicks);
+        r.consume(keyUp, ms, s);
+        CHECK(nothingSounds(r));
+    }
+    {   // A stop mid-strum: the waiting notes keep their times (frozen). The next strum uses the kept tempo in
+        // ms; continue plus one tick places notes in ticks again; ticks after that never move frozen notes.
+        auto rp = fresh();
+        ChordRouter& r = *rp;
+        r.strumRate = 7;
+        r.clockPort = "Leia Clock";
+        FakeClock c;
+        c.ticks(r, 48, 120.0);
+        Sink s;
+        const uint64_t now = c.lastMs();
+        r.consume(keyDown, now, s);
+        const std::vector<uint64_t> kept = duesOf(r);
+        CHECK(r.lastGapSource == StrumGapSource::Ticks && kept.size() == 2);
+        CHECK(!r.clockByte(0xFC, static_cast<int64_t>(now) * 1000 + 100));
+        CHECK(r.clock.state() == midiclock::ClockState::Stopped && duesOf(r) == kept);
+        for (const PendingNote& p : r.pending) CHECK(p.tick < 0);
+        r.consume(keyUp, now + 1, s);
+        r.consume(keyDown, now + 300, s);
+        CHECK(r.lastGapSource == StrumGapSource::Tempo && duesOf(r) == (std::vector<uint64_t>{now + 800, now + 1300}));
+        const std::vector<uint64_t> kept2 = duesOf(r);
+        c.t = static_cast<double>(now + 400) * 1000.0;
+        CHECK(!r.clockByte(0xFB, static_cast<int64_t>(c.t) - 1000));
+        for (int i = 0; i < 30; ++i) CHECK(!c.tick(r, 90.0));
+        CHECK(duesOf(r) == kept2);
+        r.consume(keyUp, c.lastMs(), s);
+        // Stop, continue, then one tick: in ticks at once, at the kept tempo.
+        CHECK(!r.clockByte(0xFC, static_cast<int64_t>(c.t)) && !r.clockByte(0xFB, static_cast<int64_t>(c.t) + 1));
+        c.t += 2e6;
+        c.tick(r, 120.0);
+        const uint64_t again = c.lastMs();
+        r.consume(keyDown, again, s);
+        CHECK(r.lastGapSource == StrumGapSource::Ticks);
+        r.consume(keyUp, again + 1, s);
+        CHECK(nothingSounds(r));
+    }
+    {   // Lost: 300 ms with no tick (and no stop byte): the kept tempo in ms. The port lost forgets it
+        // (WITHOUT CLOCK again). A tick after a gap freezes a strum placed in ticks.
+        auto rp = fresh();
+        ChordRouter& r = *rp;
+        r.strumRate = 7;
+        r.clockPort = "Leia Clock";
+        FakeClock c;
+        c.ticks(r, 48, 120.0);
+        Sink s;
+        const uint64_t late = c.lastMs() + 300;
+        r.consume(keyDown, late, s);
+        CHECK(r.lastGapSource == StrumGapSource::Tempo && duesOf(r) == (std::vector<uint64_t>{late + 500, late + 1000}));
+        r.consume(keyUp, late + 1, s);
+        r.clockPortLost();
+        CHECK(!r.clockTempo() && r.noteValuesShown() && r.clock.state() == midiclock::ClockState::None);
+        r.consume(keyDown, late + 2, s);
+        CHECK(r.lastGapSource == StrumGapSource::Fixed && duesOf(r) == (std::vector<uint64_t>{late + 12, late + 22}));
+        r.consume(keyUp, late + 3, s);
+        c.t = static_cast<double>(late + 10) * 1000.0;
+        c.ticks(r, 48, 120.0);
+        const uint64_t now = c.lastMs();
+        r.consume(keyDown, now, s);
+        CHECK(r.lastGapSource == StrumGapSource::Ticks);
+        const std::vector<uint64_t> kept = duesOf(r);
+        c.t += 300000;  // a 300 ms gap, then ticks at 100 BPM
+        CHECK(!c.tick(r, 100.0));
+        for (const PendingNote& p : r.pending) CHECK(p.tick < 0);
+        c.ticks(r, 24, 100.0);
+        CHECK(duesOf(r) == kept);
+        r.consume(keyUp, c.lastMs(), s);
+        CHECK(nothingSounds(r));
+    }
+    {   // The default 1/128 TRIPLET is shorter than a tick: in ms from the clock's tempo, 10 and 21 ms. Bytes
+        // other than clock and transport mean nothing.
+        auto rp = fresh();
+        ChordRouter& r = *rp;
+        r.clockPort = "Leia Clock";
+        FakeClock c;
+        c.ticks(r, 48, 120.0);
+        Sink s;
+        const uint64_t now = c.lastMs();
+        r.consume(keyDown, now, s);
+        CHECK(r.lastGapSource == StrumGapSource::Tempo && duesOf(r) == (std::vector<uint64_t>{now + 10, now + 21}));
+        CHECK(!r.clockByte(0xFE, 0) && !r.clockByte(0x90, 0) && !r.clockByte(0xF2, 0));
+        CHECK(r.clock.ticks() == 48 && duesOf(r) == (std::vector<uint64_t>{now + 10, now + 21}));
+        r.consume(keyUp, now + 50, s);
+        CHECK(nothingSounds(r));
+    }
+    {   // ALTERNATE's pause is one beat while a tempo is known: 1000 ms at TEMPO 60.
+        auto rp = fresh();
+        ChordRouter& r = *rp;
+        r.strumDir = StrumDirection::Alternate;
+        r.tempo = 60;
+        CHECK(r.alternateResetMs() == 1000);
+        CHECK(strumOnce(r, 60, 1000) == up);
+        CHECK(strumOnce(r, 60, 1800) == down);  // 750 ms after the key-up: still flips
+        CHECK(strumOnce(r, 60, 1900) == up);
+        CHECK(strumOnce(r, 60, 2950) == up);    // 1000 ms after the key-up: UP again
+        CHECK(nothingSounds(r));
+    }
+    {   // Settings file: every RATE note value, CLOCK IN and TEMPO go out and come back.
+        auto a = newRouter();
+        auto b = newRouter();
+        for (unsigned i = 0; i < kNoteValueCount; ++i) {
+            resetRouter(*a);
+            a->strumRate = i;
+            a->tempo = i & 1 ? kTempoMin : kTempoMax;
+            if (i % 3 == 0) a->clockPort = "Leia Clock";
+            const std::string text = saveIni(*a);
+            CHECK(text.find(std::string("strumrate=") + kNoteValues[i].word + "\n") != std::string::npos);
+            CHECK((text.find("clockin=Leia Clock\n") != std::string::npos) == (i % 3 == 0));
+            resetRouter(*b);
+            CHECK(loadIni(text, *b) == 0 && b->strumRate == i && b->tempo == a->tempo && b->clockPort == a->clockPort &&
+                  saveIni(*b) == text);
+        }
+        resetRouter(*b);
+        b->clockPort = "x";
+        b->tempo = 99;
+        CHECK(loadIni("strumrate=1/16T\nclockin=\ntempo=off\n", *b) == 0 && b->strumRate == 15 && b->clockPort.empty() &&
+              b->tempo == 0);
     }
 }
 

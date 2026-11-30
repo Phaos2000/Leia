@@ -3,12 +3,16 @@
 // channels, knob steps, 1-5 note pins, BASS, LATCH, modes, CHORD SELECT, setChannels, OFF, stop, a source
 // going away, auditions, passed-through CC 123 / CC 120 / 0xFF, STRUM switched off and on, and RATE,
 // DIRECTION and NOTE LENGTH changed while notes wait. Waiting notes go out both ways the app sends them:
-// tick() and the app's note sender (nextStep, send, takeNextStep).
+// tick() and the app's note sender (nextStep, send, takeNextStep). STRUM release 2 adds a host clock on
+// CLOCK IN (ticks at a random 40-240 BPM, with gaps, start / continue / stop / reset, the port lost), note
+// value RATEs and TEMPO; CLOCK IN has a port in half the sequences. After every step the waiting notes' dues
+// must never go down the queue.
 // What the synth hears is checked note by note: never a second note-on for a note already sounding, never a
 // note-off for a note not sounding (unless an all-notes-off since cleared it). Each sequence then ends the
 // way a player ends: LATCH off, every key up, the audition stopped, the raw notes released, time run on.
 // Nothing may still sound and needsTick() must be false, checked before any panic.
 #include "PcChordRouter.h"
+#include <cmath>
 #include <memory>
 #include <stdio.h>
 #include <vector>
@@ -61,7 +65,8 @@ struct Synth {
 enum OpKind : uint8_t {
     OpKey, OpOtherNote, OpPassCc, OpClear, OpSystem, OpKnob, OpTick, OpSender, OpRate, OpDir, OpLength,
     OpBass, OpLatch, OpMode, OpStyle, OpFamily, OpSnap, OpLayout, OpPin, OpUnpin, OpChannels, OpBypass, OpStop,
-    OpReleaseSource, OpReleaseRaw, OpSelect, OpGroup, OpAuditionOn, OpAuditionOff, OpStrumSwitch, OpCount
+    OpReleaseSource, OpReleaseRaw, OpSelect, OpGroup, OpAuditionOn, OpAuditionOff, OpStrumSwitch,
+    OpClock, OpTransport, OpClockLost, OpNoteValue, OpTempo, OpCount
 };
 
 static void setUp(ChordRouter& r) {
@@ -78,7 +83,8 @@ static unsigned randomRate(Rng& g) {
 int main() {
     const unsigned sequences = 10000, steps = 200;
     unsigned long long heard = 0, senderSteps = 0;
-    unsigned waitedAtEnd = 0;
+    unsigned waitedAtEnd = 0, unordered = 0;
+    unsigned long long clockTicks = 0, tickPlaced = 0;
     for (unsigned seq = 0; seq < sequences && failures < 10; ++seq) {
         Rng g{0x51ED270Bu ^ (seq * 2654435761u + 7u)};
         auto r = std::make_unique<ChordRouter>();
@@ -89,9 +95,27 @@ int main() {
         r->strumMs = randomRate(g);
         r->strumDir = static_cast<StrumDirection>(g.below(3));
         r->strumLength = static_cast<StrumLength>(g.below(2));
+        r->strumRate = g.below(kNoteValueCount);
+        r->tempo = g.below(3) == 0 ? 20 + g.below(281) : 0;
+        if (seq & 1) r->clockPort = "Leia Clock";
+        // The host clock: while it runs, its ticks up to now arrive before each step (at most 200 at once; a
+        // longer wait drops the older ones, as a gap).
+        bool clockRuns = g.below(2) == 0;
+        double bpm = 40 + g.below(201), nextTickUs = 0;
+        auto catchUp = [&]() {
+            if (!clockRuns) return;
+            const double nowUs = static_cast<double>(now) * 1000.0, perTick = 60e6 / (24.0 * bpm);
+            if (nextTickUs < nowUs - 200 * perTick) nextTickUs = nowUs - 200 * perTick;
+            while (nextTickUs <= nowUs) {
+                (void)r->clockByte(0xF8, std::llround(nextTickUs));
+                ++clockTicks;
+                nextTickUs += perTick;
+            }
+        };
         r->setStrum(true, now, send);
         for (unsigned i = 0; i < steps && failures < 10; ++i) {
             now += g.below(4) == 0 ? g.below(900) : g.below(40);
+            catchUp();
             const unsigned roll = g.below(100);
             OpKind kind;
             if (roll < 42) kind = OpKey;
@@ -100,8 +124,9 @@ int main() {
             else if (roll < 51) kind = OpClear;
             else if (roll < 52) kind = OpSystem;
             else if (roll < 55) kind = OpKnob;
-            else if (roll < 62) kind = OpTick;
-            else if (roll < 70) kind = OpSender;
+            else if (roll < 60) kind = OpTick;
+            else if (roll < 67) kind = OpSender;
+            else if (roll < 70) kind = OpClock;
             else kind = static_cast<OpKind>(OpRate + g.below(OpCount - OpRate));
             const uint8_t a = static_cast<uint8_t>(g.next()), b = static_cast<uint8_t>(g.next());
             const uint8_t c = static_cast<uint8_t>(g.next()), d = static_cast<uint8_t>(g.next());
@@ -192,9 +217,29 @@ int main() {
                 case OpAuditionOn: r->auditionOn(r->lastPlayed, send); break;
                 case OpAuditionOff: r->auditionOff(send); break;
                 case OpStrumSwitch: r->setStrum((b % 4) != 0, now, send); break;  // mostly on
+                case OpClock:  // the host's clock starts or stops sending ticks, or its tempo changes
+                    if (b & 1) clockRuns = !clockRuns;
+                    else bpm = 40 + g.below(201);
+                    break;
+                case OpTransport: {
+                    static const uint8_t bytes[] = {0xFA, 0xFB, 0xFC, 0xFF};
+                    (void)r->clockByte(bytes[b % 4], static_cast<int64_t>(now) * 1000);
+                    break;
+                }
+                case OpClockLost: r->clockPortLost(); break;
+                case OpNoteValue: r->strumRate = g.below(kNoteValueCount); break;
+                case OpTempo: r->tempo = (b & 1) ? 0 : 20 + g.below(281); break;
                 default: break;
             }
             if (!r->strum && (b & 8)) r->setStrum(true, now, send);  // back on soon after
+            for (size_t k = 0; k < r->pending.size(); ++k) {
+                if (r->pending[k].tick >= 0) ++tickPlaced;
+                if (k && r->pending[k].due < r->pending[k - 1].due) {
+                    if (!unordered++) printf("FAIL sequence %u step %u: waiting note %zu due %llu before %llu\n", seq, i, k,
+                                             static_cast<unsigned long long>(r->pending[k].due),
+                                             static_cast<unsigned long long>(r->pending[k - 1].due));
+                }
+            }
         }
         // The player stops: LATCH off, every key up from both sources, the audition stopped, the raw notes
         // released, then time runs on until nothing waits. No panic, no stop.
@@ -221,7 +266,10 @@ int main() {
     }
     CHECK(heard > 500000);
     CHECK(senderSteps > 10000);
-    printf("test_strum_scheduler: %u sequences, %llu messages, %llu sender steps, %u ended with notes waiting, %d failure(s)\n",
-           sequences, heard, senderSteps, waitedAtEnd, failures);
+    CHECK(unordered == 0);
+    CHECK(clockTicks > 100000 && tickPlaced > 1000);
+    printf("test_strum_scheduler: %u sequences, %llu messages, %llu sender steps, %u ended with notes waiting, "
+           "%llu clock ticks, %llu waiting-note checks placed in ticks, %d failure(s)\n",
+           sequences, heard, senderSteps, waitedAtEnd, clockTicks, tickPlaced, failures);
     return failures ? 1 : 0;
 }

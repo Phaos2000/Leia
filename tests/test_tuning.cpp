@@ -177,6 +177,19 @@ static void settingsAndPresets() {
     CHECK(applyPresetText(p, d) == 0 && d.tuning == r.tuning && d.tuningMode == TuningMode::Off);
     ChordRouter plain;
     CHECK(applyPresetText(presetText(plain), d) == 0 && !d.tuning.any());
+    // STRUM release 2: a preset carries RATE as a note value (strumrate=), not CLOCK IN or TEMPO (the
+    // PC's); a preset without strumrate= plays the default 1/128 TRIPLET.
+    ChordRouter e;
+    e.strumRate = 13;  // 1/16
+    e.clockPort = "Leia Clock";
+    e.tempo = 96;
+    const std::string q = presetText(e);
+    CHECK(says(q, "\nstrumrate=1/16\n") && !says(q, "clockin=") && !says(q, "tempo="));
+    ChordRouter f;
+    f.clockPort = "Other";
+    f.tempo = 140;
+    CHECK(applyPresetText(q, f) == 0 && f.strumRate == 13 && f.clockPort == "Other" && f.tempo == 140);
+    CHECK(applyPresetText("tonic=D\n", f) == 0 && f.strumRate == kNoteValueDefault);
 }
 
 static const BuiltinPreset* tunedPreset(const char* name) {

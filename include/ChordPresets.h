@@ -78,8 +78,9 @@ inline bool presetNameKey(std::string& name, unsigned ch) {
 inline bool presetSkipsKey(const std::string& key) {
     // strumms: STRUM's RATE is how the player likes to strum, not part of a chord set (strum-plan.md 1.11).
     // tuning: OFF or SYNTH says what the synth can do, so it stays with the PC; the table itself
-    // (tuningname, tuningkeys) is part of the preset.
-    static const char* const kSkip[] = {"input", "inputchosen", "output", "outputchosen", "protectinput", "keyboardchannel", "sendchannel", "bypass", "theme", "zoom", "drawer", "window", "padwindow", "preset", "middlec", "strumms", "tuning",
+    // (tuningname, tuningkeys) is part of the preset. clockin, tempo: the PC's clock setup (strum-plan.md
+    // 2.4); strumrate, RATE as a note value, is part of the preset's feel and travels with it.
+    static const char* const kSkip[] = {"input", "inputchosen", "output", "outputchosen", "protectinput", "keyboardchannel", "sendchannel", "bypass", "theme", "zoom", "drawer", "window", "padwindow", "preset", "middlec", "strumms", "tuning", "clockin", "tempo",
                                         "knobname", "knobwait", "knobs", "knobchannel",
                                         "pads", "padchannel", "padcontrols",
                                         "pin", "pinname", "keepcc", "undocc", "storecc", "nextcc", "prevcc",
@@ -156,9 +157,11 @@ inline unsigned applyPresetText(const std::string& text, ChordRouter& r) {
     }
     r.map.resetAll();
     // A preset older than STRUM release 1 has no strumdirection= or strumlength=: it plays UP and RING.
-    // RATE (strumms) is not in presets and stays as the player set it. ALTERNATE starts again at UP.
+    // WITHOUT CLOCK's ms (strumms) is not in presets and stays as the player set it; RATE as a note value
+    // (strumrate=) is, and a preset without it plays the default 1/128 TRIPLET. ALTERNATE starts again at UP.
     r.strumDir = StrumDirection::Up;
     r.strumLength = StrumLength::Ring;
+    r.strumRate = kNoteValueDefault;
     r.resetAlternate();
     r.tuning.clear();  // an untuned preset plays 12 equal steps; a tuned one brings its own table
     const unsigned bad = loadIni(kept, r);
