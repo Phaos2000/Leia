@@ -463,8 +463,12 @@ mouse while it is open.
   counted from the panel's content corner. The free sides have the window's margin inside; the side
   that meets what opened it (the title bar for MENU, the PRESET button) shares that line, and the first
   row sits one gap inside it, so the menu's rows land on the window's own rows.
-- **Text.** Everything in capitals. A group label is TEXT_DIM with a thin dark rule to the panel's right
-  edge (VIEW, TOOLS, APP; MODE, MUSIC, TOOLS, APP; BUILT-IN); a caption is TEXT_DIM alone (KEY, SCALE,
+- **Text.** Everything in capitals. A group label is TEXT_DIM centred between two equal etched rules
+  that reach its slot's edges, "---- VIEW ----" (M106: VIEW, TOOLS, APP; MODE, MUSIC, TOOLS, APP; PRESET's
+  GROUPS and PRESETS IN; HELP's titles); each gap is the label gap, the spare odd pixel goes into the right
+  gap, and a label too long for two rules of at least one gap keeps the old form, text left and one rule to
+  the right. List headings (bands over a list's rows: PRESET's groups, HELP's parts, CHORDS FOR) keep their
+  text left, on the rows' text column; a caption is TEXT_DIM alone (KEY, SCALE,
   MIDDLE C NAME, and the line saying what OFF does).
 - **MENU.** Under the title bar, flush with the window's right edge, six columns wide (the window's last
   six), so its columns are the window's columns 6 to 11. VIEW: DARK | LIGHT, then the six sizes. TOOLS:

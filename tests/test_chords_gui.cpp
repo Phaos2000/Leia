@@ -585,6 +585,11 @@ static void testPopups() {
                 continue;
             }
             CHECK(t.rule && !t.value && g < 7 && t.s == groups[g] && t.x == colX(6) && t.w == colsW(6));
+            // M106: "---- VIEW ----", the word centred between two equal rules of at least a gap each.
+            const LabelSpans ls = labelSpans(t);
+            const int tw = popTextW(t);
+            CHECK(ls.centred && ls.leftEnd >= kGap && ls.textX == ls.leftEnd + kLabelGap && t.w - ls.rightFrom == ls.leftEnd &&
+                  ls.textX + tw + kLabelGap <= ls.rightFrom && ls.rightFrom - (ls.textX + tw) - kLabelGap <= 1);
             ++g;
         }
         CHECK(g == 7);

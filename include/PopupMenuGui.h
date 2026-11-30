@@ -9,8 +9,8 @@
 // column pitch, counted from the panel's content corner. The free sides of a panel have the window's
 // margin inside (the frame line counts in it). The side that meets what opened it (the title bar for
 // MENU and PRESET, a drop-down's box) shares that line, and the first row then sits one gap inside it, so the rows
-// land on the window's own rows. A group label is dim text with an etched rule (a dark line over a light
-// one) to the right edge; a caption is dim text alone. Everything reads in capitals (note names keep their
+// land on the window's own rows. A group label is dim text centred between two equal etched rules (a dark
+// line over a light one) that reach its slot's edges (M106, labelSpans); a caption is dim text alone. Everything reads in capitals (note names keep their
 // flat: "Eb").
 //
 // One rule by what a thing does (Q175): what you PRESS (MENU, the tray menu, the sketch cell's menu) is
@@ -755,6 +755,23 @@ inline int drawBold(Canvas& c, int x, int y, const std::string& s, uint8_t col, 
 }
 // The width a PopText's text takes: bold or plain.
 inline int popTextW(const PopText& t) { return t.bold ? boldW(t.s) : textW(t.s); }
+// M106: where a group label's parts go, from its slot's left edge: the left rule [0, leftEnd), the text from
+// textX, the right rule [rightFrom, w). Equal rules; centred only when each rule is at least kGap long.
+struct LabelSpans {
+    bool centred = false;
+    int leftEnd = 0, textX = 0, rightFrom = 0;
+};
+inline LabelSpans labelSpans(const PopText& t) {
+    LabelSpans s;
+    if (!t.rule || t.s.empty()) return s;
+    const int tw = popTextW(t), rule = (t.w - tw - 2 * kLabelGap) / 2;
+    if (rule < kGap) return s;
+    s.centred = true;
+    s.leftEnd = rule;
+    s.textX = rule + kLabelGap;
+    s.rightFrom = t.w - rule;
+    return s;
+}
 // M81: one letter's step on a line of HELP's text (a bold heading's letters are one pixel wider apart), and
 // the band of a line whose row top is y: its letters with half a gap above and below, so the bands of a
 // paragraph's lines (kFontH + kGap apart, helpLineH) meet without overlapping. A selection fills it; a link's
@@ -828,14 +845,26 @@ inline void drawPopup(Canvas& c, const Popup& p, int dx = 0, int dy = 0) {
             (void)drawText(c, x + gM.boxTextDx + pre, y + kTextDy, t.val, R_TEXT, t.w - 2 * gM.boxTextDx - pre);
             continue;
         }
-        // A separator (no text) is a rule the slot's width; a group label's rule starts after the text. The
-        // rule is etched (a dark line over a light one), so it shows on both themes' faces.
+        // A separator (no text) is a rule the slot's width. A group label (M106) is "---- VIEW ----": the
+        // text centred in its slot, kLabelGap from an equal rule on each side, both rules reaching the slot's
+        // edges (when the slot's spare width is odd, the right gap takes the one spare pixel). A label too long
+        // for a rule of kGap on each side keeps the old form: text from the left, the rule after it. The rule
+        // is etched (a dark line over a light one), so it shows on both themes' faces.
+        auto etch = [&](int from, int to) {
+            if (to <= from) return;
+            c.hline(from, y + kCtlH / 2, to - from, R_FACE_LO);
+            c.hline(from, y + kCtlH / 2 + 1, to - from, R_FACE_HI);
+        };
+        const LabelSpans ls = labelSpans(t);
+        if (ls.centred) {
+            (void)(t.bold ? drawBold(c, x + ls.textX, y + kTextDy, t.s, R_TEXT, t.w) : drawText(c, x + ls.textX, y + kTextDy, t.s, R_TEXT_DIM, t.w));
+            etch(x, x + ls.leftEnd);
+            etch(x + ls.rightFrom, x + t.w);
+            continue;
+        }
         const int end = x + (t.bold ? drawBold(c, x, y + kTextDy, t.s, R_TEXT, t.w) : drawText(c, x, y + kTextDy, t.s, R_TEXT_DIM, t.w));
         const int from = t.s.empty() ? x : end + kLabelGap;
-        if (t.rule && from < x + t.w) {
-            c.hline(from, y + kCtlH / 2, x + t.w - from, R_FACE_LO);
-            c.hline(from, y + kCtlH / 2 + 1, x + t.w - from, R_FACE_HI);
-        }
+        if (t.rule) etch(from, x + t.w);
     }
     if (p.track.w > 0 && p.track.h > 0) {
         // The one scroll bar (ChordsGui.h drawScrollBar): the whole track its thumb when every row shows.
