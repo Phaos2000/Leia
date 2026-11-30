@@ -241,7 +241,7 @@ inline const BuiltinPreset* findBuiltin(const std::string& name) {
 inline std::string builtinLabel(const BuiltinPreset& p) { return std::string(p.group) + ": " + p.name; }
 
 // Built-ins that were renamed or cut. Q209 took the song-title and coined names off the Dream pop
-// presets; the preset audit (.goal\preset-audit.md, 253 -> 127 presets) renamed the words lush, open
+// presets; the preset audit (.goal\preset-audit.md, 253 -> 127 presets, 126 after Q224) renamed the words lush, open
 // and smooth and cut the rest. A settings file keeps the name of the last preset loaded (preset=); an
 // old name there loads the kept preset named here: the same preset under its new name, or for a cut one
 // the nearest kept preset with the same scale and extensions (the same chord shape for Planing). None
@@ -452,6 +452,9 @@ inline constexpr BuiltinRename kBuiltinOldNames[] = {
     {"Hymn, Dorian, close", "Chant, Dorian triads"},
     {"Organum fifths, Lydian", "Organum fifths, Dorian"},
     {"Freygish 7ths, wide (approx.)", "Byzantine chromatic (approx.)"},
+    // Q224: Freygish plays what Hijaz plays on a piano; Hijaz (approx.) says "Also: Freygish (klezmer)."
+    {"Freygish, wide (approx.)", "Hijaz (approx.)"},
+    {"Freygish (approx.)", "Hijaz (approx.)"},
     {"Slendro-like, open (approx.)", "Slendro-like, drop 2&4 (approx.)"},
     {"In scale (approx.)", "Japanese In (approx.)"},
     {"Yo scale (approx.)", "Japanese Yo (approx.)"},

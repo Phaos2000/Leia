@@ -3106,7 +3106,7 @@ static void testBuiltinPresets() {
     }
     if (!same) printf("FAIL include/BuiltinPresets.h is out of date: run test_chords_gui --write-presets include/BuiltinPresets.h\n");
     CHECK(same);
-    CHECK(kBuiltinPresetCount == 127);  // the preset audit's library (Q213 = A)
+    CHECK(kBuiltinPresetCount == 126);  // the preset audit's library (Q213 = A), less Freygish, wide (Q224 = A)
 
     std::set<std::string> names;
     std::vector<presetgen::Signature> sigs;
@@ -3207,7 +3207,7 @@ static void testPresetMenu() {
         CHECK(m.groups[0].label == "USER" && m.groups[0].count == 0 && m.groups[0].rows.empty());
         const char* const kGroups[] = {"Jazz",         "Planing", "Gospel", "Bossa", "Melancholy", "Dream pop",
                                        "Hymn & chant", "Maqam, klezmer, flamenco", "Asia", "Folk & dance"};
-        const size_t kCounts[] = {15, 12, 13, 9, 15, 15, 15, 12, 13, 8};
+        const size_t kCounts[] = {15, 12, 13, 9, 15, 15, 15, 11, 13, 8};
         for (size_t i = 0; i < 10 && i + 1 < m.groups.size(); ++i) {
             if (m.groups[1 + i].label != kGroups[i] || m.groups[1 + i].count != kCounts[i])
                 printf("FAIL group %zu: %s %zu\n", i, m.groups[1 + i].label.c_str(), m.groups[1 + i].count);
@@ -3250,6 +3250,10 @@ static void testPresetMenu() {
         }
         CHECK(currentPresetName("Lydian 11&13, wide") == "Lydian 11&13, wide" && currentPresetName("my own") == "my own");
         CHECK(currentPresetName("Hymn, Dorian, close") == "Chant, Dorian triads");
+        CHECK(currentPresetName("Freygish, wide (approx.)") == "Hijaz (approx.)");  // Q224
+        const BuiltinPreset* hijaz = findBuiltin("Hijaz (approx.)");
+        CHECK(hijaz && std::string(hijaz->description).find("Also: Freygish (klezmer).") != std::string::npos &&
+              std::string(hijaz->description).find("Also: Maqam") == std::string::npos);
     }
     // The current preset: its group and row.
     {

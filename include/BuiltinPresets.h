@@ -1848,7 +1848,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choice10=5,0\n"
      "choice11=5,0\n"},
     {"Hijaz (approx.)", "Maqam, klezmer, flamenco", "",
-     "Arabic maqam, approximated: maqam is melody with quarter tones, so these chords only suggest it. Phrygian scale, three-note chords, close voicing. Keys outside the scale play chromatic chords: passing and borrowed. Chosen chords: maj on 1. Low bass note added. Also: Maqam, klezmer, flamenco (Freygish (approx.)).",
+     "Arabic maqam, approximated: maqam is melody with quarter tones, so these chords only suggest it. Phrygian scale, three-note chords, close voicing. Keys outside the scale play chromatic chords: passing and borrowed. Chosen chords: maj on 1. Low bass note added. Also: Freygish (klezmer).",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=phrygian\n"
@@ -1925,26 +1925,6 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=7,0\n"},
-    {"Freygish, wide (approx.)", "Maqam, klezmer, flamenco", "",
-     "Klezmer and synagogue prayer modes, approximated. Phrygian scale, three-note chords, wide voicing. Keys outside the scale play chromatic chords: passing and borrowed. Chosen chords: maj on 1. Low bass note added.",
-     "chordnames=2\n"
-     "mode=smart\n"
-     "scale=phrygian\n"
-     "extensions=triads\n"
-     "voicing=wide\n"
-     "range=chromatic\n"
-     "target=off\n"
-     "family=major\n"
-     "shape=0\n"
-     "snap=off\n"
-     "layout=chromatic\n"
-     "bass=on\n"
-     "latch=off\n"
-     "strum=off\n"
-     "strumdirection=up\n"
-     "strumlength=ring\n"
-     "choicekeys=own\n"
-     "choice0=maj,0\n"},
     {"Mi sheberakh (approx.)", "Maqam, klezmer, flamenco", "sad",
      "Klezmer and synagogue prayer modes, approximated. Dorian scale, seventh chords, wide voicing. Keys outside the scale play chromatic chords: passing and borrowed. Chosen chords: 7 on 2, 7 on #4 over its 3rd. Low bass note added.",
      "chordnames=2\n"

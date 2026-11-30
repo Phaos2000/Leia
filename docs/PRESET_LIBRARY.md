@@ -1,7 +1,7 @@
 # Built-in preset library
 
-The Chords app ships 127 read-only presets in 10 groups inside the exe (253 in 17 groups until the
-preset audit, `.goal\preset-audit.md`, cut and renamed them). They are made by rule from our own chord
+The Chords app ships 126 read-only presets in 10 groups inside the exe (253 in 17 groups until the
+preset audit, `.goal\preset-audit.md`, cut and renamed them to 127; Q224 then cut Freygish, wide). They are made by rule from our own chord
 engine (phase 1). Researched progressions are phase 2 and use the same format.
 
 - Generator: `tools\presets\BuiltinPresetGenerator.h` (our own code; no clock, no random numbers, no files read).
@@ -88,7 +88,7 @@ as the new words, and old preset names load as described in "Old and cut names" 
 | Melancholy | minor, Dorian, Phrygian, harmonic minor, minor pentatonic: one triad, one 7ths and one 9ths preset each in a different voicing (Phrygian: two triads and a 7ths), in key only | 15 |
 | Dream pop | every preset with a chosen colour chord (add9, sus2, sus4add9, maj7sus2, maj7#11, 6/9#11, madd9) plus five plain wide ones; Lydian, Mixolydian, major, Dorian, minor (see "Dream pop presets and the band") | 15 |
 | Hymn & chant | hymn and chorale parts (major, minor, harmonic minor, 7ths, V of V, Amen cadence); organum in fifths and fourths; church-mode chant triads; Byzantine ison-like fifths | 15 |
-| Maqam, klezmer, flamenco | Hijaz, Nahawand, Kurd, Byzantine chromatic; Freygish, Mi sheberakh, Adonai malakh, Magen avot; Andalusian cadence, Phrygian dominant 7ths, flamenco 7b9 | 12 |
+| Maqam, klezmer, flamenco | Hijaz (also Freygish), Nahawand, Kurd, Byzantine chromatic; Mi sheberakh, Adonai malakh, Magen avot; Andalusian cadence, Phrygian dominant 7ths, flamenco 7b9 | 11 |
 | Asia | six raga thaats over a Sa-Pa drone; slendro-like and pelog-like gamelan; Japanese In, Yo, Hirajoshi (all approx.) | 13 |
 | Folk & dance | Celtic Dorian, Mixolydian, major, minor triads; highlife triads and 7ths; Ethiopian tizita major | 8 |
 
@@ -126,8 +126,8 @@ player hears that.
 
 When a preset is too similar to one already kept, the generator keeps the first and adds
 "Also: <group> (<name>)" to its description, so both traditions stay listed. The tests check every
-pair of the 127 against all three rules. The catalogue was cut so that rule 3 finds nothing left to
-merge (the audit removed every such pair by hand). The 10 merges, all by rules 1 and 2:
+pair of the 126 against all three rules. The catalogue was cut so that rule 3 finds nothing left to
+merge (the audit removed every such pair by hand). The 9 merges, all by rules 1 and 2:
 
 - Tritone subs to I, rootless = Major 9ths, rootless
 - Parallel 13, rootless = Parallel 9, rootless
@@ -136,7 +136,6 @@ merge (the audit removed every such pair by hand). The 10 merges, all by rules 1
 - Chorale, harmonic minor, smooth = Chorale, harmonic minor
 - Chorale 7ths, close = Gospel major 7ths, close
 - Organum fifths, Mixolydian = Organum fifths, Dorian
-- Freygish (approx.) = Hijaz (approx.) (both are the Phrygian dominant scale)
 - Celtic fifths, Dorian and Celtic fifths, Mixolydian = Organum fifths, Dorian (2 merges)
 
 **Held out, and why.** Six specs stay out of the catalogue (audit section 6):
@@ -146,15 +145,18 @@ merge (the audit removed every such pair by hand). The 10 merges, all by rules 1
 - Ajam (approx.): on a piano Ajam is the major scale. Amen cadence, drop 2&4 says "Also: maqam Ajam
   on a piano." instead.
 
-**Near repeat kept on purpose.** Hijaz (approx.), Andalusian cadence, bass and Freygish, wide
-(approx.) all play Phrygian triads with a major home chord and BASS, and differ only in voicing
-(close, drop 2&4, wide). Each names its own tradition, so all three stay.
+**Freygish (Q224 = A).** Freygish is the Phrygian dominant scale, as Hijaz is, so on a piano both
+play the same chords. Freygish has no preset of its own: Hijaz (approx.) says "Also: Freygish
+(klezmer)." Freygish, wide (approx.) was cut. Hijaz (approx.) and Andalusian cadence, bass still play
+nearly the same thing (Phrygian triads, a major home chord, BASS; close against drop 2&4 voicing) and
+both stay, each naming its own tradition.
 
 ## Old and cut names
 
 A settings file (`preset=`) that names a preset which was renamed or cut loads its nearest kept
 preset: the one with the same scale and extensions (the same chord shape for a FREE preset), and among
-those the one whose other settings and notes match best. The 200 old names and the kept preset each
+those the one whose other settings and notes match best. The 202 old names (Freygish, wide (approx.)
+and Freygish (approx.) load Hijaz (approx.)) and the kept preset each
 one loads are listed in `kBuiltinOldNames` in `include\ChordPresets.h`; the tests check that every
 old name loads a preset that exists. Names that were only renamed load the renamed preset, for
 example "Lydian lush, rootless" loads "Lydian 11&13, rootless".
@@ -167,7 +169,7 @@ Moods are worked out from the settings, not hand-picked:
 - **ethereal**: drop 2&4 or wide voicing, and Lydian, 9ths or 11&13, or a colour chord (maj7, 9, sus,
   6/9 ...) at home. In FREE mode: a colour chord as the shape.
 
-Counts (127 presets): 19 sad only, 26 ethereal only, 12 both, 70 neither. Every Melancholy preset is
+Counts (126 presets): 19 sad only, 26 ethereal only, 12 both, 69 neither. Every Melancholy preset is
 sad and every Dream pop preset is ethereal; many Jazz, Gospel and world presets carry one or both (the `mood` field in
 `include\BuiltinPresets.h` lists each).
 

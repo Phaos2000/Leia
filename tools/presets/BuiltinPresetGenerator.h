@@ -330,16 +330,14 @@ inline std::vector<Spec> catalogue() {
     // 5.8 Maqam, klezmer, flamenco: on a piano they share Phrygian with a major home chord.
     const char* const kNearEast = "Maqam, klezmer, flamenco";
     add(kNearEast, "Hijaz (approx.)", tMaqam, "bass=on scale=phrygian colour=triads voicing=close", {"0:maj:0"});
+    v.back().extra = "Also: Freygish (klezmer).";  // Freygish = Hijaz on a piano; Freygish, wide cut (Q224)
     add(kNearEast, "Nahawand (approx.)", tMaqam, "bass=on scale=harmonic-minor colour=7ths voicing=drop2");
     add(kNearEast, "Kurd (approx.)", tMaqam, "bass=on scale=phrygian colour=7ths voicing=close");
     add(kNearEast, "Byzantine chromatic (approx.)", tByz, "scale=phrygian colour=7ths voicing=open bass=on",
         {"0:7:0"});
-    // Klezmer: Freygish in close triads is Hijaz (merges). The others use wide triads over a low bass, with
-    // the chords each prayer mode is known for: Freygish = I major, Mi sheberakh (Ukrainian Dorian, raised
-    // 4th) = II7 and II7 over its 3rd on the raised 4th, Adonai malakh = I7, Magen avot = a major V.
-    add(kNearEast, "Freygish (approx.)", tKlez, "bass=on scale=phrygian colour=triads voicing=close", {"0:maj:0"});
-    add(kNearEast, "Freygish, wide (approx.)", tKlez, "bass=on scale=phrygian colour=triads voicing=wide",
-        {"0:maj:0"});
+    // Klezmer: Freygish (I major over Phrygian) is Hijaz on a piano, so Hijaz names it. The others use wide
+    // triads over a low bass, with the chords each prayer mode is known for: Mi sheberakh (Ukrainian Dorian,
+    // raised 4th) = II7 and II7 over its 3rd on the raised 4th, Adonai malakh = I7, Magen avot = a major V.
     add(kNearEast, "Mi sheberakh (approx.)", tKlez, "bass=on scale=dorian colour=7ths voicing=wide",
         {"2:7:0", "6:7:8"});
     add(kNearEast, "Adonai malakh (approx.)", tKlez, "bass=on scale=mixolydian colour=triads voicing=wide",
