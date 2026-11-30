@@ -429,7 +429,7 @@ is reopened at start when it was open at quit (`keys=pad`), except when Leia sta
   across (the upper row's white keys), so the pad is 372 x 236 canvas pixels. Black keys sit half a pitch
   (15 px) right of the white key below them, as the number row sits over the letter row on a PC keyboard.
   Its three buttons each span three key pitches (86 px; PLAY KEYS spans two of those), so every edge lies
-  on the key grid. The same 16-colour palettes; mockups `pad-playing-*`, `pad-behind-*`, `pad-off-*`.
+  on the key grid. The same 16-colour palettes; mockups `pad-playing-*`, `pad-behind-*`.
 - **Rows.** Row 0: PLAY KEYS (switch), OCTAVE -, OCTAVE +. Rows 1-2: a display box like the main one,
   with the last chord and its notes, then the first note of each row, the velocity, the Shift velocity
   and LATCH. Rows 3-8: a caption and the two key rows, upper (Q to ], black keys 2 3 5 6 7 9 0 =) and
@@ -563,6 +563,6 @@ mouse while it is open.
   `chords-tray-menu-*`. The self-test drives the real menu window off the screen with posted keys and
   clicks (MENU and PRESET).
 - The play pad: `test_chords_gui` checks its key grid, its controls on that grid, that every text and
-  every key-help entry fits its column, and the `keys*` settings lines; the mockups are `pad-playing-*`,
-  `pad-behind-*` and `pad-off-*`. Self-test step 33 drives the real pad window with the capture sender
+  every key-help entry fits its column, and the `keys*` settings lines; the mockups are `pad-playing-*`
+  and `pad-behind-*`. Self-test step 33 drives the real pad window with the capture sender
   (focus, keys, autorepeat, Alt, latch, panic, OFF and FREE, settings, closing).
