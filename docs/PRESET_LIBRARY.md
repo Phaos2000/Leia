@@ -1,7 +1,8 @@
 # Built-in preset library
 
-The Chords app ships 126 read-only presets in 10 groups inside the exe (253 in 17 groups until the
-preset audit, `.goal\preset-audit.md`, cut and renamed them to 127; Q224 then cut Freygish, wide). They are made by rule from our own chord
+The Chords app ships 129 read-only presets in 10 groups inside the exe (253 in 17 groups until the
+preset audit, `.goal\preset-audit.md`, cut and renamed them to 127; Q224 then cut Freygish, wide; Q237
+added the tuned Rast, Bayati and Saba, see "Tuned presets"). They are made by rule from our own chord
 engine (phase 1). Researched progressions are phase 2 and use the same format.
 
 - Generator: `tools\presets\BuiltinPresetGenerator.h` (our own code; no clock, no random numbers, no files read).
@@ -88,8 +89,8 @@ as the new words, and old preset names load as described in "Old and cut names" 
 | Melancholy | minor, Dorian, Phrygian, harmonic minor, minor pentatonic: one triad, one 7ths and one 9ths preset each in a different voicing (Phrygian: two triads and a 7ths), in key only | 15 |
 | Dream pop | every preset with a chosen colour chord (add9, sus2, sus4add9, maj7sus2, maj7#11, 6/9#11, madd9) plus five plain wide ones; Lydian, Mixolydian, major, Dorian, minor (see "Dream pop presets and the band") | 15 |
 | Hymn & chant | hymn and chorale parts (major, minor, harmonic minor, 7ths, V of V, Amen cadence); organum in fifths and fourths; church-mode chant triads; Byzantine ison-like fifths | 15 |
-| Maqam, klezmer, flamenco | Hijaz (also Freygish), Nahawand, Kurd, Byzantine chromatic; Mi sheberakh, Adonai malakh, Magen avot; Andalusian cadence, Phrygian dominant 7ths, flamenco 7b9 | 11 |
-| Asia | six raga thaats over a Sa-Pa drone; slendro-like and pelog-like gamelan; Japanese In, Yo, Hirajoshi (all approx.) | 13 |
+| Maqam, klezmer, flamenco | Hijaz (also Freygish), Nahawand, Kurd, Byzantine chromatic; Rast, Bayati, Saba with their tuning tables; Mi sheberakh, Adonai malakh, Magen avot; Andalusian cadence, Phrygian dominant 7ths, flamenco 7b9 | 14 |
+| Asia | six raga thaats over a Sa-Pa drone, each with its just-intonation tuning table; slendro-like and pelog-like gamelan; Japanese In, Yo, Hirajoshi (all approx.) | 13 |
 | Folk & dance | Celtic Dorian, Mixolydian, major, minor triads; highlife triads and 7ths; Ethiopian tizita major | 8 |
 
 The groups Hymn & chant, Maqam, klezmer, flamenco, Asia and Folk & dance each join several former
@@ -125,8 +126,10 @@ Two modes of one scale are not counted as transpositions: home sits on a differe
 player hears that.
 
 When a preset is too similar to one already kept, the generator keeps the first and adds
-"Also: <group> (<name>)" to its description, so both traditions stay listed. The tests check every
-pair of the 126 against all three rules. The catalogue was cut so that rule 3 finds nothing left to
+"Also: <group> (<name>)" to its description, so both traditions stay listed. Two presets with
+different tuning tables are never merged or counted as too similar: the table is what the synth plays
+(Bayati and Saba send the same notes but tune them differently). The tests check every pair of the 129
+against all three rules. The catalogue was cut so that rule 3 finds nothing left to
 merge (the audit removed every such pair by hand). The 9 merges, all by rules 1 and 2:
 
 - Tritone subs to I, rootless = Major 9ths, rootless
@@ -151,6 +154,26 @@ play the same chords. Freygish has no preset of its own: Hijaz (approx.) says "A
 nearly the same thing (Phrygian triads, a major home chord, BASS; close against drop 2&4 voicing) and
 both stay, each naming its own tradition.
 
+## Tuned presets (Q237 = A, tuning step 1)
+
+Nine built-ins carry a tuning table (`tuningname=` and `tuningkeys=` in the preset text, cents from the
+home note for each scale key; `.goal\tuning-plan.md` sections 6 and 7):
+
+- **Rast (approx.)**: major scale; 0 200 350 500 700 900 1050 cents (the neutral 3rd and 7th).
+- **Bayati (approx.)**: minor scale; 0 150 300 500 700 800 1000 (the neutral 2nd).
+- **Saba (approx.)**: minor scale; 0 150 300 400 700 800 1000. Saba's 4th (400 cents) sits on the key
+  below the minor scale's 4th; the chords keep the scale's 4th.
+- **The six thaat presets** in Asia (Kalyan, Bilaval, Khamaj, Kafi, Asavari, Bhairavi): the seven
+  swaras in 5-limit just intonation (9/8, 6/5, 5/4, 4/3, 3/2, 8/5, 5/3, 16/9, 15/8 and 16/15 as the
+  thaat needs).
+
+Leia itself sends 12 equal steps; the table only takes effect in the synth. With MENU > MIDI > TUNING
+on SYNTH, SAVE .SCL writes the table as a 12-note .scl and a .kbm that puts 1/1 on KEY, for the synth
+to load. Each tuned preset's description ends with "Tuning: <name>, <cents> cents", and the PRESET
+picker drops "(approx.)" from the name while TUNING is SYNTH and a table is set, since the synth then
+plays the intervals exactly. Loading a preset without a table clears the
+table; a saved user preset keeps its table.
+
 ## Old and cut names
 
 A settings file (`preset=`) that names a preset which was renamed or cut loads its nearest kept
@@ -169,7 +192,7 @@ Moods are worked out from the settings, not hand-picked:
 - **ethereal**: drop 2&4 or wide voicing, and Lydian, 9ths or 11&13, or a colour chord (maj7, 9, sus,
   6/9 ...) at home. In FREE mode: a colour chord as the shape.
 
-Counts (126 presets): 19 sad only, 26 ethereal only, 12 both, 69 neither. Every Melancholy preset is
+Counts (129 presets): 19 sad only, 26 ethereal only, 12 both, 72 neither. Every Melancholy preset is
 sad and every Dream pop preset is ethereal; many Jazz, Gospel and world presets carry one or both (the `mood` field in
 `include\BuiltinPresets.h` lists each).
 
@@ -238,7 +261,7 @@ font (`include\PopupMenuGui.h`; design\chords-gui\DESIGN.md "Pop-up menus").
 - **Two panes.** The left pane lists the groups: `USER (n)`, the saved presets ("(NONE YET)", greyed,
   when there are none), then the 10 built-in groups in the table's order, each with its count: Jazz
   (15), Planing (12), Gospel (13), Bossa (9), Melancholy (15), Dream pop (15), Hymn & chant (15),
-  Maqam, klezmer, flamenco (12), Asia (13), Folk & dance (8). The right pane is the chosen group's
+  Maqam, klezmer, flamenco (14), Asia (13), Folk & dance (8). The right pane is the chosen group's
   presets as one scrolling list of 18 rows; a group is never split into further lists.
 - **Sub-type headings.** Inside a built-in group the presets are sorted by sub-type: the scale in the
   SCALE picker's order, then "Lead-ins" (presets with LEAD TO set), then "Parallel chords" (FREE mode).

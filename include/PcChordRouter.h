@@ -14,6 +14,7 @@
 #include "SmartChordDisplay.h"
 #include "SmartChordMap.h"
 #include "SmartHarmony.h"
+#include "Tuning.h"
 #include "VoicingPlanner.h"
 #include <algorithm>
 #include <array>
@@ -291,6 +292,11 @@ struct ChordRouter {
     unsigned strumMs = kStrumVelocity;              // RATE: a kStrumRates value, or VELOCITY
     StrumDirection strumDir = StrumDirection::Up;   // DIRECTION
     StrumLength strumLength = StrumLength::Ring;    // NOTE LENGTH
+    // TUNING (MENU > MIDI): the table of cents per key a tuned preset or LOAD .SCL gives, and whether it
+    // is meant for the synth (SYNTH: SAVE .SCL writes it) or ignored (OFF). Nothing is sent to a device;
+    // the chords follow SCALE either way (Tuning.h).
+    tuning::TuningTable tuning;
+    tuning::TuningMode tuningMode = tuning::TuningMode::Off;
     // ALTERNATE: the next new chord goes DOWN; lastStrumDown: the last strum went down (a CHORD SELECT
     // replay keeps it); lastKeyUp: when the last chord key went up (both sources; LATCH does not count).
     bool altNextDown = false, lastStrumDown = false;
@@ -1279,6 +1285,11 @@ inline std::string saveIni(const ChordRouter& r) {
     else o << "strumms=" << r.strumMs << "\n";
     o << "strumdirection=" << kStrumDirectionWords[static_cast<unsigned>(r.strumDir)] << "\n";
     o << "strumlength=" << kStrumLengthWords[static_cast<unsigned>(r.strumLength)] << "\n";
+    o << "tuning=" << tuning::kTuningModeWords[static_cast<unsigned>(r.tuningMode)] << "\n";
+    if (r.tuning.any()) {  // untuned settings and presets keep their text as before
+        o << "tuningname=" << r.tuning.name << "\n";
+        o << "tuningkeys=" << tuning::tuningKeysText(r.tuning) << "\n";
+    }
     o << "middlec=" << (middleCOk(r.middleC) ? r.middleC : kMiddleCDefault) << "\n";
     o << "# choiceN = saved chord for scale degree N (semitones above the tonic): type,root offset above the bass\n";
     o << "# choicekeys=own: every key keeps its own choice (files without it are read the old way)\n";
@@ -1432,6 +1443,9 @@ inline bool applySetting(ChordRouter& r, const std::string& key, const std::stri
         if (key == learnTargetKey(MidiActions::target(i))) return r.actions.of(MidiActions::target(i)).parse(lower(value));
     if (key == "pin") return r.pins.parsePin(value);
     if (key == "pinname") return r.pins.parseName(value);
+    if (key == "tuning") return tuning::tryParseTuningMode(lower(value), r.tuningMode);
+    if (key == "tuningname") { r.tuning.name = tuning::sanitizeTuningName(value); return true; }
+    if (key == "tuningkeys") return tuning::parseTuningKeys(value, r.tuning);
     return false;
 }
 
@@ -1465,6 +1479,7 @@ inline unsigned loadIni(const std::string& text, ChordRouter& r) {
     const unsigned n = ChordFamilies::size(r.family);
     if (n && r.shape >= n) r.shape = n - 1u;
     r.pins.finishLoad();
+    if (!r.tuning.any()) r.tuning.name.clear();  // a name without its table means nothing
     return bad;
 }
 

@@ -3087,6 +3087,151 @@ void setMidiChannel(bool keyboard, int ch) {
     saveIfChanged();
 }
 
+// ---- TUNING (MENU > MIDI; .goal/tuning-plan.md step 1) -----------------------------------------------------
+// OFF or SYNTH picked from TUNING's drop-down (index into tuning::TuningMode); -1 changes nothing. Leia sends
+// the same notes either way; SYNTH only says the synth plays the table (SAVE .SCL writes it).
+void setTuningMode(int i) {
+    if (i < 0 || i >= static_cast<int>(tuning::TuningMode::Count)) return;
+    ChordRouter& r = g.router;
+    r.tuningMode = static_cast<tuning::TuningMode>(i);
+    if (r.tuningMode == tuning::TuningMode::Synth)
+        r.note(r.tuning.any() ? "Tuning SYNTH: SAVE .SCL writes " + r.tuning.name + " for the synth to load"
+                              : std::string("Tuning SYNTH: LOAD .SCL picks a Scala file, or load a tuned preset"));
+    else
+        r.note("Tuning OFF: 12 equal steps; the tuning table is kept for later");
+    r.dirty = true;
+    saveIfChanged();
+}
+
+// A path's file name without its folder and extension ("C:\x\rast.scl" -> "rast").
+std::string fileStem(const std::string& path) {
+    const size_t slash = path.find_last_of("\\/");
+    std::string name = slash == std::string::npos ? path : path.substr(slash + 1);
+    const size_t dot = name.find_last_of('.');
+    if (dot != std::string::npos && dot > 0) name.erase(dot);
+    return name;
+}
+
+// The same path with another extension (".kbm" beside the ".scl").
+std::string withExtension(const std::string& path, const char* ext) {
+    const size_t slash = path.find_last_of("\\/"), dot = path.find_last_of('.');
+    return (dot != std::string::npos && (slash == std::string::npos || dot > slash) ? path.substr(0, dot) : path) + ext;
+}
+
+// A file name made from the tuning's name: letters, digits, spaces, '-' and '_' kept, the rest '-'.
+std::string tuningFileName(const tuning::TuningTable& t) {
+    std::string s;
+    for (char c : t.any() ? t.name : std::string()) {
+        const unsigned char u = static_cast<unsigned char>(c);
+        s += (std::isalnum(u) || c == ' ' || c == '-' || c == '_') ? c : '-';
+    }
+    s = tuning::trimSpaces(s);
+    return s.empty() ? std::string("leia-tuning") : s;
+}
+
+// Windows' open or save dialog for a .scl over the main window, in the exports folder; returns the chosen path
+// or empty (CANCEL).
+std::string askSclPath(bool save, const std::string& suggestedName) {
+    const std::wstring folder = widen(exportsFolder());
+    std::vector<wchar_t> buf(32768, L'\0');
+    if (save) {
+        const std::wstring name = widen(suggestedName + ".scl");
+        std::copy(name.begin(), name.end(), buf.begin());
+    }
+    static const wchar_t kScl[] = L"Scala scale (*.scl)\0*.scl\0All files\0*.*\0";
+    OPENFILENAMEW of{};
+    of.lStructSize = sizeof(of);
+    of.hwndOwner = g.hwnd;
+    of.lpstrFilter = kScl;
+    of.lpstrFile = buf.data();
+    of.nMaxFile = static_cast<DWORD>(buf.size());
+    of.lpstrInitialDir = folder.empty() ? nullptr : folder.c_str();
+    of.lpstrDefExt = L"scl";
+    of.Flags = (save ? OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST : OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST) |
+               OFN_NOCHANGEDIR | OFN_HIDEREADONLY;
+    if (!(save ? GetSaveFileNameW(&of) : GetOpenFileNameW(&of))) return std::string();
+    return narrow(buf.data());
+}
+
+// LOAD .SCL: reads the .scl (and checks a .kbm of the same name beside it) into the tuning table, each note on
+// the nearest of the 12 keys above KEY. A file that does not read changes nothing and says why. Returns whether
+// the table was taken.
+bool loadScl(const std::string& path) {
+    ChordRouter& r = g.router;
+    const std::string stem = fileStem(path);
+    const char* kept = " Leia changed nothing; the synth can still load the file itself.";
+    std::string text;
+    if (!readFile(path, text)) {
+        r.note("Could not read " + path + "." + kept);
+        return false;
+    }
+    const uint16_t inScale = mpk225::SmartHarmony::scaleMask(0, r.map.settings().scale);
+    const tuning::SclResult res = tuning::parseScl(text, stem, inScale);
+    if (!res.ok) {
+        r.note(stem + ".scl: " + res.error + kept);
+        return false;
+    }
+    std::string kbmNote;
+    const std::string kbmPath = withExtension(path, ".kbm");
+    std::string kbm;
+    std::error_code ec;
+    if (std::filesystem::exists(u8p(kbmPath), ec) && readFile(kbmPath, kbm)) {
+        const tuning::KbmResult k = tuning::parseKbm(kbm);
+        if (!k.ok) {
+            r.note(stem + ".kbm: " + k.error + kept);
+            return false;
+        }
+        if (k.mapSize && k.middle % 12u != r.map.settings().tonic % 12u)
+            kbmNote = std::string("; its .kbm starts on ") + kTonicNames[k.middle % 12u] + ", Leia keeps 1/1 on KEY";
+    }
+    r.tuning = res.table;
+    r.note("Tuning: " + r.tuning.name + ", " + tuning::tuningCentsList(r.tuning) + " cents" + kbmNote +
+           (r.tuningMode == tuning::TuningMode::Synth ? std::string() : std::string(" (TUNING is OFF)")));
+    r.dirty = true;
+    saveIfChanged();
+    return true;
+}
+
+// SAVE .SCL: writes the tuning table as a 12-note .scl and a .kbm of the same name that puts 1/1 on KEY, for
+// the synth to load. Returns whether both were written.
+bool saveScl(const std::string& path) {
+    ChordRouter& r = g.router;
+    const std::string stem = fileStem(path), kbmPath = withExtension(path, ".kbm");
+    if (!writeFile(path, tuning::sclText(r.tuning, stem)) ||
+        !writeFile(kbmPath, tuning::kbmText(r.map.settings().tonic, stem))) {
+        r.note("Could not write " + path);
+        return false;
+    }
+    r.note("Wrote " + stem + ".scl and " + stem + ".kbm: load both in the synth");
+    return true;
+}
+
+// The self-test's fixed files in the exports folder, in place of the dialogs.
+// Empty when there is no exports folder, so nothing is ever read or written at a drive's top.
+std::string selftestSclPath(bool save) {
+    const std::string dir = exportsFolder();
+    return dir.empty() ? std::string() : dir + (save ? "\\selftest-save.scl" : "\\selftest-load.scl");
+}
+
+void loadSclAsk() {
+    if (g.router.tuningMode != tuning::TuningMode::Synth) return;  // greyed while TUNING is OFF
+    const std::string path = g.selftest || !g.hwnd ? selftestSclPath(false) : askSclPath(false, std::string());
+    if (!path.empty()) loadScl(path);
+}
+
+void saveSclAsk() {
+    if (g.router.tuningMode != tuning::TuningMode::Synth) return;
+    if (exportsFolder().empty()) {
+        g.router.note("No settings file, so nowhere to save to");
+        return;
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(u8p(exportsFolder()), ec);
+    const std::string path =
+        g.selftest || !g.hwnd ? selftestSclPath(true) : askSclPath(true, tuningFileName(g.router.tuning));
+    if (!path.empty()) saveScl(path);
+}
+
 // A MENU cell's rectangle (canvas pixels): in the open menu `from`, else in MENU as it would open now.
 Rect titleMenuCell(int cmd, const MenuRun* from) {
     if (from && cmd >= 0 && cmd < static_cast<int>(from->menu.p.cells.size())) return from->menu.p.cells[static_cast<size_t>(cmd)].r;
@@ -3168,6 +3313,12 @@ void applyTitleMenu(int pick, MenuRun* from = nullptr) {
             setMidiChannel(false, listUnder(titleMenuCell(pick, from), channelChoices(true), g.router.sendChannel, {},
                                             C_MENU, from));
             break;
+        case MC_TUNING:
+            setTuningMode(listUnder(titleMenuCell(pick, from), tuningChoices(), static_cast<int>(g.router.tuningMode), {},
+                                    C_MENU, from));
+            break;
+        case MC_LOAD_SCL: loadSclAsk(); break;
+        case MC_SAVE_SCL: saveSclAsk(); break;
         case MC_LEARN: act(C_LEARN); break;
         case MC_LEARN_CLEAR: act(C_CLEAR); break;
         case MC_EXPORT_MID: exportMemory(false); break;
@@ -5157,6 +5308,65 @@ int selftest() {
         menuPick(MC_KEYS_CH, 0);
         menuPick(MC_SEND_CH, 16);
         if (r.inputChannel != 0 || r.sendChannel != ChordRouter::kSameChannel) return fail(14, "MENU > MIDI should set them back");
+        {  // MENU > MIDI > TUNING: OFF by default with LOAD and SAVE greyed; SYNTH saved; LOAD .SCL reads the self-test's
+           // file, a bad one changes nothing; SAVE .SCL writes a .scl and .kbm that read back the same. All in a
+           // temporary exports folder, removed afterwards.
+            wchar_t tmp[MAX_PATH];
+            const DWORD tn = GetTempPathW(MAX_PATH, tmp);
+            const std::string top =
+                narrow(std::wstring(tmp, tn)) + "leia-selftest-scl-zo\xC3\xAB-" + std::to_string(GetCurrentProcessId());
+            std::error_code ec;
+            std::filesystem::remove_all(u8p(top), ec);
+            std::filesystem::create_directories(u8p(top), ec);
+            g.exportDir = top;
+            const auto menuEnabled = [&](int cmd) { return titleMenuPopup(v).cells[static_cast<size_t>(cmd)].enabled; };
+            const char* const err = [&]() -> const char* {
+                if (r.tuningMode != tuning::TuningMode::Off || menuValue(MC_TUNING) != "OFF" || menuEnabled(MC_LOAD_SCL) ||
+                    menuEnabled(MC_SAVE_SCL) || !titleMenuKeeps(MC_TUNING) || titleMenuKeeps(MC_LOAD_SCL))
+                    return "MENU > MIDI > TUNING should start OFF, with LOAD .SCL and SAVE .SCL greyed";
+                const std::string good = "! rast.scl\nMaqam Rast, test\n 7\n!\n 9/8\n 350.\n 4/3\n 3/2\n 27/16\n 1050.0\n 2/1\n";
+                if (!writeFile(selftestSclPath(false), good)) return "could not write the test .scl";
+                const tuning::TuningTable untuned = r.tuning;
+                menuPick(MC_LOAD_SCL);
+                if (r.tuning != untuned) return "LOAD .SCL should do nothing while TUNING is OFF";
+                menuPick(MC_TUNING, 1);
+                if (r.tuningMode != tuning::TuningMode::Synth || menuValue(MC_TUNING) != "SYNTH" ||
+                    !menuEnabled(MC_LOAD_SCL) || !menuEnabled(MC_SAVE_SCL) ||
+                    settingsText().find("\ntuning=synth\n") == std::string::npos)
+                    return "MENU > MIDI > TUNING: SYNTH should show, ungrey LOAD and SAVE, and be saved";
+                menuPick(MC_LOAD_SCL);
+                if (r.tuning.name != "Maqam Rast, test" || r.tuning.mask != 0xAB5u || std::fabs(r.tuning.cents[4] - 350.0) > 1e-9 ||
+                    std::fabs(r.tuning.cents[7] - 701.955) > 1e-3 ||
+                    settingsText().find("\ntuningname=Maqam Rast, test\n") == std::string::npos ||
+                    settingsText().find("\ntuningkeys=0:0,2:203.91,4:350,") == std::string::npos)
+                    return "LOAD .SCL should take the file's notes, name and cents, and save them";
+                const tuning::TuningTable loaded = r.tuning;
+                if (!writeFile(selftestSclPath(false), "Too many\n 13\n")) return "could not write the bad .scl";
+                menuPick(MC_LOAD_SCL);
+                if (r.tuning != loaded || r.log.empty() || r.log.back().find("changed nothing") == std::string::npos)
+                    return "a .scl that does not read should change nothing and say so";
+                menuPick(MC_SAVE_SCL);
+                std::string scl, kbm;
+                if (!readFile(selftestSclPath(true), scl) || !readFile(withExtension(selftestSclPath(true), ".kbm"), kbm))
+                    return "SAVE .SCL should write a .scl and a .kbm";
+                const tuning::SclResult back = tuning::parseScl(scl, "selftest-save");
+                const tuning::KbmResult kb = tuning::parseKbm(kbm);
+                if (!back.ok || back.notes != 12 || std::fabs(back.table.cents[4] - 350.0) > 1e-3 ||
+                    std::fabs(back.table.cents[7] - 701.955) > 1e-3 || back.table.name != loaded.name || !kb.ok ||
+                    kb.middle != 60u + r.map.settings().tonic)
+                    return "SAVE .SCL should read back as the same tuning, 1/1 on KEY";
+                menuPick(MC_TUNING, 0);
+                r.tuning.clear();
+                r.dirty = true;
+                saveIfChanged();
+                if (r.tuningMode != tuning::TuningMode::Off || settingsText().find("\ntuningkeys=") != std::string::npos)
+                    return "TUNING OFF and no table should save no tuning table";
+                return nullptr;
+            }();
+            std::filesystem::remove_all(u8p(top), ec);
+            g.exportDir.clear();
+            if (err) return fail(14, err);
+        }
         {  // PEDALS AND KNOBS > CONTROL: the same drop-down, every job in its list
             const int was = static_cast<int>(g.knob.target), to = (was + 1) % kLearnTargets;
             menuPick(MC_LEARN_FOR, to);

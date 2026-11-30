@@ -532,7 +532,7 @@ static void testPopups() {
         CHECK(e.channel == 15 && !applyExportCmd(e, EX_SAVE));
     }
     // MENU: VIEW (DARK, LIGHT, the six sizes), TOOLS (PLAY PAD, SWITCH KEY), SKETCH (WRAP AT THE ENDS, CLEAR SKETCH,
-    // EXPORT .MID, EXPORT SHEET, OPEN EXPORTS FOLDER), MIDI (the two channel drop-downs), PEDALS AND KNOBS
+    // EXPORT .MID, EXPORT SHEET, OPEN EXPORTS FOLDER), MIDI (the two channel drop-downs, TUNING, LOAD .SCL... | SAVE .SCL), PEDALS AND KNOBS
     // (CONTROL, SET TO, LEARN, CLEAR), APP (REMEMBER SETTINGS, X HIDES TO TRAY, OPEN LEIA ON STARTUP), then
     // HELP | QUIT, the closing row with no group label of its own (Q236).
     {
@@ -542,7 +542,7 @@ static void testPopups() {
         const char* const labels[MC_COUNT] = {"DARK", "LIGHT", "1X", "1.2X", "1.5X", "2X", "3X", "4X",
                                               "PLAY PAD", "SWITCH KEY", "WRAP AT THE ENDS", "CLEAR SKETCH", "EXPORT SKETCH .MID",
                                               "EXPORT SKETCH SHEET", "OPEN EXPORTS FOLDER", "KEYBOARD CHANNEL", "SEND CHANNEL",
-                                              "CONTROL", "LEARN", "CLEAR", "REMEMBER SETTINGS", "X HIDES TO TRAY",
+                                              "TUNING", "LOAD .SCL...", "SAVE .SCL", "CONTROL", "LEARN", "CLEAR", "REMEMBER SETTINGS", "X HIDES TO TRAY",
                                               "OPEN LEIA ON STARTUP", "HELP", "QUIT"};
         for (int i = 0; i < MC_COUNT; ++i)
             CHECK(p.cells[static_cast<size_t>(i)].label == labels[i] && p.info[static_cast<size_t>(i)].cmd == i);
@@ -579,6 +579,22 @@ static void testPopups() {
         CHECK(p.cells[MC_KEYS_CH].value == "1" && p.cells[MC_SEND_CH].value == "SAME" && p.cells[MC_LEARN_FOR].value == "CHORD SELECT");
         CHECK(p.cells[MC_KEYS_CH].r.x == colX(6) && p.cells[MC_SEND_CH].r.x == colX(9) && p.cells[MC_LEARN_FOR].r.x == colX(6));
         CHECK(!titleMenuDropDown(MC_LEARN) && !titleMenuDropDown(MC_QUIT) && !titleMenuDropDown(MC_PLAY_PAD));
+        // MIDI, tuning step 1: TUNING the full width under the channels, then LOAD .SCL... | SAVE .SCL, greyed while OFF.
+        {
+            const Control& t = p.cells[MC_TUNING];
+            const Control& lo = p.cells[MC_LOAD_SCL];
+            const Control& sa = p.cells[MC_SAVE_SCL];
+            CHECK(t.kind == Kind::Picker && titleMenuDropDown(MC_TUNING) && t.value == "OFF" && t.r.x == colX(6) &&
+                  t.r.w == colsW(6) && t.r.y == p.cells[MC_KEYS_CH].r.y + kPitch);
+            CHECK(lo.kind == Kind::Button && sa.kind == Kind::Button && lo.r.x == colX(6) && sa.r.x == colX(9) &&
+                  lo.r.w == colsW(3) && sa.r.w == colsW(3) && lo.r.y == t.r.y + kPitch && sa.r.y == lo.r.y);
+            CHECK(!lo.enabled && !sa.enabled && !titleMenuDropDown(MC_LOAD_SCL) && !titleMenuDropDown(MC_SAVE_SCL));
+            CHECK(tuningChoices() == (std::vector<std::string>{"OFF", "SYNTH"}));
+            View tv = v;
+            tv.tuningSynth = true;
+            const Popup tp = titleMenuPopup(tv);
+            CHECK(tp.cells[MC_TUNING].value == "SYNTH" && tp.cells[MC_LOAD_SCL].enabled && tp.cells[MC_SAVE_SCL].enabled);
+        }
         // TOOLS: PLAY PAD | SWITCH KEY on one row; the longest value fits its box.
         {
             const Control& k = p.cells[MC_ANYWHERE_KEY];
@@ -1579,9 +1595,11 @@ static void testDropDowns() {
         // MENU's drop-downs open the same list, flush under the cell, inside the window's right edge.
         {
             const Popup tm = titleMenuPopup(v);
-            for (int c : {MC_KEYS_CH, MC_SEND_CH, MC_LEARN_FOR}) {
+            for (int c : {MC_KEYS_CH, MC_SEND_CH, MC_TUNING, MC_LEARN_FOR}) {
                 const Rect a = tm.cells[static_cast<size_t>(c)].r;
-                const std::vector<std::string> items = c == MC_LEARN_FOR ? learnChoices() : channelChoices(c == MC_SEND_CH);
+                const std::vector<std::string> items = c == MC_LEARN_FOR ? learnChoices()
+                                                       : c == MC_TUNING  ? tuningChoices()
+                                                                         : channelChoices(c == MC_SEND_CH);
                 const Popup p = listPopup(items, 0, {}, a, Rect{0, 0, kW, 4000}, 0);
                 CHECK(p.panels[0].y == a.y + kCtlH - 1 && p.panels[0].x + p.panels[0].w <= kW && p.cells.size() == items.size());
                 CHECK(p.panels[0].x == a.x && p.panels[0].w == a.w && p.cells[0].on);
@@ -3095,7 +3113,8 @@ static void testBuiltinPresets() {
     }
     if (!same) printf("FAIL include/BuiltinPresets.h is out of date: run test_chords_gui --write-presets include/BuiltinPresets.h\n");
     CHECK(same);
-    CHECK(kBuiltinPresetCount == 126);  // the preset audit's library (Q213 = A), less Freygish, wide (Q224 = A)
+    CHECK(kBuiltinPresetCount == 129);  // the preset audit's library (Q213 = A), less Freygish, wide (Q224 = A),
+                                        // plus the tuned Rast, Bayati and Saba (Q237 = A)
 
     std::set<std::string> names;
     std::vector<presetgen::Signature> sigs;
@@ -3125,6 +3144,10 @@ static void testBuiltinPresets() {
     }
     for (size_t i = 0; i < kBuiltinPresetCount; ++i)
         for (size_t j = i + 1; j < kBuiltinPresetCount; ++j) {
+            // Different tuning tables are different presets (the synth plays the table): Bayati and Saba.
+            if (presetgen::lineValue(kBuiltinPresets[i].text, "tuningkeys") !=
+                presetgen::lineValue(kBuiltinPresets[j].text, "tuningkeys"))
+                continue;
             const std::string why = presetgen::similarity(sigs[i], sigs[j], sv[i] == sv[j],
                                                           scaleSet[i] == scaleSet[j] ? scaleKeys[i] : 0);
             if (!why.empty())
@@ -3196,7 +3219,7 @@ static void testPresetMenu() {
         CHECK(m.groups[0].label == "USER" && m.groups[0].count == 0 && m.groups[0].rows.empty());
         const char* const kGroups[] = {"Jazz",         "Planing", "Gospel", "Bossa", "Melancholy", "Dream pop",
                                        "Hymn & chant", "Maqam, klezmer, flamenco", "Asia", "Folk & dance"};
-        const size_t kCounts[] = {15, 12, 13, 9, 15, 15, 15, 11, 13, 8};
+        const size_t kCounts[] = {15, 12, 13, 9, 15, 15, 15, 14, 13, 8};
         for (size_t i = 0; i < 10 && i + 1 < m.groups.size(); ++i) {
             if (m.groups[1 + i].label != kGroups[i] || m.groups[1 + i].count != kCounts[i])
                 printf("FAIL group %zu: %s %zu\n", i, m.groups[1 + i].label.c_str(), m.groups[1 + i].count);

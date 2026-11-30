@@ -8,6 +8,8 @@
 #pragma once
 
 #include <stdint.h>
+#include <cmath>
+#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -23,6 +25,8 @@ struct Spec {
     std::string settings;              // "key=value key=value", applied on top of kBase
     std::vector<std::string> choices;  // "step:type:offset" = choiceN line (semitones above the home note)
     std::string extra;                 // a last sentence for the description, or ""
+    std::string tuningName;            // the tuning table's name (tuningname=), or "" for 12 equal steps
+    std::string tuningKeys;            // the table, as tuningkeys= ("0:0,2:200,4:350 ..."), or ""
 };
 
 struct Preset {
@@ -157,8 +161,29 @@ inline std::string describe(const Spec& sp) {
     if (settingOf(sp, "bass") == "on") d += " Low bass note added.";
     if (settingOf(sp, "layout") == "degrees") d += " White keys play the scale steps.";
     if (settingOf(sp, "strum") == "on") d += " Strummed.";
+    if (!sp.tuningKeys.empty()) {
+        tuning::TuningTable t;
+        if (tuning::parseTuningKeys(sp.tuningKeys, t)) {
+            std::string cents;
+            for (unsigned k = 0; k < 12; ++k)
+                if (t.has(k)) cents += (cents.empty() ? "" : " ") + std::to_string(std::lround(t.cents[k]));
+            d += " Tuning: " + sp.tuningName + ", " + cents +
+                 " cents (exact with TUNING on SYNTH: SAVE .SCL writes it for the synth).";
+        }
+    }
     if (!sp.extra.empty()) d += " " + sp.extra;
     return d;
+}
+
+// The tuningkeys= value for the given keys in just intonation (5-limit ratios; Hindustani 12 notes,
+// docs\PRESET_LIBRARY.md and .goal\tuning-plan.md section 6).
+inline std::string justKeys(std::initializer_list<unsigned> keys) {
+    static const double kRatio[12] = {1.0,       16.0 / 15, 9.0 / 8, 6.0 / 5, 5.0 / 4, 4.0 / 3,
+                                      45.0 / 32, 3.0 / 2,   8.0 / 5, 5.0 / 3, 9.0 / 5, 15.0 / 8};
+    std::string o;
+    for (unsigned k : keys)
+        o += (o.empty() ? "" : ",") + std::to_string(k) + ":" + tuning::formatCents(1200.0 * std::log2(kRatio[k % 12u]));
+    return o;
 }
 
 // ---- the catalogue ------------------------------------------------------------------------------------
@@ -181,7 +206,11 @@ inline std::vector<Spec> catalogue() {
     const char* const tMaqam =
         "Arabic maqam, approximated: maqam is melody with quarter tones, so these chords only suggest it.";
     const char* const tRaga =
-        "Hindustani thaat over a Sa-Pa drone, approximated: raga is melodic and not tuned to 12 equal steps.";
+        "Hindustani thaat over a Sa-Pa drone: raga is melodic, so the chords are a drone and colour; the "
+        "tuning table gives the thaat's notes in just intonation.";
+    const char* const tMaqamTuned =
+        "Arabic maqam with its neutral steps, which 12 equal keys cannot play: the tuning table carries "
+        "them for the synth, and the chords only suggest the melody.";
     const char* const tGamelan =
         "Javanese gamelan, approximated: slendro and pelog are not tuned to 12 equal steps.";
     const char* const tJapan = "Japanese pentatonic scale, approximated with open sus and fourth-stacked chords.";
@@ -331,6 +360,17 @@ inline std::vector<Spec> catalogue() {
     const char* const kNearEast = "Maqam, klezmer, flamenco";
     add(kNearEast, "Hijaz (approx.)", tMaqam, "bass=on scale=phrygian colour=triads voicing=close", {"0:maj:0"});
     v.back().extra = "Also: Freygish (klezmer).";  // Freygish = Hijaz on a piano; Freygish, wide cut (Q224)
+    // Tuned maqam (tuning-plan.md section 6, two sources each): the neutral 3rd or 2nd is in the table.
+    add(kNearEast, "Rast (approx.)", tMaqamTuned, "range=in-key bass=on scale=major colour=triads voicing=close");
+    v.back().tuningName = "Maqam Rast";
+    v.back().tuningKeys = "0:0,2:200,4:350,5:500,7:700,9:900,11:1050";
+    add(kNearEast, "Bayati (approx.)", tMaqamTuned, "range=in-key bass=on scale=minor colour=triads voicing=close");
+    v.back().tuningName = "Maqam Bayati";
+    v.back().tuningKeys = "0:0,2:150,3:300,5:500,7:700,8:800,10:1000";
+    add(kNearEast, "Saba (approx.)", tMaqamTuned, "range=in-key bass=on scale=minor colour=triads voicing=close");
+    v.back().tuningName = "Maqam Saba";
+    v.back().tuningKeys = "0:0,2:150,3:300,4:400,7:700,8:800,10:1000";
+    v.back().extra = "Saba's 4th, 400 cents, is on the key below the minor scale's 4th; the chords keep the scale's 4th.";
     add(kNearEast, "Nahawand (approx.)", tMaqam, "bass=on scale=harmonic-minor colour=7ths voicing=drop2");
     add(kNearEast, "Kurd (approx.)", tMaqam, "bass=on scale=phrygian colour=7ths voicing=close");
     add(kNearEast, "Byzantine chromatic (approx.)", tByz, "scale=phrygian colour=7ths voicing=open bass=on",
@@ -352,12 +392,20 @@ inline std::vector<Spec> catalogue() {
         {"0:7b9:0"});
 
     // 5.9 Asia: raga thaats over a Sa-Pa drone (bass plus an open fifth on the home note), gamelan, Japan.
-    struct Thaat { const char* name; const char* scale; };
-    const Thaat thaats[] = {{"Kalyan", "lydian"}, {"Bilaval", "major"}, {"Khamaj", "mixolydian"},
-                            {"Kafi", "dorian"},  {"Asavari", "minor"}, {"Bhairavi", "phrygian"}};
-    for (const Thaat& t : thaats)
+    // Each thaat's tuning: its seven swaras in just intonation (tuning-plan.md section 7).
+    struct Thaat { const char* name; const char* scale; std::string keys; };
+    const Thaat thaats[] = {{"Kalyan", "lydian", justKeys({0, 2, 4, 6, 7, 9, 11})},
+                            {"Bilaval", "major", justKeys({0, 2, 4, 5, 7, 9, 11})},
+                            {"Khamaj", "mixolydian", justKeys({0, 2, 4, 5, 7, 9, 10})},
+                            {"Kafi", "dorian", justKeys({0, 2, 3, 5, 7, 9, 10})},
+                            {"Asavari", "minor", justKeys({0, 2, 3, 5, 7, 8, 10})},
+                            {"Bhairavi", "phrygian", justKeys({0, 1, 3, 5, 7, 8, 10})}};
+    for (const Thaat& t : thaats) {
         add("Asia", std::string(t.name) + " thaat, Sa-Pa drone", tRaga,
             std::string("range=in-key colour=triads voicing=open bass=on scale=") + t.scale, {"0:5:0"});
+        v.back().tuningName = std::string(t.name) + " thaat, just intonation";
+        v.back().tuningKeys = t.keys;
+    }
     add("Asia", "Slendro-like, drop 2&4 (approx.)", tGamelan,
         "range=in-key scale=major-pentatonic colour=triads voicing=open");
     add("Asia", "Slendro-like, white keys", tGamelan,
@@ -411,6 +459,10 @@ inline std::string configure(const Spec& sp, ChordRouter& r) {
         if (!applySetting(r, "choice" + c.substr(0, a), c.substr(a + 1, b - a - 1) + "," + c.substr(b + 1)))
             return "choice not understood: " + c;
     }
+    if (!sp.tuningKeys.empty() &&
+        (!applySetting(r, "tuningname", sp.tuningName) || !applySetting(r, "tuningkeys", sp.tuningKeys) ||
+         !r.tuning.any() || r.tuning.name != sp.tuningName))
+        return "tuning not understood: " + sp.tuningKeys;
     // Every key keeps its own choice now: in IN KEY a key outside the scale borrows its scale key's
     // choice, written out key by key so the preset sounds as it always did.
     r.map.adoptBorrowedChoices();
@@ -587,7 +639,7 @@ inline std::string mood(ChordRouter& r) {
 // ---- the whole library -----------------------------------------------------------------------------------
 inline Result generate() {
     Result res;
-    struct Kept { size_t index; Signature sig; std::string scale, voicing, scaleSet; };
+    struct Kept { size_t index; Signature sig; std::string scale, voicing, scaleSet, tuningKeys; };
     std::vector<Kept> kept;
     for (const Spec& sp : catalogue()) {
         const std::string label = sp.group + " / " + sp.name;
@@ -623,7 +675,10 @@ inline Result generate() {
         const std::string scaleSet = withoutRange(text);
         const uint16_t scaleKeys = scaleKeysOf(text);
         bool merged = false;
+        // Presets with different tuning tables are never one preset: the table is what the synth plays.
+        const std::string tuningKeys = lineValue(text, "tuningkeys");
         for (const Kept& k : kept) {
+            if (tuningKeys != k.tuningKeys) continue;
             const std::string why = similarity(sig, k.sig, scale == k.scale && voicing == k.voicing,
                                                scaleSet == k.scaleSet ? scaleKeys : 0);
             if (why.empty()) continue;
@@ -634,7 +689,7 @@ inline Result generate() {
             break;
         }
         if (merged) continue;
-        kept.push_back(Kept{res.presets.size(), sig, scale, voicing, scaleSet});
+        kept.push_back(Kept{res.presets.size(), sig, scale, voicing, scaleSet, tuningKeys});
         res.presets.push_back(Preset{sp.name, sp.group, mood(r), describe(sp), text});
     }
     return res;

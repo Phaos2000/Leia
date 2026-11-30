@@ -77,7 +77,9 @@ inline bool presetNameKey(std::string& name, unsigned ch) {
 // ---- preset text ---------------------------------------------------------------------------------
 inline bool presetSkipsKey(const std::string& key) {
     // strumms: STRUM's RATE is how the player likes to strum, not part of a chord set (strum-plan.md 1.11).
-    static const char* const kSkip[] = {"input", "inputchosen", "output", "outputchosen", "protectinput", "keyboardchannel", "sendchannel", "bypass", "theme", "zoom", "drawer", "window", "padwindow", "preset", "middlec", "strumms",
+    // tuning: OFF or SYNTH says what the synth can do, so it stays with the PC; the table itself
+    // (tuningname, tuningkeys) is part of the preset.
+    static const char* const kSkip[] = {"input", "inputchosen", "output", "outputchosen", "protectinput", "keyboardchannel", "sendchannel", "bypass", "theme", "zoom", "drawer", "window", "padwindow", "preset", "middlec", "strumms", "tuning",
                                         "knobname", "knobwait", "knobs", "knobchannel",
                                         "pads", "padchannel", "padcontrols",
                                         "pin", "pinname", "keepcc", "undocc", "storecc", "nextcc", "prevcc",
@@ -158,6 +160,7 @@ inline unsigned applyPresetText(const std::string& text, ChordRouter& r) {
     r.strumDir = StrumDirection::Up;
     r.strumLength = StrumLength::Ring;
     r.resetAlternate();
+    r.tuning.clear();  // an untuned preset plays 12 equal steps; a tuned one brings its own table
     const unsigned bad = loadIni(kept, r);
     r.previous = VoicedChord{};
     r.dirty = true;
