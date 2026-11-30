@@ -112,7 +112,7 @@ Rows, top to bottom (y of the row's top edge):
 | 162 | Play row | VOICING 2, KEYS 2, BASS 1, LATCH 1 |
 | 181 | SMART row | EXTENSIONS 2, RANGE 2, LEAD TO 1; cell 5 empty (exception 21) |
 | 200 | FREE row | FAMILY 2, SNAP TO KEY 1; cells 3-5 empty (exception 22) |
-| 219 | STRUM row | LENGTH 1, DIRECTION 2, RATE 2, STRUM 1 (exception 13) |
+| 219 | STRUM row | LENGTH 1, DIRECTION 2, RATE 1, SYNC 1 (interim place, M132), STRUM 1 (exception 13) |
 | 238 | Caption line | |
 | 257-309 | Note tiles | twelve tiles, 55 x 53 (three rows less a gap), one per column |
 | 314 | List title | |
@@ -173,8 +173,10 @@ words in the display sit on columns 8, 9 and 10; the list's name, function, use 
     23 px and its capitals 10, so they have 6 px above and 7 below (the spare pixel goes below, as in the
     1X title bar); at 1X and 1.2X the capitals are exactly centred.
 13. Arrow and Tab order follow the rows: MENU (the title bar) comes first, then row by row; STRUM has its
-    own row under the FREE row (LENGTH, DIRECTION, RATE, STRUM), so Tab goes SNAP TO KEY, LENGTH, DIRECTION,
-    RATE, STRUM, then the tiles. The switch sits last, beside RATE, the way BASS and LATCH end the play row
+    own row under the FREE row (LENGTH, DIRECTION, RATE, SYNC, STRUM), so Tab goes SNAP TO KEY, LENGTH,
+    DIRECTION, RATE, SYNC, STRUM, then the tiles. SYNC (SYNC TO TEMPO, M132) picks RATE's unit: on, note values at
+    the clock's tempo or TEMPO's; off, milliseconds. Its cell 4 is an interim place until the sections layout
+    (proposals r2) is decided. The STRUM switch sits last, beside SYNC, the way BASS and LATCH end the play row
     and LEAD TO the SMART row: a row's settings come first and its on/off switch closes it on the right, and
     STRUM stays in cell 5 under LATCH and MENU (M109). Up and Down step over a row whose every control the mode greys out (the
     FREE row in SMART, the SMART row in FREE), so Down from EXTENSIONS reaches RATE in SMART and Up from
@@ -327,7 +329,7 @@ to the exe use icon 1, the light SMART icon. The tray icon follows the app's lig
 | CLEAR | The chosen job has no control: that control goes to your music program again |
 | BASS | Add the root an octave below |
 | LATCH | Chords keep sounding after you let go, until the next one |
-| STRUM | Play chord notes one after another (RATE, DIRECTION, LENGTH); RATE is in milliseconds, or in note values when MENU > MIDI > CLOCK IN or TEMPO gives a tempo |
+| STRUM | Play chord notes one after another (RATE, DIRECTION, LENGTH); RATE is in note values with SYNC (SYNC TO TEMPO) on, at the clock's tempo or TEMPO's, else in milliseconds |
 | PRESET | Load a preset: USER (the saved ones) or a built-in group, each a list of at most 24 that Leia draws itself ("Pop-up menus" below; docs\PRESET_LIBRARY.md, "The PRESET picker"); the wheel steps through them |
 | NAME | Type a preset name; Enter saves |
 | SAVE / OVERWRITE | Save under the typed name, With KEY or Without KEY (a small menu asks; Enter in NAME saves the ticked way); reads OVERWRITE when that name is already saved, and only then replaces it |

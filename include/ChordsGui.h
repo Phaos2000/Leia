@@ -670,7 +670,8 @@ enum Ctl : int {
     C_VOICING, C_LAYOUT, C_BASS, C_LATCH,                        // play row
     C_COLOUR, C_RANGE, C_TARGET,                                 // SMART row (cell 5 empty, Exception 21)
     C_FAMILY, C_SNAP,                                            // FREE row (cells 3-5 empty, Exception 22)
-    C_STRUM_LENGTH, C_STRUM_DIR, C_STRUM_RATE, C_STRUM,          // STRUM row (M109: the switch beside RATE)
+    C_STRUM_LENGTH, C_STRUM_DIR, C_STRUM_RATE, C_SYNC, C_STRUM,  // STRUM row (M109: the switch beside RATE;
+                                                                 // C_SYNC: SYNC TO TEMPO, M132, interim place)
     C_TILE0, C_LIST = C_TILE0 + 12,                              // tiles, chord list
     C_RESET_NOTE, C_RESET_ALL, C_PANIC, C_KEEP, C_UNDO, C_CLEAR_PINS,  // actions
     C_TRAIL0, C_LEARN_FOR = C_TRAIL0 + 5,                        // LAST PLAYED; what LEARN / CLEAR act on
@@ -775,11 +776,12 @@ struct View {
     int keysChannel = 0, sendChannel = 16;  // MENU > MIDI: 0-15 = channel 1-16; 16 = ANY / SAME
     // The router holds a tuning table (a tuned preset or a loaded .scl), so MENU > MIDI > SAVE .SCL is not greyed.
     bool tuningAny = false;
-    // MENU > MIDI > CLOCK IN (the port name or NONE), WITHOUT CLOCK (strumRateName) and TEMPO ("120 BPM" or OFF).
+    // MENU > MIDI > CLOCK IN (the port name or NONE) and TEMPO ("120 BPM"; the clock's tempo while it runs).
     // clockText: the display's readout ("CLOCK 120.0 BPM", "CLOCK STOPPED", "CLOCK --", "CLOCK X"; empty while
-    // CLOCK IN is NONE), bright while clockRunning (strum-plan.md 2.5).
-    std::string clockIn = "NONE", withoutClock = "VELOCITY", tempo = "OFF", clockText;
-    bool clockRunning = false;
+    // CLOCK IN is NONE), bright while clockRunning (strum-plan.md 2.5), which also greys TEMPO and TAP.
+    // syncTempo: the main window's SYNC TO TEMPO switch (M132).
+    std::string clockIn = "NONE", tempo = "120 BPM", clockText;
+    bool clockRunning = false, syncTempo = false;
     int mode = 1;  // 0 OFF, 1 SMART, 2 FREE
     std::string input, output, status;
     bool statusOk = true, inOk = true, outOk = true;
@@ -950,7 +952,9 @@ inline Layout buildLayout(bool inside) {
     g.r[C_FAMILY] = cellRect(0, 2, g.rowFree);
     g.r[C_SNAP] = cellRect(2, 1, g.rowFree);  // Exception 22: cells 3-5 stay empty
     // strum-plan.md 1.9: every strum control in one row. M109: the switch ends the row beside RATE, the way
-    // BASS and LATCH end the play row; STRUM stays in cell 5 under LATCH.
+    // BASS and LATCH end the play row; STRUM stays in cell 5 under LATCH. M132: SYNC TO TEMPO (C_SYNC, the
+    // switch that picks RATE's unit) sits in cell 4 for now, RATE down to one cell. INTERIM PLACE: it moves
+    // when the sections layout (proposals r2, Y recommended) is decided.
     labelRow();
     label(0, "LENGTH");
     label(1, "DIRECTION");
@@ -958,7 +962,8 @@ inline Layout buildLayout(bool inside) {
     row(g.rowStrum);
     g.r[C_STRUM_LENGTH] = cellRect(0, 1, g.rowStrum);
     g.r[C_STRUM_DIR] = cellRect(1, 2, g.rowStrum);
-    g.r[C_STRUM_RATE] = cellRect(3, 2, g.rowStrum);
+    g.r[C_STRUM_RATE] = cellRect(3, 1, g.rowStrum);
+    g.r[C_SYNC] = cellRect(4, 1, g.rowStrum);
     g.r[C_STRUM] = cellRect(5, 1, g.rowStrum);
     row(g.rowCaption);
     row(g.rowTiles);
@@ -1084,6 +1089,7 @@ inline std::vector<Control> controls(const View& v) {
     put(C_STRUM_LENGTH, Kind::Picker, "LENGTH").value = v.strumLength;
     put(C_STRUM_DIR, Kind::Picker, "DIRECTION").value = v.strumDir;
     put(C_STRUM_RATE, Kind::Picker, "RATE").value = v.strumRate;
+    put(C_SYNC, Kind::Toggle, "SYNC").on = v.syncTempo;  // SYNC TO TEMPO, in one cell for now (M132)
     put(C_STRUM, Kind::Toggle, "STRUM").on = v.strum;
     put(C_PRESET, Kind::Picker, "PRESET").value = v.preset.empty() ? std::string("NONE") : v.preset;
     put(C_PRESET_NAME, Kind::Edit, "NAME").value = v.presetName;
@@ -1199,7 +1205,8 @@ inline const char* controlHelp(int id) {
         case C_BASS: return "Add the lowest chord note again, an octave lower";
         case C_LATCH: return "Chords keep sounding after you let go, until the next one";
         case C_STRUM: return "Play chord notes one after another, as RATE, DIRECTION and LENGTH say";
-        case C_STRUM_RATE: return "Time between the strummed notes";
+        case C_STRUM_RATE: return "Time between the strummed notes: a note value with SYNC on, else milliseconds";
+        case C_SYNC: return "SYNC TO TEMPO: RATE as a note value at the clock's tempo or TEMPO's (MENU > MIDI)";
         case C_STRUM_DIR: return "Which note plays first; ALTERNATE flips every chord";
         case C_STRUM_LENGTH: return "RING: notes sound until you let go; ONE STEP: each note stops when the next starts";
         case C_PRESET: return "Opens the presets: pick a group, click a preset to load it. Mouse wheel here: the next or previous preset";
@@ -1684,7 +1691,7 @@ inline int tabNext(const std::vector<Control>& cs, int cur, bool back) {
 // Ties go to the control whose centre is closer sideways.
 // The controls the mode greys out: the SMART row's in FREE, the FREE row's in SMART.
 inline constexpr bool strumRowControl(int id) {
-    return id == C_STRUM_RATE || id == C_STRUM_DIR || id == C_STRUM_LENGTH || id == C_STRUM;
+    return id == C_STRUM_RATE || id == C_SYNC || id == C_STRUM_DIR || id == C_STRUM_LENGTH || id == C_STRUM;
 }
 inline constexpr bool modeControl(int id) {
     return id == C_COLOUR || id == C_RANGE || id == C_TARGET || id == C_FAMILY || id == C_SNAP;
@@ -1809,7 +1816,7 @@ inline std::vector<std::string> choicesFor(int ctl, const ChordRouter* r = nullp
         case C_LEARN_FOR:
             for (int t = 0; t < kLearnTargets; ++t) out.push_back(learnTargetName(static_cast<LearnTarget>(t)));
             break;
-        case C_STRUM_RATE:  // the note values while CLOCK IN or TEMPO is set (strum-plan.md 2.1), else the ms list
+        case C_STRUM_RATE:  // the note values while SYNC TO TEMPO is on (M132), else the ms list
             if (r && r->noteValuesShown()) {
                 for (unsigned i = 0; i < kNoteValueCount; ++i) out.push_back(kNoteValues[i].list);
                 break;
@@ -1848,18 +1855,18 @@ inline int currentChoice(int ctl, const ChordRouter& r) {
 }
 
 // ---- CLOCK IN and TEMPO (strum-plan.md 2.1, 2.5, 2.7) -------------------------------------------------
-// TEMPO's value: "120 BPM" or OFF. Its list: OFF, then 20-300 BPM in steps of 5 (index 0 OFF, i: 15 + 5i).
-inline std::string tempoValue(unsigned bpm) { return bpm ? std::to_string(bpm) + " BPM" : std::string("OFF"); }
+// TEMPO's value: "120 BPM" (always a tempo, M134). Its list: 20-300 BPM in steps of 5 (index i: 20 + 5i).
+inline std::string tempoValue(unsigned bpm) { return std::to_string(bpm ? bpm : kTempoDefault) + " BPM"; }
 inline std::vector<std::string> tempoChoices() {
-    std::vector<std::string> out{"OFF"};
+    std::vector<std::string> out;
     for (unsigned b = kTempoMin; b <= kTempoMax; b += 5) out.push_back(tempoValue(b));
     return out;
 }
 inline unsigned tempoAt(int choice) {
-    return choice <= 0 ? 0u : std::min(kTempoMax, kTempoMin + 5u * static_cast<unsigned>(choice - 1));
+    return choice <= 0 ? kTempoMin : std::min(kTempoMax, kTempoMin + 5u * static_cast<unsigned>(choice));
 }
 inline int tempoChoice(unsigned bpm) {
-    return bpm < kTempoMin ? 0 : static_cast<int>((std::min(bpm, kTempoMax) - kTempoMin + 2) / 5) + 1;
+    return static_cast<int>((std::clamp(bpm, kTempoMin, kTempoMax) - kTempoMin + 2) / 5);
 }
 // TAP: four clicks set TEMPO from the mean gap between them; a gap over 2 s starts again. tap() returns the
 // tempo (20-300) once four clicks are in, else 0.
@@ -1960,8 +1967,8 @@ inline void fillFromRouter(View& v, ChordRouter& r, int selKey, const KnobLearn&
     v.knobShort = learnShortText(r, k);
     v.tuningAny = r.tuning.any();
     v.clockIn = r.clockPort.empty() ? std::string("NONE") : r.clockPort;
-    v.withoutClock = strumRateName(r.strumMs);
-    v.tempo = tempoValue(r.tempo);
+    v.syncTempo = r.syncTempo;
+    v.tempo = tempoValue(v.clockRunning ? r.clockBpmWhole() : r.tempo);  // the clock's while it runs (M134)
     v.learning = k.learning;
     v.learnTarget = static_cast<int>(k.target);
     // The Trail row (newest left) and the pin marks. A cell shows "C4 Am7", cut to the 17 characters a

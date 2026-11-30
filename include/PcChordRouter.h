@@ -262,8 +262,8 @@ inline bool strumRateValid(unsigned ms) {
     return false;
 }
 
-// STRUM release 2 (strum-plan.md 2.4): RATE as a note value, used while CLOCK IN gives a tempo or TEMPO is
-// set; the ms RATE above becomes WITHOUT CLOCK. 27 values, longest first. Lengths are in sixteenths of a
+// STRUM release 2 (strum-plan.md 2.4): RATE as a note value, used while SYNC TO TEMPO is on (M132/M134);
+// with it off RATE is the ms list above. 27 values, longest first. Lengths are in sixteenths of a
 // clock tick (24 ticks to the quarter note), so every value is a whole number: 1/n is 1536/n, TRIPLET two
 // thirds of that, DOTTED one and a half times. box: the short form (Q221); list: the full words; word: the
 // settings file's strumrate= (any letter case).
@@ -287,7 +287,7 @@ inline constexpr NoteValue kNoteValues[] = {
 inline constexpr unsigned kNoteValueCount = sizeof(kNoteValues) / sizeof(kNoteValues[0]);
 inline constexpr unsigned kNoteValueDefault = 24;      // 1/128 TRIPLET, about 10 ms at 120 BPM
 inline constexpr unsigned kTickSixteenths = 16;        // values this long or longer are placed in clock ticks
-inline constexpr unsigned kTempoMin = 20, kTempoMax = 300;
+inline constexpr unsigned kTempoMin = 20, kTempoMax = 300, kTempoDefault = 120;
 // A note value's length in ms at a tick length in microseconds.
 inline double noteValueMs(unsigned index, double usPerTick) {
     return kNoteValues[index < kNoteValueCount ? index : kNoteValueDefault].sixteenths / 16.0 * usPerTick / 1000.0;
@@ -301,7 +301,7 @@ inline bool tryParseNoteValue(const std::string& value, unsigned& index) {
     return false;
 }
 // Which gap a strum uses (it keeps it to its last note): a note value placed in clock ticks, a note value in
-// ms from a tempo (the clock's or TEMPO's), or WITHOUT CLOCK's ms.
+// ms from a tempo (the running clock's or TEMPO's), or RATE's ms while SYNC TO TEMPO is off.
 enum class StrumGapSource : uint8_t { Fixed = 0, Tempo = 1, Ticks = 2 };
 
 // Where a note came from: the MIDI keyboard, or the PC keyboard through the play pad (QwertyKeys.h).
@@ -335,17 +335,19 @@ struct ChordRouter {
     bool snap = false;
     KeyLayout layout = KeyLayout::Chromatic;
     bool bassNote = false, latch = false, strum = false;
-    unsigned strumMs = kStrumVelocity;              // RATE: a kStrumRates value, or VELOCITY
+    unsigned strumMs = kStrumVelocity;              // RATE with SYNC TO TEMPO off: a kStrumRates value, or VELOCITY
     StrumDirection strumDir = StrumDirection::Up;   // DIRECTION
     StrumLength strumLength = StrumLength::Ring;    // NOTE LENGTH
-    // STRUM release 2 (strum-plan.md 2.1-2.7). strumRate: RATE as a note value (kNoteValues), used while
-    // clockTempo() or TEMPO; strumMs is then WITHOUT CLOCK, the gap while no tempo is known. clock: the
-    // follower fed from CLOCK IN (clockByte); clockPort: CLOCK IN's port name (empty: NONE). tempo: TEMPO
-    // in BPM for playing without a clock (0: OFF). Nothing from CLOCK IN is ever passed on.
+    // STRUM release 2 (strum-plan.md 2.1-2.7, M132/M134). syncTempo: SYNC TO TEMPO, RATE's unit (on: the
+    // note value strumRate, at the running clock's tempo or else TEMPO's; off: strumMs). clock: the
+    // follower fed from CLOCK IN (clockByte); clockPort: CLOCK IN's port name (empty: NONE). tempo: TEMPO in
+    // BPM, always set; while the clock runs it is greyed and the clock's tempo is used, and when the clock
+    // stops or is lost TEMPO keeps the clock's last tempo (keepClockTempo). Nothing from CLOCK IN is passed on.
+    bool syncTempo = false;
     unsigned strumRate = kNoteValueDefault;
     midiclock::MidiClockFollower clock;
     std::string clockPort;
-    unsigned tempo = 0;
+    unsigned tempo = kTempoDefault;
     StrumGapSource lastGapSource = StrumGapSource::Fixed;  // the last strum's (tests and the status line)
     // The tuning table: cents per key from a tuned preset or LOAD .SCL, which SAVE .SCL writes for the
     // instrument to load. Nothing is sent to a device; the chords follow SCALE either way (Tuning.h).
@@ -601,7 +603,7 @@ struct ChordRouter {
             if (replay) {
                 down = lastStrumDown;
             } else {
-                if (!otherChordKeyDown(key) && now >= lastKeyUp + alternateResetMs()) altNextDown = false;
+                if (!otherChordKeyDown(key) && now >= lastKeyUp + alternateResetMs(now)) altNextDown = false;
                 down = altNextDown;
                 altNextDown = !altNextDown;
             }
@@ -610,19 +612,20 @@ struct ChordRouter {
         uint8_t held[ChordEngine::kVoicesPerKey];
         const uint8_t count = engine.heldNotes(key, held);
         if (down) std::reverse(held, held + count);
-        // The gap (strum-plan.md 2.4): a note value placed in clock ticks while the clock runs and the value
-        // is one tick or longer; a note value in ms from the clock's tempo (kept while stopped) or TEMPO's;
-        // else WITHOUT CLOCK's ms (or VELOCITY). The strum keeps this choice to its last note.
+        // The gap (strum-plan.md 2.4, M132): with SYNC TO TEMPO on, a note value placed in clock ticks while
+        // the clock runs and the value is one tick or longer, else a note value in ms from the running clock's
+        // tempo or TEMPO's; with it off, RATE's ms (or VELOCITY). The strum keeps this choice to its last note.
         const int64_t nowUs = static_cast<int64_t>(now) * 1000;
         const unsigned rate = strumRate < kNoteValueCount ? strumRate : kNoteValueDefault;
         const unsigned sixteenths = kNoteValues[rate].sixteenths;
         StrumGapSource source = StrumGapSource::Fixed;
         double gapMs = static_cast<double>(strumMs != kStrumVelocity ? strumMs : strumGap(velocity));
         double startTick = 0;
-        if (clockTempo() && sixteenths >= kTickSixteenths && clock.canPlaceInTicks(nowUs)) {
+        if (!syncTempo) {
+        } else if (clockLive(nowUs) && sixteenths >= kTickSixteenths && clock.canPlaceInTicks(nowUs)) {
             source = StrumGapSource::Ticks;
             startTick = clock.tickAtUs(nowUs);
-        } else if (const double u = usPerTickNow(); u > 0) {
+        } else if (const double u = usPerTickNow(nowUs); u > 0) {
             source = StrumGapSource::Tempo;
             gapMs = noteValueMs(rate, u);
         }
@@ -1263,16 +1266,29 @@ struct ChordRouter {
     // ---- STRUM release 2: CLOCK IN and TEMPO (strum-plan.md 2.1-2.5) ----
     // A tempo from CLOCK IN: a port is chosen and the follower has one (kept while stopped or lost).
     bool clockTempo() const { return !clockPort.empty() && clock.hasTempo(); }
-    // RATE lists note values (and WITHOUT CLOCK is a separate setting) while CLOCK IN or TEMPO is set.
-    bool noteValuesShown() const { return !clockPort.empty() || tempo != 0; }
-    // Microseconds per clock tick from the clock, else from TEMPO. 0: no tempo known.
-    double usPerTickNow() const {
-        if (clockTempo()) return clock.usPerTick();
-        return tempo ? usPerTickAtBpm(tempo) : 0.0;
+    // CLOCK IN's clock is running now: TEMPO and TAP are greyed and TEMPO shows the clock's tempo.
+    bool clockLive(int64_t nowUs) const {
+        return !clockPort.empty() && clock.show(nowUs) == midiclock::ClockShow::Tempo;
     }
-    // ALTERNATE's pause that starts again at UP: one beat while a tempo is known, else 500 ms.
-    uint64_t alternateResetMs() const {
-        const double u = usPerTickNow();
+    // RATE lists note values while SYNC TO TEMPO is on, else the ms list.
+    bool noteValuesShown() const { return syncTempo; }
+    // The clock's tempo to the whole BPM (20-300), or TEMPO's while no clock tempo is known.
+    unsigned clockBpmWhole() const {
+        if (!clockTempo()) return tempo;
+        const long b = std::lround(clock.bpm());
+        return static_cast<unsigned>(std::clamp(b, static_cast<long>(kTempoMin), static_cast<long>(kTempoMax)));
+    }
+    // The clock stopped, was lost or its port went away: TEMPO takes its last tempo and is live again.
+    void keepClockTempo() { if (clockTempo()) tempo = clockBpmWhole(); }
+    // Microseconds per clock tick from the running clock, else from TEMPO.
+    double usPerTickNow(int64_t nowUs) const {
+        if (clockLive(nowUs)) return clock.usPerTick();
+        return usPerTickAtBpm(tempo ? tempo : kTempoDefault);
+    }
+    // ALTERNATE's pause that starts again at UP: one beat with SYNC TO TEMPO on, else 500 ms.
+    uint64_t alternateResetMs(uint64_t nowMs) const {
+        if (!syncTempo) return kAlternateResetMs;
+        const double u = usPerTickNow(static_cast<int64_t>(nowMs) * 1000);
         return u > 0 ? static_cast<uint64_t>(std::llround(u * midiclock::kTicksPerQuarter / 1000.0)) : kAlternateResetMs;
     }
     // Tick-placed notes become fixed times (their due as it stands): on start, continue, stop, reset, a gap
@@ -1301,8 +1317,8 @@ struct ChordRouter {
             return retimeStrum(us);
         case 0xFA: freezeStrum(); clock.start(); break;
         case 0xFB: freezeStrum(); clock.cont(); break;
-        case 0xFC: freezeStrum(); clock.stop(); break;
-        case 0xFF: freezeStrum(); clock.reset(); break;
+        case 0xFC: freezeStrum(); keepClockTempo(); clock.stop(); break;
+        case 0xFF: freezeStrum(); keepClockTempo(); clock.reset(); break;
         default: return false;
         }
         dirty = true;
@@ -1311,6 +1327,7 @@ struct ChordRouter {
     // CLOCK IN's port went away, was reopened or changed: the clock and its kept tempo are forgotten.
     void clockPortLost() {
         freezeStrum();
+        keepClockTempo();
         clock.reset();
         dirty = true;
     }
@@ -1422,8 +1439,8 @@ inline std::string saveIni(const ChordRouter& r) {
     else o << "strumms=" << r.strumMs << "\n";
     o << "strumrate=" << kNoteValues[r.strumRate < kNoteValueCount ? r.strumRate : kNoteValueDefault].word << "\n";
     if (!r.clockPort.empty()) o << "clockin=" << r.clockPort << "\n";
-    if (r.tempo) o << "tempo=" << r.tempo << "\n";
-    else o << "tempo=off\n";
+    o << "tempo=" << (r.tempo ? r.tempo : kTempoDefault) << "\n";
+    o << "strumsync=" << sw(r.syncTempo) << "\n";  // after clockin= and tempo=, which set it in older files
     o << "strumdirection=" << kStrumDirectionWords[static_cast<unsigned>(r.strumDir)] << "\n";
     o << "strumlength=" << kStrumLengthWords[static_cast<unsigned>(r.strumLength)] << "\n";
     if (r.tuning.any()) {  // untuned settings and presets keep their text as before
@@ -1542,19 +1559,25 @@ inline bool applySetting(ChordRouter& r, const std::string& key, const std::stri
         return true;
     }
     // strumrate=a note value (1/16, 1/8t, 1/4d ...; any letter case); clockin=a port name (empty: NONE);
-    // tempo=off|20-300. Anything else is not understood and changes nothing.
+    // tempo=20-300; strumsync=on|off. Anything else is not understood and changes nothing. Files from before
+    // SYNC TO TEMPO (M132) have no strumsync=: RATE was a note value there while CLOCK IN or TEMPO was set,
+    // so clockin=<a port> and tempo=<BPM> switch it on, and tempo=off loads as 120 BPM with it off unless a
+    // clockin= port came first. Newer files write strumsync= after both, so their own value wins.
     if (key == "strumrate") return tryParseNoteValue(value, r.strumRate);
     if (key == "clockin") {
         if (value.size() > 64) return false;
         r.clockPort = value;
+        if (!value.empty()) r.syncTempo = true;
         return true;
     }
     if (key == "tempo") {
-        if (value == "off") { r.tempo = 0; return true; }
+        if (value == "off") { r.tempo = kTempoDefault; r.syncTempo = !r.clockPort.empty(); return true; }
         if (!parseUnsigned(value, kTempoMax, n) || n < kTempoMin) return false;
         r.tempo = n;
+        r.syncTempo = true;
         return true;
     }
+    if (key == "strumsync") return tryParseSwitch(value, r.syncTempo);
     if (key == "strumdirection") {
         for (unsigned i = 0; i < static_cast<unsigned>(StrumDirection::Count); ++i)
             if (value == kStrumDirectionWords[i]) { r.strumDir = static_cast<StrumDirection>(i); return true; }

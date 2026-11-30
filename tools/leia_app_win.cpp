@@ -713,6 +713,7 @@ bool clockReadoutNow() {
     bool running = false;
     const std::string t = clockReadout(g.router, static_cast<int64_t>(nowUs()), g.clockIn.h != nullptr, running);
     if (t == g.view.clockText && running == g.view.clockRunning) return false;
+    if (g.view.clockRunning && !running) g.router.keepClockTempo();  // stopped or lost: TEMPO keeps its tempo (M134)
     g.view.clockText = t;
     g.view.clockRunning = running;
     return true;
@@ -859,12 +860,12 @@ std::string statusText(bool& ok) {
                 "SEND TO REFUSED: " + outN + " COULD NOT BE OPENED");
             break;
     }
-    // CLOCK IN: a problem only while a port is chosen and not open (strums then use the last tempo, TEMPO or
-    // WITHOUT CLOCK).
+    // CLOCK IN: a problem only while a port is chosen and not open (strums then use TEMPO, which keeps the
+    // clock's last tempo).
     const std::string clkN = upper(g.router.clockPort);
     if (!clkN.empty() && !g.clockIn.h) switch (g.clockIn.state) {
         case PortState::Busy:
-            add("CLOCK IN IN USE: " + clkN + " IS OPEN IN ANOTHER PROGRAM. STRUMS USE TEMPO OR WITHOUT CLOCK",
+            add("CLOCK IN IN USE: " + clkN + " IS OPEN IN ANOTHER PROGRAM. STRUMS USE TEMPO",
                 "CLOCK IN IN USE: " + clkN);
             break;
         case PortState::Refused:
@@ -876,7 +877,7 @@ std::string statusText(bool& ok) {
                 "CLOCK IN REFUSED: " + clkN);
             break;
         default:
-            add("CLOCK IN MISSING: " + clkN + " NOT FOUND. STRUMS USE TEMPO OR WITHOUT CLOCK UNTIL IT IS BACK",
+            add("CLOCK IN MISSING: " + clkN + " NOT FOUND. STRUMS USE TEMPO UNTIL IT IS BACK",
                 "CLOCK IN MISSING: " + clkN + " NOT FOUND");
             break;
     }
@@ -1201,7 +1202,7 @@ void setChoice(int ctl, int i) {
             r.note(i == 0 ? std::string("Lead-to chords off") : "Lead-to chords aim at " + choicesFor(ctl, &r)[static_cast<size_t>(i)]);
             break;
         case C_STRUM_RATE:  // the next gap uses it; notes already waiting keep their times
-            if (r.noteValuesShown()) {  // a note value (WITHOUT CLOCK keeps the ms, in MENU)
+            if (r.noteValuesShown()) {  // a note value (SYNC TO TEMPO on); the ms value is kept for SYNC off
                 r.strumRate = static_cast<unsigned>(i);
                 r.note(std::string("Strum rate: ") + kNoteValues[i].list + " between notes");
                 break;
@@ -1657,6 +1658,7 @@ void refreshAll() {
     const std::string oldTitle = v.listTitle;
     const bool first = !g.painted;
     const int oldCurrent = currentRow(v.rows);
+    (void)clockReadoutNow();  // first: the fill reads clockRunning (TEMPO shows the clock's BPM)
     fillFromRouter(v, r, g.selKey, g.knob);
     fillMemory(v, g.memory, r);
     if (g.loadUndo.valid && saveIni(r) != g.loadUndo.after) g.loadUndo.valid = false;  // something changed since
@@ -1679,7 +1681,6 @@ void refreshAll() {
     v.output = upper(r.outputPort) + (outRunning() ? "" : " (NOT RUNNING)");
     v.inOk = g.in != nullptr || noInput;
     v.outOk = outRunning();
-    (void)clockReadoutNow();
     bool ok = false;
     const std::string st = statusText(ok);
     v.statusOk = g.selftest || ok;
@@ -3493,32 +3494,22 @@ void applyTitleMenu(int pick, MenuRun* from = nullptr) {
             settleStrum();
             closeClock();
             rescan();
-            g.router.note(i == 0 ? std::string("CLOCK IN: none (strums use TEMPO or WITHOUT CLOCK)")
+            g.router.note(i == 0 ? std::string("CLOCK IN: none (strums use TEMPO with SYNC TO TEMPO on)")
                                  : "CLOCK IN: " + g.router.clockPort + " (set your music program to send MIDI clock to it)");
             saveIfChanged();
             break;
         }
-        case MC_WITHOUT_CLOCK: {  // the old millisecond RATE: used while no tempo is known
-            const int i = listUnder(titleMenuCell(pick, from), choicesFor(C_STRUM_RATE, nullptr),
-                                    strumRateChoice(g.router.strumMs), {}, C_MENU, from);
-            if (i < 0) break;
-            g.router.strumMs = strumRateAt(i);
-            g.router.note(g.router.strumMs == kStrumVelocity
-                              ? std::string("Without clock: velocity (harder playing strums faster)")
-                              : "Without clock: " + std::to_string(g.router.strumMs) + " ms between notes");
-            saveIfChanged();
-            break;
-        }
-        case MC_TEMPO: {
+        case MC_TEMPO: {  // greyed while CLOCK IN's clock runs (M134)
+            if (g.view.clockRunning) break;
             const int i = listUnder(titleMenuCell(pick, from), tempoChoices(), tempoChoice(g.router.tempo), {}, C_MENU, from);
             if (i < 0) break;
             g.router.tempo = tempoAt(i);
-            g.router.note(g.router.tempo ? "Tempo: " + std::to_string(g.router.tempo) + " BPM (while no clock comes in)"
-                                         : std::string("Tempo: off"));
+            g.router.note("Tempo: " + std::to_string(g.router.tempo) + " BPM (while no clock runs)");
             saveIfChanged();
             break;
         }
-        case MC_TAP: {  // four taps in a row set TEMPO from their mean gap
+        case MC_TAP: {  // four taps in a row set TEMPO from their mean gap; greyed while the clock runs
+            if (g.view.clockRunning) break;
             const unsigned bpm = g.tap.tap(nowMs());
             if (bpm) {
                 g.router.tempo = bpm;
@@ -3880,6 +3871,11 @@ void act(int id) {
         case C_CLEAR:
             learnClear(r, g.knob);
             r.note(std::string(learnTargetName(g.knob.target)) + ": no control. It reaches the output again");
+            break;
+        case C_SYNC:  // SYNC TO TEMPO picks RATE's unit; each unit keeps its own value (M132)
+            r.syncTempo = !r.syncTempo;
+            r.note(r.syncTempo ? std::string("Sync to tempo: RATE is a note value, at the clock's tempo or TEMPO's")
+                               : std::string("Sync to tempo off: RATE is in milliseconds"));
             break;
         case C_BASS: r.bassNote = !r.bassNote; break;
         case C_LATCH:
@@ -5520,25 +5516,25 @@ int selftest() {
             return fail(14, "MENU > MIDI: a channel picked from its drop-down should set it, show it and save it");
         menuPick(MC_KEYS_CH, -1);
         if (r.inputChannel != 1) return fail(14, "MENU > MIDI: a channel list closed should change nothing");
-        // MENU > CLOCK IN, WITHOUT CLOCK, TEMPO and TAP (strum-plan.md 2.7): NONE and OFF by default (RATE lists
-        // milliseconds); TEMPO picked is set, shown and saved, and RATE then lists note values; WITHOUT CLOCK sets
-        // the milliseconds; four taps set TEMPO; TAP and the drop-downs keep MENU open.
-        if (menuValue(MC_CLOCK_IN) != "NONE" || menuValue(MC_TEMPO) != "OFF" || r.noteValuesShown() ||
+        // MENU > CLOCK IN, TEMPO and TAP in one row, and the main window's SYNC TO TEMPO (M132, M134): NONE,
+        // 120 BPM and SYNC off by default (RATE lists milliseconds); SYNC on turns RATE into note values and is
+        // saved; TEMPO picked is set, shown and saved; four taps set TEMPO; TAP and the drop-downs keep MENU open.
+        if (menuValue(MC_CLOCK_IN) != "NONE" || menuValue(MC_TEMPO) != "120 BPM" || r.noteValuesShown() || v.syncTempo ||
             titleMenuPopup(v).cells[MC_TAP].kind != Kind::Button || !titleMenuKeeps(MC_TAP) ||
-            !titleMenuKeeps(MC_TEMPO) || !titleMenuKeeps(MC_CLOCK_IN) || !titleMenuKeeps(MC_WITHOUT_CLOCK))
-            return fail(38, "MENU should start at CLOCK IN: NONE and TEMPO: OFF; TAP a button; all four keep MENU open");
+            !titleMenuKeeps(MC_TEMPO) || !titleMenuKeeps(MC_CLOCK_IN) || !titleMenuPopup(v).cells[MC_TEMPO].enabled ||
+            !titleMenuPopup(v).cells[MC_TAP].enabled)
+            return fail(38, "MENU should start at CLOCK IN: NONE and TEMPO: 120 BPM, SYNC off; TAP a button; all keep MENU open");
         {
             const unsigned msWas = r.strumMs, rateWas = r.strumRate;
-            menuPick(MC_TEMPO, tempoChoice(120));
-            if (r.tempo != 120 || menuValue(MC_TEMPO) != "120 BPM" ||
-                settingsText().find("\ntempo=120\n") == std::string::npos || !r.noteValuesShown() ||
+            act(C_SYNC);
+            if (!r.syncTempo || !v.syncTempo || !r.noteValuesShown() || settingsText().find("\nstrumsync=on\n") == std::string::npos ||
                 choicesFor(C_STRUM_RATE, &r).size() != std::size(kNoteValues) || v.strumRate != kNoteValues[r.strumRate].box)
-                return fail(38, "MENU > TEMPO should set 120 BPM, save it, and turn RATE into note values");
+                return fail(38, "SYNC TO TEMPO on should turn RATE into note values and be saved");
+            menuPick(MC_TEMPO, tempoChoice(90));
+            if (r.tempo != 90 || menuValue(MC_TEMPO) != "90 BPM" || settingsText().find("\ntempo=90\n") == std::string::npos)
+                return fail(38, "MENU > TEMPO should set 90 BPM, show it and save it");
             menuPick(MC_TEMPO, -1);
-            if (r.tempo != 120) return fail(38, "MENU > TEMPO closed should change nothing");
-            menuPick(MC_WITHOUT_CLOCK, 2);
-            if (r.strumMs != strumRateAt(2) || menuValue(MC_WITHOUT_CLOCK) != strumRateName(strumRateAt(2)))
-                return fail(38, "MENU > WITHOUT CLOCK should set RATE's milliseconds");
+            if (r.tempo != 90) return fail(38, "MENU > TEMPO closed should change nothing");
             const uint64_t t = nowMs();
             g.tap = TapTempo{};
             (void)g.tap.tap(t - 1500), (void)g.tap.tap(t - 1000), (void)g.tap.tap(t - 500);
@@ -5550,10 +5546,11 @@ int selftest() {
                 return fail(38, "MENU > TAP: one tap should only ask for more");
             r.strumMs = msWas;
             r.strumRate = rateWas;
-            menuPick(MC_TEMPO, 0);
-            if (r.tempo || r.noteValuesShown() || settingsText().find("\ntempo=off\n") == std::string::npos ||
+            menuPick(MC_TEMPO, tempoChoice(120));
+            act(C_SYNC);
+            if (r.tempo != 120 || r.syncTempo || r.noteValuesShown() || settingsText().find("\nstrumsync=off\n") == std::string::npos ||
                 choicesFor(C_STRUM_RATE, &r).size() == std::size(kNoteValues))
-                return fail(38, "MENU > TEMPO: OFF should clear it and bring RATE's milliseconds back");
+                return fail(38, "SYNC TO TEMPO off should bring RATE's milliseconds back");
         }
         menuPick(MC_KEYS_CH, 16);
         if (r.inputChannel != ChordRouter::kAnyChannel || menuValue(MC_KEYS_CH) != "ANY")
@@ -6574,8 +6571,9 @@ int selftest() {
         refreshAll();
         if (r.clockPort != "Host Clock" || !g.clockIn.h || g.clockIn.state != PortState::Open || fk.inOpens != 2 ||
             settingsText().find("\nclockin=Host Clock\n") == std::string::npos || g.view.clockText != "CLOCK --" ||
-            !r.noteValuesShown())
-            return fail(38, "MENU > CLOCK IN should open the port, save it and show CLOCK --");
+            r.syncTempo)
+            return fail(38, "MENU > CLOCK IN should open the port, save it and show CLOCK --, leaving SYNC as it was");
+        r.tempo = 100;  // the clock's 120 BPM replaces it once the clock stops (M134)
         const int64_t gap = 20833;  // 120 BPM
         int64_t t = static_cast<int64_t>(nowUs()) - 49 * gap;
         clockInByte(0xFA, t);
@@ -6587,6 +6585,11 @@ int selftest() {
             return fail(38, "WM_APP_CLOCK should hand the ring to the router: 120 BPM");
         refreshAll();
         if (g.view.clockText != "CLOCK 120.0 BPM" || !g.view.clockRunning) return fail(38, "the readout should say CLOCK 120.0 BPM");
+        {
+            const auto mp = titleMenuPopup(g.view);
+            if (mp.cells[MC_TEMPO].enabled || mp.cells[MC_TAP].enabled || mp.cells[MC_TEMPO].value != "120 BPM" || r.tempo != 100)
+                return fail(38, "while the clock runs, MENU > TEMPO and TAP should be greyed and TEMPO show the clock's 120 BPM");
+        }
         for (int i = 0; i < 300; ++i) clockInByte(0xF8, t += gap);  // no drain: the ring fills
         if (g.clockIn.head - g.clockIn.tail != App::ClockIn::kRing || g.clockIn.dropped != 300 - App::ClockIn::kRing)
             return fail(38, "a full ring should count the ticks it drops");
@@ -6598,8 +6601,9 @@ int selftest() {
         clockInByte(0xFC, t += gap);
         drainClock();
         refreshAll();
-        if (g.view.clockText != "CLOCK STOPPED" || g.view.clockRunning || !r.clockTempo())
-            return fail(38, "a stop should show CLOCK STOPPED and keep the tempo (Q219)");
+        if (g.view.clockText != "CLOCK STOPPED" || g.view.clockRunning || !r.clockTempo() || r.tempo != 120 ||
+            !titleMenuPopup(g.view).cells[MC_TEMPO].enabled)
+            return fail(38, "a stop should show CLOCK STOPPED, keep the tempo (Q219) and leave TEMPO live at 120 BPM (M134)");
         clockInProc(nullptr, MIM_CLOSE, 0, 0, 0);  // the driver closed it
         drainClock();
         if (g.clockIn.h || r.clockTempo() || std::none_of(r.log.begin(), r.log.end(), [](const std::string& l) {

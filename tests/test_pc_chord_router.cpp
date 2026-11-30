@@ -1433,7 +1433,7 @@ TEST_NOINLINE static void testStrumR1Settings() {
         CHECK(countStatus(s.shortMsgs, 0x80) == 3 && nothingSounds(r));
     }
     {   // Settings file: every RATE, DIRECTION and LENGTH goes out and comes back.
-        CHECK(saveIni(appRouter()).find("strumms=velocity\nstrumrate=1/128t\ntempo=off\nstrumdirection=up\nstrumlength=ring\n") !=
+        CHECK(saveIni(appRouter()).find("strumms=velocity\nstrumrate=1/128t\ntempo=120\nstrumsync=off\nstrumdirection=up\nstrumlength=ring\n") !=
               std::string::npos);
         for (unsigned i = 0; i <= kStrumRateCount; ++i)
             for (unsigned d = 0; d < static_cast<unsigned>(StrumDirection::Count); ++d)
@@ -1505,17 +1505,18 @@ TEST_NOINLINE static void testStrumR2() {
         return rp;
     };
     const uint32_t keyDown = pack(0x90, 60, 100), keyUp = pack(0x80, 60, 0);
-    {   // TEMPO: none, WITHOUT CLOCK's 10 ms; TEMPO 120 at 1/16, 125 ms; the default 1/128 TRIPLET, 10.4 ms.
+    {   // SYNC off: RATE's 10 ms; SYNC on, TEMPO 120 at 1/16, 125 ms; the default 1/128 TRIPLET, 10.4 ms (M132).
         auto rp = fresh();
         ChordRouter& r = *rp;
         Sink s;
-        CHECK(!r.noteValuesShown() && r.alternateResetMs() == 500);
+        CHECK(!r.noteValuesShown() && r.alternateResetMs(1000) == 500);
         r.consume(keyDown, 1000, s);
         CHECK(r.lastGapSource == StrumGapSource::Fixed && duesOf(r) == (std::vector<uint64_t>{1010, 1020}));
         r.consume(keyUp, 1500, s);
         r.tempo = 120;
+        r.syncTempo = true;
         r.strumRate = 13;
-        CHECK(r.noteValuesShown() && !r.clockTempo() && r.alternateResetMs() == 500);
+        CHECK(r.noteValuesShown() && !r.clockTempo() && r.alternateResetMs(2000) == 500);
         r.consume(keyDown, 2000, s);
         CHECK(r.lastGapSource == StrumGapSource::Tempo && duesOf(r) == (std::vector<uint64_t>{2125, 2250}));
         r.consume(keyUp, 2500, s);
@@ -1526,20 +1527,21 @@ TEST_NOINLINE static void testStrumR2() {
         CHECK(nothingSounds(r));
     }
     {   // CLOCK IN running: 1/4 is placed in ticks, 500 ms apart at 120 BPM, and wins over TEMPO. With no
-        // port chosen the clock's ticks are not used.
+        // port chosen the clock's ticks are not used: TEMPO's 120 BPM is.
         auto rp = fresh();
         ChordRouter& r = *rp;
         r.strumRate = 7;
+        r.syncTempo = true;
         FakeClock c;
         c.ticks(r, 48, 120.0);
         Sink s;
         const uint64_t now = c.lastMs();
         r.consume(keyDown, now, s);
-        CHECK(r.lastGapSource == StrumGapSource::Fixed);
+        CHECK(r.lastGapSource == StrumGapSource::Tempo);
         r.consume(keyUp, now, s);
         r.clockPort = "Leia Clock";
         r.tempo = 90;
-        CHECK(r.clockTempo() && r.alternateResetMs() == 500);
+        CHECK(r.clockTempo() && r.alternateResetMs(now) == 500);
         r.consume(keyDown, now, s);
         CHECK(r.lastGapSource == StrumGapSource::Ticks && r.pending.size() == 2);
         if (r.pending.size() == 2) {
@@ -1557,6 +1559,7 @@ TEST_NOINLINE static void testStrumR2() {
         ChordRouter& r = *rp;
         r.strum = true;
         r.strumRate = 4;  // 1/2: 48 ticks
+        r.syncTempo = true;
         r.clockPort = "Leia Clock";
         pinNotes(r, 60, {60, 62, 64, 65, 67});
         std::vector<double> at;
@@ -1605,6 +1608,7 @@ TEST_NOINLINE static void testStrumR2() {
         auto rp = fresh();
         ChordRouter& r = *rp;
         r.strumRate = 7;
+        r.syncTempo = true;
         r.clockPort = "Leia Clock";
         FakeClock c;
         c.ticks(r, 48, 120.0);
@@ -1635,11 +1639,12 @@ TEST_NOINLINE static void testStrumR2() {
         r.consume(keyUp, again + 1, s);
         CHECK(nothingSounds(r));
     }
-    {   // Lost: 300 ms with no tick (and no stop byte): the kept tempo in ms. The port lost forgets it
-        // (WITHOUT CLOCK again). A tick after a gap freezes a strum placed in ticks.
+    {   // Lost: 300 ms with no tick (and no stop byte): the kept tempo in ms. The port lost: TEMPO, which kept
+        // the clock's 120 BPM (M134). A tick after a gap freezes a strum placed in ticks.
         auto rp = fresh();
         ChordRouter& r = *rp;
         r.strumRate = 7;
+        r.syncTempo = true;
         r.clockPort = "Leia Clock";
         FakeClock c;
         c.ticks(r, 48, 120.0);
@@ -1651,7 +1656,7 @@ TEST_NOINLINE static void testStrumR2() {
         r.clockPortLost();
         CHECK(!r.clockTempo() && r.noteValuesShown() && r.clock.state() == midiclock::ClockState::None);
         r.consume(keyDown, late + 2, s);
-        CHECK(r.lastGapSource == StrumGapSource::Fixed && duesOf(r) == (std::vector<uint64_t>{late + 12, late + 22}));
+        CHECK(r.tempo == 120 && r.lastGapSource == StrumGapSource::Tempo && duesOf(r) == (std::vector<uint64_t>{late + 502, late + 1002}));
         r.consume(keyUp, late + 3, s);
         c.t = static_cast<double>(late + 10) * 1000.0;
         c.ticks(r, 48, 120.0);
@@ -1671,6 +1676,7 @@ TEST_NOINLINE static void testStrumR2() {
         // other than clock and transport mean nothing.
         auto rp = fresh();
         ChordRouter& r = *rp;
+        r.syncTempo = true;
         r.clockPort = "Leia Clock";
         FakeClock c;
         c.ticks(r, 48, 120.0);
@@ -1683,12 +1689,13 @@ TEST_NOINLINE static void testStrumR2() {
         r.consume(keyUp, now + 50, s);
         CHECK(nothingSounds(r));
     }
-    {   // ALTERNATE's pause is one beat while a tempo is known: 1000 ms at TEMPO 60.
+    {   // ALTERNATE's pause is one beat with SYNC on: 1000 ms at TEMPO 60.
         auto rp = fresh();
         ChordRouter& r = *rp;
         r.strumDir = StrumDirection::Alternate;
         r.tempo = 60;
-        CHECK(r.alternateResetMs() == 1000);
+        r.syncTempo = true;
+        CHECK(r.alternateResetMs(1000) == 1000);
         CHECK(strumOnce(r, 60, 1000) == up);
         CHECK(strumOnce(r, 60, 1800) == down);  // 750 ms after the key-up: still flips
         CHECK(strumOnce(r, 60, 1900) == up);
@@ -1714,7 +1721,14 @@ TEST_NOINLINE static void testStrumR2() {
         b->clockPort = "x";
         b->tempo = 99;
         CHECK(loadIni("strumrate=1/16T\nclockin=\ntempo=off\n", *b) == 0 && b->strumRate == 15 && b->clockPort.empty() &&
-              b->tempo == 0);
+              b->tempo == 120 && !b->syncTempo);
+        // Older files (M132): strumms= is RATE's ms; tempo=off with a clock, or a BPM, means SYNC on.
+        resetRouter(*b);
+        CHECK(loadIni("strumms=20\nclockin=Leia Clock\ntempo=off\n", *b) == 0 && b->strumMs == 20 && b->tempo == 120 && b->syncTempo);
+        resetRouter(*b);
+        CHECK(loadIni("tempo=90\n", *b) == 0 && b->tempo == 90 && b->syncTempo);
+        resetRouter(*b);
+        CHECK(loadIni("tempo=90\nstrumsync=off\n", *b) == 0 && b->tempo == 90 && !b->syncTempo);
     }
 }
 

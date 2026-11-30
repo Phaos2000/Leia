@@ -96,7 +96,8 @@ int main() {
         r->strumDir = static_cast<StrumDirection>(g.below(3));
         r->strumLength = static_cast<StrumLength>(g.below(2));
         r->strumRate = g.below(kNoteValueCount);
-        r->tempo = g.below(3) == 0 ? 20 + g.below(281) : 0;
+        r->tempo = 20 + g.below(281);  // TEMPO is always a BPM; SYNC TO TEMPO picks note values or ms (M134)
+        r->syncTempo = g.below(4) != 0;
         if (seq & 1) r->clockPort = "Leia Clock";
         // The host clock: while it runs, its ticks up to now arrive before each step (at most 200 at once; a
         // longer wait drops the older ones, as a gap).
@@ -228,7 +229,7 @@ int main() {
                 }
                 case OpClockLost: r->clockPortLost(); break;
                 case OpNoteValue: r->strumRate = g.below(kNoteValueCount); break;
-                case OpTempo: r->tempo = (b & 1) ? 0 : 20 + g.below(281); break;
+                case OpTempo: if (b & 1) r->syncTempo = !r->syncTempo; else r->tempo = 20 + g.below(281); break;
                 default: break;
             }
             if (!r->strum && (b & 8)) r->setStrum(true, now, send);  // back on soon after

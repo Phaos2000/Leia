@@ -139,8 +139,8 @@ struct PopRows {
         p.texts.push_back(PopText{x + col * kColPitch, y, colsW(cols), upper(label), false, false, true, upper(val)});
     }
     // A drop-down "LABEL: value" from column col, cols columns wide, the main window's widget.
-    void picker(int col, int cols, const std::string& label, const std::string& value, int cmd) {
-        cell(col, cols, Kind::Picker, label, cmd, false);
+    void picker(int col, int cols, const std::string& label, const std::string& value, int cmd, bool enabled = true) {
+        cell(col, cols, Kind::Picker, label, cmd, false, enabled);
         p.cells.back().value = value;
     }
     // A cell from column col, cols columns wide, on the current row.
@@ -173,8 +173,8 @@ struct PopRows {
 //   SKETCH            WRAP AT THE ENDS (ticked while on) | CLEAR SKETCH, then EXPORT SKETCH .MID | EXPORT SKETCH
 //                     SHEET (greyed while the sketch is empty), then OPEN EXPORTS FOLDER
 //   MIDI              KEYBOARD CHANNEL: 1-16 / ANY | SEND CHANNEL: 1-16 / SAME (drop-downs), then CLOCK IN: NONE /
-//                     a port | WITHOUT CLOCK: VELOCITY / the ms gaps (drop-downs), then TEMPO: OFF / 20-300 BPM
-//                     (a drop-down) | TAP, then LOAD .SCL... | SAVE .SCL (greyed while there is no
+//                     a port | TEMPO: 20-300 BPM (drop-downs) | TAP, TEMPO and TAP greyed while CLOCK IN's
+//                     clock runs (TEMPO then shows its tempo), then LOAD .SCL... | SAVE .SCL (greyed while there is no
 //                     tuning table)
 //   PEDALS AND KNOBS  CONTROL: the job LEARN and CLEAR act on (a drop-down) | SET TO: what it is set to (a
 //                     boxed readout), then LEARN (CANCEL while it waits) | CLEAR
@@ -185,13 +185,12 @@ struct PopRows {
 enum TitleMenuCmd : int {
     MC_DARK, MC_LIGHT, MC_ZOOM0, MC_PLAY_PAD = MC_ZOOM0 + kZoomCount, MC_ANYWHERE_KEY,
     MC_MEM_WRAP, MC_MEM_CLEAR, MC_EXPORT_MID,
-    MC_EXPORT_SHEET, MC_OPEN_EXPORTS, MC_KEYS_CH, MC_SEND_CH, MC_CLOCK_IN, MC_WITHOUT_CLOCK, MC_TEMPO, MC_TAP,
+    MC_EXPORT_SHEET, MC_OPEN_EXPORTS, MC_KEYS_CH, MC_SEND_CH, MC_CLOCK_IN, MC_TEMPO, MC_TAP,
     MC_LOAD_SCL, MC_SAVE_SCL, MC_LEARN_FOR, MC_LEARN, MC_LEARN_CLEAR, MC_REMEMBER, MC_TRAY_ON_CLOSE,
     MC_STARTUP, MC_HELP, MC_QUIT, MC_COUNT
 };
 inline bool titleMenuDropDown(int cmd) {
-    return cmd == MC_KEYS_CH || cmd == MC_SEND_CH || cmd == MC_CLOCK_IN || cmd == MC_WITHOUT_CLOCK ||
-           cmd == MC_TEMPO || cmd == MC_LEARN_FOR || cmd == MC_ANYWHERE_KEY;
+    return cmd == MC_KEYS_CH || cmd == MC_SEND_CH || cmd == MC_CLOCK_IN || cmd == MC_TEMPO || cmd == MC_LEARN_FOR || cmd == MC_ANYWHERE_KEY;
 }
 // The KEYS switch key's drop-down (index into kAnywhereToggles).
 inline std::vector<std::string> anywhereKeyChoices() {
@@ -247,13 +246,12 @@ inline Popup titleMenuPopup(const View& v, const bool* fits = nullptr) {
     r.picker(3, 3, "SEND CHANNEL", sendChannelValue(v.sendChannel), MC_SEND_CH);
     r.next();
     // CLOCK IN: the port the music program sends MIDI clock to (NONE, or an input that is not SEND TO's,
-    // Leia's own or KEYBOARD IN's); WITHOUT CLOCK: the ms gap while no tempo is known (strum-plan.md 2.1).
+    // Leia's own or KEYBOARD IN's). TEMPO: the tempo for note-value RATEs (SYNC TO TEMPO on) while no clock
+    // runs, 20-300 BPM; TAP sets it from four clicks. While the clock runs both are greyed and TEMPO shows
+    // the clock's tempo; when it stops or is lost TEMPO keeps that tempo (M132/M134).
     r.picker(0, 3, "CLOCK IN", v.clockIn, MC_CLOCK_IN);
-    r.picker(3, 3, "WITHOUT CLOCK", v.withoutClock, MC_WITHOUT_CLOCK);
-    r.next();
-    // TEMPO: a tempo for note-value RATEs with no clock (OFF, or 20-300 BPM); TAP sets it from four clicks.
-    r.picker(0, 3, "TEMPO", v.tempo, MC_TEMPO);
-    r.cell(3, 3, Kind::Button, "TAP", MC_TAP, false);
+    r.picker(3, 2, "TEMPO", v.tempo, MC_TEMPO, !v.clockRunning);
+    r.cell(5, 1, Kind::Button, "TAP", MC_TAP, false, !v.clockRunning);
     r.next();
     // LOAD .SCL reads a Scala file into the tuning table; SAVE .SCL writes the table (a tuned preset's or a
     // loaded file's) for the instrument to load, greyed while there is none. Leia sends nothing extra.
