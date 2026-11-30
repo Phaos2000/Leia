@@ -15,10 +15,10 @@ live window, the mockups in `mockups/` and the self-test snapshots, so the mocku
   at the biggest size whose window fits the screen's work area (when the setting is unset, and when a saved
   size no longer fits). MENU lists every size, lights the current one and greys those that do not
   fit. Dragging the window's left, right or bottom edge or a bottom corner snaps it to the nearest size
-  that fits (the play pad's edges too); the LAST line names the new size. With its frame the window is 736 x 679 at 1X,
-  860 x 780 at 1.2X, 1104 x 1014 at 1.5X, 1456 x 1319 at 2X, 2176 x 1959 at 3X and 2896 x 2599 at 4X. On a
-  1024 x 768 screen (728 px usable) only 1X fits (1.2X did before the saved list's three rows); a 1080p
-  screen takes up to 1.5X, 1440p up to 2X, 4K up to 3X.
+  that fits (the play pad's edges too); the LAST line names the new size. With its frame the window is 736 x 648 at 1X,
+  860 x 744 at 1.2X, 1104 x 967 at 1.5X, 1456 x 1257 at 2X, 2176 x 1866 at 3X and 2896 x 2475 at 4X. On a
+  1024 x 768 screen (728 px usable) only 1X fits (exception 22); a 1080p screen takes up to 1.5X, 1440p
+  up to 2X, 4K up to 3X.
 - Layout D, "six cells on the twelve columns, names inside" (chosen 2026-11-22). One declared grid, the
   constants at the top of `include/ChordsGui.h`; `buildLayout()` places every box on it and `controls()`
   takes each control's box from `layout()`. Rules (TECH-WIKI
@@ -112,22 +112,19 @@ Rows, top to bottom (y of the row's top edge):
 | 162 | Play row | VOICING 2, KEYS 2, BASS 1, LATCH 1 |
 | 181 | SMART row | EXTENSIONS 2, RANGE 2, LEAD TO 1; cell 5 empty (exception 21) |
 | 200 | FREE row | FAMILY 2, SNAP TO KEY 1; cells 3-5 empty (exception 22) |
-| 219 | STRUM row | RATE 2, DIRECTION 2, LENGTH 1, STRUM 1 |
+| 219 | STRUM row | LENGTH 1, DIRECTION 2, RATE 2, STRUM 1 (exception 13) |
 | 238 | Caption line | |
-| 257 | Note tiles | twelve tiles, 55 x 53, one per column |
-| 276 | List title | |
-| 295-442 | Chord list | 704 x 148 (eight rows less a gap): 13 rows of 11 px, 10 px scroll bar |
-| 447 | Actions | RESET NOTE, RESET ALL, PANIC, PIN LAST, UNDO PIN (UNDO LOAD after a preset load), CLEAR PINS: one cell each |
-| 466 | Trail caption | what the Trail is on cells 0-2; the pinned keys on cells 3-5 |
-| 485 | Trail | six cells, the last six chords, newest on the left |
-| 504 | MIDI | PEDAL OR KNOB FOR picker 3 (exception 19), MIDI readout 1, LEARN 1, CLEAR 1 |
-| 523 | Presets | PRESET 2, NAME 2, SAVE 1, DELETE 1 |
-| 542 | Memory actions | the saved list's drawer header 2 (exception 18), PREVIOUS 1, NEXT 1, UNDO LIST 1, REDO LIST 1; the same with the drawer shut |
-| 561 | Memory cells | `<` one column, eight cells one column each, `>` one column, STORE 1 |
-| 580 | WHAT FITS NEXT | six cells: the chords that fit after the current item |
-| 599-631 | Footer | LAST, FOCUS, HELP on a 12 px pitch, names on column 0, values on column 1; bottom margin 8 |
+| 257-309 | Note tiles | twelve tiles, 55 x 53 (three rows less a gap), one per column |
+| 314 | List title | |
+| 333-480 | Chord list | 704 x 148 (eight rows less a gap): 13 rows of 11 px, 10 px scroll bar |
+| 485 | Actions | RESET NOTE, RESET ALL, PANIC, PIN LAST, UNDO PIN (UNDO LOAD after a preset load), CLEAR PINS: one cell each |
+| 504 | Last played | LAST PLAYED: (dim text) in cell 0, the last five chords in cells 1-5 |
+| 523 | Sketch actions | the sketch header text 2 (exception 18), ADD TO SKETCH 1, PLAY PREVIOUS 1, PLAY NEXT 1, UNDO 1 |
+| 542 | Sketch cells | `<` one column, eight cells one column each, `>` one column, REDO 1 |
+| 561 | FITS NEXT | FITS NEXT: (dim text) in cell 0, five suggestions in cells 1-5 |
+| 580-600 | Footer | LATEST and HINT on a 12 px pitch, names on column 0, values on column 1; bottom margin 8 |
 
-The window is 640 px tall with the saved list open and two rows (38 px) shorter with it shut.
+The window is 609 px tall at 1X, and one height at every size: the sketch is always shown (Q230 A).
 
 Columns line up down the window: SAVE sits under LEARN; MENU heads the right-hand column, over FREE, LATCH,
 STRUM, CLEAR PINS, CLEAR and DELETE, so the title bar's one button ends on the right margin like
@@ -171,13 +168,15 @@ words in the display sit on columns 8, 9 and 10; the list's name, function, use 
     where every control goes to the music program. The long description moves to the FOCUS line when
     LEARN, CLEAR or the picker has the focus.
 11. LEAD TO is a one-cell picker; its box shows only the numeral (exception 14).
-12. From 2X up the window (1456 x 1319 with its frame at 2X) is taller than a 1080p screen less its
+12. From 2X up the window (1456 x 1257 with its frame at 2X) is taller than a 1080p screen less its
     taskbar; those sizes are greyed in MENU there and the app opens at 1.5X. At 1.5X a control is
     23 px and its capitals 10, so they have 6 px above and 7 below (the spare pixel goes below, as in the
     1X title bar); at 1X and 1.2X the capitals are exactly centred.
 13. Arrow and Tab order follow the rows: MENU (the title bar) comes first, then row by row; STRUM has its
-    own row under the FREE row (RATE, DIRECTION, LENGTH, STRUM), so Tab goes SNAP TO KEY, RATE, DIRECTION,
-    LENGTH, STRUM, then the tiles. Up and Down step over a row whose every control the mode greys out (the
+    own row under the FREE row (LENGTH, DIRECTION, RATE, STRUM), so Tab goes SNAP TO KEY, LENGTH, DIRECTION,
+    RATE, STRUM, then the tiles. The switch sits last, beside RATE, the way BASS and LATCH end the play row
+    and LEAD TO the SMART row: a row's settings come first and its on/off switch closes it on the right, and
+    STRUM stays in cell 5 under LATCH and MENU (M109). Up and Down step over a row whose every control the mode greys out (the
     FREE row in SMART, the SMART row in FREE), so Down from EXTENSIONS reaches RATE in SMART and Up from
     FAMILY reaches VOICING in FREE; Tab still stops on the greyed controls. OFF greys neither row.
 14. Short forms in the boxes. With the name inside, a one-cell picker has room for 8 characters after
@@ -192,16 +191,15 @@ words in the display sit on columns 8, 9 and 10; the list's name, function, use 
 16. The Trail caption is one text row split in two halves on column 6: the Trail's description on cells
     0-2 in TEXT_DIM, the pinned keys ("PINNED: E4 Em7, A4 Am7") on cells 3-5, cut to fit.
 17. The pop-up menus have their own exceptions, listed under "Pop-up menus" below.
-18. The saved list's drawer header is one raised two-cell button, open or shut, with a
-    triangle on its left (pointing right while shut, down while open; ACCENT for a second after a STORE
-    while shut) and short state text that fits two cells: "SAVED LIST EMPTY: PLAY, THEN STORE" (open),
-    "SAVED LIST EMPTY: CLICK TO OPEN" (shut), "SAVED LIST: 11 SAVED, PAGE 1/2" or "SAVED LIST 3/11: Am7,
-    PAGE 1/2" (a long chord name cuts the page off with "..."). It sits in the memory-actions row, so the
-    drawer adds no row of its own; PREVIOUS, NEXT, UNDO LIST and REDO LIST stay beside it while shut. Shut,
-    the cells and WHAT FITS NEXT rows go and the window is two rows shorter. With no suggestion, the WHAT
-    FITS NEXT row is one dim line ("PLAY A CHORD TO SEE WHAT FITS NEXT") in place of six blank cells (`drawer=open|closed`, missing means shut). The
-    saved cells and the two page arrows are one column wide each (a note tile's width), so `<`, eight
-    cells and `>` fill columns 0-9 and STORE takes cell 5.
+18. The sketch header is dim text over cells 0-1, like LAST PLAYED: and FITS NEXT:, not a control: it
+    takes no focus, Tab and the arrows pass it by, and a click on it does nothing. It says where the sketch
+    stands in text that fits two cells: "SKETCH EMPTY: PLAY, THEN ADD" or "SKETCH 3/11: Am7, PAGE 1/2" (a
+    long chord name cuts the page off with "..."). The sketch is always shown (Q230 A): there is no
+    show/hide button, key, menu item or setting, the window has one height at every size, and an old
+    `drawer=` line in the settings file is read and dropped, so `drawer=closed` loads with the sketch
+    shown. With no suggestion, the FITS NEXT row is one dim line ("PLAY A CHORD TO SEE WHAT FITS NEXT") in
+    place of five blank cells. The sketch cells and the two page arrows are one column wide each (a note
+    tile's width), so `<`, eight cells and `>` fill columns 0-9 and REDO takes cell 5.
 19. PEDAL OR KNOB FOR is the only three-cell picker: its name with its longest value ("PEDAL OR KNOB
     FOR: CHORD SELECT") needs three cells. It replaced three radios, so the MIDI row still ends with the
     readout, LEARN and CLEAR one cell each. The mouse wheel steps it.
@@ -212,9 +210,11 @@ words in the display sit on columns 8, 9 and 10; the list's name, function, use 
     cell keeps the row on the grid; nothing is stretched to fill it.
 22. The FREE row leaves cells 3-5 empty: it holds only FAMILY (two cells) and SNAP TO KEY (one). The STRUM
     controls are not put there, because the FREE row is greyed in SMART and STRUM works in every mode.
-    The STRUM row costs one row step (19 px at 1X): the window is 609 px open and 571 shut at 1X, 705 and
-    661 at 1.2X, 928 and 870 at 1.5X. On a 1024 x 768 screen (728 px usable) 1.2X now fits only with the
-    saved list shut.
+    The STRUM row costs one row step (19 px at 1X): the window is 609 px at 1X, 705 at 1.2X and 928 at
+    1.5X. With its title bar and borders (Windows `AdjustWindowRect`, measured 2026-11-29 at 100% scaling)
+    it is 648, 744 and 967 px tall outside, so on a 1024 x 768 screen (728 px usable under a 40 px
+    taskbar) 1X fits and 1.2X is 16 px too tall: MENU greys 1.2X there and the app opens at 1X; a 1.2X
+    picked on a bigger screen is still shown, and the LAST line says how much too tall it is.
 
 ### Variant F (mockup only)
 
@@ -367,8 +367,8 @@ order, up to 9999; an item is exactly the notes that were played. The window sho
   that item current (lit); a WHAT FITS NEXT cell sounds and stores nothing.
 - **PREVIOUS / NEXT** step the current item and turn the page with it; they wrap at the ends unless
   MENU > SAVED LIST > WRAP AT THE ENDS is off.
-- **Drawer.** The header (exception 18) opens and shuts the list. Shut, keys 1-8, the number pad,
-  Insert, Ctrl+Z / Ctrl+Y and learned pedals still work.
+- **Always shown.** The sketch cells and FITS NEXT are always in the window (Q230 A); the header
+  (exception 18) is text that says where the sketch stands, not a button.
 - **Editing.** Right-click (or the menu key on) a saved cell opens its menu, titled "<n> OF <count>:
   <chord>": INSERT LAST PLAYED HERE, REPLACE WITH LAST PLAYED, MOVE LEFT, MOVE RIGHT, DELETE. On a focused
   cell Delete removes the item and Ctrl+Left / Ctrl+Right move it one place, the focus following. UNDO

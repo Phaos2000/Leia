@@ -874,7 +874,7 @@ inline void drawPopup(Canvas& c, const Popup& p, int dx = 0, int dy = 0) {
     }
     for (size_t i = 0; i < p.cells.size(); ++i) {
         Control k = p.cells[i];
-        k.id = -100;  // a popup cell's id is its place in the popup, not a window control's (C_VOICING, C_DRAWER)
+        k.id = -100;  // a popup cell's id is its place in the popup, not a window control's (C_VOICING, C_SKETCH)
         k.r.x += dx, k.r.y += dy;
         if (p.info[i].row) drawPresetRow(c, k, p.info[i]);
         else if (static_cast<int>(i) == p.typing) {

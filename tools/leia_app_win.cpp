@@ -119,7 +119,7 @@ constexpr UINT WM_APP_TICK = WM_APP + 1;
 constexpr UINT WM_APP_TRAY = WM_APP + 2;
 constexpr UINT WM_APP_SHOW = WM_APP + 3;
 constexpr UINT WM_APP_KEYS = WM_APP + 4;  // KEYS: ALL WINDOWS: a key the hook handed over (wParam vkey, lParam scan | flags)
-constexpr UINT_PTR TIMER_REFRESH = 1, TIMER_RESCAN = 2, TIMER_RESCAN_SOON = 3, TIMER_SAVE = 4, TIMER_FLASH = 5,
+constexpr UINT_PTR TIMER_REFRESH = 1, TIMER_RESCAN = 2, TIMER_RESCAN_SOON = 3, TIMER_SAVE = 4,  // 5 was the SKETCH flash (gone, Q230)
                    TIMER_ANYWHERE = 6,  // ALL WINDOWS: checks that Windows still runs the keyboard hook
                    TIMER_SCROLL = 7,    // CHORDS FOR's scroll bar held on its track: the next page (Q190)
                    TIMER_STRUM = 8;     // no multimedia timer was free: wakes the window when the strum note is due
@@ -304,13 +304,6 @@ struct App {
     int holdId = -1;
     WPARAM holdKey = 0;
     LearnTarget holdButton = LearnTarget::ChordSelect;  // the learned NEXT / PREVIOUS holding it, if one is
-    // The sketch's drawer (Q136, View::drawerOpen). chosenTop: the window top the player last put the
-    // window at, kept while opening the drawer pushes the window up to stay on the screen, so shutting it
-    // again puts the window back (cleared when the player moves the window). drawerToggledAt: when the
-    // drawer last opened or shut, so the second click of a double click does not shut it again.
-    bool hasChosenTop = false;
-    int chosenTop = 0;
-    DWORD drawerToggledAt = 0;
     std::string exportDir;  // self-test: a temporary exports folder instead of the one next to the settings file
     ExportPrefs exportPrefs;  // the EXPORT panel's tempo, step and channel (export= in the settings file)
 
@@ -321,8 +314,7 @@ struct App {
     int startupWrites = 0;
 
     std::string statusRest;  // the problems after the first, last sent to the LATEST line (statusText)
-    // The size the player picked (MENU > ZOOM, an edge drag), saved as zoom=. zoom is the size shown: 1X
-    // while the picked one fits the screen only with the sketch shut and the sketch is open.
+    // The size the player picked (MENU > ZOOM, an edge drag), saved as zoom=. zoom is the size shown.
     int zoomChosen = kZoomDefault;
     bool zoomPicked = false;  // false until a zoom= line is read or a size is picked: then the biggest that fits
 };
@@ -766,7 +758,7 @@ KeysPrefs currentKeysPrefs() {
 }
 
 std::string settingsText() {
-    return saveIni(g.router) + guiIni(g.light, g.zoomPicked ? g.zoomChosen : -1, g.knob, g.view.preset, g.view.drawerOpen) +
+    return saveIni(g.router) + guiIni(g.light, g.zoomPicked ? g.zoomChosen : -1, g.knob, g.view.preset) +
            placesIni(g.winSet, g.winX, g.winY, g.padSet, g.padX, g.padY) + keysIni(currentKeysPrefs()) +
            exportIni(g.exportPrefs) + optionsIni(g.remember, g.trayOnClose) + g.memory.saveLines();
 }
@@ -825,7 +817,6 @@ bool loadSettings(const std::string& ini, const std::string& oldIni) {
     g.zoom = p.zoom;
     g.zoomChosen = p.zoom;  // the size picked; the size shown follows it (shownZoom)
     g.zoomPicked = p.zoomSet;
-    g.view.drawerOpen = p.drawerOpen;
     g.exportPrefs = p.exportPrefs;
     g.winSet = p.winSet;
     g.winX = p.winX;
@@ -1297,9 +1288,9 @@ int zoomMult() { return kZoomMult[zoomIndex(g.zoom)]; }
 // Called before anything is laid out or drawn, so a change of g.zoom can never leave the two apart.
 void syncSize() { useMetrics(kZoomMetrics[zoomIndex(g.zoom)]); }
 
-// The window's outer size at a ZOOM size, with the sketch as it is now (open = 1: open, 0: shut).
-RECT frameFor(int zoom, int open = -1) {
-    RECT rc{0, 0, zoomW(zoom), zoomH(zoom, open < 0 ? g.view.drawerOpen : open == 1)};
+// The window's outer size at a ZOOM size (one height at each size: the sketch is always shown).
+RECT frameFor(int zoom) {
+    RECT rc{0, 0, zoomW(zoom), zoomH(zoom)};
     AdjustWindowRect(&rc, kStyle, FALSE);
     return rc;
 }
@@ -1337,28 +1328,22 @@ POINT padPlace(const RECT& main, const RECT& work, int fw, int fh) {
     return POINT{clampX(main.left), clampY(main.bottom)};
 }
 
-// Whether a size fits this screen with the sketch open (open true) or shut; 1X always counts as fitting.
-bool fitsAt(int zoom, bool open) {
+// Whether a size fits this screen; 1X always counts as fitting.
+bool zoomFits(int zoom) {
     if (zoom == 0) return true;
-    const RECT f = frameFor(zoom, open ? 1 : 0), w = workArea();
+    const RECT f = frameFor(zoom), w = workArea();
     return f.right - f.left <= w.right - w.left && f.bottom - f.top <= w.bottom - w.top;
 }
-// The open and the shut heights are judged apart: zoomFits with the sketch open, zoomFitsShut with it shut.
-bool zoomFits(int zoom) { return fitsAt(zoom, true); }
-bool zoomFitsShut(int zoom) { return fitsAt(zoom, false); }
 
-// The size shown for the size picked (g.zoomChosen): the picked one, except 1X while the sketch is open and
-// the picked size fits only with it shut. A size too big even shut is shown anyway (the status line says by
-// how much); the title bar stays on the screen (sizeWindowAt).
+// The size shown for the size picked (g.zoomChosen): the picked one. A size too big is shown anyway (the
+// status line says by how much); the title bar stays on the screen (sizeWindowAt).
 int shownZoom() {
-    if (!g.zoomPicked) {  // never picked (no zoom= line): the biggest size that fits as the sketch is now
+    if (!g.zoomPicked) {  // never picked (no zoom= line): the biggest size that fits
         for (int z = kZoomCount - 1; z > 0; --z)
-            if (fitsAt(z, g.view.drawerOpen)) return z;
+            if (zoomFits(z)) return z;
         return 0;
     }
-    const int z = zoomIndex(g.zoomChosen);
-    if (g.view.drawerOpen && !zoomFits(z) && zoomFitsShut(z)) return 0;
-    return z;
+    return zoomIndex(g.zoomChosen);
 }
 
 // "" when the window fits this screen, else by how many pixels it does not (for the status line).
@@ -1395,7 +1380,7 @@ void sizeWindow() {
     sizeWindowAt(now.left, now.top);
 }
 
-// The size shown follows the size picked and the sketch (shownZoom); the window is sized again if it changed.
+// The size shown follows the size picked (shownZoom); the window is sized again if it changed.
 void applyZoom() {
     const int z = shownZoom();
     if (z == zoomIndex(g.zoom)) return;
@@ -1404,15 +1389,14 @@ void applyZoom() {
 }
 
 // MENU > ZOOM > a size: any size can be picked (audit size fixes). It always says what it did, so a pick
-// never looks dead: 1X while the sketch is open when the size fits only with it shut.
+// never looks dead.
 void setZoom(int z) {
     z = zoomIndex(z);
     g.zoomChosen = z;
     g.zoomPicked = true;
     g.zoom = shownZoom();
     sizeWindow();
-    g.router.note(g.zoom == z ? std::string("ZOOM ") + kZoomNames[z]
-                              : std::string("ZOOM ") + kZoomNames[z] + ": 1X WHILE THE SKETCH IS OPEN (IT FITS ONLY SHUT)");
+    g.router.note(std::string("ZOOM ") + kZoomNames[g.zoom]);
 }
 
 void pickZoom(int z) {
@@ -1524,7 +1508,7 @@ void refreshAll() {
     v.status = g.selftest ? std::string("SELF-TEST") : st;
     if (g.sysexDropped) v.lastLine += "   (SYSEX MESSAGES DROPPED: " + std::to_string(g.sysexDropped) + ")";
     v.light = g.light;
-    v.zoom = g.zoomPicked ? g.zoomChosen : g.zoom;  // MENU lights the size picked (shown as 1X while it fits only with the sketch shut)
+    v.zoom = g.zoomPicked ? g.zoomChosen : g.zoom;  // MENU lights the size picked
     v.remember = g.remember;
     v.trayOnClose = g.trayOnClose;
     v.playPad = g.padHwnd != nullptr;
@@ -1538,7 +1522,7 @@ void refreshAll() {
     if (v.focus < 0 || v.focus >= C_COUNT || !canFocus(cs[static_cast<size_t>(v.focus)]))
         v.focus = tabNext(cs, v.focus < 0 || v.focus >= C_COUNT ? 0 : v.focus, false);
 
-    Canvas next(kW, layout(v).h);  // shorter with the sketch shut
+    Canvas next(kW, layout(v).h);
     render(v, next);
     const bool all = !g.painted || g.drawnLight != v.light || next.w != g.canvas.w || next.h != g.canvas.h;
     int x0 = next.w, y0 = next.h, x1 = -1, y1 = -1;
@@ -1675,7 +1659,7 @@ bool memoryKey(WPARAM key, LPARAM lp, bool repeat, bool digits);
 // Ctrl+Z and Ctrl+Y undo and redo the sketch only while the focus is in the sketch group (bug 9, P253);
 // anywhere else the status line says so and nothing changes.
 void sketchUndoKey(bool redo) {
-    if (g.view.focus >= C_DRAWER && g.view.focus <= C_MEM_REDO) {
+    if (g.view.focus >= C_STORE && g.view.focus <= C_MEM_REDO) {
         act(redo ? C_MEM_REDO : C_MEM_UNDO);
         return;
     }
@@ -2082,11 +2066,11 @@ int zoomNearest(double scale, bool pad, bool wide) {
     auto of = [&](int z) {
         return pad ? (wide ? static_cast<double>(zoomPadW(z)) / zoomPadW(0) : static_cast<double>(zoomPadH(z)) / zoomPadH(0))
                    : (wide ? static_cast<double>(zoomW(z)) / zoomW(0)
-                           : static_cast<double>(zoomH(z, g.view.drawerOpen)) / zoomH(0, g.view.drawerOpen));
+                           : static_cast<double>(zoomH(z)) / zoomH(0));
     };
     int best = 0;
     for (int z = 1; z < kZoomCount; ++z)
-        if ((pad ? zoomFits(z) : fitsAt(z, g.view.drawerOpen)) && std::abs(of(z) - scale) < std::abs(of(best) - scale)) best = z;
+        if (zoomFits(z) && std::abs(of(z) - scale) < std::abs(of(best) - scale)) best = z;
     return best;
 }
 // WM_MOUSEMOVE while dragging: snap to a size, keeping the opposite edge (and the top) where it was.
@@ -2098,8 +2082,7 @@ void edgeDragMove() {
     const bool fromLeft = e == HTLEFT || e == HTBOTTOMLEFT, sideways = e != HTBOTTOM, down = e == HTBOTTOM || e == HTBOTTOMLEFT || e == HTBOTTOMRIGHT;
     const LONG dx = fromLeft ? g.dragStart.x - p.x : p.x - g.dragStart.x, dy = p.y - g.dragStart.y;
     const bool pad = g.dragWnd == g.padHwnd;
-    // The 1X height of the main window as it is now (sketch open or shut), so a drag means the same either way.
-    const double baseW = pad ? zoomPadW(0) : zoomW(0), baseH = pad ? zoomPadH(0) : zoomH(0, g.view.drawerOpen);
+    const double baseW = pad ? zoomPadW(0) : zoomW(0), baseH = pad ? zoomPadH(0) : zoomH(0);
     const double sw = (g.dragClient.cx + dx) / baseW, sh = (g.dragClient.cy + dy) / baseH;
     const double s = sideways && down ? std::max(sw, sh) : sideways ? sw : sh;
     const int z = zoomNearest(s, pad, sideways);
@@ -2124,7 +2107,6 @@ bool edgeDragEnd() {
     const HWND h = g.dragWnd;
     g.dragWnd = nullptr;
     if (GetCapture() == h) ReleaseCapture();
-    if (h == g.hwnd) g.hasChosenTop = false;  // the player placed the window: its top now is the one to keep
     saveIfChanged();
     return true;
 }
@@ -3467,58 +3449,12 @@ void applyCursorRow() {
     applyRow(g.router, static_cast<uint8_t>(v.selKey), v.rows[static_cast<size_t>(v.listCursor)]);
 }
 
-// Opens or shuts the sketch (its header row; Q157). A sketch chord held by the mouse stops, the focus
-// leaves the hidden part, the window grows or shrinks at the bottom with its top where the player put it
-// (moved up only as far as the screen needs), a play pad hanging under it follows, and the state is saved.
-// A size picked that fits only with the sketch shut shows as 1X while it is open and comes back when it
-// shuts (shownZoom). Not during an edge drag (the size is the drag's then). Keys 1-8, number pad 1-8,
-// Insert (ADD TO SKETCH), Ctrl+Z / Ctrl+Y and the pedals keep working while it is shut.
-void setDrawer(bool open) {
-    View& v = g.view;
-    if (open == v.drawerOpen || g.dragWnd) return;
-    memoryHoldEnd();
-    if (g.pressed >= 0) {
-        g.pressed = -1;
-        if (GetCapture() == g.hwnd) ReleaseCapture();
-    }
-    RECT before{};
-    const bool placed = g.hwnd && !IsIconic(g.hwnd) && GetWindowRect(g.hwnd, &before);
-    v.drawerOpen = open;
-    v.drawerFlash = false;
-    if (!open && inDrawer(v.focus)) v.focus = C_DRAWER;
-    g.drawerToggledAt = GetTickCount();
-    const int zoomWas = zoomIndex(g.zoom);
-    g.zoom = shownZoom();
-    if (!placed) syncSize();
-    if (placed) {
-        if (!g.hasChosenTop) { g.chosenTop = before.top; g.hasChosenTop = true; }
-        sizeWindowAt(before.left, g.chosenTop);
-        RECT after{}, pad{};
-        if (g.padHwnd && GetWindowRect(g.hwnd, &after) && GetWindowRect(g.padHwnd, &pad) && std::abs(pad.top - before.bottom) <= 2) {
-            const RECT w = workArea();
-            const int ph = static_cast<int>(pad.bottom - pad.top);
-            const int y = std::max(static_cast<int>(w.top), std::min(static_cast<int>(after.bottom), static_cast<int>(w.bottom) - ph));
-            SetWindowPos(g.padHwnd, nullptr, pad.left, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-        }
-    }
-    std::string said = open ? "SKETCH SHOWN: CLICK ITS HEADER TO HIDE IT"
-                            : "SKETCH HIDDEN: KEYS 1-8, INSERT (ADD TO SKETCH) AND CTRL+Z STILL WORK";
-    if (zoomIndex(g.zoom) != zoomWas)
-        said += open ? std::string(". ZOOM 1X WHILE IT IS OPEN: ") + kZoomNames[zoomIndex(g.zoomChosen)] + " FITS ONLY SHUT"
-                     : std::string(". ZOOM BACK TO ") + kZoomNames[zoomIndex(g.zoom)];
-    g.router.note(said);
-    g.router.dirty = true;
-    refreshAll();
-    if (g.hwnd) UpdateWindow(g.hwnd);
-    saveIfChanged();
-}
-
 void act(int id) {
     ChordRouter& r = g.router;
     ShortSender send;
     const std::vector<Control> cs = controls(g.view);
     if (id < 0 || id >= C_COUNT || !cs[static_cast<size_t>(id)].enabled) return;
-    if (id == C_DRAWER) { setDrawer(!g.view.drawerOpen); return; }
+    if (id == C_SKETCH) return;  // text, not a button (Q230)
     if (id != C_DELETE) g.view.deleteArmed = false;  // CONFIRM must be the very next press
     if (id != C_CLEAR_PINS) g.view.clearPinsArmed = false;
     const Control& c = cs[static_cast<size_t>(id)];
@@ -3609,10 +3545,6 @@ void act(int id) {
             const int i = g.memory.store(r.lastPlayed);
             if (i < 0) r.note("Nothing added: play a chord or a note first");
             else r.note("Added to the sketch as " + std::to_string(i + 1) + " of " + std::to_string(g.memory.size()) + ": " + itemLabel(r.lastPlayed, r.middleC));
-            if (i >= 0 && !g.view.drawerOpen && g.hwnd) {  // shut: the SKETCH header lights for a second to show it went in
-                g.view.drawerFlash = true;
-                SetTimer(g.hwnd, TIMER_FLASH, 1000, nullptr);
-            }
             saveIfChanged();
             break;
         }
@@ -3899,8 +3831,9 @@ bool onStatusLine(int x, int y) {
     return x >= kMargin && x < kMargin + kContentW && y >= row && y < row + kCtlH;
 }
 
-// second: the press is the second half of a double click (WM_LBUTTONDBLCLK).
+// second: the press is the second half of a double click (WM_LBUTTONDBLCLK); it counts as a press.
 void onMouseDown(int x, int y, bool second = false) {
+    (void)second;
     const std::vector<Control> cs = controls(g.view);
     const int id = hitTest(cs, x, y);
     // M102: a click hides the focus ring and the list's cursor band until a focus key (onKey). Only the
@@ -3915,12 +3848,8 @@ void onMouseDown(int x, int y, bool second = false) {
         g.statusPress = true;
         return;
     }
-    if (id < 0 || !cs[static_cast<size_t>(id)].enabled) return hideCues();
-    // Just after SKETCH opened or shut, the window has changed under the pointer: the second press of a
-    // double click would land on whatever is there now (or shut the drawer again), so it is ignored. Only
-    // that second press: a plain click always counts, however soon it comes (M40: a time window that ate
-    // every press for half a second made SKETCH feel as if it needed two clicks).
-    if (second && GetTickCount() - g.drawerToggledAt < GetDoubleClickTime()) return;
+    // The sketch header is text (Q230): a press on it does what a press on the background does.
+    if (id < 0 || id == C_SKETCH || !cs[static_cast<size_t>(id)].enabled) return hideCues();
     View& v = g.view;
     if (id == C_LIST && listBarPress(x, y)) return;  // the scroll bar: the focus and the cursor row stay (Q190)
     if (v.focusCues) v.focusCues = false, g.router.dirty = true;  // redrawn below, or by the refresh timer
@@ -4218,14 +4147,12 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             else if (wp == TIMER_SAVE) saveIfChanged();
             else if (wp == TIMER_SCROLL) listBarRepeat();
             else if (wp == TIMER_STRUM) KillTimer(h, TIMER_STRUM);  // armStrum runs after this message
-            else if (wp == TIMER_FLASH) { KillTimer(h, TIMER_FLASH); g.view.drawerFlash = false; g.router.dirty = true; refreshAll(); }
             else if (wp == TIMER_ANYWHERE && g.witness.lost(GetTickCount())) {
                 anywhereOff("KEYS: PAD IN FRONT: Windows removed the keyboard hook; turn ALL WINDOWS on again");
                 refreshAll();
             }
             return 0;
         case WM_EXITSIZEMOVE:  // moved by its title bar: that top is the one to keep; still on a screen?
-            g.hasChosenTop = false;
             g.zoom = shownZoom();  // the size picked is kept (zoomChosen); never dropped for a move
             sizeWindow();
             saveIfChanged();  // the new place
@@ -6062,21 +5989,17 @@ int selftest() {
         uint32_t* pb = static_cast<uint32_t*>(bitsB);
         const size_t count = static_cast<size_t>(bw) * static_cast<size_t>(bh);
         const int savedZoom = g.zoom;
-        const bool savedOpen = g.view.drawerOpen;
         const char* bad = nullptr;
-        for (int run = 0; run < 2 * kZoomCount && !bad; ++run) {  // every size with the sketch open, then shut
-            const int z = run % kZoomCount;
-            const bool open = run < kZoomCount;
+        for (int z = 0; z < kZoomCount && !bad; ++z) {  // every size
             g.zoom = z;
-            g.view.drawerOpen = open;
             refreshAll();  // drawn in that size's own numbers
             const int k = zoomMult();
             const LONG ww = g.canvas.w * k, wh = g.canvas.h * k;
             const RECT fr = frameFor(z);
             RECT cl{0, 0, ww, wh};
             AdjustWindowRect(&cl, kStyle, FALSE);
-            if (gM.id != kZoomMetrics[z] || g.canvas.w != kW || g.canvas.h != (open ? gM.H : gM.HClosed) ||
-                ww != zoomW(z) || wh != zoomH(z, open) ||
+            if (gM.id != kZoomMetrics[z] || g.canvas.w != kW || g.canvas.h != gM.H ||
+                ww != zoomW(z) || wh != zoomH(z) ||
                 fr.right - fr.left != cl.right - cl.left || fr.bottom - fr.top != cl.bottom - cl.top) {
                 bad = "a ZOOM size is not drawn at its own size";
                 break;
@@ -6112,7 +6035,6 @@ int selftest() {
             }
         }
         g.zoom = savedZoom;
-        g.view.drawerOpen = savedOpen;
         refreshAll();
         SelectObject(dcA, oldA);
         SelectObject(dcB, oldB);
@@ -6873,13 +6795,8 @@ int selftest() {
         r.latch = false;
         r.pins.clearAll();
         g.memory = ChordMemory{};  // an empty list with no history
-        setDrawer(false);
         refreshAll();
-        if (v.memState != "SKETCH EMPTY: CLICK TO SHOW" || !controls(v)[C_STORE].visible || controls(v)[C_MEM0].visible)
-            return fail(34, "SKETCH shut and empty: its own text, the header row shown, the cells hidden");
-        setDrawer(true);
-        refreshAll();
-        if (!v.drawerOpen || !controls(v)[C_MEM0].visible) return fail(34, "SKETCH should open");
+        if (!controls(v)[C_STORE].visible || !controls(v)[C_MEM0].visible) return fail(34, "SKETCH should always be shown");
         if (v.memAny || v.memState != "SKETCH EMPTY: PLAY, THEN ADD" || controls(v)[C_MEM0].enabled ||
             controls(v)[C_MEM_NEXT].enabled || controls(v)[C_MEM_UNDO].enabled || menuEnabled(MC_MEM_CLEAR) ||
             menuEnabled(MC_EXPORT_MID) || !menuOn(MC_MEM_WRAP))
@@ -6950,74 +6867,52 @@ int selftest() {
         if (g.memory.cursor() != 0) return fail(34, "with WRAP off PREVIOUS should stay on item 1");
         menuPick(MC_MEM_WRAP);
         if (!g.memory.wrap()) return fail(34, "WRAP should turn back on");
-        // SKETCH shut (Q136): shutting it while a cell sounds ends the notes; the cells are hidden and
-        // cannot be clicked; keys 1-8, number pad 1-8, ADD TO SKETCH (Insert) and UNDO SKETCH (Ctrl+Z) still work;
-        // a click on SKETCH opens it again.
+        // SKETCH always shown (Q230): its header is text, never focused; a click or double click on it
+        // changes nothing (the window keeps its height, the cells stay); keys 1-8, number pad 1-8,
+        // ADD TO SKETCH and UNDO SKETCH work.
         {
             g.memory.setPage(0);
             refreshAll();
-            if (!centre(C_MEM0, x, y)) return fail(34, "cell 1 should be on");
-            sent.clear();
-            onMouseDown(x, y);
-            const unsigned held = noteOns();
-            setDrawer(false);
-            refreshAll();
-            if (!held || noteOffs() != held || g.pressed >= 0 || g.holdId >= 0)
-                return fail(34, "shutting SKETCH while a cell sounds should end its notes");
-            onMouseUp(x, y);
-            if (v.drawerOpen || controls(v)[C_MEM0].visible || hitTest(controls(v), x, y) == C_MEM0 ||
-                !controls(v)[C_MEM_PREV].visible || !controls(v)[C_MEM_NEXT].visible ||
-                !controls(v)[C_MEM_UNDO].visible || !controls(v)[C_STORE].visible || controls(v)[C_MEM_REDO].visible ||
+            const Control hc = controls(v)[C_SKETCH];
+            if (!hc.visible || hc.focusable || !controls(v)[C_MEM0].visible || !controls(v)[C_MEM_REDO].visible ||
                 v.memState.find(", PAGE ") == std::string::npos)
-                return fail(34, "SKETCH shut: cells and REDO SKETCH hidden; ADD TO SKETCH, PLAY PREVIOUS, PLAY NEXT, UNDO SKETCH and the page shown");
-            g.view.focus = C_DRAWER;
-            sent.clear();
-            mainKey(WM_KEYDOWN, '2');
-            const unsigned on2 = noteOns();
-            mainKey(WM_KEYUP, '2');
-            if (!on2 || noteOffs() != on2 || g.memory.cursor() != 1) return fail(34, "key 2 should hold item 2 with SKETCH shut");
-            sent.clear();
-            SendMessageW(g.hwnd, WM_KEYDOWN, VK_NUMPAD4, static_cast<LPARAM>(1 | (0x4B << 16)));
-            const unsigned on4 = noteOns();
-            SendMessageW(g.hwnd, WM_KEYUP, VK_NUMPAD4, static_cast<LPARAM>(1 | (0x4B << 16) | (1u << 30) | (1u << 31)));
-            if (!on4 || noteOffs() != on4 || g.memory.cursor() != 3) return fail(34, "number pad 4 should hold item 4 with SKETCH shut");
-            const auto listWas = g.memory.size();
-            onShortIn(pack(0x90, 72, 100));
-            onShortIn(pack(0x80, 72, 0));
-            act(C_STORE);
-            if (g.memory.size() != listWas + 1 || !v.drawerFlash) return fail(34, "ADD TO SKETCH with SKETCH shut should store and light SKETCH");
-            act(C_MEM_UNDO);
-            if (g.memory.size() != listWas) return fail(34, "UNDO SKETCH with SKETCH shut");
-            if (!centre(C_DRAWER, x, y)) return fail(34, "SKETCH should be on");
-            onMouseDown(x, y);
-            onMouseUp(x, y);
-            refreshAll();
-            if (!v.drawerOpen || !controls(v)[C_MEM0].visible || v.drawerFlash) return fail(34, "a click on SKETCH should open it");
-            // M40: the window's own mouse messages, as Windows sends them. One click shuts it and one click
-            // opens it, even right after a toggle; only a double click's second press then is ignored.
-            auto click = [&](UINT down) {
+                return fail(34, "SKETCH: header text with the page, never focused; cells and REDO SKETCH shown");
+            const int hWas = g.canvas.h;
+            const auto sizeWas = g.memory.size();
+            const int cursorWas = g.memory.cursor();
+            x = hc.r.x + hc.r.w / 2;
+            y = hc.r.y + hc.r.h / 2;
+            auto click = [&](UINT down) {  // the window's own mouse messages, as Windows sends them
                 const int k = zoomMult();
                 const LPARAM at = MAKELPARAM(x * k + k / 2, y * k + k / 2);
                 SendMessageW(g.hwnd, down, MK_LBUTTON, at);
                 SendMessageW(g.hwnd, WM_LBUTTONUP, 0, at);
                 refreshAll();
             };
-            if (!centre(C_DRAWER, x, y)) return fail(34, "SKETCH should be on");
-            click(WM_LBUTTONDOWN);
-            if (v.drawerOpen) return fail(34, "one click on SKETCH, just after it opened, should shut it");
-            if (!centre(C_DRAWER, x, y)) return fail(34, "SKETCH should be on");
-            click(WM_LBUTTONDBLCLK);
-            if (v.drawerOpen) return fail(34, "a double click's second press just after a toggle should be ignored");
-            click(WM_LBUTTONDOWN);
-            if (!v.drawerOpen) return fail(34, "one click on SKETCH should open it");
-            g.drawerToggledAt = GetTickCount() - 2 * GetDoubleClickTime();
-            if (!centre(C_DRAWER, x, y)) return fail(34, "SKETCH should be on");  // opening may change the size
+            sent.clear();
             click(WM_LBUTTONDOWN);
             click(WM_LBUTTONDBLCLK);
-            if (v.drawerOpen) return fail(34, "a double click long after a toggle: one shut, then a second toggle");
-            if (!centre(C_DRAWER, x, y)) return fail(34, "SKETCH should be on");
-            click(WM_LBUTTONDOWN);
-            if (!v.drawerOpen) return fail(34, "one click on SKETCH should open it again");
+            if (g.canvas.h != hWas || !controls(v)[C_MEM0].visible || g.memory.size() != sizeWas ||
+                g.memory.cursor() != cursorWas || noteOns() || g.pressed >= 0)
+                return fail(34, "a click on the SKETCH header should change nothing");
+            g.view.focus = C_STORE;
+            sent.clear();
+            mainKey(WM_KEYDOWN, '2');
+            const unsigned on2 = noteOns();
+            mainKey(WM_KEYUP, '2');
+            if (!on2 || noteOffs() != on2 || g.memory.cursor() != 1) return fail(34, "key 2 should hold item 2");
+            sent.clear();
+            SendMessageW(g.hwnd, WM_KEYDOWN, VK_NUMPAD4, static_cast<LPARAM>(1 | (0x4B << 16)));
+            const unsigned on4 = noteOns();
+            SendMessageW(g.hwnd, WM_KEYUP, VK_NUMPAD4, static_cast<LPARAM>(1 | (0x4B << 16) | (1u << 30) | (1u << 31)));
+            if (!on4 || noteOffs() != on4 || g.memory.cursor() != 3) return fail(34, "number pad 4 should hold item 4");
+            const auto listWas = g.memory.size();
+            onShortIn(pack(0x90, 72, 100));
+            onShortIn(pack(0x80, 72, 0));
+            act(C_STORE);
+            if (g.memory.size() != listWas + 1 || g.canvas.h != hWas) return fail(34, "ADD TO SKETCH should store");
+            act(C_MEM_UNDO);
+            if (g.memory.size() != listWas) return fail(34, "UNDO SKETCH");
         }
         // Delete on a focused cell, then UNDO and REDO.
         g.memory.setPage(0);
@@ -7252,13 +7147,16 @@ int selftest() {
             g.inState = PortState::Open;
             g.outState = PortState::Missing;
             r.outputPort = "A VERY LONG NAME FOR A VIRTUAL MIDI CABLE THAT IS NOT THERE 1";
+            const int zoomWas = g.zoom;
+            g.zoom = 0;  // 1X always fits: no "ZOOM ... TOO TALL" problem beside the one under test
             bool ok = true;
             const std::string st = statusText(ok);
+            g.zoom = zoomWas;
             g.inState = inWas;
             g.outState = outWas;
             r.outputPort = portWas;
             if (ok || st.size() > kStatusMax || has(st, "loopMIDI") || !has(st, "NO OUTPUT"))
-                return fail(35, "bug 7: the missing-output status is too long or names another program");
+                return fail(35, ("bug 7: the missing-output status is too long or names another program: " + st).c_str());
         }
         // Bugs 10 and 11 are checked in tests\test_chords_gui.cpp (settings reader, help lengths).
         g.memory = ChordMemory{};

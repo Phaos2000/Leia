@@ -123,10 +123,9 @@ static void testPalettes() {
 }
 
 static void testLayout() {
-    for (int d = 0; d < 4; ++d) {
+    for (int d = 0; d < 2; ++d) {
         View v;
-        v.labelsInside = (d & 1) != 0;
-        v.drawerOpen = (d & 2) != 0;
+        v.labelsInside = d != 0;
         const int H = layout(v).h;
         const std::vector<Control> cs = controls(v);
         CHECK(static_cast<int>(cs.size()) == C_COUNT);
@@ -183,20 +182,19 @@ static bool onColumnLeft(int x) { return x >= kMargin && (x - kMargin) % kColPit
 static bool onColumnRight(int x) { return onColumnLeft(x - kColW); }
 static bool onRow(int y) { return y >= rowY(0) && (y - rowY(0)) % kPitch == 0; }
 
-static void checkGrid(bool inside, int t, bool open) {
+static void checkGrid(bool inside, int t) {
     auto sc = [t](int v) { return v * t / 10; };
-    const Layout& lay = layout(inside, open);
+    const Layout& lay = layout(inside);
     View v;
     v.labelsInside = inside;
-    v.drawerOpen = open;
     v.protectInput = true;
     const std::vector<Control> cs = controls(v);
     // Every box starts on a column's left edge and ends on a column's right edge (scaled, the same
-    // scaled edges), and every box below the title bar starts on a row. Hidden (the drawer shut) boxes
+    // scaled edges), and every box below the title bar starts on a row. Hidden (off-canvas) boxes
     // are not drawn and take no room.
     std::vector<Rect> boxes;
     for (const Control& c : cs) {
-        CHECK(c.visible == (!offCanvas(c.id) && (open || !inDrawer(c.id))));
+        CHECK(c.visible == !offCanvas(c.id));
         if (c.kind != Kind::Logo && c.visible) boxes.push_back(c.r);
     }
     boxes.push_back(lay.vfd);
@@ -216,8 +214,8 @@ static void checkGrid(bool inside, int t, bool open) {
         switch (c.kind) {
             case Kind::Button:
             case Kind::Toggle:
-                // Exception 16: the saved list's header is two cells, open or shut (Q137 A).
-                if (c.id == C_DRAWER) {
+                // Exception 18: the sketch header is two cells of text (Q230 A).
+                if (c.id == C_SKETCH) {
                     CHECK(c.r.w == cellsW(2) && c.r.h == kCtlH && c.r.x == kMargin && c.r.y == lay.rowMemActions);
                     break;
                 }
@@ -250,19 +248,17 @@ static void checkGrid(bool inside, int t, bool open) {
     if (gM.id == 0) CHECK(lay.r[C_MENU].y == 4 && kHeadH == 24);
     CHECK(lay.r[C_MENU].x == cellX(5) && lay.r[C_MENU].w == cellsW(1) && lay.r[C_MENU].x + lay.r[C_MENU].w == kMargin + kContentW);
     for (int c = 0; c < C_COUNT; ++c)
-        if (c != C_LOGO && c != C_PRESET && c != C_MENU && !offCanvas(c) && (open || !inDrawer(c))) CHECK(lay.r[c].y >= kHeadH);
+        if (c != C_LOGO && c != C_PRESET && c != C_MENU && !offCanvas(c)) CHECK(lay.r[c].y >= kHeadH);
     CHECK(lay.r[C_LOGO].x + lay.r[C_LOGO].w <= cellX(2));
     // Every row of boxes fills all six cells, from the left margin to the right margin, with kGap between.
     std::vector<int> rowTops = {lay.rowPorts, lay.rowKey,  lay.rowPlay,    lay.rowMode,  lay.rowStrum,
-                                lay.rowActions, lay.rowTrail, lay.rowMemActions};
-    if (open) rowTops.insert(rowTops.end(), {lay.rowMem, lay.rowFit});
-    else CHECK(lay.rowMem == 0 && lay.rowFit == 0);
+                                lay.rowActions, lay.rowTrail, lay.rowMemActions, lay.rowMem, lay.rowFit};
     for (int y : rowTops) {
         std::vector<Rect> row;
         for (const Rect& r : boxes)
             if (r.y == y && r.h == kCtlH) row.push_back(r);
         std::sort(row.begin(), row.end(), [](const Rect& a, const Rect& b) { return a.x < b.x; });
-        const bool labelled = y == lay.rowTrail || (open && y == lay.rowFit);  // label in cell 0, boxes in 1-5
+        const bool labelled = y == lay.rowTrail || y == lay.rowFit;  // label in cell 0, boxes in 1-5
         // Exception 21: the SMART row ends with LEAD TO in cell 4; its cell 5 is empty (STRUM has its own row).
         const int rightEdge = y == lay.rowMode ? cellX(5) - kGap : kW - kMargin;
         CHECK(!row.empty() && row.front().x == (labelled ? cellX(1) : kMargin) && row.back().x + row.back().w == rightEdge);
@@ -271,8 +267,8 @@ static void checkGrid(bool inside, int t, bool open) {
             cells += row[i].w == kTileW ? 0 : (row[i].w + kGap) / (cellsW(1) + kGap);
             if (i) CHECK(row[i].x - (row[i - 1].x + row[i - 1].w) == kGap);
         }
-        const int want = open && y == lay.rowMem ? 1 : labelled || y == lay.rowMode ? 5 : 6;  // the memory row: ten one-column boxes and STORE
-        if (open && y == lay.rowMem) CHECK(row.size() == 11);
+        const int want = y == lay.rowMem ? 1 : labelled || y == lay.rowMode ? 5 : 6;  // the memory row: ten one-column boxes and STORE
+        if (y == lay.rowMem) CHECK(row.size() == 11);
         if (cells != want) printf("row y=%d fills %d cells\n", y, cells);
         CHECK(cells == want);
     }
@@ -294,9 +290,11 @@ static void checkGrid(bool inside, int t, bool open) {
     CHECK(lay.rowFree == lay.rowMode + (inside ? 1 : 2) * kPitch && lay.rowStrum == lay.rowFree + (inside ? 1 : 2) * kPitch);
     CHECK(lay.rowCaption == lay.rowStrum + kPitch);
     // The STRUM row (strum-plan.md 1.9): RATE cells 0-1, DIRECTION 2-3, LENGTH 4, STRUM 5.
-    CHECK(lay.r[C_STRUM_RATE].x == cellX(0) && lay.r[C_STRUM_RATE].w == cellsW(2) && lay.r[C_STRUM_RATE].y == lay.rowStrum);
-    CHECK(lay.r[C_STRUM_DIR].x == cellX(2) && lay.r[C_STRUM_DIR].w == cellsW(2) && lay.r[C_STRUM_DIR].y == lay.rowStrum);
-    CHECK(lay.r[C_STRUM_LENGTH].x == cellX(4) && lay.r[C_STRUM_LENGTH].w == cellsW(1) && lay.r[C_STRUM_LENGTH].y == lay.rowStrum);
+    // M109: LENGTH 1, DIRECTION 2, RATE 2, STRUM 1: the switch beside RATE, last like BASS and LATCH.
+    CHECK(lay.r[C_STRUM_LENGTH].x == cellX(0) && lay.r[C_STRUM_LENGTH].w == cellsW(1) && lay.r[C_STRUM_LENGTH].y == lay.rowStrum);
+    CHECK(lay.r[C_STRUM_DIR].x == cellX(1) && lay.r[C_STRUM_DIR].w == cellsW(2) && lay.r[C_STRUM_DIR].y == lay.rowStrum);
+    CHECK(lay.r[C_STRUM_RATE].x == cellX(3) && lay.r[C_STRUM_RATE].w == cellsW(2) && lay.r[C_STRUM_RATE].y == lay.rowStrum);
+    CHECK(lay.r[C_STRUM_RATE].x + lay.r[C_STRUM_RATE].w + kGap == lay.r[C_STRUM].x);  // side by side
     CHECK(lay.r[C_STRUM].x == cellX(5) && lay.r[C_STRUM].w == cellsW(1) && lay.r[C_STRUM].y == lay.rowStrum);
     if (inside) CHECK(lay.rowStrum == kRowStrum && kRowStrum == (gM.id == 0 ? 219 : gM.id == 1 ? 253 : 333));
     CHECK(lay.r[C_FAMILY].x == cellX(0) && lay.r[C_FAMILY].w == cellsW(2) && lay.r[C_FAMILY].y == lay.rowFree);
@@ -305,14 +303,8 @@ static void checkGrid(bool inside, int t, bool open) {
     CHECK(lay.rowTiles == lay.rowCaption + kPitch && lay.rowListTitle == lay.rowTiles + kTileH + kGap);
     CHECK(lay.list.y == lay.rowListTitle + kPitch && lay.rowActions == lay.list.y + kListH + kGap);
     CHECK(lay.rowTrail == lay.rowActions + kPitch && lay.rowMemActions == lay.rowTrail + kPitch);
-    if (open) {
-        CHECK(lay.rowMem == lay.rowMemActions + kPitch);
-        CHECK(lay.rowFit == lay.rowMem + kPitch && lay.foot == lay.rowFit + kPitch);
-    } else {
-        // Shut, the drawer's two rows are gone: the footer and the window come up two pitches.
-        CHECK(lay.foot == lay.rowMemActions + kPitch && lay.h == layout(inside, true).h - 2 * kPitch);
-        CHECK(layout(inside, true).foot - lay.foot == 2 * kPitch);
-    }
+    CHECK(lay.rowMem == lay.rowMemActions + kPitch);
+    CHECK(lay.rowFit == lay.rowMem + kPitch && lay.foot == lay.rowFit + kPitch);
     // Labels sit flush with the left edge of the box one row below them, and fit inside it.
     CHECK(inside ? lay.labels.empty() : lay.labels.size() == 15);
     for (const LayoutLabel& l : lay.labels) {
@@ -324,11 +316,7 @@ static void checkGrid(bool inside, int t, bool open) {
     }
     // Row tops match the named constants (the app's layout D, names inside) or the review's figures
     // (variant F, names above).
-    if (!open) {
-        CHECK(lay.h == (inside ? gM.HClosed : gM.HAboveClosed));
-        if (inside) CHECK(lay.foot == gM.footYClosed && lay.rowMemActions == kRowMemActions);
-        if (gM.id == 0) CHECK(lay.h == (inside ? 571 : 685));
-    } else if (inside) {
+    if (inside) {
         CHECK(lay.rowPorts == kRowPorts && lay.rowStatus == kRowStatus && lay.vfd.y == kVfdY && lay.rowKey == kRowKey);
         CHECK(lay.rowPlay == kRowPlay && lay.rowMode == kRowMode && lay.rowFree == kRowFree && lay.rowCaption == kRowCaption &&
               lay.rowTiles == kTileY);
@@ -353,66 +341,50 @@ static void checkGrid(bool inside, int t, bool open) {
     CHECK(kListRows == 13 && kListPadTop + kListRows * kListRowH + gM.listPadBottom == lay.list.h);
 }
 
-// The saved-list drawer (Q136): shut, everything inside it is hidden: never hit, never focused (Tab and
-// the arrows pass it by), never given room; the header's row stays (Q137 A: the two-cell header and
-// PREVIOUS, NEXT, UNDO LIST, REDO LIST, where they are when open) and the header says what to do. Open,
-// every control is there again. The header text names the keys for page 2 only while shut.
-static void testDrawer() {
+// SKETCH is always shown (Q230 A): every sketch control is visible and has its room; the header in cells
+// 0-1 is text, not a button: never focused (Tab and the arrows pass it by), its label is the sketch's
+// state. One window height (no shut size).
+static void testSketchAlwaysShown() {
     for (bool inside : {false, true}) {
         View v;
         v.labelsInside = inside;
-        v.drawerOpen = false;
         v.memCanStep = v.memCanUndo = v.memCanRedo = true;  // a list with something in it
         const std::vector<Control> cs = controls(v);
-        const Layout& open = layout(inside, true);
-        const Layout& shut = layout(inside, false);
-        CHECK(cs[C_DRAWER].visible && canFocus(cs[C_DRAWER]) && !cs[C_DRAWER].on);
-        for (int id : {C_DRAWER, C_STORE, C_MEM_PREV, C_MEM_NEXT, C_MEM_UNDO}) {
-            const Rect& a = open.r[id];
-            const Rect& b = shut.r[id];
-            CHECK(!inDrawer(id) && cs[static_cast<size_t>(id)].visible && canFocus(cs[static_cast<size_t>(id)]));
-            CHECK(a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h);
-            CHECK(hitTest(cs, b.x + b.w / 2, b.y + b.h / 2) == id);
+        const Layout& lay = layout(inside);
+        CHECK(cs[C_SKETCH].visible && !canFocus(cs[C_SKETCH]) && !cs[C_SKETCH].on);
+        CHECK(lay.r[C_SKETCH].x == cellX(0) && lay.r[C_SKETCH].w == cellsW(2) && lay.r[C_SKETCH].y == lay.rowMemActions);
+        for (int id = C_STORE; id < C_COUNT; ++id) {
+            const Control& k = cs[static_cast<size_t>(id)];
+            CHECK(k.visible == !offCanvas(id));
+            if (!k.visible) continue;
+            CHECK(lay.r[id].y >= lay.rowMemActions && lay.r[id].y <= lay.rowFit);
+            CHECK(hitTest(cs, k.r.x + k.r.w / 2, k.r.y + k.r.h / 2) == id);
         }
-        for (int id = C_MEM_LEFT; id < C_COUNT; ++id) {
-            CHECK(inDrawer(id) && !cs[static_cast<size_t>(id)].visible && !canFocus(cs[static_cast<size_t>(id)]));
-            // Where the control is when the drawer is open does nothing while it is shut.
-            const Rect& r = open.r[id];
-            CHECK(hitTest(cs, r.x + r.w / 2, r.y + r.h / 2) != id);
-        }
-        for (int id = 0; id < C_MEM_LEFT; ++id) CHECK(!inDrawer(id));
-        int f = C_DRAWER;
+        CHECK(lay.rowMem == lay.rowMemActions + kPitch && lay.rowFit == lay.rowMem + kPitch);
+        int f = C_STORE;
         for (int step = 0; step < C_COUNT * 2; ++step) {
             f = tabNext(cs, f, step % 3 == 0);
-            CHECK(!inDrawer(f));
+            CHECK(f != C_SKETCH);
         }
-        for (int dy : {1, -1}) CHECK(!inDrawer(arrowNext(cs, C_DRAWER, 0, dy)));
-        // A focus left inside the drawer draws no ring and no box (render skips hidden controls).
-        v.focus = C_MEM0;
+        for (int from : std::initializer_list<int>{C_TRAIL0, C_TRAIL0 + 2, C_MEM0, C_MEM0 + 1, C_STORE})
+            for (int dy : {1, -1}) CHECK(arrowNext(cs, from, 0, dy) != C_SKETCH);
         Canvas c(kW, layout(v).h);
         render(v, c);
-        CHECK(c.h == open.h - 2 * kPitch);
-        v.drawerOpen = true;
-        const std::vector<Control> os = controls(v);
-        for (const Control& k : os) CHECK(k.visible == !offCanvas(k.id));
-        CHECK(os[C_DRAWER].on);
+        CHECK(c.h == lay.h);
     }
-    View shut, opened;
-    buildDemo(9, false, shut, false);
-    buildDemo(9, false, opened, true);
-    CHECK(shut.memState == opened.memState && shut.memState.find(", PAGE ") != std::string::npos);
-    CHECK(controls(shut)[C_DRAWER].label == shut.memState);
+    View d;
+    buildDemo(9, false, d);
+    CHECK(d.memState.find(", PAGE ") != std::string::npos);
+    CHECK(controls(d)[C_SKETCH].label == d.memState);
     // The header text fits its two cells at 1X with a short chord name (nothing cut).
-    CHECK(textW(shut.memState.c_str(), 1) + 2 * kFontAdvance + gM.boxTextDx + gM.centrePad <= cellsW(2));
+    CHECK(textW(d.memState.c_str(), 1) + 2 * kFontAdvance + gM.boxTextDx + gM.centrePad <= cellsW(2));
     ChordRouter r;
     applyAppDefaults(r);
     ChordMemory m;
     View e;
     fillMemory(e, m, r);
-    CHECK(e.memState == "SKETCH EMPTY: CLICK TO SHOW");
-    e.drawerOpen = true;
-    fillMemory(e, m, r);
     CHECK(e.memState == "SKETCH EMPTY: PLAY, THEN ADD");
+    CHECK(controls(e)[C_SKETCH].label == e.memState);
 }
 
 // Every piece of left-aligned text starts on the text grid: a column edge, the box text inset (4 px at 1X)
@@ -464,11 +436,10 @@ static void testCentred() {
             v.labelsInside = d == 1;
             v.presetNameOk = v.presetExists = true;
             v.focus = C_LIST;
-            v.drawerOpen = true;
             Canvas c(kW, layout(v).h);
             render(v, c);
             for (const Control& k : controls(v)) {
-                if (!k.visible || !k.enabled || (k.kind == Kind::Button && k.on) || k.id == C_DRAWER) continue;  // the header is left-aligned
+                if (!k.visible || !k.enabled || (k.kind == Kind::Button && k.on) || k.id == C_SKETCH) continue;  // the header is left-aligned text
                 Rect in;
                 if (k.kind == Kind::Button || k.kind == Kind::Toggle || k.kind == Kind::Radio) in = inset(k.r, 2);
                 else if (k.kind == Kind::Picker) in = inset(Rect{k.r.x + k.r.w - gM.arrowW, k.r.y, gM.arrowW, k.r.h}, 2);
@@ -2066,23 +2037,27 @@ static void testFocus() {
     CHECK(seen.count(C_LIST) == 1 && seen.count(C_PRESET) == 1 && seen.count(C_TILE0 + 11) == 1);
     for (int id = 0; id < C_COUNT; ++id)
         if (offCanvas(id)) CHECK(seen.count(id) == 0);  // in the PRESET drop-down or MENU > MIDI only
-    // PRESET is the first stop and MENU the second; the sketch starts shut, so UNDO SKETCH is the last.
-    CHECK(tabNext(cs, C_MENU, true) == C_PRESET && tabNext(cs, C_PRESET, true) == C_MEM_UNDO &&
-          tabNext(cs, C_MEM_UNDO, false) == C_PRESET);
+    // PRESET is the first stop and MENU the second; the sketch is always shown (Q230), so the last stop is in
+    // its cells, below UNDO SKETCH, and Tab from it wraps to PRESET.
+    {
+        const int last = tabNext(cs, C_PRESET, true);
+        CHECK(tabNext(cs, C_MENU, true) == C_PRESET && last > C_MEM_UNDO && tabNext(cs, last, false) == C_PRESET);
+    }
     CHECK(tabNext(cs, tabNext(cs, C_SCALE, false), true) == C_SCALE);
     // Exception 13: Tab runs row by row, left to right, in the new rows: MENU first, then the ports.
     CHECK(tabNext(cs, C_MENU, false) == C_INPUT && tabNext(cs, C_OUTPUT, false) == C_NEVER_SEND &&
           tabNext(cs, C_NEVER_SEND, false) == C_KEY);
     CHECK(tabNext(cs, C_FREE, false) == C_VOICING && tabNext(cs, C_LATCH, false) == C_COLOUR);
-    // The STRUM row comes after the FREE row: SNAP TO KEY, RATE, DIRECTION, LENGTH, STRUM, then the tiles.
+    // The STRUM row comes after the FREE row: SNAP TO KEY, LENGTH, DIRECTION, RATE, STRUM, then the tiles
+    // (M109: the switch last, beside RATE).
     CHECK(tabNext(cs, C_TARGET, false) == C_FAMILY && tabNext(cs, C_FAMILY, false) == C_SNAP);
-    CHECK(tabNext(cs, C_SNAP, false) == C_STRUM_RATE && tabNext(cs, C_STRUM_RATE, false) == C_STRUM_DIR &&
-          tabNext(cs, C_STRUM_DIR, false) == C_STRUM_LENGTH && tabNext(cs, C_STRUM_LENGTH, false) == C_STRUM &&
+    CHECK(tabNext(cs, C_SNAP, false) == C_STRUM_LENGTH && tabNext(cs, C_STRUM_LENGTH, false) == C_STRUM_DIR &&
+          tabNext(cs, C_STRUM_DIR, false) == C_STRUM_RATE && tabNext(cs, C_STRUM_RATE, false) == C_STRUM &&
           tabNext(cs, C_STRUM, false) == C_TILE0);
-    CHECK(tabNext(cs, C_STRUM_RATE, true) == C_SNAP);
+    CHECK(tabNext(cs, C_STRUM_LENGTH, true) == C_SNAP);
     // With nothing played, PIN LAST, UNDO PIN, UNPIN ALL and LAST PLAYED are greyed but still take the focus.
     CHECK(tabNext(cs, C_PANIC, false) == C_KEEP && tabNext(cs, C_CLEAR_PINS, false) == C_TRAIL0);
-    CHECK(tabNext(cs, C_TRAIL0 + 4, false) == C_DRAWER);
+    CHECK(tabNext(cs, C_TRAIL0 + 4, false) == C_STORE);  // the sketch header is text: Tab passes it (Q230)
     // Arrows go to the neighbour on screen.
     CHECK(arrowNext(cs, C_OFF, 1, 0) == C_SMART);
     CHECK(arrowNext(cs, C_SMART, -1, 0) == C_OFF);
@@ -2091,11 +2066,20 @@ static void testFocus() {
     CHECK(arrowNext(cs, C_OFF, 0, 1) == C_LAYOUT && arrowNext(cs, C_FREE, 0, 1) == C_LATCH);
     CHECK(arrowNext(cs, C_LATCH, 0, -1) == C_FREE && arrowNext(cs, C_LATCH, 0, 1) == C_STRUM);
     // Exception 13: in SMART the arrows skip the greyed FREE row (Tab still stops there).
-    CHECK(arrowNext(cs, C_COLOUR, 0, 1) == C_STRUM_RATE && arrowNext(cs, C_RANGE, 0, 1) == C_STRUM_DIR);
-    CHECK(arrowNext(cs, C_TARGET, 0, 1) == C_STRUM_LENGTH && arrowNext(cs, C_STRUM_RATE, 0, -1) == C_COLOUR);
-    CHECK(arrowNext(cs, C_STRUM_DIR, 0, -1) == C_RANGE && arrowNext(cs, C_FAMILY, 0, -1) == C_COLOUR);
-    CHECK(arrowNext(cs, C_STRUM_RATE, 1, 0) == C_STRUM_DIR && arrowNext(cs, C_STRUM_LENGTH, 1, 0) == C_STRUM);
-    CHECK(arrowNext(cs, C_STRUM_RATE, 0, 1) == C_TILE0 + 2);  // the tile nearest RATE's centre
+    CHECK(arrowNext(cs, C_COLOUR, 0, 1) == C_STRUM_LENGTH && arrowNext(cs, C_TARGET, 0, 1) == C_STRUM_RATE);
+    {  // RANGE's centre is as far from DIRECTION's as from RATE's: either is right
+        const int dn = arrowNext(cs, C_RANGE, 0, 1), up = arrowNext(cs, C_STRUM_DIR, 0, -1);
+        CHECK(dn == C_STRUM_DIR || dn == C_STRUM_RATE);
+        CHECK(up == C_COLOUR || up == C_RANGE);
+    }
+    CHECK(arrowNext(cs, C_STRUM_LENGTH, 0, -1) == C_COLOUR && arrowNext(cs, C_STRUM_RATE, 0, -1) == C_TARGET);
+    CHECK(arrowNext(cs, C_FAMILY, 0, -1) == C_COLOUR);
+    CHECK(arrowNext(cs, C_STRUM_LENGTH, 1, 0) == C_STRUM_DIR && arrowNext(cs, C_STRUM_DIR, 1, 0) == C_STRUM_RATE &&
+          arrowNext(cs, C_STRUM_RATE, 1, 0) == C_STRUM && arrowNext(cs, C_STRUM, -1, 0) == C_STRUM_RATE);
+    {  // Down from RATE: a tile under it
+        const int dn = arrowNext(cs, C_STRUM_RATE, 0, 1);
+        CHECK(dn == C_TILE0 + 7 || dn == C_TILE0 + 8);
+    }
     CHECK(arrowNext(cs, C_TARGET, -1, 0) == C_RANGE);
     CHECK(arrowNext(cs, C_TILE0 + 4, 1, 0) == C_TILE0 + 5);
     CHECK(arrowNext(cs, C_TILE0, 0, 1) == C_LIST);
@@ -2103,8 +2087,9 @@ static void testFocus() {
           arrowNext(cs, C_LIST, 0, 1) == C_PANIC);
     // Nothing further right on the STRUM row: the last tile, below and within 45 degrees, is next.
     CHECK(arrowNext(cs, C_STRUM, 1, 0) == C_TILE0 + 11 && arrowNext(cs, C_TILE0 + 11, 1, 0) == C_TILE0 + 11);
-    // Down from RESET NOTE passes the LAST PLAYED label (not a control) to the sketch header.
-    CHECK(arrowNext(cs, C_RESET_NOTE, 0, 1) == C_DRAWER);
+    // Down from RESET NOTE passes the LAST PLAYED label and the sketch header (neither takes the focus) and
+    // lands on the first sketch cell under it.
+    { const int dn = arrowNext(cs, C_RESET_NOTE, 0, 1); if (dn != C_MEM0) printf("down from RESET NOTE: %d\n", dn); CHECK(dn == C_MEM0); }
     {
         // With chords played and a key pinned, the actions row and the Trail join in.
         View pv;
@@ -2112,9 +2097,11 @@ static void testFocus() {
         for (bool& b : pv.trailSet) b = true;
         const std::vector<Control> pc = controls(pv);
         CHECK(tabNext(pc, C_PANIC, false) == C_KEEP && tabNext(pc, C_CLEAR_PINS, false) == C_TRAIL0);
-        CHECK(tabNext(pc, C_TRAIL0 + 4, false) == C_DRAWER);
-        CHECK(arrowNext(pc, C_PANIC, 1, 0) == C_KEEP && arrowNext(pc, C_RESET_NOTE, 0, 1) == C_DRAWER);
-        CHECK(arrowNext(pc, C_TRAIL0, 0, 1) == C_DRAWER && arrowNext(pc, C_TRAIL0 + 3, 0, -1) == C_UNDO);
+        CHECK(tabNext(pc, C_TRAIL0 + 4, false) == C_STORE);
+        CHECK(arrowNext(pc, C_PANIC, 1, 0) == C_KEEP && arrowNext(pc, C_RESET_NOTE, 0, 1) != C_SKETCH);
+        // Down from the first LAST PLAYED chord passes the sketch header to the sketch cell nearest under it.
+        { const int dn = arrowNext(pc, C_TRAIL0, 0, 1); if (dn != C_MEM0 + 2) printf("down from TRAIL0: %d\n", dn); CHECK(dn == C_MEM0 + 2); }
+        CHECK(arrowNext(pc, C_TRAIL0 + 3, 0, -1) == C_UNDO);
         CHECK(arrowNext(pc, C_TRAIL0 + 1, 1, 0) == C_TRAIL0 + 2);
         CHECK(pc[C_CLEAR_PINS].label == "UNPIN ALL" && !pc[C_CLEAR_PINS].on);
         pv.clearPinsArmed = true;
@@ -2132,7 +2119,7 @@ static void testFocus() {
         // from FAMILY and SNAP goes to the play row; Right from FAMILY reaches SNAP beside it.
         CHECK(arrowNext(fc, C_FAMILY, 1, 0) == C_SNAP && arrowNext(fc, C_SNAP, -1, 0) == C_FAMILY);
         CHECK(arrowNext(fc, C_FAMILY, 0, -1) == C_VOICING && fc[static_cast<size_t>(arrowNext(fc, C_SNAP, 0, -1))].r.y == kRowPlay);
-        CHECK(arrowNext(fc, C_VOICING, 0, 1) == C_FAMILY && arrowNext(fc, C_FAMILY, 0, 1) == C_STRUM_RATE);
+        CHECK(arrowNext(fc, C_VOICING, 0, 1) == C_FAMILY && arrowNext(fc, C_FAMILY, 0, 1) == C_STRUM_LENGTH);
         CHECK(tabNext(fc, C_LATCH, false) == C_COLOUR);  // Tab still takes the greyed row
         // OFF leaves the SMART row as it is: Down from VOICING reaches EXTENSIONS.
         View ov;
@@ -2603,7 +2590,7 @@ static void testIni() {
     GuiPrefs p6;
     KnobLearn k6;
     splitGuiIni("zoom=97\ntheme=purple\n", p6, k6);
-    CHECK(p6.zoom == kZoomDefault && !p6.themeSet && !p6.drawerOpen);  // no drawer line: the saved list shut
+    CHECK(p6.zoom == kZoomDefault && !p6.themeSet);
     CHECK(!p6.zoomSet);  // no zoom= line: never picked, so the app shows the biggest size that fits
     {   // size fixes: zoom= is written only for a size picked (-1: never picked) and read back as picked
         GuiPrefs pz;
@@ -2612,19 +2599,17 @@ static void testIni() {
         splitGuiIni(guiIni(false, kZoomCount - 1, kz), pz, kz);
         CHECK(pz.zoomSet && pz.zoom == kZoomCount - 1);
     }
-    // drawer=open|closed round trip; anything else is shut. A preset never carries it.
-    for (bool open : {false, true}) {
-        GuiPrefs pd;
+    // Q230 A: SKETCH is always shown. No drawer= line is written; an old one (open, closed or anything) is
+    // read and dropped, never passed on to the router's settings. A preset never carries it.
+    {
         KnobLearn kd;
-        const std::string t = guiIni(false, 0, kd, "", open);
-        CHECK(t.find(open ? "\ndrawer=open\n" : "\ndrawer=closed\n") != std::string::npos);
-        CHECK(splitGuiIni(t, pd, kd).find("drawer") == std::string::npos && pd.drawerOpen == open);
+        CHECK(guiIni(false, 0, kd).find("drawer") == std::string::npos);
     }
-    for (const char* w : {"OPEN", "1", "yes", ""}) {
+    for (const char* w : {"closed", "open", "OPEN", "1", ""}) {
         GuiPrefs pd;
         KnobLearn kd;
-        splitGuiIni(std::string("drawer=") + w + "\n", pd, kd);
-        CHECK(!pd.drawerOpen);
+        CHECK(splitGuiIni(std::string("drawer=") + w + "\nzoom=1.5\n", pd, kd).find("drawer") == std::string::npos);
+        CHECK(pd.zoomSet && pd.zoom > 0 && pd.zoom == zoomFromWord("1.5", -1));  // the lines after it still load
     }
     CHECK(presetSkipsKey("drawer"));
     // export=tempo,beats,channel: round trip; an old file without it, or a broken line, keeps the defaults.
@@ -2965,7 +2950,7 @@ static void testRender() {
             for (const Control& b : controls(v)) {
                 if (!b.visible) continue;
                 const Rect in = inset(b.r, 1);
-                if (b.kind == Kind::Button && b.id != C_DRAWER) {
+                if (b.kind == Kind::Button && b.id != C_SKETCH) {
                     int acc = 0;
                     for (int y = in.y; y < in.y + in.h; ++y)
                         for (int x = in.x; x < in.x + in.w; ++x) acc += d.at(x, y) == R_ACCENT;
@@ -3374,9 +3359,8 @@ int main(int argc, char** argv) {
         const int before = failures;
         testLayout();
         for (bool inside : {false, true})
-            for (bool open : {false, true})
-                for (int mult = 1; mult <= 4; ++mult) checkGrid(inside, 10 * mult, open);
-        testDrawer();
+            for (int mult = 1; mult <= 4; ++mult) checkGrid(inside, 10 * mult);
+        testSketchAlwaysShown();
         testTextGrid();
         testCentred();
         testPickerFit();

@@ -1,4 +1,4 @@
-// Leia window, drawn pixel by pixel on a 720 x 590 canvas at 1X (552 with the sketch shut) of 16 palette colours (no Windows code).
+// Leia window, drawn pixel by pixel on a 720 x 609 canvas at 1X of 16 palette colours (no Windows code).
 // The Windows app (tools/leia_app_win.cpp) fills a View from the router, renders it here and
 // copies the canvas to the window pixel for pixel at the ZOOM size (kZoomNames: 1X to 4X). tests/test_chords_gui.cpp renders the same View on the host and
 // writes the PNG mockups. Design notes: design/chords-gui/DESIGN.md.
@@ -108,9 +108,6 @@ struct Metrics {
     int rowPorts = 0, rowStatus = 0, vfdY = 0, vfdH = 0, rowKey = 0, rowPlay = 0, rowMode = 0, rowFree = 0,
         rowStrum = 0, rowCaption = 0, tileY = 0, rowListTitle = 0, listY = 0, listH = 0, rowActions = 0, rowTrail = 0, rowMemActions = 0,
         rowMem = 0, rowFit = 0, footY = 0, footValueX = 0, H = 0, HAbove = 0, listRow0 = 0, titleBtnY = 0, titleX = 0;
-    // The sketch shut (the drawer shut): its two rows (the sketch cells, FITS NEXT) are gone and the
-    // foot moves up two row pitches. H and HAbove are the open heights.
-    int footYClosed = 0, HClosed = 0, HAboveClosed = 0;
     int padKeyPitch = 0, padW = 0, padContentW = 0, padColW = 0, padDispY = 0, padDispH = 0, padFootY = 0, padH = 0,
         padHelpWhatW = 0;
     Rect vfdRect, listRect;
@@ -137,7 +134,7 @@ inline constexpr Metrics finishMetrics(Metrics m) {
     m.rowPlay = row(7);
     m.rowMode = row(8);
     m.rowFree = row(9);         // Q206 A: the FREE row, FAMILY and SNAP TO KEY
-    m.rowStrum = row(10);       // strum-plan.md 1.9: RATE, DIRECTION, LENGTH, STRUM
+    m.rowStrum = row(10);       // strum-plan.md 1.9, M109: LENGTH, DIRECTION, RATE, STRUM
     m.rowCaption = row(11);
     m.tileY = row(12);
     m.rowListTitle = row(15);
@@ -146,15 +143,12 @@ inline constexpr Metrics finishMetrics(Metrics m) {
     m.rowActions = row(24);
     m.rowTrail = row(25);       // LAST PLAYED: and the last five chords
     m.rowMemActions = row(26);  // the sketch header and its buttons
-    m.rowMem = row(27);         // the sketch cells (open only)
-    m.rowFit = row(28);         // FITS NEXT: (open only)
+    m.rowMem = row(27);         // the sketch cells
+    m.rowFit = row(28);         // FITS NEXT:
     m.footY = row(29);
     m.footValueX = m.margin + m.colPitch;
     m.H = m.footY + (kFootLines - 1) * m.footPitch + m.fontH + m.margin;
     m.HAbove = m.H + 6 * m.pitch;  // six label rows: ports, key, play, mode, FREE, STRUM
-    m.footYClosed = row(27);
-    m.HClosed = m.H - 2 * m.pitch;
-    m.HAboveClosed = m.HAbove - 2 * m.pitch;
     m.listRow0 = m.listY + m.listPadTop;
     m.titleBtnY = (m.headH - m.ctlH) / 2;
     m.titleX = m.margin + m.titleIcon + m.labelGap;
@@ -172,7 +166,7 @@ inline constexpr Metrics finishMetrics(Metrics m) {
     return m;
 }
 
-// 1X: the original grid. Column k starts at x 8 + 59k, rows at 29 + 19k; canvas 720 x 609 (571 with the sketch shut).
+// 1X: the original grid. Column k starts at x 8 + 59k, rows at 29 + 19k; canvas 720 x 609.
 inline constexpr Metrics metrics1x() {
     Metrics m;
     m.id = 0, m.name = "1X", m.font = &kFont5x9;
@@ -196,7 +190,7 @@ inline constexpr Metrics metrics1x() {
     return finishMetrics(m);
 }
 // 1.2X: redrawn, not stretched. The 6 x 10 font keeps the 1X letter shape (capitals 6 wide and 8 tall
-// against 5 and 7, 7 px a letter); column k starts at x 10 + 69k, rows at 33 + 22k; canvas 844 x 705 (661 with the sketch shut).
+// against 5 and 7, 7 px a letter); column k starts at x 10 + 69k, rows at 33 + 22k; canvas 844 x 705.
 // Rules that carry over from 1X: a lamp is the capital height less 2 and centred on the capitals; a tick
 // box is the capital height plus 2; the status lamp is the capital height; a value starts one whole letter
 // step after its "NAME:". A control is 18 px and its 8 px capitals have 5 px above and 5 below.
@@ -223,7 +217,7 @@ inline constexpr Metrics metrics12x() {
     return finishMetrics(m);
 }
 // 1.5X: redrawn, not stretched. The 7 x 13 font keeps the 1X letter shape (capitals 7 wide and 10 tall,
-// 9 px a letter); column k starts at x 13 + 89k, rows at 43 + 29k; canvas 1088 x 928 (870 with the sketch shut). Every 1X number
+// 9 px a letter); column k starts at x 13 + 89k, rows at 43 + 29k; canvas 1088 x 928. Every 1X number
 // times one and a half, to the nearest pixel that keeps the grid. A control is 23 px, an odd number, so
 // its 10 px capitals have 6 px above and 7 below (a spare pixel always goes below the text).
 inline constexpr Metrics metrics15x() {
@@ -295,9 +289,6 @@ static_assert(kMetrics[2].H == 928 && kMetrics[2].HAbove == 1102 && kMetrics[2].
               "1.5X: canvas heights");
 static_assert(kMetrics[0].H == 609 && kMetrics[0].HAbove == 723 && kMetrics[0].padW == 372 && kMetrics[0].padH == 298,
               "1X window heights of the app's layout and variant F, and the play pad");
-static_assert(kMetrics[0].HClosed == 571 && kMetrics[1].HClosed == 661 && kMetrics[2].HClosed == 870 &&
-                  kMetrics[0].HAboveClosed == 685 && kMetrics[1].HAboveClosed == 793 && kMetrics[2].HAboveClosed == 1044,
-              "the sketch shut: two row pitches shorter at every size");
 static_assert(kMetrics[0].rowStrum == 219 && kMetrics[1].rowStrum == 253 && kMetrics[2].rowStrum == 333,
               "the STRUM row's top at each size");
 // Exception 5: one- and two-cell boxes are 114 and 232 px, even widths, while text is always odd, so
@@ -343,7 +334,7 @@ inline const int& kRowKey = gM.rowKey;                    // 143
 inline const int& kRowPlay = gM.rowPlay;                  // 162
 inline const int& kRowMode = gM.rowMode;                  // 181: EXTENSIONS, RANGE, LEAD TO (cell 5 empty, Exception 21)
 inline const int& kRowFree = gM.rowFree;                  // 200: FAMILY, SNAP TO KEY (cells 3-5 empty, Exception 22)
-inline const int& kRowStrum = gM.rowStrum;                // 219: RATE, DIRECTION, LENGTH, STRUM
+inline const int& kRowStrum = gM.rowStrum;                // 219: LENGTH, DIRECTION, RATE, STRUM
 inline const int& kRowCaption = gM.rowCaption;            // 238, slot
 inline const int& kTileY = gM.tileY;                      // 257
 inline const int& kRowListTitle = gM.rowListTitle;        // 314, slot
@@ -665,7 +656,7 @@ inline void drawIcon(Canvas& c, int x, int y, int mode, int size, int scale = 1,
 // ---- controls ------------------------------------------------------------------------------------
 // In reading order, row by row: Tab follows this order. Exception 13: the order follows the new rows,
 // so MENU (the title bar) comes first, LEAD TO ends the SMART row, FAMILY and SNAP TO KEY are in the FREE row
-// under it (Q206 A), and the STRUM row (RATE, DIRECTION, LENGTH, STRUM) comes under that (strum-plan.md 1.9).
+// under it (Q206 A), and the STRUM row (LENGTH, DIRECTION, RATE, STRUM; M109) comes under that (strum-plan.md 1.9).
 // Up and Down skip a row that the mode greys out (the FREE row in SMART, the SMART row in FREE).
 // Layout B: the presets sit in the title bar and the pedal-or-knob row in MENU > MIDI > PEDALS AND KNOBS.
 // Their controls stay here, hidden (visible = false: never drawn on the canvas), so the drop-down and the
@@ -678,12 +669,12 @@ enum Ctl : int {
     C_VOICING, C_LAYOUT, C_BASS, C_LATCH,                        // play row
     C_COLOUR, C_RANGE, C_TARGET,                                 // SMART row (cell 5 empty, Exception 21)
     C_FAMILY, C_SNAP,                                            // FREE row (cells 3-5 empty, Exception 22)
-    C_STRUM_RATE, C_STRUM_DIR, C_STRUM_LENGTH, C_STRUM,          // STRUM row
+    C_STRUM_LENGTH, C_STRUM_DIR, C_STRUM_RATE, C_STRUM,          // STRUM row (M109: the switch beside RATE)
     C_TILE0, C_LIST = C_TILE0 + 12,                              // tiles, chord list
     C_RESET_NOTE, C_RESET_ALL, C_PANIC, C_KEEP, C_UNDO, C_CLEAR_PINS,  // actions
     C_TRAIL0, C_LEARN_FOR = C_TRAIL0 + 5,                        // LAST PLAYED; what LEARN / CLEAR act on
     C_LEARN, C_CLEAR,                                            // MENU > MIDI > PEDALS AND KNOBS only
-    C_DRAWER,                                                    // the sketch header: shows and hides it
+    C_SKETCH,                                                    // the sketch header: where it stands (text, not a box)
     C_STORE, C_MEM_PREV, C_MEM_NEXT, C_MEM_UNDO,                 // ADD TO SKETCH, PLAY PREVIOUS, PLAY NEXT, UNDO
     C_MEM_LEFT, C_MEM0, C_MEM_RIGHT = C_MEM0 + 8, C_MEM_REDO,    // PAGE <, eight cells, PAGE >, REDO SKETCH
     C_FIT0, C_COUNT = C_FIT0 + 5                                 // FITS NEXT
@@ -703,11 +694,8 @@ struct Control {
     Rect r;
     std::string label, value;
     bool enabled = true, on = false, focusable = true;
-    bool visible = true;  // false: in the shut sketch, or off the canvas; never drawn, hit or focused
+    bool visible = true;  // false: off the canvas; never drawn, hit or focused
 };
-// The controls of the sketch cells and FITS NEXT rows: shown only while the sketch is open. The header's
-// row (the header, ADD TO SKETCH, PLAY PREVIOUS, PLAY NEXT, UNDO SKETCH) stays shown either way.
-inline constexpr bool inDrawer(int id) { return id >= C_MEM_LEFT && id < C_COUNT; }
 
 // ZOOM sizes, smallest first. Every size shows the picture pixel for pixel, never smoothed or stretched.
 // 1X, 1.2X and 1.5X are each drawn in their own numbers (kZoomMetrics: which of kMetrics), one canvas pixel
@@ -728,11 +716,6 @@ inline constexpr int zoomIndex(int z) { return z < 0 || z >= kZoomCount ? kZoomD
 // The window's picture at a ZOOM size, in screen pixels: the main window and the play pad.
 inline constexpr int zoomW(int z) { return kMetrics[kZoomMetrics[zoomIndex(z)]].W * kZoomMult[zoomIndex(z)]; }
 inline constexpr int zoomH(int z) { return kMetrics[kZoomMetrics[zoomIndex(z)]].H * kZoomMult[zoomIndex(z)]; }
-// The main window's height with the sketch open or shut. Open and shut are judged separately for fitting.
-inline constexpr int zoomH(int z, bool open) {
-    return (open ? kMetrics[kZoomMetrics[zoomIndex(z)]].H : kMetrics[kZoomMetrics[zoomIndex(z)]].HClosed) *
-           kZoomMult[zoomIndex(z)];
-}
 inline constexpr int zoomPadW(int z) { return kMetrics[kZoomMetrics[zoomIndex(z)]].padW * kZoomMult[zoomIndex(z)]; }
 inline constexpr int zoomPadH(int z) { return kMetrics[kZoomMetrics[zoomIndex(z)]].padH * kZoomMult[zoomIndex(z)]; }
 // Each size is bigger than the one before in every direction, so "the biggest that fits" is one walk down.
@@ -847,10 +830,6 @@ struct View {
     unsigned fitSeenPlayed = 0;
     MemoryItem fitPlayed{};  // the last chord really played (not only heard), what the row ranks from
     bool fitHasPlayed = false;
-    // The sketch: open shows the cells and FITS NEXT; shut leaves the header's row (the header, ADD TO
-    // SKETCH, PLAY PREVIOUS, PLAY NEXT, UNDO SKETCH). drawerFlash: the header text in the accent for a
-    // moment after an add.
-    bool drawerOpen = false, drawerFlash = false;
     int focus = C_SMART, pressed = -1;
     int hover = -1;  // the control under the mouse: the HINT line follows it, else the focus
     // M102, the Windows rule: the focus ring and the chord list's cursor band show only once a key that
@@ -879,13 +858,13 @@ struct LayoutLabel {
     const char* text = nullptr;
 };
 struct Layout {
-    bool inside = false, open = true;
+    bool inside = false;
     Rect r[C_COUNT];
     Rect knob, vfd, list;
     int rowPorts = 0, rowStatus = 0, rowKey = 0, rowPlay = 0, rowMode = 0, rowFree = 0, rowStrum = 0, rowCaption = 0,
         rowTiles = 0;
     int rowListTitle = 0, rowActions = 0, rowTrail = 0, foot = 0, h = 0, listRow0 = 0;
-    int rowMemActions = 0, rowMem = 0, rowFit = 0;  // rowMem and rowFit: 0 while the drawer is closed
+    int rowMemActions = 0, rowMem = 0, rowFit = 0;  // the sketch header's row, the sketch cells, FITS NEXT
     std::vector<int> rows;             // the top of every row used (label rows too), for the test and the overlay
     std::vector<LayoutLabel> labels;   // names above their boxes (none in variant D)
 };
@@ -893,10 +872,9 @@ inline Rect cellRect(int cell, int cells, int y) { return Rect{cellX(cell), y, c
 
 // Exception 7: pickers are one or two cells wide (KEY one, SCALE two), not one size per kind; the wider
 // ones hold the long values.
-inline Layout buildLayout(bool inside, bool open = true) {
+inline Layout buildLayout(bool inside) {
     Layout g{};
     g.inside = inside;
-    g.open = open;
     int k = 0;
     auto labelRow = [&] {
         if (inside) return;
@@ -963,15 +941,16 @@ inline Layout buildLayout(bool inside, bool open = true) {
     row(g.rowFree);
     g.r[C_FAMILY] = cellRect(0, 2, g.rowFree);
     g.r[C_SNAP] = cellRect(2, 1, g.rowFree);  // Exception 22: cells 3-5 stay empty
-    // strum-plan.md 1.9: every strum control in one row, STRUM at its end.
+    // strum-plan.md 1.9: every strum control in one row. M109: the switch ends the row beside RATE, the way
+    // BASS and LATCH end the play row; STRUM stays in cell 5 under LATCH.
     labelRow();
-    label(0, "RATE");
-    label(2, "DIRECTION");
-    label(4, "LENGTH");
+    label(0, "LENGTH");
+    label(1, "DIRECTION");
+    label(3, "RATE");
     row(g.rowStrum);
-    g.r[C_STRUM_RATE] = cellRect(0, 2, g.rowStrum);
-    g.r[C_STRUM_DIR] = cellRect(2, 2, g.rowStrum);
-    g.r[C_STRUM_LENGTH] = cellRect(4, 1, g.rowStrum);
+    g.r[C_STRUM_LENGTH] = cellRect(0, 1, g.rowStrum);
+    g.r[C_STRUM_DIR] = cellRect(1, 2, g.rowStrum);
+    g.r[C_STRUM_RATE] = cellRect(3, 2, g.rowStrum);
     g.r[C_STRUM] = cellRect(5, 1, g.rowStrum);
     row(g.rowCaption);
     row(g.rowTiles);
@@ -993,42 +972,40 @@ inline Layout buildLayout(bool inside, bool open = true) {
     // LAST PLAYED: a dim label in cell 0 (drawn by render), the last five chords in cells 1-5.
     row(g.rowTrail);
     for (int i = 0; i < kTrailCells; ++i) g.r[C_TRAIL0 + i] = cellRect(1 + i, 1, g.rowTrail);
-    // The sketch, a drawer. Its header (a raised two-cell button that says where the sketch stands) shows
-    // and hides it; ADD TO SKETCH, PLAY PREVIOUS, PLAY NEXT and UNDO SKETCH fill the rest of the header's
-    // row, open or shut. Shut, the two rows below are gone. Exception 15: the page buttons and the eight cells
-    // are one column (a tile) wide, so ten of them and the one-cell REDO SKETCH fill the twelve columns.
+    // The sketch, always shown (Q230). Its header (Exception 18: dim text over cells 0-1 that says where the
+    // sketch stands, like LAST PLAYED: and FITS NEXT:) starts the row; ADD TO SKETCH, PLAY PREVIOUS, PLAY NEXT
+    // and UNDO SKETCH fill the rest. Exception 15: the page buttons and the eight cells are one column (a tile)
+    // wide, so ten of them and the one-cell REDO SKETCH fill the twelve columns.
     row(g.rowMemActions);
-    g.r[C_DRAWER] = cellRect(0, 2, g.rowMemActions);
+    g.r[C_SKETCH] = cellRect(0, 2, g.rowMemActions);
     g.r[C_STORE] = cellRect(2, 1, g.rowMemActions);
     g.r[C_MEM_PREV] = cellRect(3, 1, g.rowMemActions);
     g.r[C_MEM_NEXT] = cellRect(4, 1, g.rowMemActions);
     g.r[C_MEM_UNDO] = cellRect(5, 1, g.rowMemActions);
-    if (open) {
-        row(g.rowMem);
-        g.r[C_MEM_LEFT] = Rect{colX(0), g.rowMem, kTileW, kCtlH};
-        for (int i = 0; i < kMemCells; ++i) g.r[C_MEM0 + i] = Rect{colX(1 + i), g.rowMem, kTileW, kCtlH};
-        g.r[C_MEM_RIGHT] = Rect{colX(1 + kMemCells), g.rowMem, kTileW, kCtlH};
-        g.r[C_MEM_REDO] = cellRect(5, 1, g.rowMem);
-        // FITS NEXT: a dim label in cell 0 (drawn by render), five suggestions in cells 1-5.
-        row(g.rowFit);
-        for (int i = 0; i < kFitCells; ++i) g.r[C_FIT0 + i] = cellRect(1 + i, 1, g.rowFit);
-    }
+    row(g.rowMem);
+    g.r[C_MEM_LEFT] = Rect{colX(0), g.rowMem, kTileW, kCtlH};
+    for (int i = 0; i < kMemCells; ++i) g.r[C_MEM0 + i] = Rect{colX(1 + i), g.rowMem, kTileW, kCtlH};
+    g.r[C_MEM_RIGHT] = Rect{colX(1 + kMemCells), g.rowMem, kTileW, kCtlH};
+    g.r[C_MEM_REDO] = cellRect(5, 1, g.rowMem);
+    // FITS NEXT: a dim label in cell 0 (drawn by render), five suggestions in cells 1-5.
+    row(g.rowFit);
+    for (int i = 0; i < kFitCells; ++i) g.r[C_FIT0 + i] = cellRect(1 + i, 1, g.rowFit);
     row(g.foot);
     g.h = g.foot + (kFootLines - 1) * kFootPitch + kFontH + kMargin;
     return g;
 }
 // The app's layout D (names inside, the default) or variant F (names above, mockups only).
-// Built once per size (gM.id), variant and drawer state, and kept.
-inline const Layout& layout(bool inside = true, bool open = true) {
-    static Layout cache[kMetricsCount][2][2];
-    static bool built[kMetricsCount][2][2] = {};
-    const int a = inside ? 1 : 0, b = open ? 1 : 0;
-    Layout& l = cache[gM.id][a][b];
-    if (!built[gM.id][a][b]) l = buildLayout(inside, open), built[gM.id][a][b] = true;
+// Built once per size (gM.id) and variant, and kept.
+inline const Layout& layout(bool inside = true) {
+    static Layout cache[kMetricsCount][2];
+    static bool built[kMetricsCount][2] = {};
+    const int a = inside ? 1 : 0;
+    Layout& l = cache[gM.id][a];
+    if (!built[gM.id][a]) l = buildLayout(inside), built[gM.id][a] = true;
     return l;
 }
-inline const Layout& layout(const View& v) { return layout(v.labelsInside, v.drawerOpen); }
-// The window height for a view: the drawer open or closed.
+inline const Layout& layout(const View& v) { return layout(v.labelsInside); }
+// The window height for a view (one height at each size: the sketch is always shown).
 inline int viewH(const View& v) { return layout(v).h; }
 
 inline std::vector<Control> controls(const View& v) {
@@ -1096,9 +1073,9 @@ inline std::vector<Control> controls(const View& v) {
     put(C_CLEAR, Kind::Button, "CLEAR");
     put(C_BASS, Kind::Toggle, "BASS").on = v.bass;
     put(C_LATCH, Kind::Toggle, "LATCH").on = v.latch;
-    put(C_STRUM_RATE, Kind::Picker, "RATE").value = v.strumRate;
-    put(C_STRUM_DIR, Kind::Picker, "DIRECTION").value = v.strumDir;
     put(C_STRUM_LENGTH, Kind::Picker, "LENGTH").value = v.strumLength;
+    put(C_STRUM_DIR, Kind::Picker, "DIRECTION").value = v.strumDir;
+    put(C_STRUM_RATE, Kind::Picker, "RATE").value = v.strumRate;
     put(C_STRUM, Kind::Toggle, "STRUM").on = v.strum;
     put(C_PRESET, Kind::Picker, "PRESET").value = v.preset.empty() ? std::string("NONE") : v.preset;
     put(C_PRESET_NAME, Kind::Edit, "NAME").value = v.presetName;
@@ -1119,12 +1096,12 @@ inline std::vector<Control> controls(const View& v) {
     put(C_MEM_NEXT, Kind::Button, "PLAY NEXT").enabled = v.memCanStep;
     put(C_MEM_UNDO, Kind::Button, "UNDO SKETCH").enabled = v.memCanUndo;
     put(C_MEM_REDO, Kind::Button, "REDO SKETCH").enabled = v.memCanRedo;
-    Control& drawer = put(C_DRAWER, Kind::Button, v.memState);
-    drawer.on = v.drawerOpen;
+    // The sketch header is text, not a control: it takes no focus and a click on it does nothing; the HINT
+    // line still explains it under the mouse.
+    put(C_SKETCH, Kind::Button, v.memState).focusable = false;
     for (int id = 0; id < C_COUNT; ++id) {
         Control& c = cs[static_cast<size_t>(id)];
         if (offCanvas(id)) c.visible = c.focusable = false;
-        else if (!v.drawerOpen && inDrawer(id)) c.visible = false;
     }
     return cs;
 }
@@ -1177,7 +1154,7 @@ inline const char* controlHelp(int id) {
     if (id >= C_FIT0 && id < C_FIT0 + kFitCells)
         return "Hold to hear this chord; it fits after the current one. ADD TO SKETCH then adds it";
     switch (id) {
-        case C_DRAWER: return "Show or hide the sketch cells; keys 1-8 play the page shown either way";
+        case C_SKETCH: return "Where the sketch stands: the chord chosen, how many, the page; keys 1-8 play the page shown";
         case C_MEM_LEFT: return "Show the eight sketch chords before these";
         case C_MEM_RIGHT: return "Show the eight sketch chords after these";
         case C_STORE: return "Add what you played last, exactly (a chord or one note), to the end of the sketch (also Insert)";
@@ -1266,17 +1243,10 @@ inline void drawBevel(Canvas& c, Rect r, bool pressed, bool enabled) {
 }
 
 inline void drawControl(Canvas& c, const Control& k, const View& v) {
-    if (k.id == C_DRAWER) {
-        // The saved-list header: always raised (open or closed), a triangle (right closed, down open) where
-        // a picker's text starts, then where the list stands one letter step after it, left-aligned.
-        const bool down = v.pressed == k.id;
-        const int d = down ? 1 : 0;
-        drawBevel(c, k.r, down, true);
-        const int gx = k.r.x + gM.boxTextDx + d;
-        // A flash (a chord saved while the list is closed) turns the triangle orange; the text stays normal.
-        drawGlyph(c, gx, k.r.y + kTextDy + d, v.drawerOpen ? kGlyphDown : kGlyphRight, v.drawerFlash ? R_ACCENT : R_TEXT);
-        const int tx = gx + 2 * kFontAdvance;
-        drawText(c, tx, k.r.y + kTextDy + d, k.label, R_TEXT, k.r.x + k.r.w - gM.centrePad - tx);
+    if (k.id == C_SKETCH) {
+        // Exception 18: the sketch header is dim text where a picker's text starts, like LAST PLAYED: and
+        // FITS NEXT: in cell 0 of their rows, but over two cells (the state needs both).
+        drawText(c, k.r.x + gM.boxTextDx, k.r.y + kTextDy, k.label, R_TEXT_DIM, k.r.w - gM.boxTextDx - gM.centrePad);
         return;
     }
     // An empty FITS NEXT row (all six disabled) is drawn as one dim line, not six blank boxes.
@@ -1651,16 +1621,14 @@ inline void render(const View& v, Canvas& c) {
     // Dim labels in cell 0 of the LAST PLAYED and FITS NEXT rows, where a picker's text starts.
     drawText(c, kMargin + gM.boxTextDx, lay.rowTrail + kTextDy, "LAST PLAYED:", R_TEXT_DIM, cellsW(1) - gM.boxTextDx);
     // Exception 16: 1 px rules in the gap between two rows, the content width, set the groups apart: above
-    // the sketch header and, open, between the sketch cells and FITS NEXT. Each sits gap / 2 above the row
-    // below it (rounded down).
+    // the sketch header and between the sketch cells and FITS NEXT. Each sits gap / 2 above the row below it
+    // (rounded down).
     auto rule = [&](int rowTop) { c.hline(kMargin, rowTop - (kGap + 1) / 2, kContentW, R_FACE_LO); };
     rule(lay.rowMemActions);
-    if (lay.open) {
-        rule(lay.rowFit);
-        drawText(c, kMargin + gM.boxTextDx, lay.rowFit + kTextDy, "FITS NEXT:", R_TEXT_DIM, cellsW(1) - gM.boxTextDx);
-        if (!v.fitEmpty.empty())
-            drawText(c, cellX(1) + gM.boxTextDx, lay.rowFit + kTextDy, v.fitEmpty, R_TEXT_DIM, cellsW(5) - 2 * gM.boxTextDx);
-    }
+    rule(lay.rowFit);
+    drawText(c, kMargin + gM.boxTextDx, lay.rowFit + kTextDy, "FITS NEXT:", R_TEXT_DIM, cellsW(1) - gM.boxTextDx);
+    if (!v.fitEmpty.empty())
+        drawText(c, cellX(1) + gM.boxTextDx, lay.rowFit + kTextDy, v.fitEmpty, R_TEXT_DIM, cellsW(5) - 2 * gM.boxTextDx);
     // Exception 4: LATEST and HINT on a 12 px pitch, the last line kMargin from the bottom edge.
     // Names on column 0, values on column 1.
     drawText(c, kMargin, lay.foot, "LATEST", R_TEXT_DIM);
@@ -1982,7 +1950,7 @@ inline void fillMemory(View& v, const ChordMemory& m, const ChordRouter& r) {
     const std::string pages =
         m.pageCount() > 1 ? ", PAGE " + std::to_string(m.page() + 1) + "/" + std::to_string(m.pageCount()) : "";
     if (m.empty())
-        v.memState = v.drawerOpen ? "SKETCH EMPTY: PLAY, THEN ADD" : "SKETCH EMPTY: CLICK TO SHOW";
+        v.memState = "SKETCH EMPTY: PLAY, THEN ADD";
     else if (m.cursor() < 0) v.memState = "SKETCH: " + std::to_string(m.size()) + (m.size() == 1 ? " CHORD" : " CHORDS") + pages;
     else
         v.memState = "SKETCH " + std::to_string(m.cursor() + 1) + "/" + std::to_string(m.size()) + ": " +
@@ -2174,7 +2142,6 @@ struct GuiPrefs {
     bool light = false, themeSet = false;
     int zoom = kZoomDefault;
     bool zoomSet = false;  // a zoom= line was read: a size the player picked
-    bool drawerOpen = false;  // drawer=open|closed; missing or anything else: closed
     bool knobWaitSet = false;
     bool remember = true, trayOnClose = false;
     std::string preset;  // last preset loaded or saved (shown in the PRESET picker on start)
@@ -2257,7 +2224,7 @@ inline std::string splitGuiIni(const std::string& text, GuiPrefs& p, KnobLearn& 
                 p.zoomSet = true;
             }
         } else if (key == "drawer") {
-            p.drawerOpen = value == "open";
+            // Q230: an old drawer=open|closed line (the sketch could be shut) is read and dropped: always shown.
         } else if (key == "export") {
             (void)parseExportIni(value, p.exportPrefs);
         } else if (key == "knobname") {
@@ -2282,13 +2249,11 @@ inline void finishKnobLoad(const ChordRouter& r, KnobLearn& k, const GuiPrefs& p
     if (r.controls.knobs[0] < 0) k.name.clear();
     k.learning = false;
 }
-inline std::string guiIni(bool light, int zoom, const KnobLearn& k, const std::string& preset = std::string(),
-                          bool drawerOpen = false) {
+inline std::string guiIni(bool light, int zoom, const KnobLearn& k, const std::string& preset = std::string()) {
     std::string o = std::string("# Window: theme=dark|light, zoom=") + kZoomWordList +
-                    ", drawer=open|closed (the sketch); CHORD SELECT name, whether it still waits for K5; last preset\n";
+                    "; CHORD SELECT name, whether it still waits for K5; last preset\n";
     o += std::string("theme=") + (light ? "light" : "dark") + "\n";
     if (zoom >= 0) o += std::string("zoom=") + kZoomWords[zoomIndex(zoom)] + "\n";  // -1: never picked, not written
-    o += std::string("drawer=") + (drawerOpen ? "open" : "closed") + "\n";
     o += "knobname=" + k.name + "\n";
     o += std::string("knobwait=") + (k.awaitK5 ? "1" : "0") + "\n";
     o += "preset=" + preset + "\n";
@@ -2478,7 +2443,7 @@ inline constexpr const char* kDemoTitles[kDemoCount] = {
     "Preset loaded: PRESET in the title bar", "Last chords, two keys pinned, PIN LAST on CC 64",
     "Eleven sketch chords on two pages, chord 3 held, fits next"};
 
-inline void buildDemo(int state, bool light, View& v, bool drawerOpen = true) {
+inline void buildDemo(int state, bool light, View& v) {
     ChordRouter r;
     applyAppDefaults(r);
     KnobLearn k;
@@ -2486,7 +2451,6 @@ inline void buildDemo(int state, bool light, View& v, bool drawerOpen = true) {
     NullSend ns;
     v = View{};
     v.light = light;
-    v.drawerOpen = drawerOpen;  // the pictures show the sketch open; writeMockups adds -closed ones
     v.input = "USB MIDI Keyboard";
     v.output = "Leia";
     // The words the app writes (tools/leia_app_win.cpp, the RUNNING line) with these two ports.
@@ -2627,16 +2591,6 @@ inline bool writeMockups(const std::string& dir, std::string& error, int size = 
             View v;
             buildDemo(s, t == 1, v);
             const std::string path = dir + "/chords-" + kDemoStates[s] + sizeTag(size) + (t ? "-light.png" : "-dark.png");
-            if (!writeViewPng(path, v)) { error = "could not write " + path; return false; }
-        }
-    // The sketch shut: the first state and the memory state, as chords-<state>[-size]-closed-<theme>.png.
-    for (int s : {0, 9})
-        for (int t = 0; t < 2; ++t) {
-            View v;
-            buildDemo(s, t == 1, v, false);
-            if (inDrawer(v.focus)) v.focus = C_DRAWER;
-            const std::string path =
-                dir + "/chords-" + kDemoStates[s] + sizeTag(size) + (t ? "-closed-light.png" : "-closed-dark.png");
             if (!writeViewPng(path, v)) { error = "could not write " + path; return false; }
         }
     if (size) return true;
