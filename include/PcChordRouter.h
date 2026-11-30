@@ -341,7 +341,7 @@ struct ChordRouter {
     // STRUM release 2 (strum-plan.md 2.1-2.7, M132/M134). syncTempo: SYNC TO TEMPO, RATE's unit (on: the
     // note value strumRate, at the running clock's tempo or else TEMPO's; off: strumMs). clock: the
     // follower fed from CLOCK IN (clockByte); clockPort: CLOCK IN's port name (empty: NONE). tempo: TEMPO in
-    // BPM, always set; while the clock runs it is greyed and the clock's tempo is used, and when the clock
+    // BPM, always set; greyed in MENU while CLOCK IN is a port (M136); while the clock runs its tempo is used, and when the clock
     // stops or is lost TEMPO keeps the clock's last tempo (keepClockTempo). Nothing from CLOCK IN is passed on.
     bool syncTempo = false;
     unsigned strumRate = kNoteValueDefault;
@@ -1266,7 +1266,7 @@ struct ChordRouter {
     // ---- STRUM release 2: CLOCK IN and TEMPO (strum-plan.md 2.1-2.5) ----
     // A tempo from CLOCK IN: a port is chosen and the follower has one (kept while stopped or lost).
     bool clockTempo() const { return !clockPort.empty() && clock.hasTempo(); }
-    // CLOCK IN's clock is running now: TEMPO and TAP are greyed and TEMPO shows the clock's tempo.
+    // CLOCK IN's clock is running now: TEMPO shows the clock's tempo (greyed, like TAP, for any CLOCK IN port).
     bool clockLive(int64_t nowUs) const {
         return !clockPort.empty() && clock.show(nowUs) == midiclock::ClockShow::Tempo;
     }

@@ -598,8 +598,8 @@ static void testPopups() {
             const Popup tp = titleMenuPopup(tv);
             CHECK(tp.cells[MC_LOAD_SCL].enabled && tp.cells[MC_SAVE_SCL].enabled);
         }
-        // M132, M134: CLOCK IN | TEMPO | TAP in one row under the channels; WITHOUT CLOCK is gone. While the
-        // clock runs, TEMPO and TAP are greyed.
+        // M132, M134: CLOCK IN | TEMPO | TAP in one row under the channels; WITHOUT CLOCK is gone. While
+        // CLOCK IN is a port, TEMPO and TAP are greyed (M136).
         {
             const Control& ci = p.cells[MC_CLOCK_IN];
             const Control& te = p.cells[MC_TEMPO];
@@ -610,9 +610,11 @@ static void testPopups() {
                   te.r.w == colsW(2) && ta.r.w == colsW(1));
             CHECK(ci.r.y == p.cells[MC_KEYS_CH].r.y + kPitch && te.r.y == ci.r.y && ta.r.y == ci.r.y);
             CHECK(ci.value == "NONE" && te.value == "120 BPM" && te.enabled && ta.enabled);
-            {
+            // M136: any CLOCK IN port greys them, running or not; only NONE leaves them live.
+            for (int running = 0; running < 2; ++running) {
                 View cv = v;
-                cv.clockRunning = true;
+                cv.clockIn = "LOOPMIDI PORT";
+                cv.clockRunning = running != 0;
                 const Popup cp = titleMenuPopup(cv);
                 CHECK(cp.cells[MC_CLOCK_IN].enabled && !cp.cells[MC_TEMPO].enabled && !cp.cells[MC_TAP].enabled);
             }

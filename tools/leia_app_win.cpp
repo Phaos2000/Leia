@@ -3499,17 +3499,17 @@ void applyTitleMenu(int pick, MenuRun* from = nullptr) {
             saveIfChanged();
             break;
         }
-        case MC_TEMPO: {  // greyed while CLOCK IN's clock runs (M134)
-            if (g.view.clockRunning) break;
+        case MC_TEMPO: {  // the internal clock: greyed while CLOCK IN is a port (M134, M136)
+            if (!g.router.clockPort.empty()) break;
             const int i = listUnder(titleMenuCell(pick, from), tempoChoices(), tempoChoice(g.router.tempo), {}, C_MENU, from);
             if (i < 0) break;
             g.router.tempo = tempoAt(i);
-            g.router.note("Tempo: " + std::to_string(g.router.tempo) + " BPM (while no clock runs)");
+            g.router.note("Tempo: " + std::to_string(g.router.tempo) + " BPM");
             saveIfChanged();
             break;
         }
-        case MC_TAP: {  // four taps in a row set TEMPO from their mean gap; greyed while the clock runs
-            if (g.view.clockRunning) break;
+        case MC_TAP: {  // four taps in a row set TEMPO from their mean gap; greyed while CLOCK IN is a port
+            if (!g.router.clockPort.empty()) break;
             const unsigned bpm = g.tap.tap(nowMs());
             if (bpm) {
                 g.router.tempo = bpm;
@@ -6573,6 +6573,18 @@ int selftest() {
             settingsText().find("\nclockin=Host Clock\n") == std::string::npos || g.view.clockText != "CLOCK --" ||
             r.syncTempo)
             return fail(38, "MENU > CLOCK IN should open the port, save it and show CLOCK --, leaving SYNC as it was");
+        if (titleMenuPopup(g.view).cells[MC_TEMPO].enabled || titleMenuPopup(g.view).cells[MC_TAP].enabled)
+            return fail(38, "with CLOCK IN a port and no clock yet, TEMPO and TAP should already be greyed (M136)");
+        {
+            const unsigned keep = r.tempo;
+            for (const int cmd : {static_cast<int>(MC_TEMPO), static_cast<int>(MC_TAP)}) {
+                g.testPick = cmd;
+                g.testThen = tempoChoice(90);
+                act(C_MENU);
+                refreshAll();
+            }
+            if (r.tempo != keep) return fail(38, "a greyed TEMPO or TAP should change nothing (M136)");
+        }
         r.tempo = 100;  // the clock's 120 BPM replaces it once the clock stops (M134)
         const int64_t gap = 20833;  // 120 BPM
         int64_t t = static_cast<int64_t>(nowUs()) - 49 * gap;
@@ -6602,8 +6614,9 @@ int selftest() {
         drainClock();
         refreshAll();
         if (g.view.clockText != "CLOCK STOPPED" || g.view.clockRunning || !r.clockTempo() || r.tempo != 120 ||
-            !titleMenuPopup(g.view).cells[MC_TEMPO].enabled)
-            return fail(38, "a stop should show CLOCK STOPPED, keep the tempo (Q219) and leave TEMPO live at 120 BPM (M134)");
+            titleMenuPopup(g.view).cells[MC_TEMPO].enabled || titleMenuPopup(g.view).cells[MC_TAP].enabled ||
+            titleMenuPopup(g.view).cells[MC_TEMPO].value != "120 BPM")
+            return fail(38, "a stop should show CLOCK STOPPED, keep the tempo (Q219) and leave TEMPO greyed at 120 BPM (M136)");
         clockInProc(nullptr, MIM_CLOSE, 0, 0, 0);  // the driver closed it
         drainClock();
         if (g.clockIn.h || r.clockTempo() || std::none_of(r.log.begin(), r.log.end(), [](const std::string& l) {
@@ -6633,6 +6646,8 @@ int selftest() {
         if (g.clockIn.h || !r.clockPort.empty() || r.noteValuesShown() || !g.view.clockText.empty() ||
             settingsText().find("\nclockin=") != std::string::npos || fk.inCloses != fk.inOpens - 1)
             return fail(38, "MENU > CLOCK IN: NONE should close the port and forget it");
+        if (!titleMenuPopup(g.view).cells[MC_TEMPO].enabled || !titleMenuPopup(g.view).cells[MC_TAP].enabled)
+            return fail(38, "with CLOCK IN at NONE, TEMPO and TAP should be live again (M136)");
         g.clockIn.fake = false;
         closeInput();
         closeOutput();

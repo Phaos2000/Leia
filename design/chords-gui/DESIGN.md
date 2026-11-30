@@ -175,7 +175,10 @@ words in the display sit on columns 8, 9 and 10; the list's name, function, use 
 13. Arrow and Tab order follow the rows: MENU (the title bar) comes first, then row by row; STRUM has its
     own row under the FREE row (LENGTH, DIRECTION, RATE, SYNC, STRUM), so Tab goes SNAP TO KEY, LENGTH,
     DIRECTION, RATE, SYNC, STRUM, then the tiles. SYNC (SYNC TO TEMPO, M132) picks RATE's unit: on, note values at
-    the clock's tempo or TEMPO's; off, milliseconds. Its cell 4 is an interim place until the sections layout
+    the clock's tempo or TEMPO's; off, milliseconds. Rule: TEMPO and TAP are the internal clock; Leia sends no
+    clock. With CLOCK IN set to any port they are greyed (M132, M136), whether or not its clock runs; they are
+    editable only with CLOCK IN at NONE. While greyed, TEMPO shows the clock's BPM while it runs and the last
+    clock tempo after it stops or is lost (Q219). Its cell 4 is an interim place until the sections layout
     (proposals r2) is decided. The STRUM switch sits last, beside SYNC, the way BASS and LATCH end the play row
     and LEAD TO the SMART row: a row's settings come first and its on/off switch closes it on the right, and
     STRUM stays in cell 5 under LATCH and MENU (M109). Up and Down step over a row whose every control the mode greys out (the
@@ -476,7 +479,7 @@ mouse while it is open.
   six), so its columns are the window's columns 6 to 11. VIEW: DARK | LIGHT, then the six sizes. TOOLS:
   PLAY PAD. SAVED LIST: WRAP AT THE ENDS | CLEAR LIST, EXPORT .MID | EXPORT SHEET (the last three greyed
   while the saved list is empty), OPEN EXPORTS FOLDER. MIDI: `-` KEYBOARD CHANNEL n|ANY `+`, `-` SEND
-  CHANNEL n|SAME `+`, then LOAD .SCL... | SAVE .SCL
+  CHANNEL n|SAME `+`, then CLOCK IN (3 cells) | TEMPO (2) | TAP (1), then LOAD .SCL... | SAVE .SCL
   (SAVE greyed while there is no tuning table; Q237, Q252). APP: REMEMBER SETTINGS | X HIDES TO TRAY, OPEN LEIA ON STARTUP (the full width), then
   HELP | QUIT, the closing row, with no group label of its own, like the tray's APP row (Q236). A setting
   keeps it open (below); PLAY PAD, CLEAR LIST, OPEN EXPORTS FOLDER and QUIT close it, and the two

@@ -173,8 +173,8 @@ struct PopRows {
 //   SKETCH            WRAP AT THE ENDS (ticked while on) | CLEAR SKETCH, then EXPORT SKETCH .MID | EXPORT SKETCH
 //                     SHEET (greyed while the sketch is empty), then OPEN EXPORTS FOLDER
 //   MIDI              KEYBOARD CHANNEL: 1-16 / ANY | SEND CHANNEL: 1-16 / SAME (drop-downs), then CLOCK IN: NONE /
-//                     a port | TEMPO: 20-300 BPM (drop-downs) | TAP, TEMPO and TAP greyed while CLOCK IN's
-//                     clock runs (TEMPO then shows its tempo), then LOAD .SCL... | SAVE .SCL (greyed while there is no
+//                     a port | TEMPO: 20-300 BPM (drop-downs) | TAP, TEMPO and TAP greyed while CLOCK IN is
+//                     a port (TEMPO then shows the clock's tempo), then LOAD .SCL... | SAVE .SCL (greyed while there is no
 //                     tuning table)
 //   PEDALS AND KNOBS  CONTROL: the job LEARN and CLEAR act on (a drop-down) | SET TO: what it is set to (a
 //                     boxed readout), then LEARN (CANCEL while it waits) | CLEAR
@@ -247,11 +247,13 @@ inline Popup titleMenuPopup(const View& v, const bool* fits = nullptr) {
     r.next();
     // CLOCK IN: the port the music program sends MIDI clock to (NONE, or an input that is not SEND TO's,
     // Leia's own or KEYBOARD IN's). TEMPO: the tempo for note-value RATEs (SYNC TO TEMPO on) while no clock
-    // runs, 20-300 BPM; TAP sets it from four clicks. While the clock runs both are greyed and TEMPO shows
-    // the clock's tempo; when it stops or is lost TEMPO keeps that tempo (M132/M134).
+    // runs, 20-300 BPM; TAP sets it from four clicks. TEMPO and TAP are the internal clock (Leia sends no
+    // clock), so both are greyed whenever CLOCK IN is a port, running or not; while the clock runs TEMPO shows
+    // its tempo, and when it stops or is lost TEMPO keeps that tempo (M132/M134/M136).
+    const bool ownTempo = v.clockIn == "NONE";
     r.picker(0, 3, "CLOCK IN", v.clockIn, MC_CLOCK_IN);
-    r.picker(3, 2, "TEMPO", v.tempo, MC_TEMPO, !v.clockRunning);
-    r.cell(5, 1, Kind::Button, "TAP", MC_TAP, false, !v.clockRunning);
+    r.picker(3, 2, "TEMPO", v.tempo, MC_TEMPO, ownTempo);
+    r.cell(5, 1, Kind::Button, "TAP", MC_TAP, false, ownTempo);
     r.next();
     // LOAD .SCL reads a Scala file into the tuning table; SAVE .SCL writes the table (a tuned preset's or a
     // loaded file's) for the instrument to load, greyed while there is none. Leia sends nothing extra.

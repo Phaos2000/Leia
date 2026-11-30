@@ -778,7 +778,7 @@ struct View {
     bool tuningAny = false;
     // MENU > MIDI > CLOCK IN (the port name or NONE) and TEMPO ("120 BPM"; the clock's tempo while it runs).
     // clockText: the display's readout ("CLOCK 120.0 BPM", "CLOCK STOPPED", "CLOCK --", "CLOCK X"; empty while
-    // CLOCK IN is NONE), bright while clockRunning (strum-plan.md 2.5), which also greys TEMPO and TAP.
+    // CLOCK IN is NONE), bright while clockRunning (strum-plan.md 2.5). Any CLOCK IN port greys TEMPO and TAP (M136).
     // syncTempo: the main window's SYNC TO TEMPO switch (M132).
     std::string clockIn = "NONE", tempo = "120 BPM", clockText;
     bool clockRunning = false, syncTempo = false;
