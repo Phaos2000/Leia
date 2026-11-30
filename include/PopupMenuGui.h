@@ -174,8 +174,8 @@ struct PopRows {
 //                     SHEET (greyed while the sketch is empty), then OPEN EXPORTS FOLDER
 //   MIDI              KEYBOARD CHANNEL: 1-16 / ANY | SEND CHANNEL: 1-16 / SAME (drop-downs), then CLOCK IN: NONE /
 //                     a port | WITHOUT CLOCK: VELOCITY / the ms gaps (drop-downs), then TEMPO: OFF / 20-300 BPM
-//                     (a drop-down) | TAP, then TUNING: OFF / SYNTH (a drop-down), then LOAD .SCL... | SAVE .SCL
-//                     (greyed while TUNING is OFF)
+//                     (a drop-down) | TAP, then LOAD .SCL... | SAVE .SCL (greyed while there is no
+//                     tuning table)
 //   PEDALS AND KNOBS  CONTROL: the job LEARN and CLEAR act on (a drop-down) | SET TO: what it is set to (a
 //                     boxed readout), then LEARN (CANCEL while it waits) | CLEAR
 //   APP               REMEMBER SETTINGS | X HIDES TO TRAY, then OPEN LEIA ON STARTUP, then HELP | QUIT, the
@@ -186,12 +186,12 @@ enum TitleMenuCmd : int {
     MC_DARK, MC_LIGHT, MC_ZOOM0, MC_PLAY_PAD = MC_ZOOM0 + kZoomCount, MC_ANYWHERE_KEY,
     MC_MEM_WRAP, MC_MEM_CLEAR, MC_EXPORT_MID,
     MC_EXPORT_SHEET, MC_OPEN_EXPORTS, MC_KEYS_CH, MC_SEND_CH, MC_CLOCK_IN, MC_WITHOUT_CLOCK, MC_TEMPO, MC_TAP,
-    MC_TUNING, MC_LOAD_SCL, MC_SAVE_SCL, MC_LEARN_FOR, MC_LEARN, MC_LEARN_CLEAR, MC_REMEMBER, MC_TRAY_ON_CLOSE,
+    MC_LOAD_SCL, MC_SAVE_SCL, MC_LEARN_FOR, MC_LEARN, MC_LEARN_CLEAR, MC_REMEMBER, MC_TRAY_ON_CLOSE,
     MC_STARTUP, MC_HELP, MC_QUIT, MC_COUNT
 };
 inline bool titleMenuDropDown(int cmd) {
     return cmd == MC_KEYS_CH || cmd == MC_SEND_CH || cmd == MC_CLOCK_IN || cmd == MC_WITHOUT_CLOCK ||
-           cmd == MC_TEMPO || cmd == MC_TUNING || cmd == MC_LEARN_FOR || cmd == MC_ANYWHERE_KEY;
+           cmd == MC_TEMPO || cmd == MC_LEARN_FOR || cmd == MC_ANYWHERE_KEY;
 }
 // The KEYS switch key's drop-down (index into kAnywhereToggles).
 inline std::vector<std::string> anywhereKeyChoices() {
@@ -210,9 +210,6 @@ inline std::vector<std::string> channelChoices(bool send) {
     for (int ch = 0; ch <= 16; ++ch) out.push_back(send ? sendChannelValue(ch) : keysChannelValue(ch));
     return out;
 }
-// TUNING's drop-down: index 0 OFF, 1 SYNTH (tuning::TuningMode).
-inline std::string tuningValue(bool synth) { return synth ? "SYNTH" : "OFF"; }
-inline std::vector<std::string> tuningChoices() { return {"OFF", "SYNTH"}; }
 inline std::vector<std::string> learnChoices() {
     std::vector<std::string> out;
     for (int t = 0; t < kLearnTargets; ++t) out.push_back(learnTargetName(static_cast<LearnTarget>(t)));
@@ -258,12 +255,10 @@ inline Popup titleMenuPopup(const View& v, const bool* fits = nullptr) {
     r.picker(0, 3, "TEMPO", v.tempo, MC_TEMPO);
     r.cell(3, 3, Kind::Button, "TAP", MC_TAP, false);
     r.next();
-    // TUNING: OFF plays 12-equal as always; SYNTH means the synth plays the tuning from the .scl and .kbm
-    // SAVE .SCL writes (Leia sends nothing extra). LOAD and SAVE are greyed while it is OFF.
-    r.picker(0, 6, "TUNING", tuningValue(v.tuningSynth), MC_TUNING);
-    r.next();
-    r.cell(0, 3, Kind::Button, "LOAD .SCL...", MC_LOAD_SCL, false, v.tuningSynth);
-    r.cell(3, 3, Kind::Button, "SAVE .SCL", MC_SAVE_SCL, false, v.tuningSynth);
+    // LOAD .SCL reads a Scala file into the tuning table; SAVE .SCL writes the table (a tuned preset's or a
+    // loaded file's) for the instrument to load, greyed while there is none. Leia sends nothing extra.
+    r.cell(0, 3, Kind::Button, "LOAD .SCL...", MC_LOAD_SCL, false);
+    r.cell(3, 3, Kind::Button, "SAVE .SCL", MC_SAVE_SCL, false, v.tuningAny);
     r.next();
     // PEDALS AND KNOBS (was the main window's pedal-or-knob row): the job LEARN and CLEAR act on, what it is
     // set to, and the two buttons. LEARN reads CANCEL while it waits for a control to move.

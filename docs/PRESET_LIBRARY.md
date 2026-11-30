@@ -176,11 +176,11 @@ home note for each scale key; `.goal\tuning-plan.md` sections 6 and 7):
   swaras in 5-limit just intonation (9/8, 6/5, 5/4, 4/3, 3/2, 8/5, 5/3, 16/9, 15/8 and 16/15 as the
   thaat needs).
 
-Leia itself sends 12 equal steps; the table only takes effect in the synth. With MENU > MIDI > TUNING
-on SYNTH, SAVE .SCL writes the table as a 12-note .scl and a .kbm that puts 1/1 on KEY, for the synth
-to load. Each tuned preset's description ends with "Tuning: <name>, <cents> cents", and the PRESET
-picker drops "(approx.)" from the name while TUNING is SYNTH and a table is set, since the synth then
-plays the intervals exactly. Loading a preset without a table clears the
+Leia itself sends 12 equal steps; the table only takes effect in your instrument. While a tuned preset
+is loaded, MENU > MIDI > SAVE .SCL writes the table as a 12-note .scl and a .kbm that puts 1/1 on KEY,
+for the instrument to load (SAVE .SCL is greyed while there is no table). Each tuned preset's
+description ends with "Tuning: <name>, <cents> cents", and its name keeps "(approx.)", since Leia's
+own notes stay 12 equal steps. Loading a preset without a table clears the
 table; a saved user preset keeps its table.
 
 ## Old and cut names

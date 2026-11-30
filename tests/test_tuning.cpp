@@ -26,11 +26,7 @@ static void textHelpers() {
     CHECK(sanitizeTuningName(std::string(60, 'a')).size() == kTuningNameMax);
     // a cut never splits a UTF-8 letter: 47 'a' then "e acute" (2 bytes) keeps 47
     CHECK(sanitizeTuningName(std::string(47, 'a') + "\xC3\xA9").size() == 47);
-    CHECK(tunedPresetName("Rast (approx.)") == "Rast");
-    CHECK(tunedPresetName("Nahawand") == "Nahawand");
-    TuningMode m = TuningMode::Off;
-    CHECK(tryParseTuningMode("synth", m) && m == TuningMode::Synth);
-    CHECK(!tryParseTuningMode("mts", m) && m == TuningMode::Synth);
+
 }
 
 static void keysLine() {
@@ -158,23 +154,26 @@ static void savedFilesReadBack() {
 static void settingsAndPresets() {
     ChordRouter r;
     std::string ini = saveIni(r);
-    CHECK(says(ini, "\ntuning=off\n") && !says(ini, "tuningname=") && !says(ini, "tuningkeys="));
+    CHECK(!says(ini, "\ntuning=") && !says(ini, "tuningname=") && !says(ini, "tuningkeys="));
     CHECK(parseTuningKeys("0:0,2:200,4:350,7:700", r.tuning));
     r.tuning.name = "Maqam Rast";
-    r.tuningMode = TuningMode::Synth;
     ini = saveIni(r);
-    CHECK(says(ini, "\ntuning=synth\n") && says(ini, "\ntuningname=Maqam Rast\n") &&
+    CHECK(!says(ini, "\ntuning=") && says(ini, "\ntuningname=Maqam Rast\n") &&
           says(ini, "\ntuningkeys=0:0,2:200,4:350,7:700\n"));
     ChordRouter b;
     CHECK(loadIni(ini, b) == 0);
-    CHECK(b.tuningMode == TuningMode::Synth && b.tuning == r.tuning);
+    CHECK(b.tuning == r.tuning);
+    // Files from before Q252 carry TUNING OFF or SYNTH: the line is understood and changes nothing.
+    ChordRouter old;
+    CHECK(loadIni("tuning=synth\n" + ini, old) == 0 && old.tuning == r.tuning);
+    CHECK(loadIni("tuning=off\n", old) == 0 && old.tuning == r.tuning);
     ChordRouter c;  // a bad tuningkeys= line is one line not understood; the table stays empty
     CHECK(loadIni("tuningname=X\ntuningkeys=0:0,4:470\n", c) == 1 && !c.tuning.any() && c.tuning.name.empty());
-    // A preset carries the table but not TUNING (the PC's choice); an untuned preset clears the table.
+    // A preset carries the table; an untuned preset clears the table.
     const std::string p = presetText(r);
     CHECK(says(p, "tuningkeys=") && !says(p, "\ntuning="));
     ChordRouter d;
-    CHECK(applyPresetText(p, d) == 0 && d.tuning == r.tuning && d.tuningMode == TuningMode::Off);
+    CHECK(applyPresetText(p, d) == 0 && d.tuning == r.tuning);
     ChordRouter plain;
     CHECK(applyPresetText(presetText(plain), d) == 0 && !d.tuning.any());
     // STRUM release 2: a preset carries RATE as a note value (strumrate=), not CLOCK IN or TEMPO (the

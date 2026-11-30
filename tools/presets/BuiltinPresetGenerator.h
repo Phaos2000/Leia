@@ -168,7 +168,7 @@ inline std::string describe(const Spec& sp) {
             for (unsigned k = 0; k < 12; ++k)
                 if (t.has(k)) cents += (cents.empty() ? "" : " ") + std::to_string(std::lround(t.cents[k]));
             d += " Tuning: " + sp.tuningName + ", " + cents +
-                 " cents (exact with TUNING on SYNTH: SAVE .SCL writes it for the synth).";
+                 " cents (SAVE .SCL writes it for your instrument, which then plays it exactly).";
         }
     }
     if (!sp.extra.empty()) d += " " + sp.extra;

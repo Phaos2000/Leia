@@ -1356,7 +1356,8 @@ bool loadPresetNamed(const std::string& name) {
     presetNameChanged();
     r.note("Preset loaded: " + name +
            (presetTextHasKey(text) ? std::string() : std::string(" (no KEY: plays in ") + kTonicNames[r.map.settings().tonic] + ")") +
-           (bad ? " (" + std::to_string(bad) + " lines not understood, skipped)" : ""));
+           (bad ? " (" + std::to_string(bad) + " lines not understood, skipped)" : "") +
+           (r.tuning.any() ? "; SAVE .SCL writes its tuning for your instrument" : ""));
     saveIfChanged();
     return true;
 }
@@ -1375,7 +1376,8 @@ void loadBuiltin(const BuiltinPreset& b) {
     g.view.presetName.clear();
     presetNameChanged();
     r.note("Built-in preset loaded: " + builtinLabel(b) +
-           (bad ? " (" + std::to_string(bad) + " lines not understood, skipped)" : ""));
+           (bad ? " (" + std::to_string(bad) + " lines not understood, skipped)" : "") +
+           (r.tuning.any() ? "; SAVE .SCL writes its tuning for your instrument" : ""));
     saveIfChanged();
 }
 
@@ -3263,21 +3265,8 @@ void setMidiChannel(bool keyboard, int ch) {
     saveIfChanged();
 }
 
-// ---- TUNING (MENU > MIDI; .goal/tuning-plan.md step 1) -----------------------------------------------------
-// OFF or SYNTH picked from TUNING's drop-down (index into tuning::TuningMode); -1 changes nothing. Leia sends
-// the same notes either way; SYNTH only says the synth plays the table (SAVE .SCL writes it).
-void setTuningMode(int i) {
-    if (i < 0 || i >= static_cast<int>(tuning::TuningMode::Count)) return;
-    ChordRouter& r = g.router;
-    r.tuningMode = static_cast<tuning::TuningMode>(i);
-    if (r.tuningMode == tuning::TuningMode::Synth)
-        r.note(r.tuning.any() ? "Tuning SYNTH: SAVE .SCL writes " + r.tuning.name + " for the synth to load"
-                              : std::string("Tuning SYNTH: LOAD .SCL picks a Scala file, or load a tuned preset"));
-    else
-        r.note("Tuning OFF: 12 equal steps; the tuning table is kept for later");
-    r.dirty = true;
-    saveIfChanged();
-}
+// ---- LOAD .SCL and SAVE .SCL (MENU > MIDI; .goal/tuning-plan.md) ---------------------------------------------
+// Leia sends 12 equal steps; the tuning table is for the instrument, which loads the files SAVE .SCL writes.
 
 // A path's file name without its folder and extension ("C:\x\rast.scl" -> "rast").
 std::string fileStem(const std::string& path) {
@@ -3362,7 +3351,7 @@ bool loadScl(const std::string& path) {
     }
     r.tuning = res.table;
     r.note("Tuning: " + r.tuning.name + ", " + tuning::tuningCentsList(r.tuning) + " cents" + kbmNote +
-           (r.tuningMode == tuning::TuningMode::Synth ? std::string() : std::string(" (TUNING is OFF)")));
+           "; SAVE .SCL writes it for your instrument");
     r.dirty = true;
     saveIfChanged();
     return true;
@@ -3378,7 +3367,7 @@ bool saveScl(const std::string& path) {
         r.note("Could not write " + path);
         return false;
     }
-    r.note("Wrote " + stem + ".scl and " + stem + ".kbm: load both in the synth");
+    r.note("Wrote " + stem + ".scl and " + stem + ".kbm. Load this file in your instrument to hear the exact tuning.");
     return true;
 }
 
@@ -3390,13 +3379,12 @@ std::string selftestSclPath(bool save) {
 }
 
 void loadSclAsk() {
-    if (g.router.tuningMode != tuning::TuningMode::Synth) return;  // greyed while TUNING is OFF
     const std::string path = g.selftest || !g.hwnd ? selftestSclPath(false) : askSclPath(false, std::string());
     if (!path.empty()) loadScl(path);
 }
 
 void saveSclAsk() {
-    if (g.router.tuningMode != tuning::TuningMode::Synth) return;
+    if (!g.router.tuning.any()) return;  // greyed while there is no tuning table
     if (exportsFolder().empty()) {
         g.router.note("No settings file, so nowhere to save to");
         return;
@@ -3541,10 +3529,6 @@ void applyTitleMenu(int pick, MenuRun* from = nullptr) {
             }
             break;
         }
-        case MC_TUNING:
-            setTuningMode(listUnder(titleMenuCell(pick, from), tuningChoices(), static_cast<int>(g.router.tuningMode), {},
-                                    C_MENU, from));
-            break;
         case MC_LOAD_SCL: loadSclAsk(); break;
         case MC_SAVE_SCL: saveSclAsk(); break;
         case MC_LEARN: act(C_LEARN); break;
@@ -5577,7 +5561,7 @@ int selftest() {
         menuPick(MC_KEYS_CH, 0);
         menuPick(MC_SEND_CH, 16);
         if (r.inputChannel != 0 || r.sendChannel != ChordRouter::kSameChannel) return fail(14, "MENU > MIDI should set them back");
-        {  // MENU > MIDI > TUNING: OFF by default with LOAD and SAVE greyed; SYNTH saved; LOAD .SCL reads the self-test's
+        {  // MENU > MIDI: SAVE .SCL greyed with no tuning table, LOAD .SCL never; LOAD .SCL reads the self-test's
            // file, a bad one changes nothing; SAVE .SCL writes a .scl and .kbm that read back the same. All in a
            // temporary exports folder, removed afterwards.
             wchar_t tmp[MAX_PATH];
@@ -5590,25 +5574,20 @@ int selftest() {
             g.exportDir = top;
             const auto menuEnabled = [&](int cmd) { return titleMenuPopup(v).cells[static_cast<size_t>(cmd)].enabled; };
             const char* const err = [&]() -> const char* {
-                if (r.tuningMode != tuning::TuningMode::Off || menuValue(MC_TUNING) != "OFF" || menuEnabled(MC_LOAD_SCL) ||
-                    menuEnabled(MC_SAVE_SCL) || !titleMenuKeeps(MC_TUNING) || titleMenuKeeps(MC_LOAD_SCL))
-                    return "MENU > MIDI > TUNING should start OFF, with LOAD .SCL and SAVE .SCL greyed";
+                r.tuning.clear();
+                refreshAll();
+                if (!menuEnabled(MC_LOAD_SCL) || menuEnabled(MC_SAVE_SCL) || titleMenuKeeps(MC_LOAD_SCL))
+                    return "MENU > MIDI: with no tuning table, SAVE .SCL should be greyed and LOAD .SCL not";
                 const std::string good = "! rast.scl\nMaqam Rast, test\n 7\n!\n 9/8\n 350.\n 4/3\n 3/2\n 27/16\n 1050.0\n 2/1\n";
                 if (!writeFile(selftestSclPath(false), good)) return "could not write the test .scl";
-                const tuning::TuningTable untuned = r.tuning;
-                menuPick(MC_LOAD_SCL);
-                if (r.tuning != untuned) return "LOAD .SCL should do nothing while TUNING is OFF";
-                menuPick(MC_TUNING, 1);
-                if (r.tuningMode != tuning::TuningMode::Synth || menuValue(MC_TUNING) != "SYNTH" ||
-                    !menuEnabled(MC_LOAD_SCL) || !menuEnabled(MC_SAVE_SCL) ||
-                    settingsText().find("\ntuning=synth\n") == std::string::npos)
-                    return "MENU > MIDI > TUNING: SYNTH should show, ungrey LOAD and SAVE, and be saved";
                 menuPick(MC_LOAD_SCL);
                 if (r.tuning.name != "Maqam Rast, test" || r.tuning.mask != 0xAB5u || std::fabs(r.tuning.cents[4] - 350.0) > 1e-9 ||
                     std::fabs(r.tuning.cents[7] - 701.955) > 1e-3 ||
                     settingsText().find("\ntuningname=Maqam Rast, test\n") == std::string::npos ||
                     settingsText().find("\ntuningkeys=0:0,2:203.91,4:350,") == std::string::npos)
                     return "LOAD .SCL should take the file's notes, name and cents, and save them";
+                if (!menuEnabled(MC_SAVE_SCL) || settingsText().find("\ntuning=") != std::string::npos)
+                    return "a tuning table should ungrey SAVE .SCL, with no tuning= line saved";
                 const tuning::TuningTable loaded = r.tuning;
                 if (!writeFile(selftestSclPath(false), "Too many\n 13\n")) return "could not write the bad .scl";
                 menuPick(MC_LOAD_SCL);
@@ -5624,12 +5603,14 @@ int selftest() {
                     std::fabs(back.table.cents[7] - 701.955) > 1e-3 || back.table.name != loaded.name || !kb.ok ||
                     kb.middle != 60u + r.map.settings().tonic)
                     return "SAVE .SCL should read back as the same tuning, 1/1 on KEY";
-                menuPick(MC_TUNING, 0);
+                if (r.log.empty() || r.log.back().find("Load this file in your instrument to hear the exact tuning.") == std::string::npos)
+                    return "SAVE .SCL should tell the user to load the file in their instrument";
                 r.tuning.clear();
                 r.dirty = true;
                 saveIfChanged();
-                if (r.tuningMode != tuning::TuningMode::Off || settingsText().find("\ntuningkeys=") != std::string::npos)
-                    return "TUNING OFF and no table should save no tuning table";
+                refreshAll();
+                if (settingsText().find("\ntuningkeys=") != std::string::npos || menuEnabled(MC_SAVE_SCL))
+                    return "no table should save no tuning table and grey SAVE .SCL";
                 return nullptr;
             }();
             std::filesystem::remove_all(u8p(top), ec);

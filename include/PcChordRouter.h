@@ -347,11 +347,9 @@ struct ChordRouter {
     std::string clockPort;
     unsigned tempo = 0;
     StrumGapSource lastGapSource = StrumGapSource::Fixed;  // the last strum's (tests and the status line)
-    // TUNING (MENU > MIDI): the table of cents per key a tuned preset or LOAD .SCL gives, and whether it
-    // is meant for the synth (SYNTH: SAVE .SCL writes it) or ignored (OFF). Nothing is sent to a device;
-    // the chords follow SCALE either way (Tuning.h).
+    // The tuning table: cents per key from a tuned preset or LOAD .SCL, which SAVE .SCL writes for the
+    // instrument to load. Nothing is sent to a device; the chords follow SCALE either way (Tuning.h).
     tuning::TuningTable tuning;
-    tuning::TuningMode tuningMode = tuning::TuningMode::Off;
     // ALTERNATE: the next new chord goes DOWN; lastStrumDown: the last strum went down (a CHORD SELECT
     // replay keeps it); lastKeyUp: when the last chord key went up (both sources; LATCH does not count).
     bool altNextDown = false, lastStrumDown = false;
@@ -1428,7 +1426,6 @@ inline std::string saveIni(const ChordRouter& r) {
     else o << "tempo=off\n";
     o << "strumdirection=" << kStrumDirectionWords[static_cast<unsigned>(r.strumDir)] << "\n";
     o << "strumlength=" << kStrumLengthWords[static_cast<unsigned>(r.strumLength)] << "\n";
-    o << "tuning=" << tuning::kTuningModeWords[static_cast<unsigned>(r.tuningMode)] << "\n";
     if (r.tuning.any()) {  // untuned settings and presets keep their text as before
         o << "tuningname=" << r.tuning.name << "\n";
         o << "tuningkeys=" << tuning::tuningKeysText(r.tuning) << "\n";
@@ -1600,7 +1597,7 @@ inline bool applySetting(ChordRouter& r, const std::string& key, const std::stri
         if (key == learnTargetKey(MidiActions::target(i))) return r.actions.of(MidiActions::target(i)).parse(lower(value));
     if (key == "pin") return r.pins.parsePin(value);
     if (key == "pinname") return r.pins.parseName(value);
-    if (key == "tuning") return tuning::tryParseTuningMode(lower(value), r.tuningMode);
+    if (key == "tuning") return true;  // TUNING OFF / SYNTH, removed (Q252): older files still load
     if (key == "tuningname") { r.tuning.name = tuning::sanitizeTuningName(value); return true; }
     if (key == "tuningkeys") return tuning::parseTuningKeys(value, r.tuning);
     return false;

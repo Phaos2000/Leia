@@ -4,8 +4,8 @@
 //
 // A tuning table gives some of the 12 keys above the home key (KEY) a pitch in cents that is not a
 // whole number of equal steps: Rast's third at 350 cents, a thaat's just fifth at 702. Leia still plays
-// ordinary MIDI notes; with TUNING set to SYNTH the table is meant for the synth, which loads the .scl
-// and .kbm files SAVE .SCL writes. TUNING OFF ignores the table. The table never changes the chords:
+// ordinary MIDI notes; the table is meant for the instrument, which loads the .scl and .kbm files
+// SAVE .SCL writes. The table never changes the chords:
 // they follow SCALE as before.
 //
 // Scala files, read by LOAD .SCL (https://www.huygens-fokker.org/scala/scl_format.html):
@@ -26,16 +26,6 @@
 
 namespace tuning {
 
-enum class TuningMode : uint8_t { Off, Synth, Count };
-inline constexpr const char* kTuningModeWords[] = {"off", "synth"};
-inline constexpr const char* kTuningModeNames[] = {"OFF", "SYNTH"};
-static_assert(sizeof(kTuningModeWords) / sizeof(kTuningModeWords[0]) == static_cast<unsigned>(TuningMode::Count), "a word per TUNING mode");
-
-inline bool tryParseTuningMode(const std::string& value, TuningMode& out) {
-    for (unsigned i = 0; i < static_cast<unsigned>(TuningMode::Count); ++i)
-        if (value == kTuningModeWords[i]) { out = static_cast<TuningMode>(i); return true; }
-    return false;
-}
 
 inline constexpr size_t kTuningNameMax = 48;    // bytes of UTF-8
 inline constexpr double kTuningNudgeMax = 64.0;  // cents: a table entry must lie closer than this to its key
@@ -110,13 +100,6 @@ inline std::string sanitizeTuningName(const std::string& typed) {
     return s;
 }
 
-// A built-in's name without its " (approx.)", shown while TUNING plays its table exactly.
-inline std::string tunedPresetName(const std::string& name) {
-    static const std::string kApprox = " (approx.)";
-    if (name.size() > kApprox.size() && name.compare(name.size() - kApprox.size(), kApprox.size(), kApprox) == 0)
-        return name.substr(0, name.size() - kApprox.size());
-    return name;
-}
 
 inline std::string trimSpaces(const std::string& s) {
     size_t a = 0, b = s.size();

@@ -773,8 +773,8 @@ struct View {
     int anywhereKey = 0;       // MENU > SWITCH KEY: index into mpk225::kAnywhereToggles
     bool startup = false;      // MENU > OPEN LEIA ON STARTUP: Leia starts in the tray when Windows starts
     int keysChannel = 0, sendChannel = 16;  // MENU > MIDI: 0-15 = channel 1-16; 16 = ANY / SAME
-    // MENU > MIDI > TUNING is SYNTH; the router holds a tuning table (a tuned preset or a loaded .scl).
-    bool tuningSynth = false, tuningAny = false;
+    // The router holds a tuning table (a tuned preset or a loaded .scl), so MENU > MIDI > SAVE .SCL is not greyed.
+    bool tuningAny = false;
     // MENU > MIDI > CLOCK IN (the port name or NONE), WITHOUT CLOCK (strumRateName) and TEMPO ("120 BPM" or OFF).
     // clockText: the display's readout ("CLOCK 120.0 BPM", "CLOCK STOPPED", "CLOCK --", "CLOCK X"; empty while
     // CLOCK IN is NONE), bright while clockRunning (strum-plan.md 2.5).
@@ -1085,10 +1085,7 @@ inline std::vector<Control> controls(const View& v) {
     put(C_STRUM_DIR, Kind::Picker, "DIRECTION").value = v.strumDir;
     put(C_STRUM_RATE, Kind::Picker, "RATE").value = v.strumRate;
     put(C_STRUM, Kind::Toggle, "STRUM").on = v.strum;
-    // With TUNING on SYNTH and a tuning table, a tuned preset is exact, so its name drops " (approx.)".
-    put(C_PRESET, Kind::Picker, "PRESET").value =
-        v.preset.empty() ? std::string("NONE")
-                         : (v.tuningSynth && v.tuningAny ? upper(tuning::tunedPresetName(v.preset)) : v.preset);
+    put(C_PRESET, Kind::Picker, "PRESET").value = v.preset.empty() ? std::string("NONE") : v.preset;
     put(C_PRESET_NAME, Kind::Edit, "NAME").value = v.presetName;
     put(C_SAVE, Kind::Button, v.presetExists ? "REPLACE PRESET" : "SAVE PRESET").enabled = v.presetNameOk;
     Control& del = put(C_DELETE, Kind::Button, v.deleteArmed ? "CONFIRM DELETE" : "DELETE PRESET");
@@ -1961,7 +1958,6 @@ inline void fillFromRouter(View& v, ChordRouter& r, int selKey, const KnobLearn&
     v.lastLine = r.log.empty() ? std::string("PLAY A KEY: ITS CHORD SHOWS ABOVE.") : capsKeepChords(r.log.back());
     v.knobText = learnText(r, k);
     v.knobShort = learnShortText(r, k);
-    v.tuningSynth = r.tuningMode == tuning::TuningMode::Synth;
     v.tuningAny = r.tuning.any();
     v.clockIn = r.clockPort.empty() ? std::string("NONE") : r.clockPort;
     v.withoutClock = strumRateName(r.strumMs);

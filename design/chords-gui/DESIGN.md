@@ -474,8 +474,8 @@ mouse while it is open.
   six), so its columns are the window's columns 6 to 11. VIEW: DARK | LIGHT, then the six sizes. TOOLS:
   PLAY PAD. SAVED LIST: WRAP AT THE ENDS | CLEAR LIST, EXPORT .MID | EXPORT SHEET (the last three greyed
   while the saved list is empty), OPEN EXPORTS FOLDER. MIDI: `-` KEYBOARD CHANNEL n|ANY `+`, `-` SEND
-  CHANNEL n|SAME `+`, then TUNING: OFF|SYNTH (the full width, a drop-down), then LOAD .SCL... | SAVE .SCL
-  (both greyed while TUNING is OFF; Q237). APP: REMEMBER SETTINGS | X HIDES TO TRAY, OPEN LEIA ON STARTUP (the full width), then
+  CHANNEL n|SAME `+`, then LOAD .SCL... | SAVE .SCL
+  (SAVE greyed while there is no tuning table; Q237, Q252). APP: REMEMBER SETTINGS | X HIDES TO TRAY, OPEN LEIA ON STARTUP (the full width), then
   HELP | QUIT, the closing row, with no group label of its own, like the tray's APP row (Q236). A setting
   keeps it open (below); PLAY PAD, CLEAR LIST, OPEN EXPORTS FOLDER and QUIT close it, and the two
   exports open the export panel in its place.

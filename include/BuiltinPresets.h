@@ -1984,7 +1984,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=maj,0\n"},
     {"Rast (approx.)", "Maqam", "",
-     "Arabic maqam with its neutral steps, which 12 equal keys cannot play: the tuning table carries them for the synth, and the chords only suggest the melody. Major scale, three-note chords, close voicing. Keys outside the scale play the nearest scale chord. Low bass note added. Tuning: Maqam Rast, 0 200 350 500 700 900 1050 cents (exact with TUNING on SYNTH: SAVE .SCL writes it for the synth).",
+     "Arabic maqam with its neutral steps, which 12 equal keys cannot play: the tuning table carries them for the synth, and the chords only suggest the melody. Major scale, three-note chords, close voicing. Keys outside the scale play the nearest scale chord. Low bass note added. Tuning: Maqam Rast, 0 200 350 500 700 900 1050 cents (SAVE .SCL writes it for your instrument, which then plays it exactly).",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
@@ -2006,7 +2006,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "tuningkeys=0:0,2:200,4:350,5:500,7:700,9:900,11:1050\n"
      "choicekeys=own\n"},
     {"Bayati (approx.)", "Maqam", "",
-     "Arabic maqam with its neutral steps, which 12 equal keys cannot play: the tuning table carries them for the synth, and the chords only suggest the melody. Minor scale, three-note chords, close voicing. Keys outside the scale play the nearest scale chord. Low bass note added. Tuning: Maqam Bayati, 0 150 300 500 700 800 1000 cents (exact with TUNING on SYNTH: SAVE .SCL writes it for the synth).",
+     "Arabic maqam with its neutral steps, which 12 equal keys cannot play: the tuning table carries them for the synth, and the chords only suggest the melody. Minor scale, three-note chords, close voicing. Keys outside the scale play the nearest scale chord. Low bass note added. Tuning: Maqam Bayati, 0 150 300 500 700 800 1000 cents (SAVE .SCL writes it for your instrument, which then plays it exactly).",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
@@ -2028,7 +2028,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "tuningkeys=0:0,2:150,3:300,5:500,7:700,8:800,10:1000\n"
      "choicekeys=own\n"},
     {"Saba (approx.)", "Maqam", "",
-     "Arabic maqam with its neutral steps, which 12 equal keys cannot play: the tuning table carries them for the synth, and the chords only suggest the melody. Minor scale, three-note chords, close voicing. Keys outside the scale play the nearest scale chord. Low bass note added. Tuning: Maqam Saba, 0 150 300 400 700 800 1000 cents (exact with TUNING on SYNTH: SAVE .SCL writes it for the synth). Saba's 4th, 400 cents, is on the key below the minor scale's 4th; the chords keep the scale's 4th.",
+     "Arabic maqam with its neutral steps, which 12 equal keys cannot play: the tuning table carries them for the synth, and the chords only suggest the melody. Minor scale, three-note chords, close voicing. Keys outside the scale play the nearest scale chord. Low bass note added. Tuning: Maqam Saba, 0 150 300 400 700 800 1000 cents (SAVE .SCL writes it for your instrument, which then plays it exactly). Saba's 4th, 400 cents, is on the key below the minor scale's 4th; the chords keep the scale's 4th.",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
@@ -2238,7 +2238,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=7b9,0\n"},
     {"Kalyan thaat, Sa-Pa drone", "Raga", "ethereal",
-     "Hindustani thaat over a Sa-Pa drone: raga is melodic, so the chords are a drone and colour; the tuning table gives the thaat's notes in just intonation. Lydian scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 5 on 1. Low bass note added. Tuning: Kalyan thaat, just intonation, 0 204 386 590 702 884 1088 cents (exact with TUNING on SYNTH: SAVE .SCL writes it for the synth).",
+     "Hindustani thaat over a Sa-Pa drone: raga is melodic, so the chords are a drone and colour; the tuning table gives the thaat's notes in just intonation. Lydian scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 5 on 1. Low bass note added. Tuning: Kalyan thaat, just intonation, 0 204 386 590 702 884 1088 cents (SAVE .SCL writes it for your instrument, which then plays it exactly).",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=lydian\n"
@@ -2262,7 +2262,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choice0=5,0\n"
      "choice1=5,0\n"},
     {"Bilaval thaat, Sa-Pa drone", "Raga", "",
-     "Hindustani thaat over a Sa-Pa drone: raga is melodic, so the chords are a drone and colour; the tuning table gives the thaat's notes in just intonation. Major scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 5 on 1. Low bass note added. Tuning: Bilaval thaat, just intonation, 0 204 386 498 702 884 1088 cents (exact with TUNING on SYNTH: SAVE .SCL writes it for the synth).",
+     "Hindustani thaat over a Sa-Pa drone: raga is melodic, so the chords are a drone and colour; the tuning table gives the thaat's notes in just intonation. Major scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 5 on 1. Low bass note added. Tuning: Bilaval thaat, just intonation, 0 204 386 498 702 884 1088 cents (SAVE .SCL writes it for your instrument, which then plays it exactly).",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=major\n"
@@ -2286,7 +2286,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choice0=5,0\n"
      "choice1=5,0\n"},
     {"Khamaj thaat, Sa-Pa drone", "Raga", "",
-     "Hindustani thaat over a Sa-Pa drone: raga is melodic, so the chords are a drone and colour; the tuning table gives the thaat's notes in just intonation. Mixolydian scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 5 on 1. Low bass note added. Tuning: Khamaj thaat, just intonation, 0 204 386 498 702 884 1018 cents (exact with TUNING on SYNTH: SAVE .SCL writes it for the synth).",
+     "Hindustani thaat over a Sa-Pa drone: raga is melodic, so the chords are a drone and colour; the tuning table gives the thaat's notes in just intonation. Mixolydian scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 5 on 1. Low bass note added. Tuning: Khamaj thaat, just intonation, 0 204 386 498 702 884 1018 cents (SAVE .SCL writes it for your instrument, which then plays it exactly).",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=mixolydian\n"
@@ -2310,7 +2310,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choice0=5,0\n"
      "choice1=5,0\n"},
     {"Kafi thaat, Sa-Pa drone", "Raga", "",
-     "Hindustani thaat over a Sa-Pa drone: raga is melodic, so the chords are a drone and colour; the tuning table gives the thaat's notes in just intonation. Dorian scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 5 on 1. Low bass note added. Tuning: Kafi thaat, just intonation, 0 204 316 498 702 884 1018 cents (exact with TUNING on SYNTH: SAVE .SCL writes it for the synth).",
+     "Hindustani thaat over a Sa-Pa drone: raga is melodic, so the chords are a drone and colour; the tuning table gives the thaat's notes in just intonation. Dorian scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 5 on 1. Low bass note added. Tuning: Kafi thaat, just intonation, 0 204 316 498 702 884 1018 cents (SAVE .SCL writes it for your instrument, which then plays it exactly).",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=dorian\n"
@@ -2334,7 +2334,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choice0=5,0\n"
      "choice1=5,0\n"},
     {"Asavari thaat, Sa-Pa drone", "Raga", "",
-     "Hindustani thaat over a Sa-Pa drone: raga is melodic, so the chords are a drone and colour; the tuning table gives the thaat's notes in just intonation. Minor scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 5 on 1. Low bass note added. Tuning: Asavari thaat, just intonation, 0 204 316 498 702 814 1018 cents (exact with TUNING on SYNTH: SAVE .SCL writes it for the synth).",
+     "Hindustani thaat over a Sa-Pa drone: raga is melodic, so the chords are a drone and colour; the tuning table gives the thaat's notes in just intonation. Minor scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 5 on 1. Low bass note added. Tuning: Asavari thaat, just intonation, 0 204 316 498 702 814 1018 cents (SAVE .SCL writes it for your instrument, which then plays it exactly).",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=minor\n"
@@ -2358,7 +2358,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choice0=5,0\n"
      "choice1=5,0\n"},
     {"Bhairavi thaat, Sa-Pa drone", "Raga", "",
-     "Hindustani thaat over a Sa-Pa drone: raga is melodic, so the chords are a drone and colour; the tuning table gives the thaat's notes in just intonation. Phrygian scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 5 on 1. Low bass note added. Tuning: Bhairavi thaat, just intonation, 0 112 316 498 702 814 1018 cents (exact with TUNING on SYNTH: SAVE .SCL writes it for the synth).",
+     "Hindustani thaat over a Sa-Pa drone: raga is melodic, so the chords are a drone and colour; the tuning table gives the thaat's notes in just intonation. Phrygian scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 5 on 1. Low bass note added. Tuning: Bhairavi thaat, just intonation, 0 112 316 498 702 814 1018 cents (SAVE .SCL writes it for your instrument, which then plays it exactly).",
      "chordnames=2\n"
      "mode=smart\n"
      "scale=phrygian\n"
