@@ -1752,7 +1752,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strumlength=ring\n"
      "choicekeys=own\n"},
     {"Organum fifths, Dorian", "Hymn & chant", "",
-     "Plainchant and organum: church modes, parallel fifths and fourths. Every key plays a 5 chord, moved onto the Dorian scale; close voicing. Also: Hymn & chant (Organum fifths, Mixolydian). Also: Folk & dance (Celtic fifths, Dorian). Also: Folk & dance (Celtic fifths, Mixolydian).",
+     "Plainchant and organum: church modes, parallel fifths and fourths. Every key plays a 5 chord, moved onto the Dorian scale; close voicing. Also: Hymn & chant (Organum fifths, Mixolydian). Also: Celtic (Celtic fifths, Dorian). Also: Celtic (Celtic fifths, Mixolydian).",
      "chordnames=2\n"
      "mode=free\n"
      "scale=dorian\n"
@@ -1941,7 +1941,28 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choice8=5,0\n"
      "choice10=5,0\n"
      "choice11=5,0\n"},
-    {"Hijaz (approx.)", "Maqam, klezmer, flamenco", "",
+    {"Byzantine chromatic (approx.)", "Hymn & chant", "",
+     "Byzantine chant, approximated: the tradition uses intervals that 12-note equal temperament does not have. Phrygian scale, seventh chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Chosen chords: 7 on 1. Low bass note added.",
+     "chordnames=2\n"
+     "mode=smart\n"
+     "scale=phrygian\n"
+     "extensions=7ths\n"
+     "voicing=drop-2-and-4\n"
+     "range=chromatic\n"
+     "target=off\n"
+     "family=major\n"
+     "shape=0\n"
+     "snap=off\n"
+     "layout=chromatic\n"
+     "bass=on\n"
+     "latch=off\n"
+     "strum=off\n"
+     "strumrate=1/128t\n"
+     "strumdirection=up\n"
+     "strumlength=ring\n"
+     "choicekeys=own\n"
+     "choice0=7,0\n"},
+    {"Hijaz (approx.)", "Maqam", "",
      "Arabic maqam, approximated: maqam is melody with quarter tones, so these chords only suggest it. Phrygian scale, three-note chords, close voicing. Keys outside the scale play chromatic chords: passing and borrowed. Chosen chords: maj on 1. Low bass note added. Also: Freygish (klezmer).",
      "chordnames=2\n"
      "mode=smart\n"
@@ -1962,7 +1983,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=maj,0\n"},
-    {"Rast (approx.)", "Maqam, klezmer, flamenco", "",
+    {"Rast (approx.)", "Maqam", "",
      "Arabic maqam with its neutral steps, which 12 equal keys cannot play: the tuning table carries them for the synth, and the chords only suggest the melody. Major scale, three-note chords, close voicing. Keys outside the scale play the nearest scale chord. Low bass note added. Tuning: Maqam Rast, 0 200 350 500 700 900 1050 cents (exact with TUNING on SYNTH: SAVE .SCL writes it for the synth).",
      "chordnames=2\n"
      "mode=smart\n"
@@ -1984,7 +2005,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "tuningname=Maqam Rast\n"
      "tuningkeys=0:0,2:200,4:350,5:500,7:700,9:900,11:1050\n"
      "choicekeys=own\n"},
-    {"Bayati (approx.)", "Maqam, klezmer, flamenco", "",
+    {"Bayati (approx.)", "Maqam", "",
      "Arabic maqam with its neutral steps, which 12 equal keys cannot play: the tuning table carries them for the synth, and the chords only suggest the melody. Minor scale, three-note chords, close voicing. Keys outside the scale play the nearest scale chord. Low bass note added. Tuning: Maqam Bayati, 0 150 300 500 700 800 1000 cents (exact with TUNING on SYNTH: SAVE .SCL writes it for the synth).",
      "chordnames=2\n"
      "mode=smart\n"
@@ -2006,7 +2027,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "tuningname=Maqam Bayati\n"
      "tuningkeys=0:0,2:150,3:300,5:500,7:700,8:800,10:1000\n"
      "choicekeys=own\n"},
-    {"Saba (approx.)", "Maqam, klezmer, flamenco", "",
+    {"Saba (approx.)", "Maqam", "",
      "Arabic maqam with its neutral steps, which 12 equal keys cannot play: the tuning table carries them for the synth, and the chords only suggest the melody. Minor scale, three-note chords, close voicing. Keys outside the scale play the nearest scale chord. Low bass note added. Tuning: Maqam Saba, 0 150 300 400 700 800 1000 cents (exact with TUNING on SYNTH: SAVE .SCL writes it for the synth). Saba's 4th, 400 cents, is on the key below the minor scale's 4th; the chords keep the scale's 4th.",
      "chordnames=2\n"
      "mode=smart\n"
@@ -2028,7 +2049,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "tuningname=Maqam Saba\n"
      "tuningkeys=0:0,2:150,3:300,4:400,7:700,8:800,10:1000\n"
      "choicekeys=own\n"},
-    {"Nahawand (approx.)", "Maqam, klezmer, flamenco", "",
+    {"Nahawand (approx.)", "Maqam", "",
      "Arabic maqam, approximated: maqam is melody with quarter tones, so these chords only suggest it. Harmonic minor scale, seventh chords, drop-2 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
@@ -2048,7 +2069,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strumdirection=up\n"
      "strumlength=ring\n"
      "choicekeys=own\n"},
-    {"Kurd (approx.)", "Maqam, klezmer, flamenco", "",
+    {"Kurd (approx.)", "Maqam", "",
      "Arabic maqam, approximated: maqam is melody with quarter tones, so these chords only suggest it. Phrygian scale, seventh chords, close voicing. Keys outside the scale play chromatic chords: passing and borrowed. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
@@ -2068,28 +2089,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strumdirection=up\n"
      "strumlength=ring\n"
      "choicekeys=own\n"},
-    {"Byzantine chromatic (approx.)", "Maqam, klezmer, flamenco", "",
-     "Byzantine chant, approximated: the tradition uses intervals that 12-note equal temperament does not have. Phrygian scale, seventh chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Chosen chords: 7 on 1. Low bass note added.",
-     "chordnames=2\n"
-     "mode=smart\n"
-     "scale=phrygian\n"
-     "extensions=7ths\n"
-     "voicing=drop-2-and-4\n"
-     "range=chromatic\n"
-     "target=off\n"
-     "family=major\n"
-     "shape=0\n"
-     "snap=off\n"
-     "layout=chromatic\n"
-     "bass=on\n"
-     "latch=off\n"
-     "strum=off\n"
-     "strumrate=1/128t\n"
-     "strumdirection=up\n"
-     "strumlength=ring\n"
-     "choicekeys=own\n"
-     "choice0=7,0\n"},
-    {"Mi sheberakh (approx.)", "Maqam, klezmer, flamenco", "sad",
+    {"Mi sheberakh (approx.)", "Klezmer", "sad",
      "Klezmer and synagogue prayer modes, approximated. Dorian scale, seventh chords, wide voicing. Keys outside the scale play chromatic chords: passing and borrowed. Chosen chords: 7 on 2, 7 on #4 over its 3rd. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
@@ -2111,7 +2111,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice2=7,0\n"
      "choice6=7,8\n"},
-    {"Adonai malakh (approx.)", "Maqam, klezmer, flamenco", "",
+    {"Adonai malakh (approx.)", "Klezmer", "",
      "Klezmer and synagogue prayer modes, approximated. Mixolydian scale, three-note chords, wide voicing. Keys outside the scale play chromatic chords: passing and borrowed. Chosen chords: 7 on 1. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
@@ -2132,7 +2132,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=7,0\n"},
-    {"Magen avot (approx.)", "Maqam, klezmer, flamenco", "sad",
+    {"Magen avot (approx.)", "Klezmer", "sad",
      "Klezmer and synagogue prayer modes, approximated. Minor scale, three-note chords, wide voicing. Keys outside the scale play chromatic chords: passing and borrowed. Chosen chords: maj on 5. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
@@ -2153,7 +2153,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strumlength=ring\n"
      "choicekeys=own\n"
      "choice7=maj,0\n"},
-    {"Andalusian cadence, triads", "Maqam, klezmer, flamenco", "",
+    {"Andalusian cadence, triads", "Flamenco", "",
      "Flamenco: the Phrygian mode with a major chord on the home note. Phrygian scale, three-note chords, close voicing. Keys outside the scale play chromatic chords: passing and borrowed. Chosen chords: maj on 1. Strummed.",
      "chordnames=2\n"
      "mode=smart\n"
@@ -2174,7 +2174,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=maj,0\n"},
-    {"Andalusian cadence, bass", "Maqam, klezmer, flamenco", "",
+    {"Andalusian cadence, bass", "Flamenco", "",
      "Flamenco: the Phrygian mode with a major chord on the home note. Phrygian scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Chosen chords: maj on 1. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
@@ -2195,7 +2195,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=maj,0\n"},
-    {"Phrygian dominant 7ths", "Maqam, klezmer, flamenco", "",
+    {"Phrygian dominant 7ths", "Flamenco", "",
      "Flamenco: the Phrygian mode with a major chord on the home note. Phrygian scale, seventh chords, voice-leading voicing. Keys outside the scale play chromatic chords: passing and borrowed. Chosen chords: 7 on 1.",
      "chordnames=2\n"
      "mode=smart\n"
@@ -2216,7 +2216,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=7,0\n"},
-    {"Flamenco 7b9, drop 2", "Maqam, klezmer, flamenco", "",
+    {"Flamenco 7b9, drop 2", "Flamenco", "",
      "Flamenco: the Phrygian mode with a major chord on the home note. Phrygian scale, ninth chords, drop-2 voicing. Keys outside the scale play chromatic chords: passing and borrowed. Passing chords lead to the chord on scale step 4. Chosen chords: 7b9 on 1.",
      "chordnames=2\n"
      "mode=smart\n"
@@ -2237,7 +2237,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strumlength=ring\n"
      "choicekeys=own\n"
      "choice0=7b9,0\n"},
-    {"Kalyan thaat, Sa-Pa drone", "Asia", "ethereal",
+    {"Kalyan thaat, Sa-Pa drone", "Raga", "ethereal",
      "Hindustani thaat over a Sa-Pa drone: raga is melodic, so the chords are a drone and colour; the tuning table gives the thaat's notes in just intonation. Lydian scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 5 on 1. Low bass note added. Tuning: Kalyan thaat, just intonation, 0 204 386 590 702 884 1088 cents (exact with TUNING on SYNTH: SAVE .SCL writes it for the synth).",
      "chordnames=2\n"
      "mode=smart\n"
@@ -2261,7 +2261,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=5,0\n"
      "choice1=5,0\n"},
-    {"Bilaval thaat, Sa-Pa drone", "Asia", "",
+    {"Bilaval thaat, Sa-Pa drone", "Raga", "",
      "Hindustani thaat over a Sa-Pa drone: raga is melodic, so the chords are a drone and colour; the tuning table gives the thaat's notes in just intonation. Major scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 5 on 1. Low bass note added. Tuning: Bilaval thaat, just intonation, 0 204 386 498 702 884 1088 cents (exact with TUNING on SYNTH: SAVE .SCL writes it for the synth).",
      "chordnames=2\n"
      "mode=smart\n"
@@ -2285,7 +2285,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=5,0\n"
      "choice1=5,0\n"},
-    {"Khamaj thaat, Sa-Pa drone", "Asia", "",
+    {"Khamaj thaat, Sa-Pa drone", "Raga", "",
      "Hindustani thaat over a Sa-Pa drone: raga is melodic, so the chords are a drone and colour; the tuning table gives the thaat's notes in just intonation. Mixolydian scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 5 on 1. Low bass note added. Tuning: Khamaj thaat, just intonation, 0 204 386 498 702 884 1018 cents (exact with TUNING on SYNTH: SAVE .SCL writes it for the synth).",
      "chordnames=2\n"
      "mode=smart\n"
@@ -2309,7 +2309,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=5,0\n"
      "choice1=5,0\n"},
-    {"Kafi thaat, Sa-Pa drone", "Asia", "",
+    {"Kafi thaat, Sa-Pa drone", "Raga", "",
      "Hindustani thaat over a Sa-Pa drone: raga is melodic, so the chords are a drone and colour; the tuning table gives the thaat's notes in just intonation. Dorian scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 5 on 1. Low bass note added. Tuning: Kafi thaat, just intonation, 0 204 316 498 702 884 1018 cents (exact with TUNING on SYNTH: SAVE .SCL writes it for the synth).",
      "chordnames=2\n"
      "mode=smart\n"
@@ -2333,7 +2333,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=5,0\n"
      "choice1=5,0\n"},
-    {"Asavari thaat, Sa-Pa drone", "Asia", "",
+    {"Asavari thaat, Sa-Pa drone", "Raga", "",
      "Hindustani thaat over a Sa-Pa drone: raga is melodic, so the chords are a drone and colour; the tuning table gives the thaat's notes in just intonation. Minor scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 5 on 1. Low bass note added. Tuning: Asavari thaat, just intonation, 0 204 316 498 702 814 1018 cents (exact with TUNING on SYNTH: SAVE .SCL writes it for the synth).",
      "chordnames=2\n"
      "mode=smart\n"
@@ -2357,7 +2357,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choicekeys=own\n"
      "choice0=5,0\n"
      "choice1=5,0\n"},
-    {"Bhairavi thaat, Sa-Pa drone", "Asia", "",
+    {"Bhairavi thaat, Sa-Pa drone", "Raga", "",
      "Hindustani thaat over a Sa-Pa drone: raga is melodic, so the chords are a drone and colour; the tuning table gives the thaat's notes in just intonation. Phrygian scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: 5 on 1. Low bass note added. Tuning: Bhairavi thaat, just intonation, 0 112 316 498 702 814 1018 cents (exact with TUNING on SYNTH: SAVE .SCL writes it for the synth).",
      "chordnames=2\n"
      "mode=smart\n"
@@ -2380,7 +2380,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "tuningkeys=0:0,1:111.731,3:315.641,5:498.045,7:701.955,8:813.686,10:1017.596\n"
      "choicekeys=own\n"
      "choice0=5,0\n"},
-    {"Slendro-like, drop 2&4 (approx.)", "Asia", "",
+    {"Slendro-like, drop 2&4 (approx.)", "Gamelan", "",
      "Javanese gamelan, approximated: slendro and pelog are not tuned to 12 equal steps. Major pentatonic scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
@@ -2400,7 +2400,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strumdirection=up\n"
      "strumlength=ring\n"
      "choicekeys=own\n"},
-    {"Slendro-like, white keys", "Asia", "",
+    {"Slendro-like, white keys", "Gamelan", "",
      "Javanese gamelan, approximated: slendro and pelog are not tuned to 12 equal steps. Major pentatonic scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. White keys play the scale steps.",
      "chordnames=2\n"
      "mode=smart\n"
@@ -2420,7 +2420,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strumdirection=up\n"
      "strumlength=ring\n"
      "choicekeys=own\n"},
-    {"Pelog-like fifths (approx.)", "Asia", "",
+    {"Pelog-like fifths (approx.)", "Gamelan", "",
      "Javanese gamelan, approximated: slendro and pelog are not tuned to 12 equal steps. Every key plays a 5 chord, moved onto the Phrygian scale; wide voicing.",
      "chordnames=2\n"
      "mode=free\n"
@@ -2440,7 +2440,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strumdirection=up\n"
      "strumlength=ring\n"
      "choicekeys=own\n"},
-    {"Gamelan quartal shimmer", "Asia", "ethereal",
+    {"Gamelan quartal shimmer", "Gamelan", "ethereal",
      "Javanese gamelan, approximated: slendro and pelog are not tuned to 12 equal steps. Every key plays a quartal chord, moved onto the major pentatonic scale; wide voicing.",
      "chordnames=2\n"
      "mode=free\n"
@@ -2460,7 +2460,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strumdirection=up\n"
      "strumlength=ring\n"
      "choicekeys=own\n"},
-    {"Japanese In (approx.)", "Asia", "",
+    {"Japanese In (approx.)", "Japan", "",
      "Japanese pentatonic scale, approximated with open sus and fourth-stacked chords. Phrygian scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: sus4 on 1, maj7 on b2, sus2 on 4, quartal on 5, maj7 on b6.",
      "chordnames=2\n"
      "mode=smart\n"
@@ -2488,7 +2488,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choice7=quartal,0\n"
      "choice8=maj7,0\n"
      "choice9=maj7,0\n"},
-    {"Hirajoshi (approx.)", "Asia", "sad, ethereal",
+    {"Hirajoshi (approx.)", "Japan", "sad, ethereal",
      "Japanese pentatonic scale, approximated with open sus and fourth-stacked chords. Minor scale, three-note chords, wide voicing. Keys outside the scale play the nearest scale chord. Chosen chords: madd9 on 1, quartal on 2, maj7 on b3, sus4 on 5, maj7 on b6.",
      "chordnames=2\n"
      "mode=smart\n"
@@ -2516,7 +2516,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choice7=sus4,0\n"
      "choice8=maj7,0\n"
      "choice9=maj7,0\n"},
-    {"Japanese Yo (approx.)", "Asia", "ethereal",
+    {"Japanese Yo (approx.)", "Japan", "ethereal",
      "Japanese pentatonic scale, approximated with open sus and fourth-stacked chords. Dorian scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: sus4add9 on 1, sus4 on 2, sus2 on 4, sus4 on 5, quartal on 6.",
      "chordnames=2\n"
      "mode=smart\n"
@@ -2544,7 +2544,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "choice7=sus4,0\n"
      "choice8=sus4,0\n"
      "choice9=quartal,0\n"},
-    {"Celtic Dorian triads, wide", "Folk & dance", "sad",
+    {"Celtic Dorian triads, wide", "Celtic", "sad",
      "Celtic folk: modal triads and drone fifths. Dorian scale, three-note chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
@@ -2564,7 +2564,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strumdirection=up\n"
      "strumlength=ring\n"
      "choicekeys=own\n"},
-    {"Celtic Mixolydian triads, wide", "Folk & dance", "",
+    {"Celtic Mixolydian triads, wide", "Celtic", "",
      "Celtic folk: modal triads and drone fifths. Mixolydian scale, three-note chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
@@ -2584,7 +2584,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strumdirection=up\n"
      "strumlength=ring\n"
      "choicekeys=own\n"},
-    {"Celtic major triads, wide", "Folk & dance", "",
+    {"Celtic major triads, wide", "Celtic", "",
      "Celtic folk: modal triads and drone fifths. Major scale, three-note chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
@@ -2604,7 +2604,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strumdirection=up\n"
      "strumlength=ring\n"
      "choicekeys=own\n"},
-    {"Celtic minor triads, wide", "Folk & dance", "sad",
+    {"Celtic minor triads, wide", "Celtic", "sad",
      "Celtic folk: modal triads and drone fifths. Minor scale, three-note chords, wide voicing. Keys outside the scale play the nearest scale chord. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"
@@ -2624,7 +2624,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strumdirection=up\n"
      "strumlength=ring\n"
      "choicekeys=own\n"},
-    {"Highlife triads, close", "Folk & dance", "",
+    {"Highlife triads, close", "Highlife", "",
      "West African highlife: bright major triads and sevenths. Major scale, three-note chords, close voicing. Keys outside the scale play the nearest scale chord. Strummed.",
      "chordnames=2\n"
      "mode=smart\n"
@@ -2644,7 +2644,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strumdirection=up\n"
      "strumlength=ring\n"
      "choicekeys=own\n"},
-    {"Highlife 7ths, drop 2&4", "Folk & dance", "",
+    {"Highlife 7ths, drop 2&4", "Highlife", "",
      "West African highlife: bright major triads and sevenths. Major scale, seventh chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
@@ -2664,7 +2664,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strumdirection=up\n"
      "strumlength=ring\n"
      "choicekeys=own\n"},
-    {"Highlife, Mixolydian triads", "Folk & dance", "",
+    {"Highlife, Mixolydian triads", "Highlife", "",
      "West African highlife: bright major triads and sevenths. Mixolydian scale, three-note chords, close voicing. Keys outside the scale play the nearest scale chord.",
      "chordnames=2\n"
      "mode=smart\n"
@@ -2684,7 +2684,7 @@ inline constexpr BuiltinPreset kBuiltinPresets[] = {
      "strumdirection=up\n"
      "strumlength=ring\n"
      "choicekeys=own\n"},
-    {"Tizita major (approx.)", "Folk & dance", "ethereal",
+    {"Tizita major (approx.)", "Ethiopian", "ethereal",
      "Ethiopian tizita major, approximated as a major pentatonic scale. Major pentatonic scale, three-note chords, drop-2-and-4 voicing. Keys outside the scale play the nearest scale chord. Chosen chords: add9 on 1. Low bass note added.",
      "chordnames=2\n"
      "mode=smart\n"

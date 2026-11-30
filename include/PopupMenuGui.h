@@ -472,7 +472,7 @@ inline bool isPresetAct(int cmd) { return cmd >= PA_UNDO_LOAD && cmd <= PA_SAVE_
 // PopInfo::list in the panel: the action cells (kid 0 NAME, 1 SAVE, 2 UNDO, 3 DELETE), the groups (kid =
 // group), the presets (kid = row in the chosen group).
 enum PresetZone : int { PZ_ACTS = 0, PZ_GROUPS = 1, PZ_ROWS = 2 };
-inline constexpr int kPresetPanelRows = 18;     // list rows: USER and the 10 built-in groups fit, with room
+inline constexpr int kPresetPanelRows = 18;     // list rows: USER and the 16 built-in groups fit, with room
 inline constexpr int kPresetPanelMinRows = 6;   // fewest list rows on a short screen
 // The panel's height with `rows` list rows: the frame line, a gap, three rows (actions, actions, labels),
 // the list rows, the screen's last gap, the margin.

@@ -356,8 +356,12 @@ inline std::vector<Spec> catalogue() {
     add(kHymnChant, "Ison-like fifths (approx.)", tByz,
         "range=in-key scale=dorian colour=triads voicing=wide bass=on", {"0:5:0", "3:5:0", "5:5:0", "7:5:0", "10:5:0"});
 
-    // 5.8 Maqam, klezmer, flamenco: on a piano they share Phrygian with a major home chord.
-    const char* const kNearEast = "Maqam, klezmer, flamenco";
+    add(kHymnChant, "Byzantine chromatic (approx.)", tByz, "scale=phrygian colour=7ths voicing=open bass=on",
+        {"0:7:0"});
+
+    // 5.8 Maqam, klezmer, flamenco (one group each, Q248): on a piano they share Phrygian with a major
+    // home chord.
+    const char* const kNearEast = "Maqam";
     add(kNearEast, "Hijaz (approx.)", tMaqam, "bass=on scale=phrygian colour=triads voicing=close", {"0:maj:0"});
     v.back().extra = "Also: Freygish (klezmer).";  // Freygish = Hijaz on a piano; Freygish, wide cut (Q224)
     // Tuned maqam (tuning-plan.md section 6, two sources each): the neutral 3rd or 2nd is in the table.
@@ -373,25 +377,23 @@ inline std::vector<Spec> catalogue() {
     v.back().extra = "Saba's 4th, 400 cents, is on the key below the minor scale's 4th; the chords keep the scale's 4th.";
     add(kNearEast, "Nahawand (approx.)", tMaqam, "bass=on scale=harmonic-minor colour=7ths voicing=drop2");
     add(kNearEast, "Kurd (approx.)", tMaqam, "bass=on scale=phrygian colour=7ths voicing=close");
-    add(kNearEast, "Byzantine chromatic (approx.)", tByz, "scale=phrygian colour=7ths voicing=open bass=on",
-        {"0:7:0"});
     // Klezmer: Freygish (I major over Phrygian) is Hijaz on a piano, so Hijaz names it. The others use wide
     // triads over a low bass, with the chords each prayer mode is known for: Mi sheberakh (Ukrainian Dorian,
     // raised 4th) = II7 and II7 over its 3rd on the raised 4th, Adonai malakh = I7, Magen avot = a major V.
-    add(kNearEast, "Mi sheberakh (approx.)", tKlez, "bass=on scale=dorian colour=7ths voicing=wide",
+    add("Klezmer", "Mi sheberakh (approx.)", tKlez, "bass=on scale=dorian colour=7ths voicing=wide",
         {"2:7:0", "6:7:8"});
-    add(kNearEast, "Adonai malakh (approx.)", tKlez, "bass=on scale=mixolydian colour=triads voicing=wide",
+    add("Klezmer", "Adonai malakh (approx.)", tKlez, "bass=on scale=mixolydian colour=triads voicing=wide",
         {"0:7:0"});
-    add(kNearEast, "Magen avot (approx.)", tKlez, "bass=on scale=minor colour=triads voicing=wide", {"7:maj:0"});
-    add(kNearEast, "Andalusian cadence, triads", tFlamenco,
+    add("Klezmer", "Magen avot (approx.)", tKlez, "bass=on scale=minor colour=triads voicing=wide", {"7:maj:0"});
+    add("Flamenco", "Andalusian cadence, triads", tFlamenco,
         "scale=phrygian colour=triads voicing=close strum=on", {"0:maj:0"});
-    add(kNearEast, "Andalusian cadence, bass", tFlamenco, "scale=phrygian colour=triads voicing=open bass=on",
+    add("Flamenco", "Andalusian cadence, bass", tFlamenco, "scale=phrygian colour=triads voicing=open bass=on",
         {"0:maj:0"});
-    add(kNearEast, "Phrygian dominant 7ths", tFlamenco, "scale=phrygian colour=7ths voicing=smooth", {"0:7:0"});
-    add(kNearEast, "Flamenco 7b9, drop 2", tFlamenco, "scale=phrygian colour=9ths voicing=drop2 target=4",
+    add("Flamenco", "Phrygian dominant 7ths", tFlamenco, "scale=phrygian colour=7ths voicing=smooth", {"0:7:0"});
+    add("Flamenco", "Flamenco 7b9, drop 2", tFlamenco, "scale=phrygian colour=9ths voicing=drop2 target=4",
         {"0:7b9:0"});
 
-    // 5.9 Asia: raga thaats over a Sa-Pa drone (bass plus an open fifth on the home note), gamelan, Japan.
+    // 5.9 Raga, gamelan, Japan (one group each, Q248): raga thaats over a Sa-Pa drone (bass plus an open fifth on the home note), gamelan, Japan.
     // Each thaat's tuning: its seven swaras in just intonation (tuning-plan.md section 7).
     struct Thaat { const char* name; const char* scale; std::string keys; };
     const Thaat thaats[] = {{"Kalyan", "lydian", justKeys({0, 2, 4, 6, 7, 9, 11})},
@@ -401,39 +403,38 @@ inline std::vector<Spec> catalogue() {
                             {"Asavari", "minor", justKeys({0, 2, 3, 5, 7, 8, 10})},
                             {"Bhairavi", "phrygian", justKeys({0, 1, 3, 5, 7, 8, 10})}};
     for (const Thaat& t : thaats) {
-        add("Asia", std::string(t.name) + " thaat, Sa-Pa drone", tRaga,
+        add("Raga", std::string(t.name) + " thaat, Sa-Pa drone", tRaga,
             std::string("range=in-key colour=triads voicing=open bass=on scale=") + t.scale, {"0:5:0"});
         v.back().tuningName = std::string(t.name) + " thaat, just intonation";
         v.back().tuningKeys = t.keys;
     }
-    add("Asia", "Slendro-like, drop 2&4 (approx.)", tGamelan,
+    add("Gamelan", "Slendro-like, drop 2&4 (approx.)", tGamelan,
         "range=in-key scale=major-pentatonic colour=triads voicing=open");
-    add("Asia", "Slendro-like, white keys", tGamelan,
+    add("Gamelan", "Slendro-like, white keys", tGamelan,
         "range=in-key scale=major-pentatonic colour=triads voicing=open layout=degrees");
-    add("Asia", "Pelog-like fifths (approx.)", tGamelan,
+    add("Gamelan", "Pelog-like fifths (approx.)", tGamelan,
         "mode=free family=quartal shape=0 snap=on scale=phrygian voicing=wide");
-    add("Asia", "Gamelan quartal shimmer", tGamelan,
+    add("Gamelan", "Gamelan quartal shimmer", tGamelan,
         "mode=free family=quartal shape=1 snap=on scale=major-pentatonic voicing=wide");
-    add("Asia", "Japanese In (approx.)", tJapan, "range=in-key scale=phrygian colour=triads voicing=open",
+    add("Japan", "Japanese In (approx.)", tJapan, "range=in-key scale=phrygian colour=triads voicing=open",
         {"0:sus4:0", "1:maj7:0", "5:sus2:0", "7:quartal:0", "8:maj7:0"});
-    add("Asia", "Hirajoshi (approx.)", tJapan, "range=in-key scale=minor colour=triads voicing=wide",
+    add("Japan", "Hirajoshi (approx.)", tJapan, "range=in-key scale=minor colour=triads voicing=wide",
         {"0:madd9:0", "2:quartal:0", "3:maj7:0", "7:sus4:0", "8:maj7:0"});
-    add("Asia", "Japanese Yo (approx.)", tJapan, "range=in-key scale=dorian colour=triads voicing=open",
+    add("Japan", "Japanese Yo (approx.)", tJapan, "range=in-key scale=dorian colour=triads voicing=open",
         {"0:sus4add9:0", "2:sus4:0", "5:sus2:0", "7:sus4:0", "9:quartal:0"});
 
-    // 5.10 Folk & dance: Celtic, highlife, Ethiopian.
-    const char* const kFolk = "Folk & dance";
+    // 5.10 Celtic, highlife, Ethiopian (one group each, Q248).
     for (const char* s : {"dorian", "mixolydian", "major", "minor"})
-        add(kFolk, "Celtic " + scaleName(s) + " triads, wide", tCeltic,
+        add("Celtic", "Celtic " + scaleName(s) + " triads, wide", tCeltic,
             std::string("range=in-key bass=on colour=triads voicing=wide scale=") + s);
     for (const char* s : {"dorian", "mixolydian"})  // merge into Organum fifths, Dorian
-        add(kFolk, "Celtic fifths, " + scaleName(s), tCeltic,
+        add("Celtic", "Celtic fifths, " + scaleName(s), tCeltic,
             std::string("mode=free family=quartal shape=0 snap=on voicing=open scale=") + s);
-    add(kFolk, "Highlife triads, close", tHighlife, "range=in-key colour=triads voicing=close strum=on");
-    add(kFolk, "Highlife 7ths, drop 2&4", tHighlife, "range=in-key colour=7ths voicing=open");
-    add(kFolk, "Highlife, Mixolydian triads", tHighlife,
+    add("Highlife", "Highlife triads, close", tHighlife, "range=in-key colour=triads voicing=close strum=on");
+    add("Highlife", "Highlife 7ths, drop 2&4", tHighlife, "range=in-key colour=7ths voicing=open");
+    add("Highlife", "Highlife, Mixolydian triads", tHighlife,
         "range=in-key scale=mixolydian colour=triads voicing=close");
-    add(kFolk, "Tizita major (approx.)", tEthiopia,
+    add("Ethiopian", "Tizita major (approx.)", tEthiopia,
         "range=in-key scale=major-pentatonic colour=triads voicing=open bass=on", {"0:add9:0"});
     return v;
 }

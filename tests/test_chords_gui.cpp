@@ -3279,15 +3279,17 @@ static std::vector<std::string> groupHeadings(const PresetGroup& g, size_t& unso
 }
 
 static void testPresetMenu() {
-    // USER first, then the 10 groups in library order with their counts; every preset once, in panel order.
+    // USER first, then the 16 groups (one per tradition, Q248) in library order with their counts; every
+    // preset once, in panel order.
     {
         const PresetMenu m = presetMenu({}, "");
-        CHECK(m.groups.size() == 1 + 10);
+        CHECK(m.groups.size() == 1 + 16);
         CHECK(m.groups[0].label == "USER" && m.groups[0].count == 0 && m.groups[0].rows.empty());
-        const char* const kGroups[] = {"Jazz",         "Planing", "Gospel", "Bossa", "Melancholy", "Dream pop",
-                                       "Hymn & chant", "Maqam, klezmer, flamenco", "Asia", "Folk & dance"};
-        const size_t kCounts[] = {15, 12, 13, 9, 15, 15, 15, 14, 13, 8};
-        for (size_t i = 0; i < 10 && i + 1 < m.groups.size(); ++i) {
+        const char* const kGroups[] = {"Jazz",    "Planing", "Gospel",  "Bossa",  "Melancholy", "Dream pop",
+                                       "Hymn & chant", "Maqam", "Klezmer", "Flamenco", "Raga", "Gamelan",
+                                       "Japan",   "Celtic",  "Highlife", "Ethiopian"};
+        const size_t kCounts[] = {15, 12, 13, 9, 15, 15, 16, 6, 3, 4, 6, 4, 3, 4, 3, 1};
+        for (size_t i = 0; i < 16 && i + 1 < m.groups.size(); ++i) {
             if (m.groups[1 + i].label != kGroups[i] || m.groups[1 + i].count != kCounts[i])
                 printf("FAIL group %zu: %s %zu\n", i, m.groups[1 + i].label.c_str(), m.groups[1 + i].count);
             CHECK(m.groups[1 + i].label == kGroups[i] && m.groups[1 + i].count == kCounts[i]);
@@ -3320,7 +3322,14 @@ static void testPresetMenu() {
         CHECK(sad.size() == 5 && sad[0] == "Dorian");
         const std::vector<std::string> dream = groupHeadings(m.groups[6], unsorted);
         CHECK(std::count(dream.begin(), dream.end(), "Lydian") == 1 && std::count(dream.begin(), dream.end(), "Minor") == 1);
-        CHECK(groupHeadings(m.groups[10], unsorted).size() == 5 && m.groups[10].rows.size() == 8 + 5);  // Folk & dance
+        CHECK(groupHeadings(m.groups[14], unsorted).size() == 4 && m.groups[14].rows.size() == 4 + 4);  // Celtic
+        CHECK(groupHeadings(m.groups[16], unsorted).empty() && m.groups[16].rows.size() == 1);  // Ethiopian
+        // A settings file keeps only the preset's name (preset=), never its group, so a preset from an old
+        // group (Maqam, klezmer, flamenco; Asia; Folk & dance) loads by its name into its new group.
+        for (const char* n : {"Mi sheberakh (approx.)", "Kafi thaat, Sa-Pa drone", "Tizita major (approx.)", "Byzantine chromatic (approx.)"})
+            CHECK(findBuiltin(n) && currentPresetName(n) == n);
+        CHECK(builtinLabel(*findBuiltin("Byzantine chromatic (approx.)")) == "Hymn & chant: Byzantine chromatic (approx.)");
+        CHECK(builtinLabel(*findBuiltin("Kafi thaat, Sa-Pa drone")) == "Raga: Kafi thaat, Sa-Pa drone");
         // Q209 and the preset audit: renamed and cut presets still load, by their old names, the nearest
         // kept preset; no old name is still a built-in.
         for (const BuiltinRename& r : kBuiltinOldNames) {
