@@ -1723,10 +1723,32 @@ TEST_NOINLINE static void testAuditFixes() {
         CHECK(loadIni("pin=60:67,60,64,60\n", r) == 0);
         const PinnedChord* p = r.pins.find(60);
         CHECK(p && p->count == 3 && p->notes[0] == 60 && p->notes[1] == 64 && p->notes[2] == 67);
-        // C38: more than six notes keeps the first six listed, sorted
+        // C38, Q228 A: more than five notes keeps the lowest five, wherever they are on the line
         CHECK(loadIni("pin=61:80,1,2,3,4,5,6\n", r) == 0);
         const PinnedChord* q = r.pins.find(61);
-        CHECK(q && q->count == 6 && q->notes[0] == 1 && q->notes[5] == 80);
+        CHECK(q && q->count == 5 && q->notes[0] == 1 && q->notes[4] == 5);
+        CHECK(loadIni("pin=62:6,5,4,3,2,1\n", r) == 0);
+        const PinnedChord* q2 = r.pins.find(62);
+        CHECK(q2 && q2->count == 5 && q2->notes[0] == 1 && q2->notes[4] == 5);
+    }
+    {   // Q228 A: a loaded six-note pin plays its lowest five notes, and saves them back as five
+        ChordRouter r = appRouter();
+        CHECK(loadIni("pin=60:72,48,55,64,67,60\n", r) == 0);
+        const PinnedChord* p = r.pins.find(60);
+        CHECK(p && p->count == 5);
+        Sink s;
+        r.consume(pack(0x90, 60, 100), 0, s);
+        const std::vector<uint8_t> sounded(r.sentNotes, r.sentNotes + r.sentCount);
+        r.consume(pack(0x80, 60, 0), 0, s);
+        CHECK((sounded == std::vector<uint8_t>{48, 55, 60, 64, 67}));
+        CHECK(countStatus(s.shortMsgs, 0x90) == 5 && countStatus(s.shortMsgs, 0x80) == 5);
+        CHECK(r.trail.newest(0).mode == TrailMode::Pinned && r.trail.newest(0).count == 5);
+        CHECK(saveIni(r).find("pin=60:48,55,60,64,67\n") != std::string::npos);
+        // A six-note set() (from a six-note memory chord, say) keeps the lowest five too.
+        const uint8_t six[6] = {79, 43, 50, 55, 59, 62};
+        CHECK(r.pins.set(61, six, 6, ""));
+        const PinnedChord* q = r.pins.find(61);
+        CHECK(q && q->count == 5 && q->notes[0] == 43 && q->notes[4] == 62);
     }
     {   // B1, B14: a save goes through a temporary file, so a failed save leaves the old file whole;
         // a folder with letters outside English works

@@ -6,9 +6,11 @@
 // pin it had before the last change (or "no pin").
 //
 // Settings file lines (pins are saved there, never in presets):
-//   pin=<key>:<n1>,<n2>,...   key and notes are MIDI note numbers 0-127, one to six notes
+//   pin=<key>:<n1>,<n2>,...   key and notes are MIDI note numbers 0-127, one to five notes
 //   pinname=<key>:<name>      the chord name the window shows for that pin (optional)
 // A line that does not parse is ignored (and counted as not understood).
+// A played chord holds at most five notes (VoicedChord), so a pin keeps at most five (Q228 A): a line
+// (or a set() call) with six or more notes keeps its lowest five.
 //
 // Later stages (numbered slots) reuse PinnedChord as their chord record.
 #pragma once
@@ -26,6 +28,8 @@ struct PinnedChord {
 };
 
 struct ChordPins {
+    static constexpr uint8_t kMaxNotes = 5;  // the most notes a played chord holds (VoicedChord::notes)
+
     PinnedChord pin[128];
     PinnedChord before[128];  // the undo level: what pin[k] was before its last change
     bool canUndo[128]{};
@@ -45,17 +49,25 @@ struct ChordPins {
         return n;
     }
 
-    // Pins notes to key; the key's previous pin (or none) becomes its undo level.
+    // Pins notes to key; the key's previous pin (or none) becomes its undo level. Up to five notes are
+    // kept as given; six keeps the lowest five, each once.
     bool set(uint8_t key, const uint8_t* notes, uint8_t count, const std::string& name) {
         if (key >= 128 || count == 0 || count > 6) return false;
         for (uint8_t i = 0; i < count; ++i)
             if (notes[i] > 127) return false;
+        uint8_t kept[6]{};
+        for (uint8_t i = 0; i < count; ++i) kept[i] = notes[i];
+        if (count > kMaxNotes) {
+            std::sort(kept, kept + count);
+            count = static_cast<uint8_t>(std::unique(kept, kept + count) - kept);
+            if (count > kMaxNotes) count = kMaxNotes;
+        }
         before[key] = pin[key];
         canUndo[key] = true;
         PinnedChord& p = pin[key];
         p.set = true;
         p.count = count;
-        for (uint8_t i = 0; i < 6; ++i) p.notes[i] = i < count ? notes[i] : 0;
+        for (uint8_t i = 0; i < 6; ++i) p.notes[i] = i < count ? kept[i] : 0;
         p.name = name.substr(0, 24);
         return true;
     }
@@ -115,20 +127,22 @@ struct ChordPins {
         const size_t colon = value.find(':');
         uint8_t key = 0;
         if (colon == std::string::npos || !parseNote(value.substr(0, colon), key)) return false;
-        uint8_t notes[6]{}, count = 0;
+        bool listed[128]{};
         size_t start = colon + 1;
         for (;;) {
             const size_t comma = value.find(',', start);
             const std::string part = value.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
             uint8_t n = 0;
             if (!parseNote(part, n)) return false;
-            if (count < 6) notes[count++] = n;  // a hand-edited line with more than six notes keeps the first six
+            listed[n] = true;
             if (comma == std::string::npos) break;
             start = comma + 1;
         }
         // A hand-edited line may list notes in any order or twice: sounded low to high, each once.
-        std::sort(notes, notes + count);
-        count = static_cast<uint8_t>(std::unique(notes, notes + count) - notes);
+        // A line with more than five notes keeps the lowest five (Q228 A).
+        uint8_t notes[kMaxNotes]{}, count = 0;
+        for (unsigned n = 0; n < 128 && count < kMaxNotes; ++n)
+            if (listed[n]) notes[count++] = static_cast<uint8_t>(n);
         const std::string name = pin[key].name;  // a pinname= line may come first
         if (!set(key, notes, count, name)) return false;
         before[key] = PinnedChord{};

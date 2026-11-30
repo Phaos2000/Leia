@@ -111,8 +111,7 @@ static void apply(R& r, const Op& op, std::vector<uint32_t>& out) {
         case OpLayout: r.layout = static_cast<KeyLayout>(op.b % static_cast<unsigned>(KeyLayout::Count)); break;
         case OpPin: {
             uint8_t notes[6];
-            // 1 to 5 notes. A 6-note pin (only a hand-edited pin= line makes one) overruns the 5-note chord
-            // in play() in both routers, so it has no defined behaviour to compare; it is reported, not tested.
+            // 1 to 5 notes. Since Q228 a six-note pin keeps its lowest five, so five covers every pin.
             const uint8_t count = static_cast<uint8_t>(1 + op.b % 5);
             for (int i = 0; i < 6; ++i) notes[i] = op.notes[i];
             if (op.c & 1) std::sort(notes, notes + count);

@@ -615,6 +615,8 @@ struct ChordRouter {
         const PinnedChord* pinned = pins.find(key);
         if (pinned) {
             // A pinned key sends exactly its stored notes: no voicing, no BASS note, no chord settings.
+            // ChordPins keeps at most kMaxNotes, which fits the played chord (Q228).
+            static_assert(sizeof(VoicedChord::notes) >= ChordPins::kMaxNotes, "a pin must fit a played chord");
             v.count = pinned->count;
             for (uint8_t i = 0; i < v.count; ++i) v.notes[i] = pinned->notes[i];
             std::snprintf(name, sizeof(name), "%s", pinLabel(key).c_str());
