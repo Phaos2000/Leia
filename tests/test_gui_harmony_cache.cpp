@@ -1,4 +1,4 @@
-#include "ChordsGui.h"
+#include "IndexedPaintCopy.h"
 #include <cstdio>
 #include <cstdlib>
 #include <chrono>
@@ -10,6 +10,66 @@ static bool sameRow(const Row& a,const Row& b){
         a.tag==b.tag&&a.value==b.value&&a.current==b.current&&a.tones==b.tones&&a.isDefault==b.isDefault;
 }
 int main(){
+    // Vector renderer oracle: clipping, UTF-8, exact-capacity/fallback and colon spacing.
+    for(int m=0;m<kMetricsCount;++m){
+        useMetrics(m);
+        for(const std::string& s: {std::string(""),std::string("ABCDxyz"),std::string("A\xE2\x99\xAF B\xE2\x99\xAD"),std::string(256,'W'),std::string(260,'W')}){
+            const auto all=glyphs(s);
+            CHECK(labelW(s)==glyphsW(all.size())-spareColumn(all));
+            Canvas a(200,20),b(200,20);
+            CHECK(drawTextColon(a,0,0,s,R_TEXT)==drawText(b,0,0,s+":",R_TEXT));
+            CHECK(a.px==b.px);
+            for(int w=0;w<100;++w){
+                Canvas actual(140,40),expected(140,40);
+                const auto g=fitGlyphs(all,w);
+                CHECK(drawText(actual,0,0,s,R_TEXT,w)==glyphsW(g.size()));
+                for(size_t i=0;i<g.size();++i)drawGlyph(expected,int(i)*kFontAdvance,0,g[i],R_TEXT);
+                const auto cg=fitGlyphs(all,w-gM.centrePad);
+                const int x=(w-(glyphsW(cg.size())-spareColumn(cg)))/2;
+                CHECK(drawCentred(actual,Rect{0,20,w,20},20,s,R_TEXT)==x);
+                for(size_t i=0;i<cg.size();++i)drawGlyph(expected,x+int(i)*kFontAdvance,20,cg[i],R_TEXT);
+                CHECK(actual.px==expected.px);
+            }
+        }
+    }
+    // Independent clipped pixel oracle, every font glyph and boundary, including scaled fallback.
+    for(int m=0;m<kMetricsCount;++m){
+        useMetrics(m);
+        const auto& f=*gM.font;
+        for(int ch=kFontFirst-1;ch<=kFontLast+1;++ch)
+            for(int scale=1;scale<=3;++scale)
+                for(int x:{-2,0,3,20-f.w,19,22})
+                    for(int y:{-2,0,3,20-f.h,19,22}){
+                        Canvas actual(20,20),expected(20,20);
+                        drawGlyph(actual,x,y,ch,R_TEXT,scale);
+                        const int code=ch<kFontFirst||ch>kFontLast?'?':ch;
+                        const uint8_t* rows=f.rows+(code-kFontFirst)*f.h;
+                        for(int r=0;r<f.h;++r)for(int bit=0;bit<f.w;++bit)
+                            if(rows[r]&((1<<(f.w-1))>>bit))
+                                expected.fill(Rect{x+bit*scale,y+r*scale,scale,scale},R_TEXT);
+                        CHECK(actual.px==expected.px);
+                    }
+    }
+    {
+        Canvas source(29,23);
+        uint32_t random=8126;
+        auto next=[&](){random=random*1664525u+1013904223u;return random;};
+        for(auto& p:source.px)p=static_cast<uint8_t>(next()%kPaletteCount);
+        std::vector<uint8_t> actual,reference;
+        std::vector<int> columns;
+        for(int k=1;k<=4;++k)for(int i=0;i<3000;++i){
+            const int W=source.w*k,H=source.h*k;
+            const int x=int(next()%W),y=int(next()%H);
+            const int w=1+int(next()%(W-x)),h=1+int(next()%(H-y)),stride=(w+3)&~3;
+            reference.assign(static_cast<size_t>(stride)*h,0);
+            for(int row=0;row<h;++row)for(int col=0;col<w;++col)
+                reference[static_cast<size_t>(row)*stride+col]=source.at((x+col)/k,(y+row)/k);
+            copyIndexedPaintRect(source,k,x,y,w,h,actual,columns);
+            CHECK(actual==reference);
+        }
+    }
+    useMetrics(0);
+
     ChordRouter r;KnobLearn knob;View cached;
     auto compare=[&](int key){
         fillFromRouter(cached,r,key,knob);

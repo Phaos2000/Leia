@@ -52,6 +52,7 @@
 #include <vector>
 
 #include "ChordPresets.h"
+#include "IndexedPaintCopy.h"
 #include "PlayAnywhere.h"
 #include "PlayPadGui.h"
 #include "PopupMenuGui.h"
@@ -269,7 +270,10 @@ struct App {
     View view;
     Canvas canvas;          // the frame on screen
     Canvas scratchCanvas;   // reused render target; swaps with canvas after each refresh
+    std::vector<Control> controlScratch;  // reuses control labels/capacity during window refresh
     bool painted = false;   // canvas holds a real frame
+    bool mainRasterDeferred = false;  // model is current, but the hidden window has not been rasterized
+    bool testDeferMainRaster = false;  // self-test-only visibility override
     bool refreshTimerOn = false;  // the 50 ms refresh timer runs only while something changes
     bool drawnLight = false;
     bool light = false;
@@ -1639,18 +1643,10 @@ void paint(HDC dc, const RECT& clip, const Canvas& cv, bool light, int k = 0) {
     const int dx0 = std::max(0, static_cast<int>(clip.left)), dy0 = std::max(0, static_cast<int>(clip.top));
     const int dx1 = std::min(W, static_cast<int>(clip.right)), dy1 = std::min(H, static_cast<int>(clip.bottom));
     if (dx0 >= dx1 || dy0 >= dy1) return;
-    auto src = [k](int d, int lim) { const int c = d / k; return c < lim ? c : lim - 1; };
-    const int w = dx1 - dx0, h = dy1 - dy0, stride = (w + 3) & ~3;
+    const int w = dx1 - dx0, h = dy1 - dy0;
     static std::vector<uint8_t> px;
     static std::vector<int> col;
-    px.assign(static_cast<size_t>(stride) * static_cast<size_t>(h), 0);
-    col.resize(static_cast<size_t>(w));
-    for (int x = 0; x < w; ++x) col[static_cast<size_t>(x)] = src(dx0 + x, cw);
-    for (int y = 0; y < h; ++y) {
-        const uint8_t* s = cv.px.data() + static_cast<size_t>(src(dy0 + y, ch)) * static_cast<size_t>(cw);
-        uint8_t* d = px.data() + static_cast<size_t>(y) * static_cast<size_t>(stride);
-        for (int x = 0; x < w; ++x) d[x] = s[col[static_cast<size_t>(x)]];
-    }
+    copyIndexedPaintRect(cv, k, dx0, dy0, w, h, px, col);
     struct {
         BITMAPINFOHEADER h;
         RGBQUAD c[kPaletteCount];
@@ -1737,16 +1733,27 @@ void refreshAll() {
     v.sendChannel = r.sendChannel;
     v.bassChannel = r.bassChannel;
     v.pressed = g.pressed;
-    const std::vector<Control> cs = controls(v);
+    controls(v, g.controlScratch);
+    const std::vector<Control>& cs = g.controlScratch;
     if (v.focus < 0 || v.focus >= C_COUNT || !canFocus(cs[static_cast<size_t>(v.focus)]))
         v.focus = tabNext(cs, v.focus < 0 || v.focus >= C_COUNT ? 0 : v.focus, false);
 
+    // Keep the model/clock/list, pad and tray current even when the main window is hidden.
+    // A first frame is still made so initial focus and list state behave as before.
+    const bool hidden = g.selftest ? g.testDeferMainRaster :
+        g.hwnd && (!IsWindowVisible(g.hwnd) || IsIconic(g.hwnd));
+    if (g.painted && hidden) {
+        g.mainRasterDeferred = true;
+        refreshPad();
+        updateTray();
+        return;
+    }
     const int canvasHeight = layout(v).h;
     if (g.scratchCanvas.w != kW || g.scratchCanvas.h != canvasHeight)
         g.scratchCanvas = Canvas(kW, canvasHeight);
     Canvas& next = g.scratchCanvas;
-    render(v, next);
-    const bool all = !g.painted || g.drawnLight != v.light || next.w != g.canvas.w || next.h != g.canvas.h;
+    render(v, next, cs);
+    const bool all = !g.painted || g.mainRasterDeferred || g.drawnLight != v.light || next.w != g.canvas.w || next.h != g.canvas.h;
     int x0 = next.w, y0 = next.h, x1 = -1, y1 = -1;
     if (!all) {  // changed area: whole rows compared with memcmp, columns only within changed rows
         const size_t w = static_cast<size_t>(next.w);
@@ -1766,6 +1773,7 @@ void refreshAll() {
     std::swap(g.canvas, g.scratchCanvas);
     g.drawnLight = v.light;
     g.painted = true;
+    g.mainRasterDeferred = false;
     if (g.hwnd) {
         if (all) InvalidateRect(g.hwnd, nullptr, FALSE);
         else if (x1 >= 0) {
@@ -4848,11 +4856,18 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             g.zoom = shownZoom();  // the size picked stays, even on a smaller monitor
             sizeWindow();
             break;
+        case WM_SHOWWINDOW:
+            if (wp && g.mainRasterDeferred) InvalidateRect(h, nullptr, FALSE);
+            break;
         case WM_SIZE:
             if (wp == SIZE_MINIMIZED && g.trayAdded) ShowWindow(h, SW_HIDE);  // keep running in the tray
+            if (wp != SIZE_MINIMIZED && g.mainRasterDeferred) InvalidateRect(h, nullptr, FALSE);
             return 0;
         case WM_ERASEBKGND: return 1;  // the canvas covers the whole client area
         case WM_PAINT: {
+            // Restoring a deferred main canvas must never expose stale MIDI/UI state.
+            if (g.mainRasterDeferred && (g.selftest ? !g.testDeferMainRaster :
+                IsWindowVisible(h) && !IsIconic(h))) refreshAll();
             PAINTSTRUCT ps;
             const PaintMark mark;
             HDC dc = BeginPaint(h, &ps);
@@ -6875,6 +6890,41 @@ int selftest() {
                 "(first 500: %llu ms, last 500: %llu ms CPU)\n",
                 g.trayCalls - trayBefore, static_cast<unsigned long long>(ms), static_cast<unsigned long long>(wallMs),
                 static_cast<unsigned long long>(firstPart), static_cast<unsigned long long>(lastPart));
+    // Hidden main window keeps MIDI, tray, pad and list state live without touching its raster.
+    {
+        const auto oldPixels = g.canvas.px;
+        g.testDeferMainRaster = true;
+        sent.clear();
+        for (int i = 0; i < 24; ++i) {
+            const uint8_t key = static_cast<uint8_t>(48 + i);
+            onShortIn(pack(0x90, key, 100)); refreshAll();
+            onShortIn(pack(0x80, key, 0)); refreshAll();
+        }
+        if (!g.mainRasterDeferred || g.canvas.px != oldPixels || sent.empty() || g.router.dirty)
+            return fail(17, "hidden main raster or live MIDI state changed incorrectly");
+        Canvas expected(kW, layout(g.view).h);
+        render(g.view, expected, g.controlScratch);
+        g.testDeferMainRaster = false;
+        wndProc(g.hwnd, WM_PAINT, 0, 0);
+        if (g.mainRasterDeferred || g.canvas.px != expected.px)
+            return fail(17, "restoring deferred main raster should draw the latest view");
+        std::puts("PASS: hidden main raster defers and restores current state");
+        if (GetEnvironmentVariableW(L"LEIA_HIDDEN_BENCH", nullptr, 0)) {
+            for (int trial = 0; trial < 5; ++trial) for (int mode = 0; mode < 2; ++mode) {
+                g.testDeferMainRaster = mode != 0;
+                const ULONGLONG start = threadCpuMs();
+                for (int i = 0; i < 600; ++i) {
+                    const uint8_t key = static_cast<uint8_t>(48 + (i * 7) % 24);
+                    onShortIn(pack(0x90, key, 100)); refreshAll();
+                    onShortIn(pack(0x80, key, 0)); refreshAll(); sent.clear();
+                }
+                std::printf("HIDDEN BENCH %d %d %llu ms CPU\n", trial, mode,
+                    static_cast<unsigned long long>(threadCpuMs() - start));
+            }
+            g.testDeferMainRaster = false; refreshAll();
+        }
+        sent.clear();
+    }
     // 23. Output port dies (fake ports): the first failed send marks it Lost, the status line, port box
     //     and tray say so, nothing more is sent to the dead handle, and a rescan reopens it by name.
     {

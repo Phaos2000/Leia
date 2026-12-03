@@ -26,6 +26,10 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
+#if defined(_MSC_VER)
+#include <intrin.h>
+#endif
 
 using namespace Steinberg;
 using namespace Steinberg::Vst;
@@ -427,8 +431,8 @@ public:
         // Each queue is monotonic in sample offset. Merge all automation
         // queues with incoming note events; parameters win ties.
         struct Cursor {
-            IParamValueQueue* q=nullptr;int32 i=0,offset=0;
-            ParamValue value=0;bool valid=false;
+            IParamValueQueue* q;int32 i,offset;
+            ParamValue value;bool valid;
             void next(){
                 valid=false;
                 while(q&&i<q->getPointCount()){
@@ -436,23 +440,46 @@ public:
                 }
             }
         } cursors[cursorCount];
+        constexpr unsigned activeWordCount=(cursorCount+63)/64;
+        std::uint64_t activeMask[activeWordCount]{};
         if(auto* p=data.inputParameterChanges){
             for(int32 i=0;i<p->getParameterCount();++i){
                 auto* q=p->getParameterData(i);
-                if(q){auto i=cursorIndex(q->getParameterId());if(i<cursorCount)cursors[i].q=q;}
+                if(q){
+                    const auto index=cursorIndex(q->getParameterId());
+                    if(index<cursorCount){
+                        auto& c=cursors[index];
+                        c.q=q;c.i=0;c.offset=0;c.value=0;c.valid=false;
+                        activeMask[index/64]|=std::uint64_t(1)<<(index%64);
+                    }
+                }
             }
         }
         // Keep only queues with a valid point, in canonical parameter-ID order.
         // The common empty block and sparse CC block avoid scanning all 149+ queues.
         unsigned activeCursors[cursorCount],activeCount=0,activeParams=0,activeCCEnd=0;
-        for(unsigned i=0;i<cursorCount;++i){
-            auto& c=cursors[i];
-            if(!c.q)continue;
-            c.next();
-            if(!c.valid)continue;
-            activeCursors[activeCount++]=i;
-            if(i<paramCount)++activeParams;
-            if(i<ccCursorEnd)++activeCCEnd;
+        for(unsigned word=0;word<activeWordCount;++word){
+            auto bits=activeMask[word];
+            while(bits){
+                unsigned bit=0;
+#if defined(_MSC_VER) && defined(_M_X64)
+                unsigned long found=0;
+                _BitScanForward64(&found,bits);
+                bit=static_cast<unsigned>(found);
+#elif defined(__GNUC__) || defined(__clang__)
+                bit=static_cast<unsigned>(__builtin_ctzll(bits));
+#else
+                while(((bits>>bit)&1u)==0)++bit;
+#endif
+                bits&=bits-1;
+                const unsigned i=word*64+bit;
+                auto& c=cursors[i];
+                c.next();
+                if(!c.valid)continue;
+                activeCursors[activeCount++]=i;
+                if(i<paramCount)++activeParams;
+                if(i<ccCursorEnd)++activeCCEnd;
+            }
         }
         const bool canEmit=data.outputEvents&&data.numSamples>0;
         bool failed=false,deliveredDirty=false;

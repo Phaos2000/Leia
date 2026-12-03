@@ -9,6 +9,27 @@ static void ck(bool b,int l){if(!b){std::fprintf(stderr,"FAIL %d\n",l);std::exit
 #define CHECK(x) ck((x),__LINE__)
 int main(int argc,char** argv){
     useMetrics(0);
+    auto checkRender=[](EditorModel& m){
+        Canvas reference(kW,viewH(m.view)),actual;
+        chordsgui::render(m.view,reference);
+        const auto cs=m.controls(),original=chordsgui::controls(m.view);
+        for(const auto& ctl:cs)if(ctl.visible&&(ctl.id==C_NEVER_SEND||(!ctl.enabled&&original[ctl.id].enabled)))drawControl(reference,ctl,m.view);
+        if(m.picker>=0)drawPopup(reference,m.popup);
+        m.renderInto(actual);CHECK(actual.px==reference.px);
+    };
+    {
+        EditorModel demo;
+        for(int size=0;size<kMetricsCount;++size){
+            useMetrics(size);
+            for(int state=0;state<kDemoCount;++state)for(int flags=0;flags<16;++flags){
+                buildDemo(state,(flags&1)!=0,demo.view);
+                demo.view.labelsInside=(flags&2)!=0;demo.view.controlColours=(flags&4)!=0;
+                demo.memoryMeta.revision=(flags&8)!=0?1u:0u;
+                checkRender(demo);
+            }
+        }
+        useMetrics(0);
+    }
     EditorModel model;
     EditorModel::Values p{};
     p[2]=1;p[5]=1;p[6]=1;p[23]=startIndex(60);p[30]=24;p[34]=16;
@@ -70,7 +91,7 @@ int main(int argc,char** argv){
     model.mouseDown(sx,sy);apply(model.mouseUp(sx,sy));CHECK(!p[0]&&p[2]);
     auto [kx,ky]=centre(C_SCALE);
     model.mouseDown(kx,ky);CHECK(model.picker==-1);
-    CHECK(model.mouseUp(kx,ky).empty());CHECK(model.picker==C_SCALE);
+    CHECK(model.mouseUp(kx,ky).empty());CHECK(model.picker==C_SCALE);checkRender(model);
     // Compare actual dropdown interaction against the exact standalone model.
     auto reference=PopupMenu::dropDown(model.items,model.current,model.controls()[C_SCALE].r,{0,0,kW,viewH(model.view)});
     CHECK(model.first==reference.first&&model.menu.lit==reference.lit);
@@ -85,7 +106,7 @@ int main(int argc,char** argv){
     for(int y:{ty+17,t.y+t.h+150,t.y-150,ty}){
         model.mouseMove(tx-100,y);reference.barMove(tx-100,y);compare();
     }
-    CHECK(model.mouseUp(tx,ty).empty());reference.barRelease(tx,ty);compare();CHECK(model.picker==C_SCALE);
+    CHECK(model.mouseUp(tx,ty).empty());reference.barRelease(tx,ty);compare();CHECK(model.picker==C_SCALE);checkRender(model);
     // Track click pages immediately, then repeats at the same grab position.
     model.scroll(-1000);reference.wheel(-1000);compare();
     model.mouseDown(tx,t.y+t.h-1);CHECK(reference.barPress(tx,t.y+t.h-1));compare();CHECK(model.paging());
@@ -106,7 +127,7 @@ int main(int argc,char** argv){
     const int picked=reference.lit;
     auto edits=model.popupKey(PK_ENTER);CHECK(model.picker==-1);
     CHECK(edits.size()==1&&edits[0].first==4&&edits[0].second==unsigned(scaleMenuModeAt(picked)));apply(edits);
-    model.mouseDown(kx,ky);model.mouseUp(kx,ky);CHECK(model.picker==C_SCALE);
+    model.mouseDown(kx,ky);model.mouseUp(kx,ky);CHECK(model.picker==C_SCALE);checkRender(model);
     // Clicking outside closes the popup and consumes the release rather
     // than activating the underlying OFF control.
     model.mouseDown(bx,by);

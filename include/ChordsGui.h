@@ -459,6 +459,7 @@ inline int glyphFor(uint32_t cp) {
 
 inline std::vector<int> glyphs(const std::string& s) {
     std::vector<int> g;
+    g.reserve(s.size());  // UTF-8 bytes are an upper bound; avoid repeated growth while decoding text.
     size_t i = 0;
     while (i < s.size()) {
         const unsigned char c = static_cast<unsigned char>(s[i]);
@@ -504,17 +505,76 @@ inline void drawGlyph(Canvas& c, int x, int y, int code, uint8_t col, int scale 
     if (code < kFontFirst || code > kFontLast) code = '?';
     const FontData& f = *gM.font;
     const uint8_t* rows = f.rows + (code - kFontFirst) * f.h;
+    // The common 1x glyph is entirely inside the canvas: clip once, write pixels directly.
+    if (scale == 1 && x >= 0 && y >= 0 && x <= c.w - f.w && y <= c.h - f.h) {
+
+        for (int r = 0; r < f.h; ++r) {
+            uint8_t* row = c.px.data() + static_cast<size_t>(y + r) * c.w + x;
+            const unsigned mask = rows[r];
+            for (int b = 0; b < f.w; ++b)
+                if (mask & ((1u << (f.w - 1)) >> b)) row[b] = col;
+
+        }
+        return;
+    }
     for (int r = 0; r < f.h; ++r)
         for (int b = 0; b < f.w; ++b)
             if (rows[r] & ((1 << (f.w - 1)) >> b)) c.fill(Rect{x + b * scale, y + r * scale, scale, scale}, col);
 }
 
+// Most GUI strings are short. Decode them into caller-local storage so painting does not
+// allocate and grow a vector for each label. Keep the vector fallback for unusually long text.
+inline bool glyphsInto(const std::string& s, int* out, size_t capacity, size_t& count) {
+    count = 0;
+    size_t i = 0;
+    while (i < s.size()) {
+        if (count == capacity) return false;
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        uint32_t cp = '?';
+        size_t n = 1;
+        if (c < 0x80) cp = c;
+        else if ((c & 0xE0) == 0xC0) { cp = c & 0x1Fu; n = 2; }
+        else if ((c & 0xF0) == 0xE0) { cp = c & 0x0Fu; n = 3; }
+        else if ((c & 0xF8) == 0xF0) { cp = c & 0x07u; n = 4; }
+        for (size_t k = 1; k < n; ++k) {
+            if (i + k >= s.size() || (static_cast<unsigned char>(s[i + k]) & 0xC0) != 0x80) { cp = '?'; n = k; break; }
+            cp = (cp << 6) | (static_cast<unsigned char>(s[i + k]) & 0x3Fu);
+        }
+        i += n;
+        out[count++] = glyphFor(cp);
+    }
+    return true;
+}
+inline size_t fittedGlyphCount(size_t count, int maxW, int scale, bool& ellipsis) {
+    ellipsis = false;
+    if (maxW < 0 || glyphsW(count, scale) <= maxW) return count;
+    while (count > 0 && glyphsW(count + 3, scale) > maxW) --count;
+    if (glyphsW(count + 3, scale) <= maxW) { ellipsis = true; return count + 3; }
+    return count;
+}
+
 // Returns the width drawn.
 inline int drawText(Canvas& c, int x, int y, const std::string& s, uint8_t col, int maxW = -1, int scale = 1) {
-    const std::vector<int> g = fitGlyphs(glyphs(s), maxW, scale);
+    std::array<int, 256> glyphBuffer;
+    size_t count = 0;
+    if (!glyphsInto(s, glyphBuffer.data(), glyphBuffer.size(), count)) {
+        const std::vector<int> g = fitGlyphs(glyphs(s), maxW, scale);
+        c.mark(x, y, s, false);
+        for (size_t i = 0; i < g.size(); ++i) drawGlyph(c, x + static_cast<int>(i) * kFontAdvance * scale, y, g[i], col, scale);
+        return glyphsW(g.size(), scale);
+    }
+    bool ellipsis = false;
+    const size_t shown = fittedGlyphCount(count, maxW, scale, ellipsis);
+    if (ellipsis) for (size_t i = shown - 3; i < shown; ++i) glyphBuffer[i] = '.';
     c.mark(x, y, s, false);
-    for (size_t i = 0; i < g.size(); ++i) drawGlyph(c, x + static_cast<int>(i) * kFontAdvance * scale, y, g[i], col, scale);
-    return glyphsW(g.size(), scale);
+    for (size_t i = 0; i < shown; ++i) drawGlyph(c, x + static_cast<int>(i) * kFontAdvance * scale, y, glyphBuffer[i], col, scale);
+    return glyphsW(shown, scale);
+}
+inline int drawTextColon(Canvas& c, int x, int y, const std::string& s, uint8_t col) {
+    if (c.marks) return drawText(c, x, y, s + ":", col);
+    const int width = drawText(c, x, y, s, col);
+    drawGlyph(c, x + width + (s.empty() ? 0 : kFontSpace()), y, glyphFor(':'), col);
+    return width + kFontAdvance - (s.empty() ? kFontSpace() : 0);
 }
 // A font of even width has no middle column, so its letters with a centre stem (I, T, Y, 1 and the like)
 // are the odd-width letter drawn in the first w - 1 columns, and the last column stays empty. That empty
@@ -530,17 +590,33 @@ inline int spareColumn(int code) {
 inline int spareColumn(const std::vector<int>& g) { return g.empty() ? 0 : spareColumn(g.back()); }
 // The width a label is centred by.
 inline int labelW(const std::string& s) {
-    const std::vector<int> g = glyphs(s);
-    return glyphsW(g.size()) - spareColumn(g);
+    std::array<int, 256> g;
+    size_t count = 0;
+    if (!glyphsInto(s, g.data(), g.size(), count)) {
+        const std::vector<int> fallback = glyphs(s);
+        return glyphsW(fallback.size()) - spareColumn(fallback);
+    }
+    return glyphsW(count) - (count ? spareColumn(g[count - 1]) : 0);
 }
 
 // Exception 5: in an even-width box the spare pixel goes to the right of the text (the left gap rounds down).
 // Returns the x of the first letter.
 inline int drawCentred(Canvas& c, Rect r, int y, const std::string& s, uint8_t col) {
-    const std::vector<int> g = fitGlyphs(glyphs(s), r.w - gM.centrePad);
-    const int x = r.x + (r.w - (glyphsW(g.size()) - spareColumn(g))) / 2;
+    std::array<int, 256> glyphBuffer;
+    size_t count = 0;
+    if (!glyphsInto(s, glyphBuffer.data(), glyphBuffer.size(), count)) {
+        const std::vector<int> g = fitGlyphs(glyphs(s), r.w - gM.centrePad);
+        const int x = r.x + (r.w - (glyphsW(g.size()) - spareColumn(g))) / 2;
+        c.mark(x, y, s, true);
+        for (size_t i = 0; i < g.size(); ++i) drawGlyph(c, x + static_cast<int>(i) * kFontAdvance, y, g[i], col);
+        return x;
+    }
+    bool ellipsis = false;
+    const size_t shown = fittedGlyphCount(count, r.w - gM.centrePad, 1, ellipsis);
+    if (ellipsis) for (size_t i = shown - 3; i < shown; ++i) glyphBuffer[i] = '.';
+    const int x = r.x + (r.w - (glyphsW(shown) - (shown ? spareColumn(glyphBuffer[shown - 1]) : 0))) / 2;
     c.mark(x, y, s, true);
-    for (size_t i = 0; i < g.size(); ++i) drawGlyph(c, x + static_cast<int>(i) * kFontAdvance, y, g[i], col);
+    for (size_t i = 0; i < shown; ++i) drawGlyph(c, x + static_cast<int>(i) * kFontAdvance, y, glyphBuffer[i], col);
     return x;
 }
 
@@ -555,12 +631,22 @@ inline std::string compactTileChordName(const std::string& s) {
 }
 inline int drawCentredSqueezed(Canvas& c, Rect r, int y, const std::string& s, uint8_t col) {
     const std::string shown=compactTileChordName(s);
-    const std::vector<int> all = glyphs(shown);
-    if (glyphsW(all.size()) <= r.w - gM.centrePad || squeezedW(all.size()) > r.w - gM.centrePad)
+    std::array<int, 256> glyphBuffer;
+    size_t count = 0;
+    if (!glyphsInto(shown, glyphBuffer.data(), glyphBuffer.size(), count)) {
+        const std::vector<int> all = glyphs(shown);
+        if (glyphsW(all.size()) <= r.w - gM.centrePad || squeezedW(all.size()) > r.w - gM.centrePad)
+            return drawCentred(c, r, y, shown, col);
+        const int x = r.x + (r.w - (squeezedW(all.size()) - spareColumn(all))) / 2;
+        c.mark(x, y, shown, true);
+        for (size_t i = 0; i < all.size(); ++i) drawGlyph(c, x + static_cast<int>(i) * (kFontAdvance - gM.squeeze), y, all[i], col);
+        return x;
+    }
+    if (glyphsW(count) <= r.w - gM.centrePad || squeezedW(count) > r.w - gM.centrePad)
         return drawCentred(c, r, y, shown, col);
-    const int x = r.x + (r.w - (squeezedW(all.size()) - spareColumn(all))) / 2;
+    const int x = r.x + (r.w - (squeezedW(count) - (count ? spareColumn(glyphBuffer[count - 1]) : 0))) / 2;
     c.mark(x, y, shown, true);
-    for (size_t i = 0; i < all.size(); ++i) drawGlyph(c, x + static_cast<int>(i) * (kFontAdvance - gM.squeeze), y, all[i], col);
+    for (size_t i = 0; i < count; ++i) drawGlyph(c, x + static_cast<int>(i) * (kFontAdvance - gM.squeeze), y, glyphBuffer[i], col);
     return x;
 }
 
@@ -571,8 +657,19 @@ inline int drawCentredSqueezed(Canvas& c, Rect r, int y, const std::string& s, u
 // dy is the 1 px press offset of the label; the lamp stays put, as on a radio.
 inline void drawButtonLabel(Canvas& c, Rect r, int dy, const std::string& s, uint8_t col, bool on, bool squeeze) {
     const int y = r.y + kTextDy + dy;
-    const std::vector<int> g = glyphs(s);
-    const int w = squeeze && glyphsW(g.size()) > r.w - gM.lampTextDx - gM.centrePad ? squeezedW(g.size()) : glyphsW(g.size());
+    std::array<int, 256> glyphBuffer;
+    size_t count = 0;
+    if (!glyphsInto(s, glyphBuffer.data(), glyphBuffer.size(), count)) {
+        const std::vector<int> g = glyphs(s);
+        count = g.size();
+        const int w = squeeze && glyphsW(count) > r.w - gM.lampTextDx - gM.centrePad ? squeezedW(count) : glyphsW(count);
+        const bool lamp = on && w <= r.w - gM.lampTextDx - gM.centrePad;
+        const Rect t = lamp ? Rect{r.x + gM.lampTextDx + dy, r.y, r.w - gM.lampTextDx, r.h} : Rect{r.x + dy, r.y, r.w, r.h};
+        const int x = squeeze ? drawCentredSqueezed(c, t, y, s, col) : drawCentred(c, t, y, s, col);
+        if (lamp) c.fill(Rect{x - dy - gM.lampTextDx, r.y + gM.lampDy, gM.lampS, gM.lampS}, R_ACCENT);
+        return;
+    }
+    const int w = squeeze && glyphsW(count) > r.w - gM.lampTextDx - gM.centrePad ? squeezedW(count) : glyphsW(count);
     const bool lamp = on && w <= r.w - gM.lampTextDx - gM.centrePad;
     const Rect t = lamp ? Rect{r.x + gM.lampTextDx + dy, r.y, r.w - gM.lampTextDx, r.h} : Rect{r.x + dy, r.y, r.w, r.h};
     const int x = squeeze ? drawCentredSqueezed(c, t, y, s, col) : drawCentred(c, t, y, s, col);
@@ -640,10 +737,28 @@ inline std::string capsKeepChords(const std::string& s) {
 // 36 px tall). Every dot of every cell is drawn, unlit ones in DISP_OFF, like a real dot-matrix tube.
 inline const int& kDotCell = gM.dotCell;
 inline void drawDots(Canvas& c, int x, int y, const std::string& s, int cells) {
-    const std::vector<int> g = fitGlyphs(glyphs(s), glyphsW(static_cast<size_t>(cells)));
+    std::array<int, 256> glyphBuffer;
+    size_t count = 0;
+    if (!glyphsInto(s, glyphBuffer.data(), glyphBuffer.size(), count)) {
+        const std::vector<int> g = fitGlyphs(glyphs(s), glyphsW(static_cast<size_t>(cells)));
+        c.mark(x, y, s, false);
+        for (int i = 0; i < cells; ++i) {
+            const int code = i < static_cast<int>(g.size()) ? g[static_cast<size_t>(i)] : ' ';
+            const FontData& f = *gM.dotFont;
+            const uint8_t* rows = f.rows + (code - kFontFirst) * f.h;
+            for (int r = 0; r < f.h; ++r)
+                for (int b = 0; b < f.w; ++b)
+                    c.fill(Rect{x + i * kDotCell + b * gM.dotPX, y + r * gM.dotPY, gM.dotW, gM.dotH},
+                           (rows[r] & ((1 << (f.w - 1)) >> b)) ? R_DISP_ON : R_DISP_OFF);
+        }
+        return;
+    }
+    bool ellipsis = false;
+    const size_t shown = fittedGlyphCount(count, glyphsW(static_cast<size_t>(cells)), 1, ellipsis);
+    if (ellipsis) for (size_t i = shown - 3; i < shown; ++i) glyphBuffer[i] = '.';
     c.mark(x, y, s, false);
     for (int i = 0; i < cells; ++i) {
-        const int code = i < static_cast<int>(g.size()) ? g[static_cast<size_t>(i)] : ' ';
+        const int code = i < static_cast<int>(shown) ? glyphBuffer[static_cast<size_t>(i)] : ' ';
         const FontData& f = *gM.dotFont;
         const uint8_t* rows = f.rows + (code - kFontFirst) * f.h;
         for (int r = 0; r < f.h; ++r)
@@ -1068,8 +1183,20 @@ inline const Layout& layout(const View& v) { return layout(v.labelsInside); }
 // The window height for a view (one height at each size: the sketch is always shown).
 inline int viewH(const View& v) { return layout(v).h; }
 
-inline std::vector<Control> controls(const View& v) {
-    std::vector<Control> cs(C_COUNT);
+inline void controls(const View& v, std::vector<Control>& cs) {
+    if (cs.size() != C_COUNT) cs.resize(C_COUNT);
+    for (Control& c : cs) {
+        c.id = C_LOGO;
+        c.kind = Kind::Button;
+        c.r = Rect{};
+        c.label.clear();
+        c.value.clear();
+        c.enabled = true;
+        c.on = false;
+        c.focusable = true;
+        c.visible = true;
+        c.alignedTick = false;
+    }
     const Layout& lay = layout(v);
     auto put = [&](int id, Kind k, const std::string& label) -> Control& {
         Control& c = cs[static_cast<size_t>(id)];
@@ -1177,6 +1304,10 @@ inline std::vector<Control> controls(const View& v) {
         Control& c = cs[static_cast<size_t>(id)];
         if (offCanvas(id)) c.visible = c.focusable = false;
     }
+}
+inline std::vector<Control> controls(const View& v) {
+    std::vector<Control> cs;
+    controls(v, cs);
     return cs;
 }
 
@@ -1443,7 +1574,7 @@ inline void drawControl(Canvas& c, const Control& k, const View& v) {
             drawGlyph(c, arrow.x + gM.arrowDx + dy, k.r.y + kTextDy + dy, kGlyphDown, text);
             // The app's layout: the name, dimmed, then the value on the character grid after "NAME: ".
             const int pre = v.labelsInside
-                                ? drawText(c, k.r.x + gM.boxTextDx, k.r.y + kTextDy, std::string(boxName(k)) + ":", R_TEXT_DIM) + gM.nameGap
+                                ? drawTextColon(c, k.r.x + gM.boxTextDx, k.r.y + kTextDy, boxName(k), R_TEXT_DIM) + gM.nameGap
                                 : 0;
             drawText(c, k.r.x + gM.boxTextDx + pre, k.r.y + kTextDy, choiceCaps(k.id, boxText(k, v.labelsInside)), text,
                      k.r.w - gM.pickerPad - pre);
@@ -1455,7 +1586,7 @@ inline void drawControl(Canvas& c, const Control& k, const View& v) {
             c.fill(in, R_FACE_HI);
             c.hline(in.x, in.y, in.w, R_FACE_LO);
             const bool typing = v.focus == k.id;
-            const int pre = v.labelsInside ? drawText(c, k.r.x + gM.boxTextDx, k.r.y + kTextDy, k.label + ":", R_TEXT_DIM) + gM.nameGap : 0;
+            const int pre = v.labelsInside ? drawTextColon(c, k.r.x + gM.boxTextDx, k.r.y + kTextDy, k.label, R_TEXT_DIM) + gM.nameGap : 0;
             const int tx = k.r.x + gM.boxTextDx + pre;
             if (k.value.empty() && !typing) {
                 drawText(c, tx, k.r.y + kTextDy, "type a name", R_TEXT_DIM, k.r.w - gM.editPad - pre);
@@ -1767,7 +1898,7 @@ inline std::string hintText(const View& v, const std::vector<Control>& cs) {
     return help;
 }
 
-inline void render(const View& v, Canvas& c) {
+inline void render(const View& v, Canvas& c, const std::vector<Control>& cs) {
     c.fill(Rect{0, 0, c.w, c.h}, R_FACE);
     const Layout& lay = layout(v);
     // Title bar: the 16 px icon has 4 px above and below; the 14 px tall title capitals have 5.
@@ -1775,7 +1906,6 @@ inline void render(const View& v, Canvas& c) {
     c.hline(0, kHeadH, kW, R_LINE);
     drawIcon(c, kMargin, gM.iconY, v.mode == 3 ? 1 : v.mode, gM.titleIcon);
     drawText(c, kTitleX, gM.titleY, kTitle, R_HEAD_TEXT, -1, gM.titleScale);
-    const std::vector<Control> cs = controls(v);
     // Names, flush with the left edge of the box below them (none in variant D).
     for (const LayoutLabel& l : lay.labels) drawText(c, l.x, l.y, v.mode==3 && std::string(l.text)=="KEYS" ? "SKETCH KEYS" : l.text, R_TEXT_DIM);
     drawVfd(c, v, lay);
@@ -1822,6 +1952,10 @@ inline void render(const View& v, Canvas& c) {
         drawFocus(c, cs[static_cast<size_t>(v.focus)].r);
     // Topmost paint pass: the lifted cell follows the pointer over every panel.
     drawSketchLift(c, v, lay);
+}
+inline void render(const View& v, Canvas& c) {
+    const std::vector<Control> cs = controls(v);
+    render(v, c, cs);
 }
 // ---- hit testing and keyboard focus ---------------------------------------------------------------
 inline int hitTest(const std::vector<Control>& cs, int x, int y) {

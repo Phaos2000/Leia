@@ -1,0 +1,30 @@
+Run 0
+PASS: controller colour preference roundtrip, malformed rejection and legacy v3 default
+empty: 0.338 us/block, 0 events
+dense note traffic: 3.836 us/block, 640000 events
+sparse automation: 3.310 us/block, 320000 events
+mixed dense MIDI and automation: 12.985 us/block, 1280000 events
+Run 1
+PASS: controller colour preference roundtrip, malformed rejection and legacy v3 default
+empty: 0.271 us/block, 0 events
+dense note traffic: 3.222 us/block, 640000 events
+sparse automation: 2.732 us/block, 320000 events
+mixed dense MIDI and automation: 13.608 us/block, 1280000 events
+Run 2
+PASS: controller colour preference roundtrip, malformed rejection and legacy v3 default
+empty: 0.320 us/block, 0 events
+dense note traffic: 4.018 us/block, 640000 events
+sparse automation: 2.868 us/block, 320000 events
+mixed dense MIDI and automation: 14.199 us/block, 1280000 events
+Run 3
+PASS: controller colour preference roundtrip, malformed rejection and legacy v3 default
+empty: 0.403 us/block, 0 events
+dense note traffic: 3.930 us/block, 640000 events
+sparse automation: 3.203 us/block, 320000 events
+mixed dense MIDI and automation: 16.662 us/block, 1280000 events
+Run 4
+PASS: controller colour preference roundtrip, malformed rejection and legacy v3 default
+empty: 0.325 us/block, 0 events
+dense note traffic: 3.622 us/block, 640000 events
+sparse automation: 2.964 us/block, 320000 events
+mixed dense MIDI and automation: 13.861 us/block, 1280000 events

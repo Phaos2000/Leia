@@ -218,7 +218,13 @@ int main(int argc,char** argv){
         measure("dense note traffic",20000,[&](int){
             for(int k=0;k<16;++k)push(true,k,48+k,k,k); for(int k=0;k<16;++k)push(false,32+k,48+k,k,k);
         });
-        measure("sparse automation",20000,[&](int){for(int k=0;k<16;++k)param(1001,k*4,(k%2)*1.0);});
+        measure("sparse automation",20000,[&](int){for(int k=15;k>=0;--k)param(1001,k*4,(k%2)*1.0);});
+        measure("mixed dense MIDI and automation",10000,[&](int){
+            for(int k=0;k<16;++k)push(true,k,48+k,k,k);
+            for(int k=0;k<16;++k)push(false,32+k,48+k,k,k);
+            for(int q=0;q<16;++q)for(int point=0;point<4;++point)
+                param(static_cast<ParamID>(q),point*32,((q+point)&1)?1.0:0.0);
+        });
         CHECK(processor->setProcessing(false)==kResultOk);
         CHECK(component->setActive(false)==kResultOk);
         CHECK(controller->terminate()==kResultOk);CHECK(component->terminate()==kResultOk);
@@ -564,7 +570,8 @@ int main(int argc,char** argv){
     CHECK(ons==offs+4);
     param(panic,11,1);run();CHECK(ons==offs);
     // Expression events go through the actual host event list.
-    param(mod,5,1);param(bend,8,0);param(pressure,10,.5);run();
+    // Host queue enumeration order is unspecified; output remains ordered by CC parameter ID.
+    param(pressure,10,.5);param(bend,8,0);param(mod,5,1);run();
     CHECK(out.getEventCount()==3);
     Event cc{};CHECK(out.getEvent(0,cc)==kResultOk);
     CHECK(cc.type==Event::kLegacyMIDICCOutEvent&&cc.midiCCOut.controlNumber==1&&cc.midiCCOut.value==127&&cc.sampleOffset==5);

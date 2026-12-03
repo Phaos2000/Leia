@@ -464,9 +464,9 @@ public:
         if(menu.panel){refreshPresetActions();syncPopup();}
         return true;
     }
-    std::vector<chordsgui::Control> controls()const{
+    void applyHostControls(std::vector<chordsgui::Control>& cs)const{
         using namespace chordsgui;
-        auto cs=chordsgui::controls(view);
+
         for(int id:{C_INPUT,C_OUTPUT,C_NEVER_SEND})
             cs[id].enabled=false;
         cs[C_NEVER_SEND].label="MIDI ROUTING IS MANAGED BY THE HOST";
@@ -475,18 +475,28 @@ public:
         for(int i=0;i<chordsgui::kTrailCells;++i)cs[C_TRAIL0+i].enabled=memoryMeta.revision&&view.mode!=3&&view.trailSet[i];
         if(!memoryMeta.revision)cs[C_CLEAR_PINS].enabled=false;
         for(int i=0;i<chordsgui::kFitCells;++i)cs[C_FIT0+i].enabled=memoryMeta.revision&&view.fitSet[i];
+    }
+    std::vector<chordsgui::Control> controls()const{
+        auto cs=chordsgui::controls(view);
+        applyHostControls(cs);
         return cs;
     }
+private:
+    mutable std::vector<chordsgui::Control> renderControls_;
+public:
     void renderInto(chordsgui::Canvas& c)const{
         using namespace chordsgui;
         const int height=viewH(view);
         if(c.w!=kW||c.h!=height)c=Canvas(kW,height);
-        chordsgui::render(view,c);
-        const auto cs=controls();
-        const auto original=chordsgui::controls(view);
+        auto& cs=renderControls_;
+        chordsgui::controls(view,cs);
+        chordsgui::render(view,c,cs);
+        std::array<bool,C_COUNT> enabled{};
+        for(const auto& ctl:cs)if(ctl.visible)enabled[ctl.id]=ctl.enabled;
+        applyHostControls(cs);
         for(const auto& ctl:cs){
             if(!ctl.visible)continue;
-            if(ctl.id==C_NEVER_SEND||(!ctl.enabled&&original[ctl.id].enabled))drawControl(c,ctl,view);
+            if(ctl.id==C_NEVER_SEND||(!ctl.enabled&&enabled[ctl.id]))drawControl(c,ctl,view);
         }
         if(picker>=0)drawPopup(c,popup);
     }

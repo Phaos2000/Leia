@@ -1,0 +1,60 @@
+baseline 0
+PASS: controller colour preference roundtrip, malformed rejection and legacy v3 default
+empty: 0.253 us/block, 0 events
+dense note traffic: 3.216 us/block, 640000 events
+sparse automation: 2.742 us/block, 320000 events
+mixed dense MIDI and automation: 12.448 us/block, 1280000 events
+candidate 0
+PASS: controller colour preference roundtrip, malformed rejection and legacy v3 default
+empty: 0.272 us/block, 0 events
+dense note traffic: 3.417 us/block, 640000 events
+sparse automation: 2.865 us/block, 320000 events
+mixed dense MIDI and automation: 12.399 us/block, 1280000 events
+candidate 1
+PASS: controller colour preference roundtrip, malformed rejection and legacy v3 default
+empty: 0.268 us/block, 0 events
+dense note traffic: 3.245 us/block, 640000 events
+sparse automation: 2.735 us/block, 320000 events
+mixed dense MIDI and automation: 12.518 us/block, 1280000 events
+baseline 1
+PASS: controller colour preference roundtrip, malformed rejection and legacy v3 default
+empty: 0.270 us/block, 0 events
+dense note traffic: 3.275 us/block, 640000 events
+sparse automation: 2.589 us/block, 320000 events
+mixed dense MIDI and automation: 13.081 us/block, 1280000 events
+baseline 2
+PASS: controller colour preference roundtrip, malformed rejection and legacy v3 default
+empty: 0.261 us/block, 0 events
+dense note traffic: 3.442 us/block, 640000 events
+sparse automation: 2.738 us/block, 320000 events
+mixed dense MIDI and automation: 12.821 us/block, 1280000 events
+candidate 2
+PASS: controller colour preference roundtrip, malformed rejection and legacy v3 default
+empty: 0.263 us/block, 0 events
+dense note traffic: 3.327 us/block, 640000 events
+sparse automation: 2.813 us/block, 320000 events
+mixed dense MIDI and automation: 12.497 us/block, 1280000 events
+candidate 3
+PASS: controller colour preference roundtrip, malformed rejection and legacy v3 default
+empty: 0.270 us/block, 0 events
+dense note traffic: 3.197 us/block, 640000 events
+sparse automation: 2.761 us/block, 320000 events
+mixed dense MIDI and automation: 13.067 us/block, 1280000 events
+baseline 3
+PASS: controller colour preference roundtrip, malformed rejection and legacy v3 default
+empty: 0.265 us/block, 0 events
+dense note traffic: 3.260 us/block, 640000 events
+sparse automation: 2.703 us/block, 320000 events
+mixed dense MIDI and automation: 12.129 us/block, 1280000 events
+baseline 4
+PASS: controller colour preference roundtrip, malformed rejection and legacy v3 default
+empty: 0.252 us/block, 0 events
+dense note traffic: 3.203 us/block, 640000 events
+sparse automation: 2.659 us/block, 320000 events
+mixed dense MIDI and automation: 12.902 us/block, 1280000 events
+candidate 4
+PASS: controller colour preference roundtrip, malformed rejection and legacy v3 default
+empty: 0.262 us/block, 0 events
+dense note traffic: 3.176 us/block, 640000 events
+sparse automation: 2.724 us/block, 320000 events
+mixed dense MIDI and automation: 11.665 us/block, 1280000 events

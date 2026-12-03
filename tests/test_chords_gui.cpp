@@ -3152,12 +3152,17 @@ static void testFocusCues() {
 }
 
 static void testRender() {
+    std::vector<Control> renderControls;
     for (int s = 0; s < kDemoCount; ++s)
         for (int t = 0; t < 2; ++t) {
             View v;
             buildDemo(s, t == 1, v);
             Canvas c;
             render(v, c);
+            controls(v, renderControls);
+            Canvas reused(kW, layout(v).h);
+            render(v, reused, renderControls);
+            CHECK(c.px == reused.px);
             std::set<uint8_t> used(c.px.begin(), c.px.end());
             CHECK(*used.rbegin() < 16);
             CHECK(used.count(R_HEAD) && used.count(R_DISP_BG) && used.count(R_TEXT));

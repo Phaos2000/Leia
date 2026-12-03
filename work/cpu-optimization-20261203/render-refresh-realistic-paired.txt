@@ -1,0 +1,36 @@
+baseline 0
+24 rows: 393.05 ms, 1128000 allocations/1000 refreshes
+empty: 288.08 ms, 813000 allocations/1000 refreshes
+candidate 0
+24 rows: 362.48 ms, 18000 allocations/1000 refreshes
+empty: 271.43 ms, 19000 allocations/1000 refreshes
+candidate 1
+24 rows: 304.63 ms, 18000 allocations/1000 refreshes
+empty: 225.64 ms, 19000 allocations/1000 refreshes
+baseline 1
+24 rows: 364.57 ms, 1128000 allocations/1000 refreshes
+empty: 332.85 ms, 813000 allocations/1000 refreshes
+baseline 2
+24 rows: 370.21 ms, 1128000 allocations/1000 refreshes
+empty: 276.63 ms, 813000 allocations/1000 refreshes
+candidate 2
+24 rows: 319.45 ms, 18000 allocations/1000 refreshes
+empty: 230.01 ms, 19000 allocations/1000 refreshes
+candidate 3
+24 rows: 372.73 ms, 18000 allocations/1000 refreshes
+empty: 240.15 ms, 19000 allocations/1000 refreshes
+baseline 3
+24 rows: 622.16 ms, 1128000 allocations/1000 refreshes
+empty: 409.72 ms, 813000 allocations/1000 refreshes
+baseline 4
+24 rows: 392.47 ms, 1128000 allocations/1000 refreshes
+empty: 310.77 ms, 813000 allocations/1000 refreshes
+candidate 4
+24 rows: 412.40 ms, 18000 allocations/1000 refreshes
+empty: 234.65 ms, 19000 allocations/1000 refreshes
+candidate 5
+24 rows: 325.52 ms, 18000 allocations/1000 refreshes
+empty: 228.75 ms, 19000 allocations/1000 refreshes
+baseline 5
+24 rows: 480.84 ms, 1128000 allocations/1000 refreshes
+empty: 279.24 ms, 813000 allocations/1000 refreshes

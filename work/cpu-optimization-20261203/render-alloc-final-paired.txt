@@ -1,0 +1,36 @@
+baseline 0
+24 rows: 300.97 ms, 849000 allocations/1000 frames
+empty: 254.98 ms, 535000 allocations/1000 frames
+final 0
+24 rows: 269.71 ms, 30000 allocations/1000 frames
+empty: 202.17 ms, 31000 allocations/1000 frames
+final 1
+24 rows: 248.07 ms, 30000 allocations/1000 frames
+empty: 198.27 ms, 31000 allocations/1000 frames
+baseline 1
+24 rows: 290.27 ms, 849000 allocations/1000 frames
+empty: 226.31 ms, 535000 allocations/1000 frames
+baseline 2
+24 rows: 287.09 ms, 849000 allocations/1000 frames
+empty: 224.28 ms, 535000 allocations/1000 frames
+final 2
+24 rows: 251.59 ms, 30000 allocations/1000 frames
+empty: 200.88 ms, 31000 allocations/1000 frames
+final 3
+24 rows: 257.90 ms, 30000 allocations/1000 frames
+empty: 198.84 ms, 31000 allocations/1000 frames
+baseline 3
+24 rows: 281.83 ms, 849000 allocations/1000 frames
+empty: 226.80 ms, 535000 allocations/1000 frames
+baseline 4
+24 rows: 286.69 ms, 849000 allocations/1000 frames
+empty: 224.86 ms, 535000 allocations/1000 frames
+final 4
+24 rows: 248.17 ms, 30000 allocations/1000 frames
+empty: 199.63 ms, 31000 allocations/1000 frames
+final 5
+24 rows: 254.38 ms, 30000 allocations/1000 frames
+empty: 199.31 ms, 31000 allocations/1000 frames
+baseline 5
+24 rows: 284.40 ms, 849000 allocations/1000 frames
+empty: 223.76 ms, 535000 allocations/1000 frames

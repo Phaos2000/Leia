@@ -13,6 +13,7 @@
 #include <cstring>
 #if defined(_WIN32)
 #include "vstgui/lib/platform/win32/win32factory.h"
+#include "NativeIndexedBitmap.h"
 #elif defined(__linux__)
 #include "EditorClipboard.h"
 #include "LinuxClipboard.h"
@@ -139,6 +140,10 @@ public:
                     }else
 #endif
                     {
+#if defined(_WIN32)
+                        if(!fillNativeIndexed<chordsgui::kPaletteCount>(*pixels,canvas_.px.data(),
+                            canvas_.w,canvas_.h,pal))
+#endif
                         for(size_t i=0;i<canvas_.px.size();++i){
                             uint32_t rgb=pal[canvas_.px[i]];
                             pixels->setColor(CColor(uint8_t(rgb>>16),uint8_t(rgb>>8),uint8_t(rgb),255));
