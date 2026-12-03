@@ -36,6 +36,40 @@ add_executable(leia_sparse_memory_test tests/test_sparse_memory.cpp)
 target_include_directories(leia_sparse_memory_test PRIVATE source ../include)
 target_link_libraries(leia_sparse_memory_test PRIVATE Threads::Threads)
 add_test(NAME leia_sparse_memory COMMAND leia_sparse_memory_test)
+# Native builds generate exact immutable harmony tables from the same builder
+# tested by the standalone engine. Cross-compilation keeps the portable runtime
+# builder, since the target executable may not run on the build machine.
+option(LEIA_PRECOMPUTE_SMART_DEFAULTS "Generate immutable SMART tables at build time" ON)
+if(LEIA_PRECOMPUTE_SMART_DEFAULTS AND NOT CMAKE_CROSSCOMPILING)
+    add_executable(leia_generate_smart_defaults tools/generate_smart_defaults.cpp)
+    target_include_directories(leia_generate_smart_defaults PRIVATE source ../include)
+    target_compile_definitions(leia_generate_smart_defaults PRIVATE LEIA_SMART_DEFAULTS_GENERATOR=1)
+    set(leia_defaults_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/$<CONFIG>")
+    set(leia_defaults_source "${leia_defaults_dir}/SmartDefaultsData.cpp")
+    add_custom_command(OUTPUT "${leia_defaults_source}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${leia_defaults_dir}"
+        COMMAND $<TARGET_FILE:leia_generate_smart_defaults> "${leia_defaults_source}"
+        DEPENDS leia_generate_smart_defaults
+        VERBATIM)
+    add_library(leia_smart_defaults_data STATIC "${leia_defaults_source}")
+    set_target_properties(leia_smart_defaults_data PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_include_directories(leia_smart_defaults_data PRIVATE source ../include)
+    target_compile_definitions(leia_smart_defaults_data PUBLIC LEIA_STATIC_SMART_DEFAULTS=1)
+    # Both the production table and the portable runtime fallback have an
+    # exhaustive parity test, so changing harmony rules cannot silently drift.
+    add_executable(leia_smart_defaults_runtime_test tests/test_smart_defaults.cpp)
+    target_include_directories(leia_smart_defaults_runtime_test PRIVATE source ../include)
+    add_test(NAME leia_smart_defaults_runtime COMMAND leia_smart_defaults_runtime_test)
+endif()
+function(leia_use_static_defaults target)
+    if(TARGET leia_smart_defaults_data)
+        target_link_libraries(${target} PRIVATE leia_smart_defaults_data)
+    endif()
+endfunction()
+foreach(target leia_note_router_test leia_smart_defaults_test leia_editor_model_test
+               leia_delivered_output_test leia_performance_actions_test leia_sparse_memory_test)
+    leia_use_static_defaults(${target})
+endforeach()
 option(LEIA_BUILD_VST3 "Build native VST3 component" ON)
 option(LEIA_PIXEL_EDITOR "Build native pixel-art editor with VSTGUI" ON)
 option(LEIA_EXPERIMENTAL_AUV2 "Build an unvalidated, local-only macOS AU MIDI FX prototype" OFF)
@@ -65,6 +99,7 @@ if(LEIA_BUILD_VST3)
     smtg_add_vst3plugin(Leia source/Plugin.cpp)
     target_include_directories(Leia PRIVATE source ../include)
     target_link_libraries(Leia PRIVATE sdk Threads::Threads)
+    leia_use_static_defaults(Leia)
 
     if(LEIA_PIXEL_EDITOR)
         target_compile_definitions(Leia PRIVATE LEIA_PIXEL_EDITOR=1)
@@ -140,6 +175,7 @@ if(LEIA_BUILD_VST3)
         add_executable(leia_vst3_linux_offscreen_test tests/test_vst3_linux_offscreen.cpp)
         target_include_directories(leia_vst3_linux_offscreen_test PRIVATE source ../include)
         target_link_libraries(leia_vst3_linux_offscreen_test PRIVATE sdk vstgui_support base pluginterfaces Threads::Threads)
+        leia_use_static_defaults(leia_vst3_linux_offscreen_test)
         add_test(NAME leia_vst3_linux_offscreen COMMAND leia_vst3_linux_offscreen_test)
     endif()
 

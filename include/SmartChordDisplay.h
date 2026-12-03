@@ -239,19 +239,19 @@ struct SpelledNote {
 inline constexpr uint8_t kLetterPc[7] = {0, 2, 4, 5, 7, 9, 11};
 inline constexpr char kLetterChar[7] = {'C', 'D', 'E', 'F', 'G', 'A', 'B'};
 
-inline SpelledNote spellOnLetter(unsigned pc, unsigned letter) {
+inline constexpr SpelledNote spellOnLetter(unsigned pc, unsigned letter) {
     letter %= 7u;
     int a = static_cast<int>(pc % 12u) - kLetterPc[letter];
     while (a > 6) a -= 12;
     while (a < -6) a += 12;
-    SpelledNote n;
+    SpelledNote n{};
     n.letter = static_cast<uint8_t>(letter);
     n.acc = static_cast<int8_t>(a);
     return n;
 }
 // The kTonicNames spelling of a pitch class (C C# D Eb E F F# G Ab A Bb B).
-inline SpelledNote plainSpelling(unsigned pc) {
-    static constexpr uint8_t kPlainLetter[12] = {0, 0, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6};
+inline constexpr SpelledNote plainSpelling(unsigned pc) {
+    constexpr uint8_t kPlainLetter[12] = {0, 0, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6};
     return spellOnLetter(pc, kPlainLetter[pc % 12u]);
 }
 inline unsigned spelledPc(SpelledNote n) {
@@ -283,7 +283,7 @@ struct NoteSpeller {
 };
 
 namespace spell_detail {
-inline ScaleMode signatureScale(ScaleMode s) {
+inline constexpr ScaleMode signatureScale(ScaleMode s) {
     switch (s) {
     case ScaleMode::HarmonicMinor: case ScaleMode::MelodicMinor: case ScaleMode::MinorPentatonic:
         return ScaleMode::NaturalMinor;
@@ -293,13 +293,13 @@ inline ScaleMode signatureScale(ScaleMode s) {
         return s;
     }
 }
-inline ScaleMode spellingScale(ScaleMode s) {
+inline constexpr ScaleMode spellingScale(ScaleMode s) {
     if (s == ScaleMode::MajorPentatonic || s == ScaleMode::Chromatic) return ScaleMode::Major;
     if (s == ScaleMode::MinorPentatonic) return ScaleMode::NaturalMinor;
     return s;
 }
 // The seven steps of a 7-note scale from tonic, as pitch classes. False if it is not 7 notes.
-inline bool sevenSteps(uint8_t tonic, ScaleMode s, uint8_t out[7]) {
+inline constexpr bool sevenSteps(uint8_t tonic, ScaleMode s, uint8_t out[7]) {
     const unsigned m = static_cast<unsigned>(s);
     if (m >= static_cast<unsigned>(ScaleMode::Count)) return false;
     const uint16_t rel = kScaleMasks[m];
@@ -312,8 +312,8 @@ inline bool sevenSteps(uint8_t tonic, ScaleMode s, uint8_t out[7]) {
     return n == 7;
 }
 // Sharps or flats in the signature written from letter: sum of |accidental|, and the side (+1/-1/0).
-inline unsigned signatureCost(uint8_t tonic, unsigned letter, ScaleMode sig, int& side) {
-    uint8_t st[7];
+inline constexpr unsigned signatureCost(uint8_t tonic, unsigned letter, ScaleMode sig, int& side) {
+    uint8_t st[7]{};
     side = 0;
     if (!sevenSteps(tonic, sig, st)) return 1000;
     unsigned cost = 0;
@@ -328,16 +328,16 @@ inline unsigned signatureCost(uint8_t tonic, unsigned letter, ScaleMode sig, int
 } // namespace spell_detail
 
 // Spells a key from a given tonic letter (used directly for the parallel scale of a borrowed chord).
-inline NoteSpeller makeSpellerOnLetter(uint8_t tonic, unsigned tonicLetter, ScaleMode scale) {
+inline constexpr NoteSpeller makeSpellerOnLetter(uint8_t tonic, unsigned tonicLetter, ScaleMode scale) {
     using namespace spell_detail;
-    NoteSpeller sp;
+    NoteSpeller sp{};
     tonic %= 12u;
     sp.tonic = tonic;
     sp.tonicLetter = static_cast<uint8_t>(tonicLetter % 7u);
     int side = 0;
     (void)signatureCost(tonic, sp.tonicLetter, signatureScale(scale), side);
     bool set[12]{};
-    uint8_t st[7];
+    uint8_t st[7]{};
     if (sevenSteps(tonic, spellingScale(scale), st))
         for (unsigned i = 0; i < 7; ++i) {
             sp.pc[st[i]] = spellOnLetter(st[i], sp.tonicLetter + i);
@@ -352,7 +352,7 @@ inline NoteSpeller makeSpellerOnLetter(uint8_t tonic, unsigned tonicLetter, Scal
     }
     return sp;
 }
-inline NoteSpeller makeSpeller(uint8_t tonic, ScaleMode scale) {
+inline constexpr NoteSpeller makeSpeller(uint8_t tonic, ScaleMode scale) {
     using namespace spell_detail;
     tonic %= 12u;
     const SpelledNote plain = plainSpelling(tonic);
@@ -368,7 +368,8 @@ inline NoteSpeller makeSpeller(uint8_t tonic, ScaleMode scale) {
     return makeSpellerOnLetter(tonic, best, scale);
 }
 // The fixed spelling of kTonicNames: C major. Used where no key is known (FIXED mode, old callers).
-inline NoteSpeller plainSpeller() { return makeSpeller(0, ScaleMode::Major); }
+inline constexpr NoteSpeller kPlainSpeller = makeSpeller(0, ScaleMode::Major);
+inline constexpr NoteSpeller plainSpeller() { return kPlainSpeller; }
 
 // Letter steps above the root for each interval of a chord type (0 = unison ... 6 = 7th).
 inline unsigned chordToneSteps(ChordType type, unsigned interval) {

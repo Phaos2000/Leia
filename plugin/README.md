@@ -73,6 +73,13 @@ ctest --test-dir vst3-build -C Release --output-on-failure
 
 Windows local build uses Visual Studio 18 2026 with -A x64.
 Set LEIA_BUILD_VST3=OFF to build the portable tests without the SDK.
+
+Native CMake builds generate the immutable SMART harmony lookup data from the
+shared chord builder at build time. The generated source is kept in the build
+directory and regenerates when the builder changes; no runtime table allocation
+is required. Set LEIA_PRECOMPUTE_SMART_DEFAULTS=OFF to use the portable runtime
+builder (also selected automatically when cross-compiling). Both paths are
+covered by exhaustive parity tests.
 The host test loads the actual built module and exercises its processor and
 controller; it is not a mock of the DSP. The SDK validator runs at build time.
 

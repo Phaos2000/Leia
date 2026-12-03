@@ -6,8 +6,13 @@
 #include "VoicingPlanner.h"
 #include <algorithm>
 #include <array>
+#ifndef LEIA_STATIC_SMART_DEFAULTS
 #include <vector>
 #include <unordered_map>
+#endif
+#ifdef LEIA_SMART_DEFAULTS_GENERATOR
+#include <cstdio>
+#endif
 namespace leia::plugin {
 constexpr unsigned choiceMax=12*static_cast<unsigned>(mpk225::ChordType::Count);
 using SmartChoices=std::array<uint16_t,12>;
@@ -35,19 +40,34 @@ class SmartDefaults {
             return code&&code<=choiceMax&&(offered[code/64]&(uint64_t(1)<<(code%64)));
         }
     };
+    // 17 bits cover even one unique payload for every canonical entry,
+    // 10 bits cover every choice code, and 4 bits cover the 12 basses.
+    // Logical fields only: this structure is never serialized.
     struct Entry {
-        uint32_t payload=0;
-        uint16_t defaultCode=0;
-        uint8_t bass=0;
+        uint32_t payload:17;
+        uint32_t defaultCode:10;
+        uint32_t bass:4;
     };
-    std::array<Entry,scales*ranges*targets*colours*12> table_{};
+    static constexpr size_t entryCount=scales*ranges*targets*colours*12;
+    static_assert(entryCount<=(1u<<17)&&sizeof(Entry)==sizeof(uint32_t));
+#ifdef LEIA_STATIC_SMART_DEFAULTS
+    const Entry* table_;
+    const Payload* payloads_;
+    const uint16_t* tags_;
+    SmartDefaults() noexcept;
+    const uint16_t* tagData() const noexcept { return tags_; }
+#else
+    std::array<Entry,entryCount> table_{};
     std::vector<Payload> payloads_;
+    std::vector<uint16_t> tags_;
+    const uint16_t* tagData() const noexcept { return tags_.data(); }
+#endif
     static constexpr unsigned codeBits=10,codeMask=(1u<<codeBits)-1;
     static_assert(choiceMax<=codeMask);
-    std::vector<uint16_t> tags_;
     static unsigned index(unsigned scale,unsigned range,unsigned target,unsigned colour,unsigned key) noexcept {
         return (((scale*ranges+range)*targets+target)*colours+colour)*12+key;
     }
+#ifndef LEIA_STATIC_SMART_DEFAULTS
     static unsigned encode(const mpk225::ChordCandidate& c) noexcept {
         return 1+12*static_cast<unsigned>(c.type)+(c.root+12u-c.bass)%12u;
     }
@@ -118,8 +138,34 @@ class SmartDefaults {
         payloads_.shrink_to_fit();
         tags_.shrink_to_fit();
     }
+#endif
 public:
     static const SmartDefaults& prepare(){static const SmartDefaults table;return table;}
+#ifdef LEIA_SMART_DEFAULTS_GENERATOR
+    // Build tool only. Emit deterministic initialized read-only arrays, preserving
+    // every canonical entry, interned payload and spice tag from the normal builder.
+    bool writeSource(std::FILE* f) const {
+        std::fputs("// Generated from SmartChordMap by generate_smart_defaults. Do not edit.\n"
+                   "#include \"SmartDefaults.h\"\nnamespace leia::plugin {\n"
+                   "SmartDefaults::SmartDefaults() noexcept {\n"
+                   "static constexpr Entry entries[] = {\n",f);
+        for(const auto& e:table_)
+            std::fprintf(f,"{%u,%u,%u},\n",unsigned(e.payload),unsigned(e.defaultCode),unsigned(e.bass));
+        std::fputs("};\nstatic_assert(sizeof(entries)/sizeof(entries[0])==entryCount);\n"
+                   "static constexpr Payload payloads[] = {\n",f);
+        for(const auto& p:payloads_) {
+            std::fputs("{{",f);
+            for(auto w:p.offered)std::fprintf(f,"0x%016llxull,",static_cast<unsigned long long>(w));
+            std::fprintf(f,"},%u,%u},\n",unsigned(p.tagsCount),unsigned(p.tagsStart));
+        }
+        std::fputs("};\nstatic constexpr uint16_t tags[] = {\n",f);
+        unsigned n=0;
+        for(auto t:tags_){std::fprintf(f,"%u,",unsigned(t));if(!(++n%24))std::fputc('\n',f);}
+        // A C++ array cannot have zero size; the sentinel is never indexed.
+        std::fputs("0};\ntable_=entries;payloads_=payloads;tags_=tags;\n}\n}\n",f);
+        return !std::ferror(f);
+    }
+#endif
     bool select(const mpk225::SmartChordSettings& s,uint8_t key,mpk225::ChordCandidate& out,
                 unsigned choice=0,bool* missing=nullptr)const noexcept{
         if(!Map::valid(s)||key>=12)return false;
@@ -132,7 +178,7 @@ public:
         if(missing)*missing=choice&&!available;
         unsigned code=available?choice:e.defaultCode;
         if(!code)return false;
-        const auto first=tags_.begin()+payload.tagsStart,end=first+payload.tagsCount;
+        const auto first=tagData()+payload.tagsStart,end=first+payload.tagsCount;
         const auto tag=std::lower_bound(first,end,code,[](uint16_t t,unsigned c){return (t&codeMask)<c;});
         out.tag=tag!=end&&(*tag&codeMask)==code?static_cast<mpk225::SpiceTag>(*tag>>codeBits):mpk225::SpiceTag::None;
         --code;
