@@ -1,0 +1,12 @@
+Leia - third-party notices for native plugin builds
+
+Leia is proprietary closed-source software. The binary uses the Steinberg VST3 SDK 3.8.1 build 84 (MIT), VSTGUI 4.15.1 and bundled components; see the verbatim pinned license files in the plugin download licenses/ directory. The experimental AUv2 wrapper uses Apple AudioUnitSDK (Apache-2.0); its license is included. All third-party terms apply independently to those components.
+
+VST is a trademark of Steinberg Media Technologies GmbH. Leia is an independent product, not affiliated with or endorsed by Steinberg or Apple.
+Windows is built with Microsoft Visual C++ and Windows SDK libraries; applicable Microsoft runtime terms apply. The VST3 package does not redistribute a separate CRT installer.
+https://visualstudio.microsoft.com/license-terms/
+https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
+
+The Linux binary dynamically links system libraries supplied by the user's distribution; those libraries are not bundled. The macOS binaries use system frameworks.
+Leia supports Scala tuning files; the Scala application is not bundled.
+Leia's project bitmap font is hand-drawn. No third-party font package is bundled.

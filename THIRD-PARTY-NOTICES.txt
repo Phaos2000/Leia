@@ -1,0 +1,14 @@
+Leia v1.0.0 — Third-party notices
+
+Leia is built using Microsoft Visual C++ and Windows SDK libraries. Microsoft runtime components incorporated in the executable remain subject to applicable Microsoft license terms.
+https://visualstudio.microsoft.com/license-terms/
+https://learn.microsoft.com/en-us/visualstudio/releases/2026/redistribution
+
+loopMIDI (Tobias Erichsen) and LoopBe1 (Nerds.de) are optional external virtual MIDI solutions. Neither is included in this distribution.
+
+Leia supports the Scala tuning file format; the Scala application is not bundled.
+https://www.huygens-fokker.org/scala/scl_format.html
+
+Leia's project font source describes its bitmap fonts as hand-drawn for Leia. No third-party font package is bundled.
+
+No VST3, experimental bridge, MIDI driver, personal presets or settings are included.

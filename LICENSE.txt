@@ -1,0 +1,12 @@
+Leia v1.0.0 — Software License
+Copyright (c) 2026 Phaos. All rights reserved.
+
+Permission is granted to download, install and use the official Leia binary packages at no charge for personal and commercial music-making. Donations are voluntary and are not a condition of use.
+
+Leia is proprietary, closed-source software. No source-code license is granted. You may make backup copies for your own use. Redistribution, resale, modification or reverse engineering is not permitted except with permission from Phaos or where applicable law expressly permits it. You retain your rights in music and MIDI content you create using Leia.
+
+The software is provided as is, without warranties, to the extent permitted by applicable law. To the extent permitted by law, Phaos is not liable for damages arising from use of the software.
+
+Third-party components remain subject to their applicable terms.
+
+Official support: https://ko-fi.com/phaos
