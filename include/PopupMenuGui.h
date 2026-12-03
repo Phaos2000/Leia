@@ -176,21 +176,21 @@ struct PopRows {
 //                     a port | TEMPO: 20-300 BPM (drop-downs) | TAP, TEMPO and TAP greyed while CLOCK IN is
 //                     a port (TEMPO then shows the clock's tempo), then LOAD .SCL... | SAVE .SCL (greyed while there is no
 //                     tuning table)
-//   PEDALS AND KNOBS  CONTROL: the job LEARN and CLEAR act on (a drop-down) | SET TO: what it is set to (a
+//   MIDI CC  CONTROL: the job LEARN and CLEAR act on (a drop-down) | SET TO: what it is set to (a
 //                     boxed readout), then LEARN (CANCEL while it waits) | CLEAR
 //   APP               REMEMBER SETTINGS | X HIDES TO TRAY, then OPEN LEIA ON STARTUP, then HELP | QUIT, the
 //                     closing row (as in the tray menu). HELP opens the help window (helpPopup) at the part that
 //                     matters now.
 // A drop-down opens the same Leia list as the main window's (listPopup) over the menu; MENU stays open.
 enum TitleMenuCmd : int {
-    MC_DARK, MC_LIGHT, MC_ZOOM0, MC_PLAY_PAD = MC_ZOOM0 + kZoomCount, MC_ANYWHERE_KEY,
+    MC_DARK, MC_LIGHT, MC_ZOOM0, MC_CONTROL_COLOURS = MC_ZOOM0 + kZoomCount, MC_PLAY_PAD, MC_ANYWHERE_KEY,
     MC_MEM_WRAP, MC_MEM_CLEAR, MC_EXPORT_MID,
-    MC_EXPORT_SHEET, MC_OPEN_EXPORTS, MC_KEYS_CH, MC_SEND_CH, MC_CLOCK_IN, MC_TEMPO, MC_TAP,
+    MC_EXPORT_SHEET, MC_OPEN_EXPORTS, MC_KEYS_CH, MC_SEND_CH, MC_BASS_CH, MC_CLOCK_IN, MC_TEMPO, MC_TAP,
     MC_LOAD_SCL, MC_SAVE_SCL, MC_LEARN_FOR, MC_LEARN, MC_LEARN_CLEAR, MC_REMEMBER, MC_TRAY_ON_CLOSE,
     MC_STARTUP, MC_HELP, MC_QUIT, MC_COUNT
 };
 inline bool titleMenuDropDown(int cmd) {
-    return cmd == MC_KEYS_CH || cmd == MC_SEND_CH || cmd == MC_CLOCK_IN || cmd == MC_TEMPO || cmd == MC_LEARN_FOR || cmd == MC_ANYWHERE_KEY;
+    return cmd == MC_KEYS_CH || cmd == MC_SEND_CH || cmd == MC_BASS_CH || cmd == MC_CLOCK_IN || cmd == MC_TEMPO || cmd == MC_LEARN_FOR || cmd == MC_ANYWHERE_KEY;
 }
 // The KEYS switch key's drop-down (index into kAnywhereToggles).
 inline std::vector<std::string> anywhereKeyChoices() {
@@ -214,10 +214,7 @@ inline std::vector<std::string> learnChoices() {
     for (int t = 0; t < kLearnTargets; ++t) out.push_back(learnTargetName(static_cast<LearnTarget>(t)));
     return out;
 }
-inline Popup titleMenuPopup(const View& v, const bool* fits = nullptr) {
-    Popup p;
-    const int top = kHeadH;  // shares the title bar's bottom line
-    PopRows r{p, colX(6), top + 1 + kGap, colsW(6)};
+inline void titleMenuViewRows(PopRows& r, const View& v) {
     r.label("VIEW");
     r.cell(0, 3, Kind::Radio, "DARK", MC_DARK, !v.light);
     r.cell(3, 3, Kind::Radio, "LIGHT", MC_LIGHT, v.light);
@@ -225,8 +222,16 @@ inline Popup titleMenuPopup(const View& v, const bool* fits = nullptr) {
     const int zoom = zoomIndex(v.zoom);
     for (int z = 0; z < kZoomCount; ++z)
         r.cell(z, 1, Kind::Radio, kZoomNames[z], MC_ZOOM0 + z, z == zoom);  // never greyed
-    (void)fits;  // kept for callers; a size too big says so on the status line instead
     r.next();
+    r.cell(0,6,Kind::Toggle,"COLOUR-CODED CONTROLS",MC_CONTROL_COLOURS,v.controlColours);
+    r.next();
+}
+inline Popup titleMenuPopup(const View& v, const bool* fits = nullptr) {
+    Popup p;
+    const int top = kHeadH;  // shares the title bar's bottom line
+    PopRows r{p, colX(6), top + 1 + kGap, colsW(6)};
+    (void)fits;  // kept for callers; a size too big says so on the status line instead
+    titleMenuViewRows(r, v);
     r.label("TOOLS");
     r.cell(0, 3, Kind::Toggle, "PLAY PAD", MC_PLAY_PAD, v.playPad);
     r.picker(3, 3, "SWITCH KEY", mpk225::kAnywhereToggles[v.anywhereKey % mpk225::kAnywhereToggleCount].label,
@@ -242,8 +247,9 @@ inline Popup titleMenuPopup(const View& v, const bool* fits = nullptr) {
     r.cell(0, 6, Kind::Button, "OPEN EXPORTS FOLDER", MC_OPEN_EXPORTS, false);
     r.next();
     r.label("MIDI");
-    r.picker(0, 3, "KEYBOARD CHANNEL", keysChannelValue(v.keysChannel), MC_KEYS_CH);
-    r.picker(3, 3, "SEND CHANNEL", sendChannelValue(v.sendChannel), MC_SEND_CH);
+    r.picker(0, 2, "INPUT CH", keysChannelValue(v.keysChannel), MC_KEYS_CH);
+    r.picker(2, 2, "SEND CH", sendChannelValue(v.sendChannel), MC_SEND_CH);
+    r.picker(4, 2, "BASS CH", sendChannelValue(v.bassChannel), MC_BASS_CH);
     r.next();
     // CLOCK IN: the port the music program sends MIDI clock to (NONE, or an input that is not SEND TO's,
     // Leia's own or KEYBOARD IN's). TEMPO: the tempo for note-value RATEs (SYNC TO TEMPO on) while no clock
@@ -260,9 +266,9 @@ inline Popup titleMenuPopup(const View& v, const bool* fits = nullptr) {
     r.cell(0, 3, Kind::Button, "LOAD .SCL...", MC_LOAD_SCL, false);
     r.cell(3, 3, Kind::Button, "SAVE .SCL", MC_SAVE_SCL, false, v.tuningAny);
     r.next();
-    // PEDALS AND KNOBS (was the main window's pedal-or-knob row): the job LEARN and CLEAR act on, what it is
+    // MIDI CC (was the main window's pedal-or-knob row): the job LEARN and CLEAR act on, what it is
     // set to, and the two buttons. LEARN reads CANCEL while it waits for a control to move.
-    r.label("PEDALS AND KNOBS");
+    r.label("MIDI CC");
     r.picker(0, 3, "CONTROL", learnTargetName(static_cast<LearnTarget>(v.learnTarget)), MC_LEARN_FOR);
     r.boxed(3, 3, "SET TO", v.knobShort);
     r.next();
@@ -343,9 +349,19 @@ inline Popup exportPopup(const ExportPrefs& e, bool sheet) {
 //   MUSIC  KEY: the twelve notes; SCALE: the twelve scales; MIDDLE C NAME: C3 | C4 | C5
 //   TOOLS  PLAY PAD (ticked while open) | KEYS: ALL WINDOWS (ticked while on), then ALL NOTES OFF
 //   APP    SHOW WINDOW | HELP | QUIT (HELP shows the window with the help open)
+inline const char* trayScaleName(int i) {
+    switch (static_cast<ScaleMode>(i)) {
+        case ScaleMode::UkrainianDorian: return "Ukrainian Dorian";
+        case ScaleMode::AlteredDiminished: return "Altered dim.";
+        case ScaleMode::WholeTone: return "Whole tone";
+        case ScaleMode::DiminishedHalfWhole: return "Dim. half-whole";
+        case ScaleMode::DiminishedWholeHalf: return "Dim. whole-half";
+        default: return kScaleLongNames[i];
+    }
+}
 inline constexpr int kScaleCount = static_cast<int>(ScaleMode::Count);
 enum TrayCmd : int {
-    T_MODE0 = 0, T_KEY0 = T_MODE0 + 3, T_SCALE0 = T_KEY0 + 12, T_MIDDLEC0 = T_SCALE0 + kScaleCount,
+    T_MODE0 = 0, T_KEY0 = T_MODE0 + 4, T_SCALE0 = T_KEY0 + 12, T_MIDDLEC0 = T_SCALE0 + kScaleCount,
     T_PLAY_PAD = T_MIDDLEC0 + 3, T_ANYWHERE, T_PANIC, T_SHOW, T_HELP, T_QUIT, T_COUNT
 };
 struct TrayState {
@@ -360,8 +376,11 @@ inline Popup trayPopup(const TrayState& s) {
     Popup p;
     PopRows r{p, kMargin, kMargin, colsW(6)};
     r.label("MODE");
-    static const char* const kModes[3] = {"OFF", "SMART", "FREE"};
-    for (int m = 0; m < 3; ++m) r.cell(2 * m, 2, Kind::Radio, kModes[m], T_MODE0 + m, s.mode == m);
+    static const char* const kModes[4] = {"OFF", "SMART", "FREE", "SKETCH"};
+    for (int m = 0; m < 4; ++m) {
+        r.cell(3 * (m % 2), 3, Kind::Radio, kModes[m], T_MODE0 + m, s.mode == m);
+        if (m == 1) r.next();
+    }
     r.next();
     r.caption("OFF passes notes straight through");
     r.label("MUSIC");
@@ -375,7 +394,7 @@ inline Popup trayPopup(const TrayState& s) {
     }
     r.caption("SCALE");
     for (int i = 0; i < kScaleCount; ++i) {
-        r.cell(2 * (i % 3), 2, Kind::Radio, upper(kScaleLongNames[i]), T_SCALE0 + i, s.scale == i);
+        r.cell(2 * (i % 3), 2, Kind::Radio, upper(trayScaleName(i)), T_SCALE0 + i, s.scale == i);
         if (i % 3 == 2 || i == kScaleCount - 1) r.next();
     }
     r.caption("MIDDLE C NAME");
@@ -462,16 +481,17 @@ inline PresetActs presetActs(const View& v) {
     return a;
 }
 // PA_SAVE_ENTER: Enter while NAME takes typing (the app asks REPLACE first when the name is saved).
-enum PresetActCmd : int { PA_UNDO_LOAD = 1 << 20, PA_NAME, PA_SAVE, PA_DELETE, PA_SAVE_ENTER };
-inline bool isPresetAct(int cmd) { return cmd >= PA_UNDO_LOAD && cmd <= PA_SAVE_ENTER; }
+enum PresetActCmd : int { PA_UNDO_LOAD = 1 << 20, PA_NAME, PA_SAVE, PA_DELETE, PA_SAVE_ENTER, PA_INIT };
+inline constexpr int PA_COPY_TEXT = -10001, PA_PASTE_TEXT = -10002;
+inline bool isPresetAct(int cmd) { return (cmd >= PA_UNDO_LOAD && cmd <= PA_INIT) || cmd == PA_COPY_TEXT || cmd == PA_PASTE_TEXT; }
 // PopInfo::list in the panel: the action cells (kid 0 NAME, 1 SAVE, 2 UNDO, 3 DELETE), the groups (kid =
 // group), the presets (kid = row in the chosen group).
 enum PresetZone : int { PZ_ACTS = 0, PZ_GROUPS = 1, PZ_ROWS = 2 };
 inline constexpr int kPresetPanelRows = 18;     // list rows: USER and the 16 built-in groups fit, with room
 inline constexpr int kPresetPanelMinRows = 6;   // fewest list rows on a short screen
-// The panel's height with `rows` list rows: the frame line, a gap, three rows (actions, actions, labels),
+// The panel's height with `rows` list rows: the frame line, a gap, four rows (actions, actions, actions, labels),
 // the list rows, the screen's last gap, the margin.
-inline int presetPanelHeight(int rows) { return 1 + (3 + rows) * kPitch + kGap + kMargin; }
+inline int presetPanelHeight(int rows) { return 1 + (4 + rows) * kPitch + kGap + kMargin; }
 // How many list rows fit under the title bar in the work area (canvas pixels).
 inline int presetPanelRows(Rect area) {
     const int avail = area.y + area.h - std::max(kHeadH, area.y);
@@ -514,11 +534,18 @@ inline Popup presetPanelPopup(const PresetMenu& m, const PresetView& s, Rect are
            a.replaceArmed, a.nameOk);
     mark(1);
     r.next();
-    r.cell(0, 3, Kind::Button, "UNDO PRESET LOAD", PA_UNDO_LOAD, false, a.undoLoad);
+    r.cell(0, 2, Kind::Button, "INIT PRESET", PA_INIT, false, true);
+    mark(6);
+    r.cell(2, 2, Kind::Button, "UNDO PRESET LOAD", PA_UNDO_LOAD, false, a.undoLoad);
     mark(2);
     const bool armed = a.deleteArmed && leafSel;
-    r.cell(3, 3, Kind::Button, armed ? "CONFIRM DELETE" : "DELETE PRESET", PA_DELETE, armed, leafSel);
+    r.cell(4, 2, Kind::Button, armed ? "CONFIRM DELETE" : "DELETE PRESET", PA_DELETE, armed, leafSel);
     mark(3);
+    r.next();
+    r.cell(0, 3, Kind::Button, "COPY AS TEXT", PA_COPY_TEXT, false, true);
+    mark(4);
+    r.cell(3, 3, Kind::Button, "PASTE PRESET", PA_PASTE_TEXT, false, true);
+    mark(5);
     r.next();
     const int x2 = r.x + 2 * kColPitch;  // the presets pane
     p.texts.push_back(PopText{r.x, r.y, colsW(2), "GROUPS", true});
@@ -625,6 +652,33 @@ inline Popup presetPanelPopup(const PresetMenu& m, const PresetView& s, Rect are
 // anchor: the drop-down; area: the screen's work area, both in window canvas pixels; first: the first row
 // shown (clamped).
 inline constexpr const char* kNoneFound = "(NONE FOUND)";
+inline bool listHeading(const std::string& s) { return !s.empty() && s[0] == 1; }
+inline std::vector<std::string> scaleMenuItems() {
+    std::vector<std::string> out;
+    for (const auto& g : kScaleMenuGroups) {
+        out.push_back(std::string(1, char(1)) + g.name);
+        for (unsigned i=g.first; i<g.first+g.count; ++i)
+            out.push_back(upper(kScaleLongNames[static_cast<unsigned>(kScaleMenuOrder[i])]));
+    }
+    return out;
+}
+inline int scaleMenuModeAt(int row) {
+    if (row < 0) return -1;
+    for (const auto& g : kScaleMenuGroups) {
+        if (row == 0) return -1;
+        --row;
+        if (row < static_cast<int>(g.count)) return static_cast<int>(kScaleMenuOrder[g.first+row]);
+        row -= static_cast<int>(g.count);
+    }
+    return -1;
+}
+inline int scaleMenuRow(int mode) {
+    const auto items=scaleMenuItems();
+    for (int i=0; i<static_cast<int>(items.size()); ++i)
+        if (scaleMenuModeAt(i)==mode && mode>=0) return i;
+    return -1;
+}
+
 inline Popup listPopup(const std::vector<std::string>& items, int current, const std::vector<bool>& ticks, Rect anchor,
                        Rect area, int first) {
     Popup p;
@@ -633,7 +687,16 @@ inline Popup listPopup(const std::vector<std::string>& items, int current, const
     // Q161: the list is exactly as wide as its drop-down box (same left and right edge); its rows sit one
     // gap inside the frame all round (the same gap as between rows), a scroll bar takes one more gap, and a
     // choice still too long for its row ends in "..." (drawText).
-    const int fw = std::max(anchor.w, 3 * kGap + 2 * gM.boxTextDx + gM.lampTextDx);
+    int fw = std::max(anchor.w, 3 * kGap + 2 * gM.boxTextDx + gM.lampTextDx);
+    bool grouped=false;
+    for (const auto& item : items) if (listHeading(item)) grouped=true;
+    if (grouped) {
+        for (const auto& item : items) {
+            const auto label=listHeading(item) ? item.substr(1) : item;
+            fw=std::max(fw,static_cast<int>(textW(label))+4*kGap+2*gM.boxTextDx+gM.lampTextDx+scrollBarRoom());
+        }
+        fw=std::min(fw,area.w);
+    }
     const int areaRight = area.x + area.w, areaBottom = area.y + area.h;
     int fx = anchor.x;
     if (fx + fw > areaRight) fx = areaRight - fw;
@@ -651,6 +714,12 @@ inline Popup listPopup(const std::vector<std::string>& items, int current, const
     p.listTotal = n, p.listShown = shown, p.listFirst = first;
     for (int i = first; i < first + shown; ++i) {
         const int y = top + (i - first) * kPitch;
+        if (!none && listHeading(items[static_cast<size_t>(i)])) {
+            PopText t{fx+kGap,y,w,items[static_cast<size_t>(i)].substr(1)};
+            t.screen=true; t.band=true;
+            p.texts.push_back(t);
+            continue;
+        }
         if (!none && items[static_cast<size_t>(i)].empty()) {
             PopText t{fx + kGap, y, w, ""};
             t.screen = true;
@@ -956,10 +1025,10 @@ inline size_t helpLongBreak(const std::string& text, size_t room, bool& cut) {
 // The lines of help part `section`, wrapped at spaces to w pixels. Each line of HelpText is a paragraph:
 // "# " a heading, "- " a bullet, "1. " a numbered step (wrapped lines hang under the text); empty lines are
 // ignored, the gaps come from the kinds of line.
-inline std::vector<HelpLine> helpLines(int section, int w) {
+inline std::vector<HelpLine> helpLines(int section, int w, const leiahelp::HelpSection* sections = leiahelp::kHelpSections) {
     std::vector<HelpLine> out;
     const int per = std::max(8, (w + kFontSpace()) / kFontAdvance);  // letters to a line (the font is fixed-width)
-    const std::string all = leiahelp::kHelpSections[std::clamp(section, 0, leiahelp::H_COUNT - 1)].text;
+    const std::string all = sections[std::clamp(section, 0, leiahelp::H_COUNT - 1)].text;
     size_t at = 0;
     while (at <= all.size()) {
         size_t nl = all.find('\n', at);
@@ -1153,14 +1222,14 @@ inline int helpMaxFirst(const std::vector<HelpLine>& lines, int h) {
     while (f < n - 1 && !helpFits(lines, f, n - 1, h)) ++f;
     return f;
 }
-inline Popup helpPopup(int section, int first, Rect area) {
+inline Popup helpPopup(int section, int first, Rect area, const leiahelp::HelpSection* sections = leiahelp::kHelpSections) {
     Popup p;
     section = std::clamp(section, 0, leiahelp::H_COUNT - 1);
     const int top = kHeadH, cols = helpCols(area), rows = helpRows(area), parts = helpPartCols();
     PopRows r{p, colX(0), top + 1 + kGap, colsW(cols)};
     const int bx = r.x + helpTextCol() * kColPitch, tx = bx + helpTextDx(), tw = helpTextW(area);
     p.texts.push_back(PopText{r.x, r.y, colsW(parts), "HELP", true});
-    PopText title{tx, r.y, colsW(cols - helpTextCol() - 1) - helpTextDx(), leiahelp::kHelpSections[section].title, true};
+    PopText title{tx, r.y, colsW(cols - helpTextCol() - 1) - helpTextDx(), sections[section].title, true};
     title.bold = true;
     p.texts.push_back(title);
     r.cell(cols - 1, 1, Kind::Button, "CLOSE", kPopClose, false);
@@ -1175,7 +1244,7 @@ inline Popup helpPopup(int section, int first, Rect area) {
         c.id = static_cast<int>(p.cells.size());
         c.kind = Kind::Radio;
         c.r = Rect{r.x + kGap, y0 + i * kPitch, colsW(parts) - 2 * kGap, kCtlH};
-        c.label = leiahelp::kHelpSections[i].title;
+        c.label = sections[i].title;
         c.on = i == section;
         PopInfo in;
         in.list = HZ_PARTS;
@@ -1187,7 +1256,7 @@ inline Popup helpPopup(int section, int first, Rect area) {
         p.cells.push_back(c);
         p.info.push_back(in);
     }
-    const std::vector<HelpLine> lines = helpLines(section, tw);
+    const std::vector<HelpLine> lines = helpLines(section, tw, sections);
     // The viewport: the rows' height less the last gap, as the scroll bar's track. The scrolling unit is a
     // line: listTotal lines, listFirst the first shown, listShown = listTotal less the most lines that can be
     // scrolled past, so the scroll bar's thumb and the keys work as in a list.
@@ -1253,6 +1322,7 @@ struct PopupMenu {
     // The help window (helpPopup): the part shown and its first text row.
     bool help = false;
     int helpSection = 0, helpFirst = 0;
+    const leiahelp::HelpSection* helpSections = leiahelp::kHelpSections;
     // M76: the keys' cursor shows (the focus ring; a drop-down's lit band) once a key is pressed, and hides
     // again at a click. The pointer only lights the cell it is on (p.hot), while it is on it: it never moves
     // the cursor, the lit choice or the chosen item; a click (or Enter) does.
@@ -1274,9 +1344,10 @@ struct PopupMenu {
         if (p.hot >= 0) p.hot = -1, ++rev;
     }
 
-    static PopupMenu helpWindow(int section, Rect area) {
+    static PopupMenu helpWindow(int section, Rect area, const leiahelp::HelpSection* sections = leiahelp::kHelpSections) {
         PopupMenu m;
         m.help = true;
+        m.helpSections = sections;
         m.area = area;
         m.helpSection = std::clamp(section, 0, leiahelp::H_COUNT - 1);
         m.rebuildHelp();
@@ -1286,12 +1357,12 @@ struct PopupMenu {
     void rebuildHelp() {
         const bool had = p.cursor >= 0 && p.cursor < static_cast<int>(p.info.size());
         const int list = had ? p.info[static_cast<size_t>(p.cursor)].list : -1, kid = had ? p.info[static_cast<size_t>(p.cursor)].kid : -1;
-        p = helpPopup(helpSection, helpFirst, area);
+        p = helpPopup(helpSection, helpFirst, area, helpSections);
         p.keys = byKeys;
         rehot();
         helpFirst = p.listFirst;
         p.cursor = had ? find(list, kid) : -1;
-        hlines = helpLines(helpSection, helpTextW(area));
+        hlines = helpLines(helpSection, helpTextW(area), helpSections);
         hlinks = helpLinksOf(hlines);
         // The selection on the lines shown, and the link the keys are on (it holds the cursor alone).
         const HelpPos s = selStart(), e = selEnd();
@@ -1568,7 +1639,7 @@ struct PopupMenu {
         m.relist();
         return m;
     }
-    bool usable(int i) const { return i >= 0 && i < static_cast<int>(items.size()) && !items[static_cast<size_t>(i)].empty(); }
+    bool usable(int i) const { return i >= 0 && i < static_cast<int>(items.size()) && !items[static_cast<size_t>(i)].empty() && !listHeading(items[static_cast<size_t>(i)]); }
     // The next usable choice from i in direction dir (not wrapping), or i when there is none.
     int step(int i, int dir) const {
         for (int j = i + dir; j >= 0 && j < static_cast<int>(items.size()); j += dir)
@@ -1809,9 +1880,12 @@ struct PopupMenu {
                 if (acts.replaceArmed) return "Click again (or Enter) to save over the preset " + acts.name;
                 if (acts.exists) return "Saves over the preset " + acts.name + " (asks first)";
                 return "Saves the settings as " + acts.name + ", with or without the KEY";
+            case 6: return "Resets chord settings to defaults; keeps pins, sketch, presets and MIDI setup. Undo restores the previous setup";
+            case 4: return "Copies the current chord setup as text, with or without KEY";
+            case 5: return "Imports a preset from copied text into USER without loading it or replacing another preset";
             case 2:
-                return acts.undoLoad ? std::string("Goes back to the settings from before the last preset was loaded")
-                                     : std::string("Nothing to undo: no preset was loaded");
+                return acts.undoLoad ? std::string("Restores the chord setup from before loading or initializing a preset")
+                                     : std::string("Nothing to undo: no preset was loaded or initialized");
             case 3:
                 if (!sel) return "Light a saved preset in the list first";
                 if (sel->builtin) return "Built-in presets cannot be deleted";
@@ -1820,15 +1894,26 @@ struct PopupMenu {
         }
         return std::string();
     }
-    // Up/Down/Left/Right among the four action cells: kid 0 NAME, 1 SAVE (row 0), 2 UNDO, 3 DELETE (row 1).
+    // Action rows: NAME/SAVE, INIT/UNDO/DELETE, COPY/PASTE. Existing kid IDs stay stable.
     int actsKey(int kid, PopKey k) {
+        int next = -1;
         switch (k) {
-            case PK_LEFT: if (kid == 1 || kid == 3) p.cursor = find(PZ_ACTS, kid - 1); return kPopNone;
-            case PK_RIGHT: if (kid == 0 || kid == 2) p.cursor = find(PZ_ACTS, kid + 1); return kPopNone;
-            case PK_UP: if (kid >= 2) p.cursor = find(PZ_ACTS, kid - 2); return kPopNone;
+            case PK_LEFT:
+                next = kid==1?0:kid==2?6:kid==3?2:kid==5?4:-1;
+                if(next>=0) p.cursor=find(PZ_ACTS,next);
+                return kPopNone;
+            case PK_RIGHT:
+                next = kid==0?1:kid==6?2:kid==2?3:kid==4?5:-1;
+                if(next>=0) p.cursor=find(PZ_ACTS,next);
+                return kPopNone;
+            case PK_UP:
+                next = kid==6||kid==2?0:kid==3?1:kid==4?6:kid==5?3:-1;
+                if(next>=0) p.cursor=find(PZ_ACTS,next);
+                return kPopNone;
             case PK_DOWN:
-                if (kid < 2) p.cursor = find(PZ_ACTS, kid + 2);
-                else if (kid == 3 && leafRow(pv.sel)) selRow(pv.sel);
+                next = kid==0?6:kid==1?3:kid==6||kid==2?4:kid==3?5:-1;
+                if(next>=0) p.cursor=find(PZ_ACTS,next);
+                else if (kid == 5 && leafRow(pv.sel)) selRow(pv.sel);
                 else lightGroup(pv.group);
                 return kPopNone;
             case PK_ENTER: {
@@ -1844,7 +1929,7 @@ struct PopupMenu {
         switch (k) {
             case PK_UP:
                 to = leafStep(row, -1);
-                if (to < 0) { p.cursor = find(PZ_ACTS, 3); return kPopNone; }
+                if (to < 0) { p.cursor = find(PZ_ACTS, 5); return kPopNone; }
                 break;
             case PK_DOWN: to = leafStep(row, 1); break;
             case PK_PGUP: to = leafNear(std::max(0, (row < 0 ? 0 : row) - page)); break;
@@ -1881,7 +1966,7 @@ struct PopupMenu {
         switch (k) {
             case PK_UP:
                 if (in.kid > 0) lightGroup(in.kid - 1);
-                else p.cursor = find(PZ_ACTS, 2);
+                else p.cursor = find(PZ_ACTS, 4);
                 return kPopNone;
             case PK_DOWN: lightGroup(in.kid + 1); return kPopNone;
             case PK_RIGHT:
@@ -2053,7 +2138,7 @@ inline bool writeMenuMockups(const std::string& dir, std::string& error, int siz
             p.cursor = MC_PLAY_PAD, p.keys = true;  // as after an arrow key: the cursor shows
             drawPopup(c, p);
             const std::string path = dir + "/chords-menu" + sizeTag(size) + theme;
-            if (!writeFile(path, encodePng(c, palette(w.light), 16))) { error = "could not write " + path; return false; }
+            if (!writeFile(path, encodePng(c, palette(w.light), kPaletteCount))) { error = "could not write " + path; return false; }
         }
         {
             View w = v;
@@ -2069,7 +2154,7 @@ inline bool writeMenuMockups(const std::string& dir, std::string& error, int siz
             render(w, c);
             drawPopup(c, m.p);
             const std::string path = dir + "/chords-preset-menu" + sizeTag(size) + theme;
-            if (!writeFile(path, encodePng(c, palette(w.light), 16))) { error = "could not write " + path; return false; }
+            if (!writeFile(path, encodePng(c, palette(w.light), kPaletteCount))) { error = "could not write " + path; return false; }
         }
         {
             // PRESET with a preset loaded (Q175): its group and row marked ">", the panel scrolled to it.
@@ -2083,23 +2168,23 @@ inline bool writeMenuMockups(const std::string& dir, std::string& error, int siz
             render(w, c);
             drawPopup(c, m.p);
             const std::string path = dir + "/chords-preset-loaded" + sizeTag(size) + theme;
-            if (!writeFile(path, encodePng(c, palette(w.light), 16))) { error = "could not write " + path; return false; }
+            if (!writeFile(path, encodePng(c, palette(w.light), kPaletteCount))) { error = "could not write " + path; return false; }
         }
         {
             // A drop-down list (Q175): SCALE's, opened on a screen no taller than the window, so it scrolls.
             View w = v;
             w.pressed = C_SCALE;
-            std::vector<std::string> items(std::begin(kScaleLongNames), std::end(kScaleLongNames));
+            const auto items=scaleMenuItems();
             int cur = 0;
             for (size_t i = 0; i < items.size(); ++i)
-                if (items[i] == v.scale) cur = static_cast<int>(i);
+                if (scaleMenuModeAt(static_cast<int>(i)) >= 0 && items[i] == upper(v.scale)) cur = static_cast<int>(i);
             const Layout g = layout(w);
             const PopupMenu m = PopupMenu::dropDown(items, cur, g.r[C_SCALE], Rect{0, 0, kW, h});
             Canvas c(kW, h);
             render(w, c);
             drawPopup(c, m.p);
             const std::string path = dir + "/chords-dropdown" + sizeTag(size) + theme;
-            if (!writeFile(path, encodePng(c, palette(w.light), 16))) { error = "could not write " + path; return false; }
+            if (!writeFile(path, encodePng(c, palette(w.light), kPaletteCount))) { error = "could not write " + path; return false; }
         }
         {
             // HELP as on a 1024 x 768 screen, at the cable steps (numbered steps, a heading, the web address).
@@ -2108,7 +2193,7 @@ inline bool writeMenuMockups(const std::string& dir, std::string& error, int siz
             Canvas c(b.w, b.h, R_BG);
             drawPopup(c, m.p, -b.x, -b.y);
             const std::string path = dir + "/chords-help" + sizeTag(size) + theme;
-            if (!writeFile(path, encodePng(c, palette(v.light), 16))) { error = "could not write " + path; return false; }
+            if (!writeFile(path, encodePng(c, palette(v.light), kPaletteCount))) { error = "could not write " + path; return false; }
         }
         {
             // M81: the same part with step 1 and the next step selected and the keys on the first link, and
@@ -2132,7 +2217,7 @@ inline bool writeMenuMockups(const std::string& dir, std::string& error, int siz
             drawPopup(c, m.p, -b.x, -b.y);
             drawPopup(c, ctx, -b.x, -b.y);
             const std::string path = dir + "/chords-help-select" + sizeTag(size) + theme;
-            if (!writeFile(path, encodePng(c, palette(v.light), 16))) { error = "could not write " + path; return false; }
+            if (!writeFile(path, encodePng(c, palette(v.light), kPaletteCount))) { error = "could not write " + path; return false; }
         }
         {
             TrayState s;
@@ -2146,7 +2231,7 @@ inline bool writeMenuMockups(const std::string& dir, std::string& error, int siz
             Canvas c(b.w, b.h, R_BG);
             drawPopup(c, p);
             const std::string path = dir + "/chords-tray-menu" + sizeTag(size) + theme;
-            if (!writeFile(path, encodePng(c, palette(v.light), 16))) { error = "could not write " + path; return false; }
+            if (!writeFile(path, encodePng(c, palette(v.light), kPaletteCount))) { error = "could not write " + path; return false; }
         }
         {
             SavedCellState s;
@@ -2160,7 +2245,7 @@ inline bool writeMenuMockups(const std::string& dir, std::string& error, int siz
             Canvas c(b.w, b.h, R_BG);
             drawPopup(c, p);
             const std::string path = dir + "/chords-saved-cell-menu" + sizeTag(size) + theme;
-            if (!writeFile(path, encodePng(c, palette(v.light), 16))) { error = "could not write " + path; return false; }
+            if (!writeFile(path, encodePng(c, palette(v.light), kPaletteCount))) { error = "could not write " + path; return false; }
         }
     }
     return true;

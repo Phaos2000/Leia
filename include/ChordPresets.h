@@ -26,6 +26,11 @@ namespace chordsgui {
 
 inline constexpr size_t kPresetNameMax = 32;
 
+inline std::vector<std::string> presetSaveChoices(unsigned tonic) {
+    const std::string key = mpk225::kTonicNames[tonic % 12];
+    return {"With KEY " + key + ": always plays in " + key, "Without KEY: plays in the KEY that is set when loaded"};
+}
+
 // A character that may be typed into a preset name (printable ASCII, nothing Windows forbids in file names).
 inline bool presetNameChar(unsigned ch) {
     if (ch < 0x20 || ch > 0x7E) return false;
@@ -80,11 +85,11 @@ inline bool presetSkipsKey(const std::string& key) {
     // tuning: OFF or SYNTH says what the synth can do, so it stays with the PC; the table itself
     // (tuningname, tuningkeys) is part of the preset. clockin, tempo, strumsync: the PC's clock setup
     // (strum-plan.md 2.4, M132); strumrate, RATE as a note value, is part of the preset's feel and travels with it.
-    static const char* const kSkip[] = {"input", "inputchosen", "output", "outputchosen", "protectinput", "keyboardchannel", "sendchannel", "bypass", "theme", "zoom", "drawer", "window", "padwindow", "preset", "middlec", "strumms", "tuning", "clockin", "tempo", "strumsync",
+    static const char* const kSkip[] = {"input", "inputchosen", "output", "outputchosen", "protectinput", "keyboardchannel", "sendchannel", "basschannel", "bypass", "theme", "controlcolours", "zoom", "drawer", "window", "padwindow", "preset", "middlec", "strumms", "tuning", "clockin", "tempo", "strumsync",
                                         "knobname", "knobwait", "knobs", "knobchannel",
                                         "pads", "padchannel", "padcontrols",
                                         "pin", "pinname", "keepcc", "undocc", "storecc", "nextcc", "prevcc",
-                                        "pageleftcc", "pagerightcc", "memitem", "memwrap", "export"};
+                                        "pageleftcc", "pagerightcc", "memitem", "memwrap", "sketchstart", "export"};
     for (const char* s : kSkip)
         if (key == s) return true;
     return key.rfind("keys", 0) == 0;  // the play pad's lines belong to the PC, not to a chord set
@@ -118,7 +123,7 @@ inline std::string presetText(const ChordRouter& r, bool withKey = true) {
         if (line.rfind("# Leia settings", 0) == 0 || line.rfind("# Pinned keys", 0) == 0 ||
             presetSkipsKey(key) || (!withKey && key == "tonic"))
             continue;
-        o += line;
+        o += line == "mode=sketch" ? "mode=smart" : line;
         o += '\n';
     }
     return o;
@@ -143,38 +148,106 @@ inline bool presetTextHasKey(const std::string& text) {
 // lists only the notes that have one). Ports, OFF, window, knob and pad lines in the text are
 // ignored. Returns how many lines were not understood (they are skipped).
 // The caller releases sounding notes first (ChordRouter::stop) and only on the thread that sends MIDI.
-inline unsigned applyPresetText(const std::string& text, ChordRouter& r) {
-    std::string kept;
-    size_t start = 0;
-    while (start < text.size()) {
-        size_t end = text.find('\n', start);
-        if (end == std::string::npos) end = text.size();
-        const std::string line = text.substr(start, end - start);
-        start = end + 1;
-        if (presetSkipsKey(lineKey(line))) continue;
-        kept += line;
-        kept += '\n';
+inline constexpr size_t kPresetMaxBytes = 65536;
+struct PresetReadReport {
+    unsigned bad = 0, understood = 0;
+    bool newer = false;
+    std::string firstError, fatal;
+};
+inline std::string versionedPresetText(const ChordRouter& r, bool withKey = true) {
+    return "leia-preset=1\n" + presetText(r, withKey);
+}
+inline bool validPresetUtf8(const std::string& text) {
+    for (size_t i = 0; i < text.size();) {
+        unsigned c = static_cast<unsigned char>(text[i++]);
+        if (c < 128) continue;
+        unsigned n = 0, cp = 0, minimum = 0;
+        if (c >= 194 && c <= 223) { n = 1; cp = c & 31; minimum = 128; }
+        else if (c >= 224 && c <= 239) { n = 2; cp = c & 15; minimum = 2048; }
+        else if (c >= 240 && c <= 244) { n = 3; cp = c & 7; minimum = 65536; }
+        else return false;
+        if (text.size() - i < n) return false;
+        while (n--) { c = static_cast<unsigned char>(text[i++]); if ((c & 192) != 128) return false; cp = (cp << 6) | (c & 63); }
+        if (cp < minimum || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) return false;
+    }
+    return true;
+}
+inline bool preparePresetText(const std::string& text, std::string& kept, PresetReadReport& report) {
+    report = PresetReadReport{}; kept.clear();
+    if (text.size() > kPresetMaxBytes) { report.fatal = "Preset exceeds 64 KB"; return false; }
+    if (text.compare(0, 2, "\xFF\xFE") == 0 || text.compare(0, 2, "\xFE\xFF") == 0 || text.find(char(0)) != std::string::npos) {
+        report.fatal = "UTF-16 or binary preset: save as UTF-8 text"; return false;
+    }
+    if (!validPresetUtf8(text)) { report.fatal = "Invalid UTF-8 preset text"; return false; }
+    const size_t bom = text.compare(0, 3, "\xEF\xBB\xBF") == 0 ? 3u : 0u;
+    std::istringstream in(text.substr(bom)); std::string line; unsigned lineNo = 0; bool versionSeen = false;
+    while (std::getline(in, line)) {
+        ++lineNo;
+        while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back()))) line.pop_back();
+        size_t start = 0; while (start < line.size() && std::isspace(static_cast<unsigned char>(line[start]))) ++start;
+        line.erase(0, start); const std::string key = lineKey(line);
+        if (key == "leia-preset") {
+            const size_t eq = line.find(61); std::string v = line.substr(eq + 1);
+            while (!v.empty() && std::isspace(static_cast<unsigned char>(v.front()))) v.erase(0, 1);
+            bool valid = !versionSeen && !v.empty() && v.size() <= 9; unsigned version = 0;
+            for (char ch : v) { if (ch < 48 || ch > 57) { valid = false; break; } version = version * 10 + static_cast<unsigned>(ch - 48); }
+            if (!valid || version == 0) { report.fatal = "Line " + std::to_string(lineNo) + ": invalid preset version"; return false; }
+            report.newer = version > 1; versionSeen = true;
+        } else if (!presetSkipsKey(key)) kept += line;
+        kept += char(10);  // preserve original line numbers, including skipped metadata
+    }
+    return true;
+}
+
+inline unsigned applyPresetText(const std::string& text, ChordRouter& r, PresetReadReport* details = nullptr) {
+    PresetReadReport report; std::string kept;
+    if (!preparePresetText(text, kept, report)) {
+        report.bad = 1; if (details) *details = report; return 1;
     }
     r.map.resetAll();
     // A preset older than STRUM release 1 has no strumdirection= or strumlength=: it plays UP and RING.
     // RATE in milliseconds (strumms) is not in presets and stays as the player set it; RATE as a note value
     // (strumrate=) is, and a preset without it plays the default 1/128 TRIPLET. ALTERNATE starts again at UP.
+    r.humanize = false;
     r.strumDir = StrumDirection::Up;
     r.strumLength = StrumLength::Ring;
     r.strumRate = kNoteValueDefault;
     r.resetAlternate();
     r.tuning.clear();  // an untuned preset plays 12 equal steps; a tuned one brings its own table
-    const unsigned bad = loadIni(kept, r);
+    const unsigned bad = loadIni(kept, r, &report.firstError, &report.understood); report.bad = bad; if (details) *details = report;
     r.previous = VoicedChord{};
     r.dirty = true;
     return bad;
+}
+
+// Browsing changes harmony, not the player's current performance setup.
+// Keep the full preset parser for explicit INIT/UNDO and legacy file validation.
+inline unsigned applyBrowsingPresetText(const std::string& text, ChordRouter& r, PresetReadReport* details = nullptr) {
+    const auto layout = r.layout;
+    const bool snap = r.snap, bass = r.bassNote, latch = r.latch, human = r.humanize, strum = r.strum;
+    const auto direction = r.strumDir;
+    const auto length = r.strumLength;
+    const auto rate = r.strumRate;
+    const unsigned bad = applyPresetText(text, r, details);
+    r.layout = layout; r.snap = snap; r.bassNote = bass; r.latch = latch;
+    r.humanize = human; r.strum = strum; r.strumDir = direction; r.strumLength = length; r.strumRate = rate;
+    return bad;
+}
+
+// Initialize through the same preset field boundary as save/load. Default chord
+// settings are independent of the user's MIDI ports, channels, controls and pins.
+// The caller stops generated notes first, just as with a preset load.
+inline unsigned initPreset(ChordRouter& r) {
+    ChordRouter defaults;
+    applyAppDefaults(defaults);
+    return applyPresetText(presetText(defaults), r);
 }
 
 // ---- preset files ----------------------------------------------------------------------------------
 // folder = the presets folder (normally <settings folder>\presets). Names must be sanitised already;
 // every call checks again and refuses a name that is not its own sanitised form.
 inline std::filesystem::path presetPath(const std::string& folder, const std::string& name) {
-    return std::filesystem::path(folder) / (name + ".ini");
+    return std::filesystem::u8path(folder) / (name + ".ini");
 }
 
 inline bool presetNameOk(const std::string& name) { return !name.empty() && sanitizePresetName(name) == name; }
@@ -189,15 +262,15 @@ inline bool presetExists(const std::string& folder, const std::string& name) {
 inline std::vector<std::string> listPresets(const std::string& folder) {
     std::vector<std::string> names;
     std::error_code ec;
-    if (folder.empty() || !std::filesystem::is_directory(folder, ec)) return names;
-    for (std::filesystem::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+    if (folder.empty() || !std::filesystem::is_directory(std::filesystem::u8path(folder), ec)) return names;
+    for (std::filesystem::directory_iterator it(std::filesystem::u8path(folder), ec), end; !ec && it != end; it.increment(ec)) {
         std::error_code e2;
         if (!it->is_regular_file(e2)) continue;
         const std::filesystem::path& p = it->path();
         std::string ext = p.extension().string();
         for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         if (ext != ".ini") continue;
-        const std::string stem = p.stem().string();
+        const std::string stem = p.stem().u8string();
         if (presetNameOk(stem)) names.push_back(stem);
     }
     auto low = [](std::string s) {
@@ -216,16 +289,63 @@ inline std::vector<std::string> listPresets(const std::string& folder) {
 inline bool savePreset(const std::string& folder, const std::string& name, const std::string& text) {
     if (!presetNameOk(name) || folder.empty()) return false;
     std::error_code ec;
-    std::filesystem::create_directories(folder, ec);
-    if (!std::filesystem::is_directory(folder, ec)) return false;
-    return ::writeFile(presetPath(folder, name).string(), text);  // the text one, not the PNG one
+    std::filesystem::create_directories(std::filesystem::u8path(folder), ec);
+    if (!std::filesystem::is_directory(std::filesystem::u8path(folder), ec)) return false;
+    return ::writeFile(presetPath(folder, name).u8string(), text);  // the text one, not the PNG one
 }
 
-inline bool loadPresetFile(const std::string& folder, const std::string& name, std::string& text) {
+inline bool loadPresetFile(const std::string& folder, const std::string& name, std::string& text, std::string* error = nullptr) {
+    if (error) error->clear();
     if (!presetExists(folder, name)) return false;
-    return ::readFile(presetPath(folder, name).string(), text);
+    std::ifstream in(presetPath(folder, name), std::ios::binary); if (!in) return false;
+    std::string data(kPresetMaxBytes + 1, char(0));
+    in.read(&data[0], static_cast<std::streamsize>(data.size()));
+    if (in.bad()) return false; data.resize(static_cast<size_t>(in.gcount()));
+    PresetReadReport report; std::string kept;
+    if (!preparePresetText(data, kept, report)) { if (error) *error = report.fatal; return false; }
+    if (data.compare(0, 3, "\xEF\xBB\xBF") == 0) data.erase(0, 3);
+    text = std::move(data); return true;
 }
 
+inline std::string sharedPresetText(const ChordRouter& r, const std::string& name, bool withKey) {
+    const std::string safe = sanitizePresetName(name);
+    return "leia-preset=1\n# Preset name: " + (safe.empty() ? std::string("Imported preset") : safe) + "\n" + presetText(r, withKey);
+}
+inline std::string sharedPresetName(const std::string& text) {
+    std::istringstream in(text); std::string line;
+    while (std::getline(in, line)) {
+        if (line.rfind("# Preset name: ", 0) == 0) {
+            const std::string n = sanitizePresetName(line.substr(15));
+            if (!n.empty()) return n;
+        }
+    }
+    return "Imported preset";
+}
+inline bool validateSharedPreset(const std::string& text, PresetReadReport& report) {
+    ChordRouter scratch; applyAppDefaults(scratch);
+    const unsigned bad = applyPresetText(text, scratch, &report);
+    if (!report.fatal.empty() || (bad && !report.newer)) return false;
+    std::string kept; PresetReadReport prep;
+    if (!preparePresetText(text, kept, prep)) return false;
+    std::istringstream in(kept); std::string line; unsigned metadata = 0;
+    while (std::getline(in, line)) { const auto key = lineKey(line); if (key == "chordnames" || key == "choicekeys") ++metadata; }
+    if (report.understood <= metadata) { report.fatal = "No chord settings found in copied text"; return false; }
+    if (scratch.map.unavailableChoices()) { report.fatal = "A chosen chord is unavailable"; return false; }
+    return true;
+}
+inline std::string importedPresetName(const std::string& requested, const std::vector<std::string>& used) {
+    std::string base = sanitizePresetName(requested); if (base.empty()) base = "Imported preset";
+    for (unsigned i = 1; i <= 10000; ++i) {
+        const std::string suffix = i == 1 ? std::string() : " (" + std::to_string(i) + ")";
+        const std::string name = sanitizePresetName(base.substr(0, kPresetNameMax - suffix.size()) + suffix);
+        if (name.empty()) continue;
+        const std::string folded = lower(name); bool taken = false;
+        for (const auto& n : used) if (lower(n) == folded) { taken = true; break; }
+        for (const auto& p : kBuiltinPresets) if (lower(p.name) == folded) { taken = true; break; }
+        if (!taken) return name;
+    }
+    return std::string();
+}
 inline bool deletePreset(const std::string& folder, const std::string& name) {
     if (!presetExists(folder, name)) return false;
     std::error_code ec;

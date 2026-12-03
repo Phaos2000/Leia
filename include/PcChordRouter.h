@@ -13,7 +13,7 @@
 #include "MidiClockFollower.h"
 #include "MidiLearn.h"
 #include "SmartChordDisplay.h"
-#include "SmartChordMap.h"
+#include "DesktopSmartChordMap.h"
 #include "SmartHarmony.h"
 #include "Tuning.h"
 #include "VoicingPlanner.h"
@@ -75,13 +75,45 @@ inline std::vector<std::string> splitComma(const std::string& text) {
 }
 
 // ---- name tables (enum order) ------------------------------------------------
-inline constexpr const char* const kModeWords[] = {"fixed", "smart", "free"};
+inline constexpr const char* const kModeWords[] = {"fixed", "smart", "free", "sketch"};
 inline constexpr const char* const kScaleWords[] = {
     "major", "dorian", "phrygian", "lydian", "mixolydian", "minor", "locrian",
-    "harmonic-minor", "melodic-minor", "major-pentatonic", "minor-pentatonic", "chromatic"};
+    "harmonic-minor", "melodic-minor", "major-pentatonic", "minor-pentatonic", "chromatic",
+    "locrian-natural-6",
+    "ionian-sharp-5",
+    "ukrainian-dorian",
+    "phrygian-dominant",
+    "lydian-sharp-2",
+    "altered-diminished",
+    "dorian-flat-2",
+    "lydian-augmented",
+    "lydian-dominant",
+    "mixolydian-flat-6",
+    "locrian-natural-2",
+    "altered",
+    "harmonic-major",
+    "hungarian-minor",
+    "double-harmonic",
+    "okinawan",
+    "blues",
+    "whole-tone",
+    "diminished-half-whole",
+    "diminished-whole-half",
+    "japanese-in",
+    "japanese-yo",
+    "hirajoshi",
+    "slendro",
+    "marwa",
+    "purvi",
+    "todi",
+    "messiaen-3",
+    "messiaen-4",
+    "messiaen-5",
+    "messiaen-6",
+    "messiaen-7", "anchihoye"};
 // File words. Older files used colour=, lush, open, smooth and spice: those still read (see the parsers).
 inline constexpr const char* const kColourWords[] = {"triads", "7ths", "9ths", "11ths-13ths"};
-inline constexpr const char* const kVoicingWords[] = {"close", "drop-2-and-4", "wide", "voice-leading", "drop2", "rootless"};
+inline constexpr const char* const kVoicingWords[] = {"close", "drop-2-and-4", "wide", "voice-leading", "drop2", "rootless", "original"};
 inline constexpr const char* const kRangeWords[] = {"in-key", "chromatic", "anything"};
 inline constexpr const char* const kLayoutWords[] = {"chromatic", "degrees"};
 inline constexpr const char* const kFamilyWords[] = {
@@ -106,18 +138,48 @@ inline bool findWord(const char* const (&table)[N], const std::string& text, uns
 inline bool tryParseChord(const std::string& name, ChordType& out) {
     for (unsigned n = 0; n < static_cast<unsigned>(ChordType::Count); ++n)
         if (name == kChords[n].name) { out = static_cast<ChordType>(n); return true; }
-    return false;
+    const std::string folded = lower(name);
+    unsigned match = static_cast<unsigned>(ChordType::Count);
+    for (unsigned n = 0; n < static_cast<unsigned>(ChordType::Count); ++n) {
+        if (lower(kChords[n].name) != folded) continue;
+        if (match != static_cast<unsigned>(ChordType::Count)) return false;
+        match = n;
+    }
+    if (match == static_cast<unsigned>(ChordType::Count)) return false;
+    out = static_cast<ChordType>(match);
+    return true;
 }
 inline bool tryParseTonic(const std::string& name, uint8_t& out) {
     const char* notes[] = {"C","C#","Db","D","D#","Eb","E","F",
                            "F#","Gb","G","G#","Ab","A","A#","Bb","B"};
     const uint8_t values[] = {0,1,1,2,3,3,4,5,6,6,7,8,8,9,10,10,11};
     for (size_t i = 0; i < sizeof(values) / sizeof(values[0]); ++i)
-        if (name == notes[i]) { out = values[i]; return true; }
+        if (lower(name) == lower(notes[i])) { out = values[i]; return true; }
     return false;
 }
 inline bool tryParseScale(const std::string& name, ScaleMode& out) {
     unsigned i = 0;
+    if (lower(name) == "aeolian" || lower(name) == "natural-minor" || lower(name) == "natural minor") { out = ScaleMode::NaturalMinor; return true; }
+    if (lower(name) == "messiaen-1") { out = ScaleMode::WholeTone; return true; }
+    if (lower(name) == "messiaen-2") { out = ScaleMode::DiminishedHalfWhole; return true; }
+    if (lower(name) == "bhairav") { out = ScaleMode::DoubleHarmonic; return true; }
+    if (lower(name) == "dorian-sharp-4") { out = ScaleMode::UkrainianDorian; return true; }
+    // Cultural aliases resolve to existing rooted pitch sets, never extra picker entries.
+    const std::string alias = lower(name);
+    struct Alias { const char* name; ScaleMode mode; };
+    static constexpr Alias aliases[] = {
+        {"tizita-major", ScaleMode::MajorPentatonic},
+        {"tizita-minor", ScaleMode::Hirajoshi},
+        {"bati-major", ScaleMode::Okinawan},
+        {"bati-minor", ScaleMode::MinorPentatonic},
+        {"ambassel", ScaleMode::JapaneseIn},
+        {"ambassel-ii", ScaleMode::JapaneseYo}
+    };
+    for (const auto& a : aliases) {
+        std::string spaced = a.name;
+        std::replace(spaced.begin(), spaced.end(), '-', ' ');
+        if (alias == a.name || alias == spaced) { out = a.mode; return true; }
+    }
     if (!findWord(kScaleWords, name, i)) return false;
     out = static_cast<ScaleMode>(i);
     return true;
@@ -178,9 +240,11 @@ inline bool tryParseSwitch(const std::string& name, bool& out) {
 // first drops the upper copy of the bass pitch class (else its top note).
 inline void addBass(uint8_t* notes, uint8_t& count) {
     if (!count || notes[0] < 12) return;
-    if (count == 5) {
-        unsigned drop = 4;
-        for (unsigned i = 4; i > 0; --i)
+    // Six voices: lower the bass without losing any harmonic pitch.
+    if (count == 6) { notes[0] -= 12; return; }
+    if (count >= 5) {
+        unsigned drop = count - 1u;
+        for (unsigned i = count - 1u; i > 0; --i)
             if (notes[i] % 12u == notes[0] % 12u) { drop = i; break; }
         for (unsigned i = drop; i + 1 < count; ++i) notes[i] = notes[i + 1];
         --count;
@@ -192,8 +256,8 @@ inline void addBass(uint8_t* notes, uint8_t& count) {
 
 // Extra bass under a rootless voicing: the chord root just below the lowest note
 // (where the root would sit if it were played), so BASS supplies the missing root.
-inline void addRootBass(uint8_t* notes, uint8_t& count, uint8_t rootPc) {
-    if (!count || count >= 5 || rootPc >= 12) { addBass(notes, count); return; }
+inline void addRootBass(uint8_t* notes, uint8_t& count, uint8_t rootPc, bool sixNoteShape = false) {
+    if (!count || count >= (sixNoteShape ? 6 : 5) || rootPc >= 12) { addBass(notes, count); return; }
     int b = static_cast<int>(notes[0]) - 1;
     while (b >= 0 && static_cast<unsigned>(b) % 12u != rootPc) --b;
     if (b < 0) return;
@@ -207,18 +271,28 @@ inline void addRootBass(uint8_t* notes, uint8_t& count, uint8_t rootPc) {
 // Every note name the app shows goes through here. Display only: the MIDI notes never change.
 inline constexpr unsigned kMiddleCDefault = 4;
 inline bool middleCOk(unsigned middleC) { return middleC >= 3 && middleC <= 5; }
-inline std::string noteNameOctave(uint8_t midi, unsigned middleC) {
+// With a speller the letter follows the key (SmartChordDisplay.h) and the octave number follows the
+// letter, so MIDI 59 spelled Cb is "Cb4" (Cb belongs to the octave of the C above it).
+inline std::string noteNameOctave(uint8_t midi, unsigned middleC, const NoteSpeller& sp) {
     if (!middleCOk(middleC)) middleC = kMiddleCDefault;
-    return std::string(kTonicNames[midi % 12u]) +
-           std::to_string(static_cast<int>(midi / 12u) - 5 + static_cast<int>(middleC));
+    const SpelledNote n = sp.of(midi % 12u);
+    const int natural = static_cast<int>(midi) - n.acc;
+    const int octave = (natural >= 0 ? natural / 12 : (natural - 11) / 12) - 5 + static_cast<int>(middleC);
+    return std::string(noteText(n).c_str()) + std::to_string(octave);
 }
-inline std::string noteNamesText(const uint8_t* notes, unsigned count, unsigned middleC) {
+inline std::string noteNameOctave(uint8_t midi, unsigned middleC) {
+    return noteNameOctave(midi, middleC, plainSpeller());
+}
+inline std::string noteNamesText(const uint8_t* notes, unsigned count, unsigned middleC, const NoteSpeller& sp) {
     std::string out;
     for (unsigned i = 0; i < count; ++i) {
         if (i) out += ' ';
-        out += noteNameOctave(notes[i], middleC);
+        out += noteNameOctave(notes[i], middleC, sp);
     }
     return out;
+}
+inline std::string noteNamesText(const uint8_t* notes, unsigned count, unsigned middleC) {
+    return noteNamesText(notes, count, middleC, plainSpeller());
 }
 
 // The chord knob (K1-K4, see kChordKnobCc) the user taught the chord logic. Pads are never
@@ -241,6 +315,7 @@ struct PendingNote {
     // STRUM release 2: the clock tick this note is placed on (a strum in note values of one tick or longer,
     // while CLOCK IN runs); due then follows the clock's line as ticks arrive. -1: placed in ms, due is fixed.
     double tick = -1;
+    bool bass = false, cutBass = false;
 };
 
 // STRUM's settings (strum-plan.md 1.1-1.3). RATE: the gap between notes in ms, or VELOCITY (0): 5 ms hit
@@ -310,12 +385,14 @@ inline constexpr uint8_t sourceBit(KeySource s) { return static_cast<uint8_t>(1u
 
 struct ChordRouter {
     ChordEngine engine;
+    ChordEngine bassEngine;
     // KEYBOARD CHANNEL: the channel whose notes make chords (0 = MIDI channel 1, where most keyboards
     // send their keys; kAnyChannel: every channel). SEND CHANNEL: where chords go out (kSameChannel: the
     // keyboard channel, channel 1 with ANY). Notes on other channels pass through unchanged.
     static constexpr uint8_t kAnyChannel = 16, kSameChannel = 16;
     uint8_t inputChannel = 0;
     uint8_t sendChannel = kSameChannel;
+    uint8_t bassChannel = kSameChannel;
     bool chordInput(uint8_t channel) const { return inputChannel == kAnyChannel || channel == inputChannel; }
     // The channel the play pad's keys arrive on (the keyboard channel; channel 1 with ANY).
     uint8_t keysChannel() const { return inputChannel < 16 ? inputChannel : 0; }
@@ -328,13 +405,24 @@ struct ChordRouter {
     }
     uint32_t emitted = 0;
     ChordPlayMode mode = ChordPlayMode::Fixed;  // main() starts in SMART
-    SmartChordMap map;
+    DesktopSmartChordMap map;
     VoicingStyle style = VoicingStyle::Close;  // CLOSE by default; a settings file keeps its own voicing=
     ChordFamily family = ChordFamily::Major;
     unsigned shape = 0;
     bool snap = false;
     KeyLayout layout = KeyLayout::Chromatic;
     bool bassNote = false, latch = false, strum = false;
+    bool humanize = false;
+    uint32_t humanSeed = 0xA341316Cu;
+    unsigned humanRandom(unsigned limit) {
+        humanSeed ^= humanSeed << 13; humanSeed ^= humanSeed >> 17; humanSeed ^= humanSeed << 5;
+        return humanSeed % limit;
+    }
+    uint8_t humanVelocity(uint8_t velocity, bool top) {
+        if (!humanize) return velocity;
+        const int change = top ? 6 + static_cast<int>(humanRandom(5)) : static_cast<int>(humanRandom(11)) - 5;
+        return static_cast<uint8_t>(std::clamp(static_cast<int>(velocity) + change, 1, 127));
+    }
     unsigned strumMs = kStrumVelocity;              // RATE with SYNC TO TEMPO off: a kStrumRates value, or VELOCITY
     StrumDirection strumDir = StrumDirection::Up;   // DIRECTION
     StrumLength strumLength = StrumLength::Ring;    // NOTE LENGTH
@@ -396,8 +484,72 @@ struct ChordRouter {
     uint8_t sentNotes[6]{};
     uint8_t sentCount = 0;
     int sentKey = -1;  // the physical key that played it
+    NoteSpeller sentSpeller = plainSpeller();  // how those notes are spelled on screen
+    // The key's own spelling (C major's in FIXED mode): E major shows G#, not Ab.
+    // Router and view run on the desktop owner thread. Spelling is independent
+    // of other settings and of the user's stored chord choices.
+    mutable NoteSpeller cachedKeySpeller_{};
+    mutable uint8_t cachedSpellerTonic_ = 0xFF;
+    mutable ScaleMode cachedSpellerScale_ = ScaleMode::Count;
+    NoteSpeller keySpeller() const {
+        if (mode == ChordPlayMode::Fixed) return plainSpeller();
+        const auto& s = map.settings();
+        if (s.tonic != cachedSpellerTonic_ || s.scale != cachedSpellerScale_) {
+            cachedKeySpeller_ = makeSpeller(s.tonic, s.scale);
+            cachedSpellerTonic_ = s.tonic;
+            cachedSpellerScale_ = s.scale;
+        }
+        return cachedKeySpeller_;
+    }
     // Chord memory (docs\CHORD_MEMORY_STAGES_2_4.md): what was played last, exactly (a chord, a single-note
     // fallback, or one note sent raw on the chord channel), so STORE saves it; lastPlayedCount counts them.
+    // Eight consecutive white keys, starting at an assignable natural MIDI note.
+    // The eighth is a real, distinct trigger one octave above the first.
+    unsigned sketchStart = 60;
+    static bool validSketchStart(unsigned n) {
+        return n <= 115 && whiteSketchKey(n);
+    }
+    static bool whiteSketchKey(unsigned n) {
+        constexpr unsigned mask = (1u<<0)|(1u<<2)|(1u<<4)|(1u<<5)|(1u<<7)|(1u<<9)|(1u<<11);
+        return n <= 127 && (mask & (1u << (n % 12u)));
+    }
+    int sketchCell(unsigned n) const {
+        if (!validSketchStart(sketchStart) || n < sketchStart || n > sketchStart + 12 || !whiteSketchKey(n)) return -1;
+        int c = 0;
+        for (unsigned k = sketchStart; k < n; ++k) if (whiteSketchKey(k)) ++c;
+        return c;
+    }
+    static std::vector<unsigned> sketchStarts() {
+        std::vector<unsigned> keys;
+        for (unsigned n = 0; n <= 115; ++n) if (validSketchStart(n)) keys.push_back(n);
+        return keys;
+    }
+    // Distinct physical keys use the chord engine's existing pitch reference counts.
+    // Identical triggers from different MIDI channels/PC are jointly held, never replayed
+    // or released until the last source lets go. Each hold keeps an immutable item copy.
+    struct SketchHold {
+        uint32_t owners = 0;  // MIDI ch 0..15, PC bit 16
+        uint64_t serial = 0;
+        int index = -1;
+        MemoryItem item{};
+    };
+    SketchHold sketchHolds[128]{};
+    uint64_t sketchSerial = 0;
+    uint16_t sketchSustain = 0;
+    const SketchHold* latestSketchHold() const {
+        const SketchHold* latest = nullptr;
+        for (const auto& h : sketchHolds)
+            if (h.owners && (!latest || h.serial > latest->serial)) latest = &h;
+        return latest;
+    }
+    bool sketchCellPlaying(int index, const MemoryItem& item) const {
+        for (const auto& h : sketchHolds)
+            if (h.owners && h.index == index && h.item == item) return true;
+        return false;
+    }
+    void clearSketchHolds() {
+        for (auto& h : sketchHolds) h = SketchHold{};
+    }
     MemoryItem lastPlayed{};
     unsigned lastPlayedCount = 0;
     // lastHeard: the last played was only heard (auditionOn: a sketch cell or a FITS NEXT suggestion held),
@@ -410,6 +562,7 @@ struct ChordRouter {
     bool dirty = true;
     std::vector<PendingNote> pending;
     bool sounding[128]{};
+    bool bassSounding[128]{};
     std::vector<uint8_t> latched;
     int knobLast[4] = {-1, -1, -1, -1};
     int knobTravel[4] = {0, 0, 0, 0};       // knob values moved since the last step
@@ -424,7 +577,7 @@ struct ChordRouter {
     // The last value from each learned control (indexed by LearnTarget; a key or pad shows its velocity,
     // 0 on release), kept in OFF too, so the window can show the control arriving. -1 = nothing since it
     // was learned.
-    int learnedSeen[kLearnTargets] = {-1, -1, -1, -1, -1, -1, -1, -1};
+    int learnedSeen[kLearnTargets] = {-1, -1, -1, -1, -1, -1, -1, -1, -1};
     // Presses of the learned saved-list buttons (STORE, NEXT, PREVIOUS, PAGE <, PAGE >) not yet run: one
     // count per LearnTarget. The router does not own the saved list; the app takes them after each
     // message (takeListPresses) and runs them in order of LearnTarget.
@@ -441,7 +594,7 @@ struct ChordRouter {
     MidiActions actions;
     SwitchPedal selectPedal;  // CHORD SELECT: tells a 0/127 switch pedal from a knob (MidiLearn.h)
 
-    std::string keyName(uint8_t key) const { return noteNameOctave(key, middleC); }
+    std::string keyName(uint8_t key) const { return noteNameOctave(key, middleC, keySpeller()); }
     std::string pinLabel(uint8_t key) const {
         const PinnedChord* p = pins.find(key);
         if (!p) return "";
@@ -449,6 +602,7 @@ struct ChordRouter {
     }
     // A click on Trail cell i (0 = newest): unpins the key if it holds exactly that chord, else pins it.
     bool pinTrail(int i) {
+        if (mode == ChordPlayMode::Sketch && !bypass) return false;
         if (i < 0 || i >= trail.size) return false;
         const TrailEntry e = trail.newest(i);
         if (pins.holds(e.key, e.notes, e.count)) {
@@ -463,6 +617,7 @@ struct ChordRouter {
     }
     // PIN LAST: pins the newest Trail chord to its key (never unpins).
     void pinNewest() {
+        if (mode == ChordPlayMode::Sketch && !bypass) return;
         if (trail.empty()) { note("PIN LAST: play a chord first"); return; }
         const TrailEntry& e = trail.newest(0);
         if (pins.holds(e.key, e.notes, e.count)) {
@@ -473,6 +628,7 @@ struct ChordRouter {
     }
     // UNDO PIN: the newest Trail chord's key goes back to what it had before its last pin change.
     void undoNewest() {
+        if (mode == ChordPlayMode::Sketch && !bypass) return;
         if (trail.empty()) { note("UNDO PIN: play a chord first"); return; }
         const uint8_t key = trail.newest(0).key;
         if (!pins.undo(key)) { note("UNDO PIN: " + keyName(key) + " has no pin change to undo"); return; }
@@ -480,6 +636,7 @@ struct ChordRouter {
              (pins.pinned(key) ? " plays " + pinLabel(key) + " again" : " is not pinned any more"));
     }
     void clearPins() {
+        if (mode == ChordPlayMode::Sketch && !bypass) return;
         pins.clearAll();
         note("CLEAR PINS: no key is pinned");
     }
@@ -507,6 +664,16 @@ struct ChordRouter {
     // (rawHeld). The output sees one note-on when the first holder takes it and one note-off when the
     // last lets go, so overlapping sources never cut each other or send a second note-on.
     uint8_t chordChannel() const { return sendChannel < 16 ? sendChannel : keysChannel(); }
+    uint8_t bassOutputChannel() const { return bassChannel < 16 ? bassChannel : chordChannel(); }
+    uint8_t voiceChannel(bool bass) const { return bass ? bassOutputChannel() : chordChannel(); }
+    bool& voiceSounding(bool bass, uint8_t n) { return bass ? bassSounding[n] : sounding[n]; }
+    bool voiceSounding(bool bass, uint8_t n) const { return bass ? bassSounding[n] : sounding[n]; }
+    unsigned voiceReferences(bool bass, uint8_t n) const { return bass ? bassEngine.noteReferences(n) : engine.noteReferences(n); }
+    template <typename Send>
+    void setBassChannel(uint8_t channel, Send&& send) {
+        if (channel > kSameChannel || channel == bassChannel) return;
+        stop(send); bassChannel = channel; dirty = true;
+    }
     // A new KEYBOARD CHANNEL or SEND CHANNEL (0-15, or 16 for ANY / SAME): sounding chords end first,
     // on the channel they went out on.
     template <typename Send>
@@ -527,32 +694,34 @@ struct ChordRouter {
         channel &= 15u;
         n &= 0x7Fu;
         if (rawHeld[0][channel][n] || rawHeld[1][channel][n]) return true;
-        return channel == chordChannel() && (sounding[n] || auditioning(n));
+        return (channel == chordChannel() && (sounding[n] || auditioning(n))) || (channel == bassOutputChannel() && bassSounding[n]);
     }
     // The chord engine takes or lets go of note n (on the chord channel).
     template <typename Send>
-    void chordNoteOn(Send& send, uint8_t n, uint8_t velocity) {
-        const bool was = outOn(chordChannel(), n);
-        sounding[n] = true;
-        if (!was) out(send, static_cast<uint8_t>(0x90 | chordChannel()), n, velocity);
+    void chordNoteOn(Send& send, uint8_t n, uint8_t velocity, bool bass = false) {
+        const auto c = voiceChannel(bass);
+        const bool was = outOn(c, n);
+        voiceSounding(bass, n) = true;
+        if (!was) out(send, static_cast<uint8_t>(0x90 | c), n, velocity);
     }
     template <typename Send>
-    void chordNoteOff(Send& send, uint8_t n) {
-        if (!sounding[n]) return;
-        sounding[n] = false;
-        if (!outOn(chordChannel(), n)) out(send, static_cast<uint8_t>(0x80 | chordChannel()), n, 0);
+    void chordNoteOff(Send& send, uint8_t n, bool bass = false) {
+        if (!voiceSounding(bass, n)) return;
+        voiceSounding(bass, n) = false;
+        const auto c = voiceChannel(bass);
+        if (!outOn(c, n)) out(send, static_cast<uint8_t>(0x80 | c), n, 0);
     }
 
     // Waiting strum notes for one key dropped (a release: its notes never sound).
     void dropPendingKey(uint8_t key) {
         pending.erase(std::remove_if(pending.begin(), pending.end(),
-                                     [&](const PendingNote& p) { return p.key == key; }),
+                                     [&](const PendingNote& p) { return p.key == key && p.cut != 0xFF; }),
                       pending.end());
     }
     // Every waiting copy of pitch n dropped (the engine let go of it: no held key uses it any more).
-    void dropPendingNote(uint8_t n) {
+    void dropPendingNote(uint8_t n, bool bass = false) {
         pending.erase(std::remove_if(pending.begin(), pending.end(),
-                                     [&](const PendingNote& p) { return p.note == n; }),
+                                     [&](const PendingNote& p) { return p.note == n && p.bass == bass; }),
                       pending.end());
     }
 
@@ -560,25 +729,41 @@ struct ChordRouter {
     // note if it sounds. Note-ons go out at once; with STRUM on, play() builds the strum itself and
     // sends only this batch's note-offs here.
     template <typename Send>
-    void emitBatch(const MidiBatch& batch, uint64_t now, Send& send) {
+    void emitBatch(const MidiBatch& batch, uint64_t now, Send& send, bool bass = false) {
         (void)now;
         for (uint8_t i = 0; i < batch.count; ++i) {
             const MidiEvent& e = batch.events[i];
             if (e.status == 0x80) {
-                dropPendingNote(e.note);
-                chordNoteOff(send, e.note);
+                dropPendingNote(e.note, bass);
+                chordNoteOff(send, e.note, bass);
             } else {
-                chordNoteOn(send, e.note, e.velocity);
+                chordNoteOn(send, e.note, e.velocity, bass);
             }
         }
     }
     template <typename Send>
-    void emitOffs(const MidiBatch& batch, Send& send) {
+    void emitOffs(const MidiBatch& batch, Send& send, bool bass = false) {
         for (uint8_t i = 0; i < batch.count; ++i)
             if (batch.events[i].status == 0x80) {
-                dropPendingNote(batch.events[i].note);
-                chordNoteOff(send, batch.events[i].note);
+                dropPendingNote(batch.events[i].note, bass);
+                chordNoteOff(send, batch.events[i].note, bass);
             }
+    }
+    // Humanized simultaneous chords: a delayed pitch belongs to all its engine references,
+    // not just the first physical key. The final reference release cancels its pending note.
+    template <typename Send>
+    void emitHumanizedBatch(const MidiBatch& batch, uint8_t key, const VoicedChord& v, const uint8_t* vels, uint64_t now, Send& send, bool bass, bool& first) {
+
+        for (uint8_t i = 0; i < batch.count; ++i) {
+            const MidiEvent& e = batch.events[i];
+            if (e.status != 0x90) continue;
+            uint8_t vel = e.velocity;
+            for (uint8_t j = 0; j < v.count; ++j) if (v.notes[j] == e.note) { vel = vels[j]; break; }
+            if (first) chordNoteOn(send, e.note, vel, bass);
+            else { pending.push_back(PendingNote{now + 1u + humanRandom(6), key, e.note, vel, 0xFF}); pending.back().bass = bass; }
+            first = false;
+        }
+        std::stable_sort(pending.begin(), pending.end(), [](const PendingNote& a, const PendingNote& b) { return a.due < b.due; });
     }
     // The gap between strummed notes, in ms: today's VELOCITY rule (5 ms hit hard, 25 ms soft).
     static uint64_t strumGap(uint8_t velocity) {
@@ -596,7 +781,7 @@ struct ChordRouter {
     // sounding (one dropped from the chord before) is queued like the rest. The first goes out at once.
     // replay: CHORD SELECT changed the held chord; it keeps the last direction and ALTERNATE does not flip.
     template <typename Send>
-    void strumChord(uint8_t key, uint8_t velocity, uint64_t now, Send& send, bool replay) {
+    void strumChord(uint8_t key, uint8_t velocity, uint64_t now, Send& send, bool replay, const uint8_t* vels) {
         pending.clear();
         bool down = strumDir == StrumDirection::Down;
         if (strumDir == StrumDirection::Alternate) {
@@ -610,7 +795,13 @@ struct ChordRouter {
         }
         lastStrumDown = down;
         uint8_t held[ChordEngine::kVoicesPerKey];
-        const uint8_t count = engine.heldNotes(key, held);
+        uint8_t count = engine.heldNotes(key, held);
+        uint8_t bassHeld[ChordEngine::kVoicesPerKey]{};
+        const bool hasBass = bassEngine.heldNotes(key, bassHeld) == 1;
+        if (hasBass && count < ChordEngine::kVoicesPerKey) {
+            for (unsigned i = count; i > 0; --i) held[i] = held[i - 1];
+            held[0] = bassHeld[0]; ++count;
+        }
         if (down) std::reverse(held, held + count);
         // The gap (strum-plan.md 2.4, M132): with SYNC TO TEMPO on, a note value placed in clock ticks while
         // the clock runs and the value is one tick or longer, else a note value in ms from the running clock's
@@ -632,20 +823,26 @@ struct ChordRouter {
         lastGapSource = source;
         unsigned step = 0;
         uint8_t prev = 0xFF;
+        bool prevBass = false;
         for (uint8_t i = 0; i < count; ++i) {
             const uint8_t n = held[i];
-            if (sounding[n]) continue;
+            const uint8_t noteVelocity = vels[down ? count - 1u - i : i];
+            const bool bass = hasBass && n == bassHeld[0];
+            if (voiceSounding(bass, n)) continue;
             if (step == 0) {
-                chordNoteOn(send, n, velocity);
+                chordNoteOn(send, n, noteVelocity, bass);
             } else if (source == StrumGapSource::Ticks) {
-                PendingNote p{0, key, n, velocity, prev};
+                PendingNote p{0, key, n, noteVelocity, prev};
                 p.tick = startTick + step * (sixteenths / 16.0);
                 p.due = dueOfTick(p.tick, now);
                 pending.push_back(p);
             } else {
-                pending.push_back(PendingNote{now + static_cast<uint64_t>(std::llround(gapMs * step)), key, n, velocity, prev});
+                const unsigned spread = static_cast<unsigned>(std::clamp(gapMs / 2.0, 0.0, 6.0));
+                const unsigned jitter = humanize ? humanRandom(spread + 1u) : 0u;
+                pending.push_back(PendingNote{now + static_cast<uint64_t>(std::llround(gapMs * step)) + jitter, key, n, noteVelocity, prev});
             }
-            prev = n;
+            if (step != 0) { pending.back().bass = bass; pending.back().cutBass = prevBass; }
+            prev = n; prevBass = bass;
             ++step;
         }
     }
@@ -663,27 +860,28 @@ struct ChordRouter {
     struct StrumStep {
         uint8_t cut = 0xFF, note = 0, count = 0;
         uint32_t msgs[2]{};
+        bool bass = false, cutBass = false;
     };
-    bool otherHolder(uint8_t n) const {  // the note is held at the output by something besides the chord engine
-        const unsigned c = chordChannel();
-        return rawHeld[0][c][n] || rawHeld[1][c][n] || auditioning(n);
+    bool otherHolder(uint8_t n, bool bass = false) const {
+        const unsigned c = voiceChannel(bass);
+        return rawHeld[0][c][n] || rawHeld[1][c][n] || (c == chordChannel() && auditioning(n));
     }
     StrumStep stepFor(const PendingNote& p) const {
         StrumStep s;
-        s.note = p.note;
-        const uint8_t c = static_cast<uint8_t>(chordChannel());
-        if (strumLength == StrumLength::OneStep && p.cut < 128 && engine.noteReferences(p.cut) == 1 &&
-            sounding[p.cut]) {
+        s.note = p.note; s.bass = p.bass; s.cutBass = p.cutBass;
+        const uint8_t c = voiceChannel(p.bass);
+        if (strumLength == StrumLength::OneStep && p.cut < 128 && voiceReferences(p.cutBass, p.cut) == 1 &&
+            voiceSounding(p.cutBass, p.cut)) {
             s.cut = p.cut;
-            if (!otherHolder(p.cut)) s.msgs[s.count++] = pack(static_cast<uint8_t>(0x80 | c), p.cut, 0);
+            if (!otherHolder(p.cut, p.cutBass)) s.msgs[s.count++] = pack(static_cast<uint8_t>(0x80 | voiceChannel(p.cutBass)), p.cut, 0);
         }
-        const bool was = p.note == s.cut ? otherHolder(p.note) : outOn(c, p.note);
+        const bool was = p.note == s.cut && p.bass == s.cutBass ? otherHolder(p.note, p.bass) : outOn(c, p.note);
         if (!was) s.msgs[s.count++] = pack(static_cast<uint8_t>(0x90 | c), p.note, p.velocity);
         return s;
     }
     void takeStep(const StrumStep& s) {
-        if (s.cut < 128) sounding[s.cut] = false;
-        sounding[s.note & 0x7F] = true;
+        if (s.cut < 128) voiceSounding(s.cutBass, s.cut) = false;
+        voiceSounding(s.bass, s.note & 0x7F) = true;
         emitted += s.count;
     }
     template <typename Send>
@@ -691,6 +889,100 @@ struct ChordRouter {
         const StrumStep s = stepFor(p);
         takeStep(s);
         for (uint8_t i = 0; i < s.count; ++i) send(s.msgs[i]);
+    }
+
+    // SKETCH trigger routing. No pointer into the mutable list survives this call.
+    // Stored pitches are exact; the trigger's attack velocity is used for live performance.
+    // Generation modifiers (BASS, LATCH, STRUM, HUMANIZE) never alter sketch playback.
+    template <typename Send>
+    void sketchNote(uint8_t key, uint8_t velocity, uint8_t channel, bool on,
+                    KeySource src, ChordMemory* memory, uint64_t now, Send& send) {
+        auto& h = sketchHolds[key];
+        const uint32_t bit = 1u << (src == KeySource::Pc ? 16u : channel);
+        if (!on) {
+            if (!(h.owners & bit)) return;
+            h.owners &= ~bit;
+            if (!h.owners) {
+                emitBatch(engine.noteOff(key), now, send);
+                h = SketchHold{};
+            }
+            dirty = true;
+            return;
+        }
+        if (h.owners) { h.owners |= bit; return; }
+        const int cell = sketchCell(key);
+        if (cell < 0 || !memory) return;
+        const MemoryItem* item = memory->playKey(cell + 1);
+        if (!item || !item->valid()) return;
+        h.item = *item;
+        h.index = memory->cursor();
+        h.owners = bit;
+        h.serial = ++sketchSerial;
+        uint8_t pitches[MemoryItem::kMaxNotes]{};
+        std::copy(h.item.notes, h.item.notes + h.item.count, pitches);
+        std::sort(pitches, pitches + h.item.count);
+        emitBatch(engine.noteOnVoicing(key, velocity, pitches, h.item.count), now, send);
+        lastPlayed = h.item;
+        for (uint8_t i = 0; i < lastPlayed.count; ++i) lastPlayed.velocity[i] = velocity;
+        ++lastPlayedCount;
+        lastHeard = false;
+        lastVelocity = velocity;
+        sentCount = h.item.count;
+        std::copy(pitches, pitches + sentCount, sentNotes);
+        sentKey = key;
+        sentSpeller = plainSpeller();
+        note("SKETCH: " + noteNameOctave(key, middleC) + " plays cell " +
+             std::to_string(cell + 1) + ": " +
+             (h.item.name.empty() ? noteNamesText(pitches, sentCount, middleC) : h.item.name));
+    }
+
+    template <typename Send>
+    void releaseSketchSource(KeySource src, uint64_t now, Send& send) {
+        const uint32_t mask = src == KeySource::Midi ? 0xFFFFu : (1u << 16);
+        for (unsigned k = 0; k < 128; ++k) {
+            auto& h = sketchHolds[k];
+            if (!(h.owners & mask)) continue;
+            h.owners &= ~mask;
+            if (!h.owners) {
+                emitBatch(engine.noteOff(static_cast<uint8_t>(k)), now, send);
+                h = SketchHold{};
+            }
+        }
+        if (src == KeySource::Midi) releaseSketchSustain(send);
+        dirty = true;
+    }
+    template <typename Send>
+    void releaseSketchSustain(Send& send) {
+        if (!sketchSustain) return;
+        sketchSustain = 0;
+        out(send, static_cast<uint8_t>(0xB0 | chordChannel()), 64, 0);
+        ctlSustain[chordChannel()] = false;
+    }
+    template <typename Send>
+    void sketchPedal(uint8_t channel, uint8_t value, Send& send) {
+        const bool was = sketchSustain != 0;
+        const uint16_t bit = static_cast<uint16_t>(1u << channel);
+        if (value >= 64) sketchSustain |= bit;
+        else sketchSustain &= static_cast<uint16_t>(~bit);
+        const bool down = sketchSustain != 0;
+        const uint8_t to = chordChannel();
+        // Preserve raw controller traffic on a distinct input channel (including old raw notes).
+        if (channel != to) {
+            trackPassed(0xB0, channel, 64, value);
+            out(send, static_cast<uint8_t>(0xB0 | channel), 64, value);
+        }
+        if (was != down || (!down && channel == to)) {
+            trackPassed(0xB0, to, 64, down ? value : 0);
+            out(send, static_cast<uint8_t>(0xB0 | to), 64, down ? value : 0);
+        }
+    }
+    template <typename Send>
+    void setSketchStart(unsigned start, Send&& send) {
+        if (!validSketchStart(start) || sketchStart == start) return;
+        // Keep existing holds until their original key-up; the new mapping applies to new presses.
+        (void)send;
+        sketchStart = start;
+        dirty = true;
     }
 
     // Build and play the chord for one physical key.
@@ -703,7 +995,8 @@ struct ChordRouter {
         uint8_t rootlessRoot = 0xFF;     // set when a rootless voicing left the root out
         TrailEntry entry;
         entry.key = key;
-        const PinnedChord* pinned = pins.find(key);
+        NoteSpeller chordSp = keySpeller();  // how this chord's notes are spelled (shown text only)
+        const PinnedChord* pinned = mode == ChordPlayMode::Sketch ? nullptr : pins.find(key);
         if (pinned) {
             // A pinned key sends exactly its stored notes: no voicing, no BASS note, no chord settings.
             // ChordPins keeps at most kMaxNotes, which fits the played chord (Q228).
@@ -722,19 +1015,21 @@ struct ChordRouter {
                 if (pitch <= 127) v.notes[v.count++] = static_cast<uint8_t>(pitch);
             }
             std::sort(v.notes, v.notes + v.count);
+            chordSp = chordSpeller(plainSpeller(), plainSpelling(key % 12u), engine.chordType());
             formatChordName(name, sizeof(name), static_cast<uint8_t>(key % 12u), engine.chordType(),
-                            static_cast<uint8_t>(key % 12u));
+                            static_cast<uint8_t>(key % 12u), chordSp);
         } else {
             const uint8_t t = mode == ChordPlayMode::Free ? freeKey(targetKey(key)) : targetKey(key);
-            const uint8_t low = t > 12 ? static_cast<uint8_t>(t - 12u) : 0;
-            const uint8_t high = t < 99 ? static_cast<uint8_t>(t + 28u) : 127;
+            const uint8_t low = style == VoicingStyle::Original ? 0 : (t > 12 ? static_cast<uint8_t>(t - 12u) : 0);
+            const uint8_t high = style == VoicingStyle::Original ? 127 : (t < 99 ? static_cast<uint8_t>(t + 28u) : 127);
             bool ok = false;
-            if (mode == ChordPlayMode::Smart) {
+            if (mode == ChordPlayMode::Smart || mode == ChordPlayMode::Sketch) {
                 SmartChordMap::Selection sel;
                 if (map.select(static_cast<uint8_t>(t % 12u), sel)) {
                     ok = VoicingPlanner::planStyled(sel.chord.root, sel.chord.type, sel.chord.bass,
                                                     style, t, previous, low, high, v);
-                    formatChordName(name, sizeof(name), sel.chord.root, sel.chord.type, sel.chord.bass);
+                    chordSp = candidateSpeller(chordSp, map.settings().scale, sel.chord);
+                    formatChordName(name, sizeof(name), sel.chord.root, sel.chord.type, sel.chord.bass, chordSp);
                     if (ok && sel.chord.bass == sel.chord.root) rootlessRoot = sel.chord.root;
                     index = sel.index;
                     count = sel.count;
@@ -748,7 +1043,8 @@ struct ChordRouter {
                 const uint8_t root = static_cast<uint8_t>(t % 12u);
                 ok = VoicingPlanner::planStyled(root, type, VoicingPlanner::kNoBass, style, t,
                                                 previous, low, high, v);
-                formatChordName(name, sizeof(name), root, type, root);
+                chordSp = chordSpeller(chordSp, chordSp.of(root), type);
+                formatChordName(name, sizeof(name), root, type, root, chordSp);
                 if (ok) rootlessRoot = root;
                 index = shape;
                 count = ChordFamilies::size(family);
@@ -766,18 +1062,21 @@ struct ChordRouter {
                 previous = VoicedChord{};
             }
         }
+        const uint8_t originalLowest = v.count ? v.notes[0] : 0;
         if (bassNote && !pinned) {
             if (style == VoicingStyle::Rootless && rootlessRoot < 12 && v.count && v.notes[0] % 12u != rootlessRoot)
-                addRootBass(v.notes, v.count, rootlessRoot);
+                addRootBass(v.notes, v.count, rootlessRoot, entry.type == static_cast<int>(ChordType::KennyBarronMinor11) || entry.type == static_cast<int>(ChordType::Resonance) || entry.type == static_cast<int>(ChordType::Dominant13Add11) || entry.type == static_cast<int>(ChordType::SixNoteFourths));
             else
                 addBass(v.notes, v.count);
         }
         sentCount = v.count;
         for (uint8_t i = 0; i < v.count; ++i) sentNotes[i] = v.notes[i];
         sentKey = key;
+        sentSpeller = chordSp;
+        uint8_t vels[MemoryItem::kMaxNotes];
+        for (uint8_t& x : vels) x = velocity;
+        for (uint8_t i = 0; i < v.count; ++i) vels[i] = humanVelocity(velocity, i + 1u == v.count);
         {
-            uint8_t vels[MemoryItem::kMaxNotes];
-            for (uint8_t& x : vels) x = velocity;
             // The name shown now is the name STORE keeps (a pin keeps its own name, possibly none).
             lastPlayed = makeMemoryItem(v.notes, vels, v.count,
                                         pinned ? pinned->name : fallback ? std::string() : std::string(name));
@@ -788,22 +1087,33 @@ struct ChordRouter {
             entry.count = v.count;
             for (uint8_t i = 0; i < v.count; ++i) entry.notes[i] = v.notes[i];
             entry.name = name;
+            entry.spell = chordSp;
             (void)trail.push(entry);
         }
         bool accepted = v.count > 0 && v.count <= ChordEngine::kVoicesPerKey;  // what noteOnVoicing takes
         for (uint8_t i = 0; accepted && i < v.count; ++i)
             accepted = v.notes[i] <= 127 && (i == 0 || v.notes[i] > v.notes[i - 1]);
-        const MidiBatch batch = engine.noteOnVoicing(key, velocity, v.notes, v.count);
+        const bool split = accepted && v.count > 1 && v.notes[0] < originalLowest && bassOutputChannel() != chordChannel();
+        MidiBatch bassBatch{};
+        if (accepted) bassBatch = split ? bassEngine.noteOnVoicing(key, velocity, v.notes, 1) : bassEngine.noteOff(key);
+        const MidiBatch batch = engine.noteOnVoicing(key, velocity, v.notes + (split ? 1 : 0), v.count - (split ? 1 : 0));
         if (strum && accepted) {
-            emitOffs(batch, send);
-            strumChord(key, velocity, now, send, replay);
+            emitOffs(bassBatch, send, true); emitOffs(batch, send);
+            strumChord(key, velocity, now, send, replay, vels);
+        } else if (humanize && accepted) {
+            emitOffs(bassBatch, send, true); emitOffs(batch, send);
+            bool first = true;
+            emitHumanizedBatch(bassBatch, key, v, vels, now, send, true, first);
+            emitHumanizedBatch(batch, key, v, vels, now, send, false, first);
         } else {
-            emitBatch(batch, now, send);
+            emitOffs(bassBatch, send, true); emitOffs(batch, send);
+            for (uint8_t i = 0; i < bassBatch.count; ++i) if (bassBatch.events[i].status == 0x90) chordNoteOn(send, bassBatch.events[i].note, bassBatch.events[i].velocity, true);
+            for (uint8_t i = 0; i < batch.count; ++i) if (batch.events[i].status == 0x90) chordNoteOn(send, batch.events[i].note, batch.events[i].velocity);
         }
         // "SMART: A4 plays Am7 (2 of 26), 4 notes: A4 C5 E5 G5", note names from the Middle C setting.
         const std::string who = std::string(pinned ? "PINNED" : kPlayModeNames[static_cast<unsigned>(mode)]) +
                                 ": " + keyName(key) + " plays ";
-        const std::string notesText = noteNamesText(v.notes, v.count, middleC);
+        const std::string notesText = noteNamesText(v.notes, v.count, middleC, chordSp);
         std::string line;
         if (fallback) {
             line = who + "ONE NOTE (NO VOICING FITS): " + notesText;
@@ -817,11 +1127,16 @@ struct ChordRouter {
     }
 
     template <typename Send>
+    void releaseGeneratedKey(uint8_t key, uint64_t now, Send& send) {
+        emitBatch(bassEngine.noteOff(key), now, send, true);
+        emitBatch(engine.noteOff(key), now, send);
+    }
+    template <typename Send>
     void releaseLatched(uint64_t now, Send& send, int except) {
         for (uint8_t k : latched) {
             if (static_cast<int>(k) == except) continue;
             dropPendingKey(k);
-            emitBatch(engine.noteOff(k), now, send);
+            releaseGeneratedKey(k, now, send);
             latchedFrom[k] = 0;
         }
         latched.clear();
@@ -855,7 +1170,7 @@ struct ChordRouter {
         }
         pressBits[key] = 0;
         dropPendingKey(key);  // a key released mid-strum: its waiting notes never sound
-        emitBatch(engine.noteOff(key), now, send);
+        releaseGeneratedKey(key, now, send);
     }
     void clearHeldBits() {
         std::memset(heldBits, 0, sizeof(heldBits));
@@ -868,6 +1183,7 @@ struct ChordRouter {
     // source's keys, chords and raw notes stay exactly as they are.
     template <typename Send>
     void releaseSource(KeySource src, uint64_t now, Send&& send) {
+        releaseSketchSource(src, now, send);
         const uint8_t bit = sourceBit(src);
         for (unsigned k = 0; k < 128; ++k) {
             if (!(heldBits[k] & bit)) continue;
@@ -876,13 +1192,13 @@ struct ChordRouter {
             pressBits[k] = 0;
             lastKeyUp = now;
             dropPendingKey(static_cast<uint8_t>(k));
-            emitBatch(engine.noteOff(static_cast<uint8_t>(k)), now, send);
+            releaseGeneratedKey(static_cast<uint8_t>(k), now, send);
         }
         for (size_t i = 0; i < latched.size();) {
             const uint8_t k = latched[i];
             if (latchedFrom[k] & bit) {
                 dropPendingKey(k);
-                emitBatch(engine.noteOff(k), now, send);
+                releaseGeneratedKey(k, now, send);
                 latchedFrom[k] = 0;
                 latched.erase(latched.begin() + static_cast<std::ptrdiff_t>(i));
             } else {
@@ -937,6 +1253,11 @@ struct ChordRouter {
         }
     }
     void resetAll() {
+        if (mode == ChordPlayMode::Sketch && !bypass) {
+            map.resetAll();
+            note("RESET ALL: chord palette defaults restored; sketch unchanged");
+            return;
+        }
         if (mode == ChordPlayMode::Smart) {
             map.resetAll();
             note("RESET ALL: every key plays its default chord");
@@ -961,6 +1282,10 @@ struct ChordRouter {
             for (unsigned k = 0; k < 128; ++k)
                 if (outOn(c, static_cast<uint8_t>(k))) out(send, static_cast<uint8_t>(0x80 | c), static_cast<uint8_t>(k), 0);
         engine.allNotesOff([](MidiEvent) {});
+        clearSketchHolds();
+        sketchSustain = 0;
+        bassEngine.allNotesOff([](MidiEvent) {});
+        for (bool& s : bassSounding) s = false;
         for (bool& s : sounding) s = false;
         auditionCount = 0;
         for (auto& source : rawHeld)
@@ -1032,7 +1357,7 @@ struct ChordRouter {
     // changes at once.
     template <typename Send>
     void selectStep(int delta, uint64_t now, Send& send) {
-        if (!delta) return;
+        if (!delta || (mode == ChordPlayMode::Sketch && !bypass)) return;
         dirty = true;
         chordStep(delta);
         if (lastKey >= 0 && engine.isHeld(static_cast<uint8_t>(lastKey)))
@@ -1146,7 +1471,7 @@ struct ChordRouter {
     }
 
     template <typename Send>
-    void consume(uint32_t raw, uint64_t now, Send&& send, KeySource src = KeySource::Midi) {
+    void consume(uint32_t raw, uint64_t now, Send&& send, KeySource src = KeySource::Midi, ChordMemory* sketch = nullptr) {
         const unsigned s = static_cast<unsigned>(src);
         const uint8_t status = static_cast<uint8_t>(raw & 0xFF);
         const uint8_t key = static_cast<uint8_t>((raw >> 8) & 0x7F);
@@ -1171,6 +1496,17 @@ struct ChordRouter {
         if (button != LearnTarget::ChordSelect) learnedSeen[static_cast<int>(button)] = on || type == 0xB0 ? velocity : 0;
         else if (type == 0xB0 && channel == controls.knobChannel && controls.knobs[0] == static_cast<int>(key))
             learnedSeen[0] = velocity;
+        // The performance toggle remains live in OFF, so the same CC or pad re-enables chords.
+        if (button == LearnTarget::ChordToggle) {
+            if (noteMsg && !on && rawHeld[s][channel][key])
+                rawNote(raw, s, channel, key, false, send);
+            const uint8_t value = type == 0xB0 ? velocity : (on ? 127 : 0);
+            if (actions.button(button).press(value)) {
+                setBypass(!bypass, send);
+                dirty = true;
+            }
+            return;
+        }
         if (bypass) {
             if (noteMsg) { rawNote(raw, s, channel, key, on, send); return; }
             if (src == KeySource::Midi) trackPassed(type, channel, key, velocity);
@@ -1196,6 +1532,16 @@ struct ChordRouter {
             for (unsigned k = 0; k < 4; ++k)
                 if (controls.knobs[k] == static_cast<int>(key)) { handleKnob(k, velocity, now, send); return; }
         }
+        if (mode == ChordPlayMode::Sketch && chordInput(channel)) {
+            if (noteMsg) { sketchNote(key, velocity, channel, on, src, sketch, now, send); return; }
+            if (src == KeySource::Midi && type == 0xB0 && key == 64) {
+                sketchPedal(channel, velocity, send); return;
+            }
+            if (src == KeySource::Midi && type == 0xB0 && (key == 120 || key == 123)) {
+                stop(send);
+                if (channel != chordChannel()) out(send, static_cast<uint8_t>(0xB0 | chordChannel()), key, velocity);
+            }
+        }
         if (noteMsg && chordInput(channel)) {
             if (on) keyOn(key, velocity, now, send, src);
             else keyOff(key, now, send, src);
@@ -1212,8 +1558,21 @@ struct ChordRouter {
     // the chord notes are marked as not sounding (no second note-off later) and ALTERNATE starts at UP.
     // With STRUM off nothing changes, so Leia sends exactly what it sent before STRUM release 1.
     void strumCleared(int channel) {
-        if (!strum || (channel >= 0 && static_cast<unsigned>(channel) != chordChannel())) return;
-        pending.clear();
+        const bool clearBass = channel < 0 || static_cast<unsigned>(channel) == bassOutputChannel();
+        const bool clearChord = channel < 0 || static_cast<unsigned>(channel) == chordChannel();
+        if (clearBass) {
+            for (bool& s : bassSounding) s = false;
+            pending.erase(std::remove_if(pending.begin(), pending.end(), [](const PendingNote& p) { return p.bass; }), pending.end());
+        }
+        if (clearChord && mode == ChordPlayMode::Sketch && !bypass) {
+            engine.allNotesOff([](MidiEvent) {});
+            clearSketchHolds();
+            for (bool& s : sounding) s = false;
+            if (channel < 0) sketchSustain = 0;
+            dirty = true;
+        }
+        if (!clearChord || (!strum && !humanize && pending.empty())) return;
+        pending.erase(std::remove_if(pending.begin(), pending.end(), [](const PendingNote& p) { return !p.bass; }), pending.end());
         for (bool& s : sounding) s = false;
         resetAlternate();
     }
@@ -1334,7 +1693,7 @@ struct ChordRouter {
     // The app's note sender: the first waiting note's step, and that note taken off the queue as played.
     StrumStep nextStep() const { return pending.empty() ? StrumStep{} : stepFor(pending.front()); }
     bool takeNextStep(const StrumStep& s) {  // false: the queue no longer starts with that note (nothing taken)
-        if (pending.empty() || pending.front().note != s.note) return false;
+        if (pending.empty() || pending.front().note != s.note || pending.front().bass != s.bass) return false;
         pending.erase(pending.begin());
         takeStep(s);
         return true;
@@ -1347,6 +1706,9 @@ struct ChordRouter {
         latched.clear();
         clearHeldBits();
         engine.allNotesOff([&](MidiEvent e) { chordNoteOff(send, e.note); });
+        bassEngine.allNotesOff([&](MidiEvent e) { chordNoteOff(send, e.note, true); });
+        clearSketchHolds();
+        releaseSketchSustain(send);
     }
 
     // Every note that went out raw, from both sources (keys pressed while OFF, notes passed through
@@ -1387,6 +1749,7 @@ struct ChordRouter {
             s.root = sel.chord.root;
             s.type = sel.chord.type;
             s.bass = sel.chord.bass;
+            s.tag = sel.chord.tag;
             s.index = sel.index;
             s.count = sel.count;
             s.choiceMissing = sel.choiceMissing;
@@ -1418,8 +1781,10 @@ inline std::string saveIni(const ChordRouter& r) {
     o << "protectinput=" << sw(r.protectInput) << "\n";
     o << "keyboardchannel=" << (r.inputChannel < 16 ? std::to_string(r.inputChannel + 1u) : std::string("any")) << "\n";
     o << "sendchannel=" << (r.sendChannel < 16 ? std::to_string(r.sendChannel + 1u) : std::string("same")) << "\n";
+    if (r.bassChannel < 16) o << "basschannel=" << std::to_string(r.bassChannel + 1u) << "\n";
     o << "mode=" << kModeWords[static_cast<unsigned>(r.mode)] << "\n";
     o << "bypass=" << sw(r.bypass) << "\n";
+    if (r.sketchStart != 60) o << "sketchstart=" << r.sketchStart << "\n";
     o << "chord=" << kChords[static_cast<unsigned>(r.engine.chordType())].name << "\n";
     o << "tonic=" << kTonicNames[s.tonic] << "\n";
     o << "scale=" << kScaleWords[static_cast<unsigned>(s.scale)] << "\n";
@@ -1443,6 +1808,7 @@ inline std::string saveIni(const ChordRouter& r) {
     o << "strumsync=" << sw(r.syncTempo) << "\n";  // after clockin= and tempo=, which set it in older files
     o << "strumdirection=" << kStrumDirectionWords[static_cast<unsigned>(r.strumDir)] << "\n";
     o << "strumlength=" << kStrumLengthWords[static_cast<unsigned>(r.strumLength)] << "\n";
+    if (r.humanize) o << "humanize=on\n";
     if (r.tuning.any()) {  // untuned settings and presets keep their text as before
         o << "tuningname=" << r.tuning.name << "\n";
         o << "tuningkeys=" << tuning::tuningKeysText(r.tuning) << "\n";
@@ -1481,15 +1847,20 @@ inline bool applySetting(ChordRouter& r, const std::string& key, const std::stri
     if (key == "chordnames") return value == "1" || value == "2";
     if (key == "mode") return tryParseMode(value, r.mode);
     if (key == "bypass") return tryParseSwitch(value, r.bypass);
+    if (key == "sketchstart") {
+        if (!parseUnsigned(value, 115, n) || !ChordRouter::validSketchStart(n)) return false;
+        r.sketchStart = n;
+        return true;
+    }
     if (key == "protectinput") {  // on or off; anything else keeps the protection on (and counts as not understood)
         if (tryParseSwitch(value, r.protectInput)) return true;
         r.protectInput = true;
         return false;
     }
     // keyboardchannel=1-16|any (1), sendchannel=1-16|same (same); anything else keeps the default.
-    if (key == "keyboardchannel" || key == "sendchannel") {
+    if (key == "keyboardchannel" || key == "sendchannel" || key == "basschannel") {
         const bool in = key == "keyboardchannel";
-        uint8_t& ch = in ? r.inputChannel : r.sendChannel;
+        uint8_t& ch = in ? r.inputChannel : key == "basschannel" ? r.bassChannel : r.sendChannel;
         int v = 0;
         for (char c : value) v = (c >= '0' && c <= '9' && v < 100) ? v * 10 + (c - '0') : 1000;
         if (value == (in ? "any" : "same")) ch = 16;
@@ -1538,7 +1909,7 @@ inline bool applySetting(ChordRouter& r, const std::string& key, const std::stri
         (void)r.map.setRange(g);
         return true;
     }
-    if (key == "target") {  // lead-to target: off, or scale degree 1..7
+    if (key == "target") {  // lead-to target: off, or scale degree 1..10
         if (value == "off") return r.map.setTarget(kNoLeadTarget);
         if (!parseUnsigned(value, kMaxLeadTarget, n) || n == 0) return false;
         return r.map.setTarget(static_cast<uint8_t>(n - 1));
@@ -1550,6 +1921,7 @@ inline bool applySetting(ChordRouter& r, const std::string& key, const std::stri
     if (key == "bass") return tryParseSwitch(value, r.bassNote);
     if (key == "latch") return tryParseSwitch(value, r.latch);
     if (key == "strum") return tryParseSwitch(value, r.strum);
+    if (key == "humanize") return tryParseSwitch(value, r.humanize);
     // strumms=velocity or one of RATE's listed ms values; strumdirection=up|down|alternate;
     // strumlength=ring|onestep. Anything else is not understood and changes nothing.
     if (key == "strumms") {
@@ -1627,29 +1999,36 @@ inline bool applySetting(ChordRouter& r, const std::string& key, const std::stri
 }
 
 // Returns how many lines were not understood (they are skipped).
-inline unsigned loadIni(const std::string& text, ChordRouter& r) {
+inline unsigned loadIni(const std::string& text, ChordRouter& r, std::string* firstError = nullptr, unsigned* understood = nullptr) {
     std::istringstream in(text);
     std::string line;
-    unsigned bad = 0;
+    unsigned bad = 0, lineNo = 0;
+    if (firstError) firstError->clear();
+    if (understood) *understood = 0;
+    const auto fail = [&](const std::string& what) {
+        ++bad;
+        if (firstError && firstError->empty()) *firstError = "Line " + std::to_string(lineNo) + ": " + what;
+    };
     bool ownChoiceKeys = false, anyChoice = false;
     while (std::getline(in, line)) {
+        ++lineNo;
         while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back()))) line.pop_back();
         size_t start = 0;
         while (start < line.size() && std::isspace(static_cast<unsigned char>(line[start]))) ++start;
         line = line.substr(start);
         if (line.empty() || line[0] == '#' || line[0] == ';') continue;
         const size_t eq = line.find('=');
-        if (eq == std::string::npos) { ++bad; continue; }
+        if (eq == std::string::npos) { fail("expected key=value"); continue; }
         std::string key = lower(line.substr(0, eq)), value = line.substr(eq + 1);
         while (!key.empty() && std::isspace(static_cast<unsigned char>(key.back()))) key.pop_back();
         while (!value.empty() && std::isspace(static_cast<unsigned char>(value[0]))) value.erase(0, 1);
         if (key == "choicekeys") {
-            if (lower(value) == "own") ownChoiceKeys = true;
-            else ++bad;
+            if (lower(value) == "own") { ownChoiceKeys = true; if (understood) ++*understood; }
+            else fail("invalid choicekeys value");
             continue;
         }
         if (key.compare(0, 6, "choice") == 0) anyChoice = true;
-        if (!applySetting(r, key, value)) ++bad;
+        if (!applySetting(r, key, value)) fail("unknown or invalid " + key.substr(0, 40) + "=" + value.substr(0, 80)); else if (understood) ++*understood;
     }
     // An older file or preset: off-scale keys (In-key) used to borrow the scale key's choice.
     if (anyChoice && !ownChoiceKeys) r.map.adoptBorrowedChoices();

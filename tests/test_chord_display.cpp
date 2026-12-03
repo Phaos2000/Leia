@@ -1,6 +1,7 @@
 #include "SmartChordDisplay.h"
 #include <stdio.h>
 #include <string.h>
+#include <string>
 using namespace mpk225;
 
 static int failures = 0;
@@ -55,7 +56,7 @@ int main() {
 
     char line[160];
     formatChordStatusLine(line, sizeof(line), s);
-    CHECK(strcmp(line, "SMART  C Major  7ths  In key + chromatic  Voice leading   E: Em9 (3/14)") == 0);
+    CHECK(strcmp(line, "SMART  C Major  7ths  In key + outside  Voice leading   E: Em9 (3/14)") == 0);
     s.extraBass = true;
     s.latch = true;
     formatChordStatusLine(line, sizeof(line), s);
@@ -106,6 +107,55 @@ int main() {
         char tiny[8];
         CHECK(formatChordStatusLine(tiny, sizeof(tiny), s) == 7);
         CHECK(strcmp(tiny, "FIXED  ") == 0);
+    }
+
+    // Note spelling: each scale step on its own letter; chord names follow the key (scale audit stage 1).
+    {
+        auto chordIn = [](const NoteSpeller& sp, uint8_t root, ChordType t, uint8_t bass) {
+            char out[24];
+            formatChordName(out, sizeof(out), root, t, bass, sp);
+            return std::string(out);
+        };
+        const NoteSpeller eMaj = makeSpeller(4, ScaleMode::Major);
+        CHECK(std::string(eMaj.text(8).c_str()) == "G#" && std::string(eMaj.text(3).c_str()) == "D#");
+        CHECK(chordIn(eMaj, 8, ChordType::Minor, 8) == "G#m");
+        CHECK(chordIn(eMaj, 3, ChordType::Diminished, 3) == "D#dim");
+        CHECK(std::string(makeSpeller(6, ScaleMode::Major).text(5).c_str()) == "E#");      // F# major
+        CHECK(std::string(makeSpeller(5, ScaleMode::NaturalMinor).text(1).c_str()) == "Db");  // F minor
+        CHECK(std::string(makeSpeller(1, ScaleMode::Major).text(1).c_str()) == "Db");      // 5 flats, not 7 sharps
+        CHECK(std::string(makeSpeller(1, ScaleMode::NaturalMinor).text(1).c_str()) == "C#");  // C# minor
+        CHECK(std::string(makeSpellerOnLetter(6, 4, ScaleMode::Major).text(11).c_str()) == "Cb");  // Gb major
+        char name[24];
+        ChordCandidate sec{4, 8, ChordType::Dominant7, CandidateKind::Spice, SpiceTag::Secondary, 0};
+        formatCandidateName(name, sizeof(name), 0, ScaleMode::Major, sec);
+        CHECK(strcmp(name, "E7/G#") == 0);  // V7 of vi in C: G#, not Ab
+        ChordCandidate pass{8, 8, ChordType::Diminished7, CandidateKind::Spice, SpiceTag::Passing, 0};
+        formatCandidateName(name, sizeof(name), 0, ScaleMode::Major, pass);
+        CHECK(strcmp(name, "G#dim7") == 0);  // leads up to A
+        ChordCandidate passE{3, 3, ChordType::Diminished7, CandidateKind::Lead, SpiceTag::Passing, 0};
+        formatCandidateName(name, sizeof(name), 4, ScaleMode::Major, passE);
+        CHECK(strcmp(name, "D#dim7") == 0);  // leads up to E
+        ChordCandidate secE{4, 8, ChordType::Dominant7, CandidateKind::Lead, SpiceTag::Secondary, 0};
+        formatCandidateName(name, sizeof(name), 4, ScaleMode::Major, secE);
+        CHECK(strcmp(name, "E7/G#") == 0);
+        ChordDisplayState e{};
+        e.mode = ChordPlayMode::Smart;
+        e.tonic = 4;
+        e.scale = ScaleMode::Major;
+        e.colour = ChordColour::Triads;
+        e.hasChord = true;
+        e.keyPc = 8;
+        e.root = 8;
+        e.type = ChordType::Minor;
+        e.bass = 8;
+        e.index = 0;
+        e.count = 1;
+        formatChordStatusLine(line, sizeof(line), e);
+        CHECK(strstr(line, "E Major") != nullptr && strstr(line, "G#: G#m") != nullptr);
+        e.tonic = 3;  // Eb major: the chord on pc 8 is Ab
+        e.type = ChordType::Major;
+        formatChordStatusLine(line, sizeof(line), e);
+        CHECK(strstr(line, "Ab: Ab ") != nullptr);
     }
 
     // The original 16-column panel status is unchanged.

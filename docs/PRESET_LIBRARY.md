@@ -15,9 +15,12 @@ engine (phase 1). Researched progressions are phase 2 and use the same format.
 - **No KEY.** A built-in has no `tonic=` line, so it plays in whatever KEY the window is set to.
   It also has no FIXED chord line (`chord=`). Saved user presets and old presets still carry their
   KEY line and load exactly as before.
-- **Every setting is written.** A built-in sets scale, extensions, range, voicing, LEAD TO, mode, family,
-  shape, snap, keys layout, bass, latch and strum, so nothing from the last preset stays behind.
-  Like any preset, it leaves the ports, OFF, the window, the chord knob and the pads alone.
+- **Harmony changes, performance stays.** Ordinary built-in and user preset selection loads scale, extensions,
+  range, voicing, LEAD TO, mode, family, shape, note choices and tuning. KEYS layout, SNAP TO KEY, BASS,
+  LATCH, HUMANIZE, STRUM, LENGTH, DIRECTION, both RATE values and SYNC TO TEMPO stay as the player set them.
+  The existing preset text retains its authored performance fields for compatibility, explicit reset/undo and
+  library analysis; a name ending in ", bass" describes the authored arrangement, not a forced BASS switch.
+  Ports, OFF, window settings, the chord knob, pads, pins and sketch remain independent.
 - **Read-only.** Built-ins are never written to the presets folder. DELETE is greyed out for them,
   and a delete request is refused with "Built-in presets cannot be deleted".
   SAVE with a new name makes an ordinary user preset; SAVE asks whether to keep the KEY ("With KEY",
@@ -287,3 +290,13 @@ font (`include\PopupMenuGui.h`; design\chords-gui\DESIGN.md "Pop-up menus").
   status line names each one as it loads.
 
 Not built: a mood column, a type-to-filter box, and a description line under the list.
+
+## Ethiopian and West African extension (V1)
+
+The 45 rooted pitch sets include one new set, Anchihoye (0,1,5,6,9). Ethiopian qenet names Tizita major/minor, Bati major/minor, and Ambassel I/II resolve to existing scale structures; aliases do not add picker rows. The six Ethiopian presets are twelve-equal-step LEIA chord arrangements, not claims about traditional harmony. The four West African kora presets use major, Lydian or Dorian with distinct example tuning tables. SAVE .SCL exports the pitch offsets for compatible instruments; ordinary MIDI notes alone do not reproduce microtonal intonation. The existing 161 presets remain unchanged. No balafon preset is included without a verified distinct tuning and useful chord interpretation.
+
+Sources:
+- Dawit Tegbaru, Ethiopian Music Modes (Kinit), https://music-of-ethiopia.pubpub.org/pub/v1v1u0fy/release/1 (pitch-set approximations).
+- Weisser and Falceto, Investigating qenet in Amhara secular music, https://www.persee.fr/doc/ethio_0066-2127_2013_num_28_1_1539 (variation and limitations).
+- Metropolitan Museum of Art, Kora (Mandinka), https://www.metmuseum.org/art/collection/search/501115 (four kora modes).
+- Scales and Tunings, https://www.kora-music.com/e/skalen.htm (example intervals, accumulated from the tonic to the octave). Silaba, Hardino, Sauta and Tomora Mesengo are not universal fixed tunings.

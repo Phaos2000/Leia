@@ -137,8 +137,8 @@ constexpr DWORD kPadExStyle = WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
 constexpr wchar_t kMenuClassName[] = L"LeiaMenu";
 
 // Icon resource per mode (0 OFF, 1 SMART, 2 FREE) in each theme's colours; see tools/chords_gui/leia.rc.
-constexpr int kModeIconLight[3] = {2, 1, 3};
-constexpr int kModeIconDark[3] = {5, 4, 6};
+constexpr int kModeIconLight[4] = {2, 1, 3, 1};
+constexpr int kModeIconDark[4] = {5, 4, 6, 4};
 // The settings file of the app before it was called Leia, read once when leia.ini is missing.
 constexpr const char* kOldIniName = "mpk225-chords-app.ini";
 
@@ -189,6 +189,8 @@ struct App {
 
     HMIDIIN in = nullptr;
     HMIDIOUT out = nullptr;
+    leia::ShortDeliveryLedger delivered;
+    uint64_t outputGeneration = 0;  // window thread; copied into each timer slot
     std::string inName, outName;
     PortState inState = PortState::Missing, outState = PortState::Missing;
     MIDIHDR inHdr[kInBufs]{};
@@ -207,10 +209,12 @@ struct App {
     struct StrumOut {
         enum State : uint8_t { Idle, Armed, Sent, Cancelled };
         std::mutex lock;
-        State state = Idle;
+        std::atomic<State> state{Idle};
         ChordRouter::StrumStep step;   // the note's 0-2 messages, and what they change in the router
         uint64_t dueMs = 0;
         HMIDIOUT port = nullptr;       // where the callback sends (none: the output is not running)
+        uint64_t portGeneration = 0;
+        uint8_t acceptedCount = 0;    // accepted prefix; capture-only is not transport delivery
         bool failed = false;           // a send failed in the callback: outputFailed() runs on the window thread
         int64_t lateUs = 0;            // how late the note went out
         bool inPaint = false;          // it went out while a window was drawing
@@ -251,6 +255,7 @@ struct App {
     struct LoadUndo {  // the chord setup from before the newest preset load (C27)
         bool valid = false;
         std::string before, after, preset, presetName;
+        bool beforeSketch = false;
     } loadUndo;
 
     NOTIFYICONDATAW nid{};
@@ -263,10 +268,12 @@ struct App {
     // Window.
     View view;
     Canvas canvas;          // the frame on screen
+    Canvas scratchCanvas;   // reused render target; swaps with canvas after each refresh
     bool painted = false;   // canvas holds a real frame
     bool refreshTimerOn = false;  // the 50 ms refresh timer runs only while something changes
     bool drawnLight = false;
     bool light = false;
+    bool controlColours = true;
     int zoom = kZoomDefault;  // index into kZoomNames
     // Dragging an edge or corner (edgeDrag*): the window held (main or pad), which edge (HTLEFT and so on),
     // and the pointer, window and client size when the drag began.
@@ -279,6 +286,13 @@ struct App {
     int selKey = 0, seenLastKey = -1;
     unsigned seenKeyPresses = 0, seenChordSteps = 0;
     int pressed = -1;       // control held down by the mouse
+    struct SketchDrag {
+        MemoryItem item;
+        int source = -1, from = -1, size = 0, x = 0, y = 0, pageHover = -1;
+        int listPc = -1, listRow = -1;
+        Row choice;
+        bool active = false;
+    } sketchDrag;
     int wheelRest = 0;      // wheel movement short of one notch (touchpads send less than 120 at a time)
     int testPick = -1;  // self-test: the row the next popup menu "chooses" (-1: closed without a choice)
     int helpOpened = -1;  // self-test: the help part the last HELP asked for (-1: none)
@@ -298,6 +312,7 @@ struct App {
     // Play pad (MENU > PLAY PAD): the PC keyboard plays notes while the pad is the window in front.
     HWND padHwnd = nullptr;
     Canvas padCanvas{kPadW, kPadH};
+    Canvas padScratchCanvas{kPadW, kPadH};
     bool padPainted = false;
     bool padDrawnLight = false;
     QwertyKeys keys;
@@ -358,7 +373,10 @@ void outputFailed() {
 
 void sendShortRaw(uint32_t m) {
     if (g.capture) { g.capture->push_back(m); return; }
-    if (outRunning() && g.midi->outShort(g.out, m) != MMSYSERR_NOERROR) outputFailed();
+    if (outRunning()) {
+        if (g.midi->outShort(g.out, m) != MMSYSERR_NOERROR) outputFailed();
+        else if (g.delivered.accept(m)) g.router.dirty = true;
+    }
 }
 void settleStrum();
 // Every router change on the window thread is handed one of these, so making one first settles STRUM's
@@ -428,7 +446,10 @@ void strumFire() {
         const uint64_t t = nowUs();
         for (uint8_t i = 0; i < s.step.count; ++i) {
             if (g.capture) g.capture->push_back(s.step.msgs[i]);
-            else if (s.port && g.midi->outShort(s.port, s.step.msgs[i]) != MMSYSERR_NOERROR) { s.failed = true; break; }
+            else if (s.port) {
+                if (g.midi->outShort(s.port, s.step.msgs[i]) != MMSYSERR_NOERROR) { s.failed = true; break; }
+                ++s.acceptedCount;
+            }
         }
         s.lateUs = static_cast<int64_t>(t) - static_cast<int64_t>(s.dueMs * 1000);
         s.inPaint = s.painting.load();
@@ -460,7 +481,9 @@ void settleStrum() {
         s.sumLateUs += s.lateUs;
         if (s.lateUs > s.maxLateUs) s.maxLateUs = s.lateUs;
         if (s.inPaint) ++s.duringPaint;
-        if (s.failed) outputFailed();
+        if (s.portGeneration == g.outputGeneration)
+            for (uint8_t i = 0; i < s.acceptedCount; ++i) g.delivered.accept(s.step.msgs[i]);
+        if (s.failed && s.portGeneration == g.outputGeneration) outputFailed();
         g.router.dirty = true;
     }
     std::lock_guard<std::mutex> hold(s.lock);
@@ -486,6 +509,8 @@ void armStrum() {
             s.step = g.router.nextStep();
             s.dueMs = due;
             s.port = outRunning() ? g.out : nullptr;
+            s.portGeneration = g.outputGeneration;
+            s.acceptedCount = 0;
             s.failed = false;
             s.state = App::StrumOut::Armed;
         }
@@ -569,6 +594,8 @@ void closeOutput() {
         if (g.outPrepared[i]) { g.midi->outUnprepare(g.out, &g.outHdr[i], sizeof(MIDIHDR)); g.outPrepared[i] = false; }
     g.midi->outClose(g.out);
     g.out = nullptr;
+    ++g.outputGeneration;
+    g.delivered.clear();
     g.outName.clear();
 }
 
@@ -605,6 +632,8 @@ PortState openOutput(UINT id, const std::string& name) {
     if (r == MMSYSERR_ALLOCATED) return PortState::Busy;
     if (r != MMSYSERR_NOERROR) return PortState::Failed;
     g.out = h;
+    ++g.outputGeneration;
+    g.delivered.clear();
     g.outName = name;
     return PortState::Open;
 }
@@ -813,12 +842,9 @@ std::string fitStatus(const std::string& longer, const std::string& shorter) {
     const std::string& s = longer.size() <= kStatusMax ? longer : shorter;
     return s.size() <= kStatusMax ? s : s.substr(0, kStatusMax - 3) + "...";
 }
-std::string zoomOverflow();
 std::string statusText(bool& ok) {
     std::vector<std::string> problems;
     auto add = [&](const std::string& longer, const std::string& shorter) { problems.push_back(fitStatus(longer, shorter)); };
-    const std::string over = zoomOverflow();  // a size picked that is too big for this screen: by how much
-    if (!over.empty()) add(over, over.substr(0, over.find(" FOR THIS SCREEN")));
     const std::string inN = upper(g.router.inputPort);
     const std::string outN = upper(g.router.outputPort);
     const bool noInput = g.router.inputChosen && inN.empty();  // KEYBOARD IN: NONE (PLAY PAD ONLY)
@@ -929,7 +955,7 @@ KeysPrefs currentKeysPrefs() {
 }
 
 std::string settingsText() {
-    return saveIni(g.router) + guiIni(g.light, g.zoomPicked ? g.zoomChosen : -1, g.knob, g.view.preset) +
+    return saveIni(g.router) + guiIni(g.light, g.zoomPicked ? g.zoomChosen : -1, g.knob, g.view.preset,g.controlColours) +
            placesIni(g.winSet, g.winX, g.winY, g.padSet, g.padX, g.padY) + keysIni(currentKeysPrefs()) +
            exportIni(g.exportPrefs) + optionsIni(g.remember, g.trayOnClose) + g.memory.saveLines();
 }
@@ -985,6 +1011,7 @@ bool loadSettings(const std::string& ini, const std::string& oldIni) {
     const unsigned bad = loadIni(rest, g.router) + g.memory.loadText(text);
     finishKnobLoad(g.router, g.knob, p);
     if (p.themeSet) g.light = p.light;
+    g.controlColours=p.controlColours;
     g.zoom = p.zoom;
     g.zoomChosen = p.zoom;  // the size picked; the size shown follows it (shownZoom)
     g.zoomPicked = p.zoomSet;
@@ -1142,11 +1169,14 @@ void showWindow() {
 // ---- router actions ----------------------------------------------------------
 void setMode(int m) {
     ChordRouter& r = g.router;
+    if (m < 0 || m > 3) return;
     if (m == 0) {
         r.setBypass(true, ShortSender{});
     } else {
-        const ChordPlayMode want = m == 1 ? ChordPlayMode::Smart : ChordPlayMode::Free;
+        const ChordPlayMode want = m == 1 ? ChordPlayMode::Smart : m == 2 ? ChordPlayMode::Free : ChordPlayMode::Sketch;
         const bool changed = r.mode != want;
+        if (changed && (want == ChordPlayMode::Sketch || r.mode == ChordPlayMode::Sketch))
+            r.stop(ShortSender{});
         r.mode = want;
         r.previous = VoicedChord{};
         if (r.bypass) r.setBypass(false, ShortSender{});
@@ -1178,9 +1208,12 @@ void noteMissing(unsigned missing, const char* what) {
 }
 
 void setScale(unsigned s) {
+    if (s >= static_cast<unsigned>(ScaleMode::Count)) return;
+    const bool clearTuning = g.router.tuning.any() && g.router.map.settings().scale != static_cast<ScaleMode>(s);
     const unsigned missing = g.router.map.setScale(static_cast<ScaleMode>(s));
     g.router.previous = VoicedChord{};
-    g.router.note(std::string("Scale: ") + kScaleLongNames[s]);
+    if (clearTuning) g.router.tuning.clear();
+    g.router.note(std::string("Scale: ") + kScaleLongNames[s] + (clearTuning ? "; previous tuning cleared: load a matching .scl if needed" : ""));
     noteMissing(missing, "scale");
 }
 
@@ -1192,13 +1225,21 @@ void setChoice(int ctl, int i) {
     switch (ctl) {
         case C_KEY: setTonic(static_cast<unsigned>(i)); break;
         case C_SCALE: setScale(static_cast<unsigned>(i)); break;
-        case C_LAYOUT: r.layout = static_cast<KeyLayout>(i); r.previous = VoicedChord{}; break;
+        case C_LAYOUT:
+            if (!r.bypass && r.mode == ChordPlayMode::Sketch) {
+                const auto keys = ChordRouter::sketchStarts();
+                r.setSketchStart(keys[static_cast<size_t>(i)], ShortSender{});
+                r.note("SKETCH KEYS: " + choicesFor(ctl, &r)[static_cast<size_t>(i)]);
+            } else {
+                r.layout = static_cast<KeyLayout>(i); r.previous = VoicedChord{};
+            }
+            break;
         case C_COLOUR: (void)r.map.setColour(static_cast<ChordColour>(i)); break;
         case C_RANGE: noteMissing(r.map.setRange(static_cast<ChordRange>(i)), "range"); break;
         case C_VOICING: r.style = static_cast<VoicingStyle>(i); r.previous = VoicedChord{}; break;
         case C_FAMILY: r.family = static_cast<ChordFamily>(i); r.shape = 0; break;
         case C_TARGET:
-            (void)r.map.setTarget(i == 0 ? kNoLeadTarget : static_cast<uint8_t>(i - 1));
+            (void)r.map.setTarget(leadTargetAt(r.map.settings(), i));
             r.note(i == 0 ? std::string("Lead-to chords off") : "Lead-to chords aim at " + choicesFor(ctl, &r)[static_cast<size_t>(i)]);
             break;
         case C_STRUM_RATE:  // the next gap uses it; notes already waiting keep their times
@@ -1280,7 +1321,7 @@ void savePressed(bool withKey) {
         r.note("A preset named " + name + " is already saved: pick REPLACE PRESET to replace it");
         return;
     }
-    if (!savePreset(folder, name, presetText(r, withKey))) {
+    if (!savePreset(folder, name, versionedPresetText(r, withKey))) {
         r.note("Could not save preset " + name);
         return;
     }
@@ -1303,8 +1344,7 @@ bool saveWithKeyDefault() {
 
 // The two ways to save, shown under SAVE.
 std::vector<std::string> saveChoices() {
-    const std::string key = kTonicNames[g.router.map.settings().tonic];
-    return {"With KEY " + key + ": always plays in " + key, "Without KEY: plays in the KEY that is set when loaded"};
+    return presetSaveChoices(g.router.map.settings().tonic);
 }
 
 // A preset load can be undone (C27): the chord setup from before it is kept, and the PRESET drop-down offers
@@ -1312,9 +1352,10 @@ std::vector<std::string> saveChoices() {
 // after the load). UNDO PIN only ever undoes pins (audit bug 8). Loads in a row with nothing changed between
 // them (the wheel over PRESET, clicks down PRESET's list) keep the first snapshot, so UNDO PRESET LOAD goes
 // back to the setup from before the browsing, not to the preset before the last one.
-void keepBeforeLoad() {
-    if (g.loadUndo.valid && saveIni(g.router) == g.loadUndo.after) return;
+void keepBeforeLoad(bool force = false) {
+    if (!force && g.loadUndo.valid && saveIni(g.router) == g.loadUndo.after) return;
     g.loadUndo.before = presetText(g.router, true);
+    g.loadUndo.beforeSketch = g.router.mode == ChordPlayMode::Sketch;
     g.loadUndo.preset = g.view.preset;
     g.loadUndo.presetName = g.view.presetName;
 }
@@ -1331,6 +1372,7 @@ void undoPresetLoad() {
     ShortSender send;
     r.stop(send);
     applyPresetText(g.loadUndo.before, r);
+    if (g.loadUndo.beforeSketch) r.mode = ChordPlayMode::Sketch;
     g.view.preset = g.loadUndo.preset;
     g.view.presetName = g.loadUndo.presetName;
     presetNameChanged();
@@ -1343,21 +1385,23 @@ void undoPresetLoad() {
 // that sends all MIDI; keys still held then send nothing when let go.
 bool loadPresetNamed(const std::string& name) {
     ChordRouter& r = g.router;
-    std::string text;
-    if (!loadPresetFile(presetsFolder(), name, text)) {
-        r.note("Could not read preset " + name);
+    std::string text, error;
+    if (!loadPresetFile(presetsFolder(), name, text, &error)) {
+        r.note("Could not read preset " + name + (error.empty() ? std::string() : ": " + error));
         return false;
     }
     ShortSender send;
     r.stop(send);
     keepBeforeLoad();
-    const unsigned bad = applyPresetText(text, r);
+    PresetReadReport report;
+    const unsigned bad = applyBrowsingPresetText(text, r, &report);
     loadDone();
     g.view.preset = g.view.presetName = name;
     presetNameChanged();
     r.note("Preset loaded: " + name +
            (presetTextHasKey(text) ? std::string() : std::string(" (no KEY: plays in ") + kTonicNames[r.map.settings().tonic] + ")") +
-           (bad ? " (" + std::to_string(bad) + " lines not understood, skipped)" : "") +
+           (bad ? " (" + std::to_string(bad) + " lines not understood, skipped; " + report.firstError + ")" : "") +
+           (report.newer ? "; made by a newer Leia" : "") +
            (r.tuning.any() ? "; SAVE .SCL writes its tuning for your instrument" : ""));
     saveIfChanged();
     return true;
@@ -1371,7 +1415,7 @@ void loadBuiltin(const BuiltinPreset& b) {
     ShortSender send;
     r.stop(send);
     keepBeforeLoad();
-    const unsigned bad = applyPresetText(b.text, r);
+    const unsigned bad = applyBrowsingPresetText(b.text, r);
     loadDone();
     g.view.preset = b.name;
     g.view.presetName.clear();
@@ -1409,7 +1453,7 @@ void deletePressed(const std::string& name) {
 void runLearnedButtons();
 
 // One short MIDI message from the keyboard. A control the learn step wants becomes the job picked under
-// MENU > MIDI > PEDALS AND KNOBS: a CC for any job, a key or pad (note on) for a button. The learned message itself never
+// MENU > MIDI > MIDI CC: a CC for any job, a key or pad (note on) for a button. The learned message itself never
 // reaches the output; for a CC the app sends that CC at 0 once instead, so a pedal that was down when it was
 // learned does not leave the receiving program's sustain on. Everything else goes to the router as before,
 // then the learned sketch buttons it saw are run.
@@ -1424,7 +1468,7 @@ void onShortIn(uint32_t m) {
     const bool learned = isCc ? knobLearnCc(r, g.knob, ch, d1)
                               : (status & 0xF0u) == 0x90u && d2 > 0 && knobLearnNote(r, g.knob, ch, d1);
     if (learned) {
-        if (isCc) sendShortRaw(pack(static_cast<uint8_t>(0xB0u | ch), d1, 0));
+        if (isCc) ShortSender{}(pack(static_cast<uint8_t>(0xB0u | ch), d1, 0));
         if (target == LearnTarget::ChordSelect) {
             r.note("CHORD SELECT learned: " + knobText(r, g.knob) +
                    ". It steps the last-played note's chord and no longer reaches the output");
@@ -1454,7 +1498,7 @@ void onShortIn(uint32_t m) {
                                                                        : ": only a CC, key or pad can be learned"));
         r.dirty = true;
     }
-    r.consume(m, nowMs(), ShortSender{});
+    r.consume(m, nowMs(), ShortSender{}, KeySource::Midi, &g.memory);
     if ((status & 0xE0u) == 0x80u) r.dirty = true;  // note on / off: held keys light up
     runLearnedButtons();
 }
@@ -1513,8 +1557,7 @@ bool zoomFits(int zoom) {
     return f.right - f.left <= w.right - w.left && f.bottom - f.top <= w.bottom - w.top;
 }
 
-// The size shown for the size picked (g.zoomChosen): the picked one. A size too big is shown anyway (the
-// status line says by how much); the title bar stays on the screen (sizeWindowAt).
+// The chosen size is shown even when larger than the work area; the title bar stays on screen.
 int shownZoom() {
     if (!g.zoomPicked) {  // never picked (no zoom= line): the biggest size that fits
         for (int z = kZoomCount - 1; z > 0; --z)
@@ -1522,19 +1565,6 @@ int shownZoom() {
         return 0;
     }
     return zoomIndex(g.zoomChosen);
-}
-
-// "" when the window fits this screen, else by how many pixels it does not (for the status line).
-std::string zoomOverflow() {
-    if (!g.hwnd) return std::string();
-    const RECT f = frameFor(g.zoom), w = workArea();
-    const long dh = (f.bottom - f.top) - (w.bottom - w.top), dw = (f.right - f.left) - (w.right - w.left);
-    if (dh <= 0 && dw <= 0) return std::string();
-    std::string s = std::string("ZOOM ") + kZoomNames[zoomIndex(g.zoom)] + " IS ";
-    if (dh > 0) s += std::to_string(dh) + " PX TOO TALL";
-    if (dh > 0 && dw > 0) s += " AND ";
-    if (dw > 0) s += std::to_string(dw) + " PX TOO WIDE";
-    return s + " FOR THIS SCREEN. PICK A SMALLER SIZE IN MENU > VIEW";
 }
 
 // Sizes the main window for the current ZOOM with its top left at (x, y), kept on the screen, then the pad.
@@ -1623,7 +1653,7 @@ void paint(HDC dc, const RECT& clip, const Canvas& cv, bool light, int k = 0) {
     }
     struct {
         BITMAPINFOHEADER h;
-        RGBQUAD c[16];
+        RGBQUAD c[kPaletteCount];
     } bi{};
     bi.h.biSize = sizeof(BITMAPINFOHEADER);
     bi.h.biWidth = w;
@@ -1631,9 +1661,9 @@ void paint(HDC dc, const RECT& clip, const Canvas& cv, bool light, int k = 0) {
     bi.h.biPlanes = 1;
     bi.h.biBitCount = 8;
     bi.h.biCompression = BI_RGB;
-    bi.h.biClrUsed = 16;
+    bi.h.biClrUsed = kPaletteCount;
     const uint32_t* pal = palette(light);
-    for (int i = 0; i < 16; ++i)
+    for (unsigned i = 0; i < kPaletteCount; ++i)
         bi.c[i] = RGBQUAD{static_cast<BYTE>(pal[i] & 0xFFu), static_cast<BYTE>((pal[i] >> 8) & 0xFFu),
                           static_cast<BYTE>((pal[i] >> 16) & 0xFFu), 0};
     SetDIBitsToDevice(dc, dx0, dy0, static_cast<DWORD>(w), static_cast<DWORD>(h), 0, 0, 0, static_cast<UINT>(h),
@@ -1661,6 +1691,13 @@ void refreshAll() {
     (void)clockReadoutNow();  // first: the fill reads clockRunning (TEMPO shows the clock's BPM)
     fillFromRouter(v, r, g.selKey, g.knob);
     fillMemory(v, g.memory, r);
+    v.sketchLiftCell=-1;
+    const auto& drag=g.sketchDrag;
+    if (drag.active && drag.from>=0 && g.memory.size()==drag.size &&
+        drag.from/kMemCells==g.memory.page()) {
+        const auto* source=g.memory.at(drag.from);
+        if(source && *source==drag.item) v.sketchLiftCell=drag.from%kMemCells;
+    }
     if (g.loadUndo.valid && saveIni(r) != g.loadUndo.after) g.loadUndo.valid = false;  // something changed since
     v.undoLoad = g.loadUndo.valid;
     const int n = static_cast<int>(v.rows.size());
@@ -1681,12 +1718,14 @@ void refreshAll() {
     v.output = upper(r.outputPort) + (outRunning() ? "" : " (NOT RUNNING)");
     v.inOk = g.in != nullptr || noInput;
     v.outOk = outRunning();
+    setOutputPitches(v,g.delivered.pitches(),v.outOk,r);
     bool ok = false;
     const std::string st = statusText(ok);
-    v.statusOk = g.selftest || ok;
-    v.status = g.selftest ? std::string("SELF-TEST") : st;
+    v.statusOk = ok;
+    v.status = st;
     if (g.sysexDropped) v.lastLine += "   (SYSEX MESSAGES DROPPED: " + std::to_string(g.sysexDropped) + ")";
     v.light = g.light;
+    v.controlColours=g.controlColours;
     v.zoom = g.zoomPicked ? g.zoomChosen : g.zoom;  // MENU lights the size picked
     v.remember = g.remember;
     v.trayOnClose = g.trayOnClose;
@@ -1696,12 +1735,16 @@ void refreshAll() {
     v.startup = g.startup;
     v.keysChannel = r.inputChannel;
     v.sendChannel = r.sendChannel;
+    v.bassChannel = r.bassChannel;
     v.pressed = g.pressed;
     const std::vector<Control> cs = controls(v);
     if (v.focus < 0 || v.focus >= C_COUNT || !canFocus(cs[static_cast<size_t>(v.focus)]))
         v.focus = tabNext(cs, v.focus < 0 || v.focus >= C_COUNT ? 0 : v.focus, false);
 
-    Canvas next(kW, layout(v).h);
+    const int canvasHeight = layout(v).h;
+    if (g.scratchCanvas.w != kW || g.scratchCanvas.h != canvasHeight)
+        g.scratchCanvas = Canvas(kW, canvasHeight);
+    Canvas& next = g.scratchCanvas;
     render(v, next);
     const bool all = !g.painted || g.drawnLight != v.light || next.w != g.canvas.w || next.h != g.canvas.h;
     int x0 = next.w, y0 = next.h, x1 = -1, y1 = -1;
@@ -1720,7 +1763,7 @@ void refreshAll() {
             x1 = std::max(x1, rgt);
         }
     }
-    g.canvas = std::move(next);
+    std::swap(g.canvas, g.scratchCanvas);
     g.drawnLight = v.light;
     g.painted = true;
     if (g.hwnd) {
@@ -1778,11 +1821,15 @@ PadView padView() {
     v.pressed = g.padPressed;
     v.mode = modeIndex(r);
     v.latch = r.latch;
-    if (!r.trail.empty()) {
+    if (v.mode == 3) {
+        if (const auto* h = r.latestSketchHold()) v.chord = itemLabel(h->item, r.middleC);
+        else if (r.auditionCount && r.lastHeard) v.chord = itemLabel(r.lastPlayed, r.middleC);
+        else v.chord = "--";
+    } else if (!r.trail.empty()) {
         const TrailEntry& e = r.trail.newest(0);
         v.chord = r.keyName(e.key) + " " + e.name;  // exactly as the main window: Am7, never AM7
     }
-    v.sent = noteNamesText(r.sentNotes, r.sentCount, r.middleC);
+    v.sent = noteNamesText(r.sentNotes, r.sentCount, r.middleC, r.sentSpeller);
     const int b = g.keys.base();
     v.lowerC = noteNameOctave(static_cast<uint8_t>(b), r.middleC);
     v.upperC = b + 12 <= 127 ? noteNameOctave(static_cast<uint8_t>(b + 12), r.middleC) : std::string("--");
@@ -1803,10 +1850,10 @@ void refreshPad() {
     if (!g.padHwnd) return;
     syncSize();
     const PadView v = padView();
-    Canvas next(kPadW, kPadH);
+    Canvas& next = g.padScratchCanvas;
     renderPad(v, next);
     const bool changed = !g.padPainted || g.padDrawnLight != v.light || next.px != g.padCanvas.px;
-    g.padCanvas = std::move(next);
+    std::swap(g.padCanvas, g.padScratchCanvas);
     g.padDrawnLight = v.light;
     g.padPainted = true;
     if (changed) InvalidateRect(g.padHwnd, nullptr, FALSE);
@@ -1817,7 +1864,7 @@ void padNote(uint8_t note, uint8_t velocity, bool on) {
     ChordRouter& r = g.router;
     const uint32_t m = ((on ? 0x90u : 0x80u) | r.keysChannel()) | (static_cast<uint32_t>(note) << 8) |
                        (static_cast<uint32_t>(velocity) << 16);
-    r.consume(m, nowMs(), ShortSender{}, KeySource::Pc);
+    r.consume(m, nowMs(), ShortSender{}, KeySource::Pc, &g.memory);
     r.dirty = true;
 }
 
@@ -1894,6 +1941,7 @@ bool padKey(UINT msg, WPARAM wp, LPARAM lp) {
             r.dirty = true;
             saveIfChanged();
             return true;
+        case QwertyAction::ToggleChords: { ShortSender s; r.setBypass(!r.bypass, s); r.dirty = true; saveIfChanged(); return true; }
         case QwertyAction::Store: act(C_STORE); return true;
         case QwertyAction::UndoList: sketchUndoKey(false); return true;
         case QwertyAction::RedoList: sketchUndoKey(true); return true;
@@ -2033,8 +2081,7 @@ LRESULT CALLBACK anywhereHookProc(int code, WPARAM wp, LPARAM lp) {
     return CallNextHookEx(nullptr, code, wp, lp);
 }
 
-// A key the hook handed over, played as the pad plays it. Only note keys, the octave keys and the
-// panic keys ever arrive.
+// A key the hook handed over, played as the pad plays it. Note, octave, chord-toggle and panic keys arrive.
 void anywhereKey(WPARAM wp, LPARAM lp) {
     if (!g.anywhere.armed) return;  // posted just before it went off: its notes are already ended
     QwertyKeyEvent e;
@@ -2054,6 +2101,7 @@ void anywhereKey(WPARAM wp, LPARAM lp) {
         return;
     }
     const QwertyAction a = g.keys.onKey(e, [](uint8_t n, uint8_t v, bool on) { padNote(n, v, on); });
+    if (a == QwertyAction::ToggleChords) { ShortSender s; r.setBypass(!r.bypass, s); r.dirty = true; saveIfChanged(); }
     if (a == QwertyAction::Octave) saveIfChanged();
     r.dirty = true;
 }
@@ -2542,6 +2590,56 @@ void copyToClipboard(const std::string& s) {
         }
     }
     CloseClipboard();
+}
+bool putPresetClipboard(const std::string& text) {
+    if (g.selftest || !g.hwnd) return false;
+    const std::wstring w = widen(text);
+    const size_t bytes = (w.size() + 1) * sizeof(wchar_t);
+    HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, bytes); if (!mem) return false;
+    void* d = GlobalLock(mem); if (!d) { GlobalFree(mem); return false; }
+    memcpy(d, w.c_str(), bytes); GlobalUnlock(mem);
+    if (!OpenClipboard(g.hwnd)) { GlobalFree(mem); return false; }
+    const bool ok = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, mem);
+    CloseClipboard(); if (!ok) GlobalFree(mem); return ok;
+}
+bool getPresetClipboard(std::string& text) {
+    if (g.selftest || !g.hwnd || !OpenClipboard(g.hwnd)) return false;
+    bool ok = false; HANDLE mem = GetClipboardData(CF_UNICODETEXT);
+    if (mem) {
+        const size_t capacity = GlobalSize(mem) / sizeof(wchar_t);
+        const auto* p = static_cast<const wchar_t*>(GlobalLock(mem));
+        if (p) {
+            size_t n = 0; const size_t limit = std::min(capacity, kPresetMaxBytes + 1);
+            while (n < limit && p[n]) ++n;
+            if (n < limit && n > 0) {
+                const int bytes = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, p, static_cast<int>(n), nullptr, 0, nullptr, nullptr);
+                if (bytes > 0 && static_cast<size_t>(bytes) <= kPresetMaxBytes) {
+                    std::string data(static_cast<size_t>(bytes), char(0));
+                    if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, p, static_cast<int>(n), &data[0], bytes, nullptr, nullptr) == bytes) { text = std::move(data); ok = true; }
+                }
+            }
+            GlobalUnlock(mem);
+        }
+    }
+    CloseClipboard(); return ok;
+}
+bool importSharedPreset(const std::string& folder, const std::string& text, std::string& name, std::string& error, PresetReadReport& report) {
+    name.clear(); error.clear();
+    if (!validateSharedPreset(text, report)) { error = !report.fatal.empty() ? report.fatal : report.firstError; return false; }
+    if (folder.empty()) { error = "No presets folder"; return false; }
+    std::error_code ec; std::filesystem::create_directories(u8p(folder), ec);
+    if (!std::filesystem::is_directory(u8p(folder), ec)) { error = "Could not create presets folder"; return false; }
+    const std::string requested = sharedPresetName(text);
+    const auto chosen = importedPresetName(requested, listPresets(folder));
+    if (chosen.empty()) { error = "No unused preset name"; return false; }
+    const auto path = presetPath(folder, chosen);
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) { error = "Could not create a new preset; nothing replaced"; return false; }
+    DWORD written = 0;
+    bool ok = WriteFile(file, text.data(), static_cast<DWORD>(text.size()), &written, nullptr) && written == text.size();
+    ok = FlushFileBuffers(file) && ok; ok = CloseHandle(file) && ok;
+    if (!ok) { DeleteFileW(path.c_str()); error = "Could not save imported preset"; return false; }
+    name = chosen; return true;
 }
 void installHelpIo() {
     helpIo().copy = copyToClipboard;
@@ -3344,10 +3442,8 @@ bool loadScl(const std::string& path) {
     if (std::filesystem::exists(u8p(kbmPath), ec) && readFile(kbmPath, kbm)) {
         const tuning::KbmResult k = tuning::parseKbm(kbm);
         if (!k.ok) {
-            r.note(stem + ".kbm: " + k.error + kept);
-            return false;
-        }
-        if (k.mapSize && k.middle % 12u != r.map.settings().tonic % 12u)
+            kbmNote = "; invalid .kbm ignored: " + k.error + "; 1/1 stays on KEY";
+        } else if (k.mapSize && k.middle % 12u != r.map.settings().tonic % 12u)
             kbmNote = std::string("; its .kbm starts on ") + kTonicNames[k.middle % 12u] + ", Leia keeps 1/1 on KEY";
     }
     r.tuning = res.table;
@@ -3441,6 +3537,7 @@ void applyTitleMenu(int pick, MenuRun* from = nullptr) {
         case MC_HELP: openHelp(leiahelp::H_START); break;  // MENU > HELP always opens at Start here
         case MC_DARK: setTheme(false); break;
         case MC_LIGHT: setTheme(true); break;
+        case MC_CONTROL_COLOURS: g.controlColours=!g.controlColours;g.view.controlColours=g.controlColours;saveIfChanged();break;
         case MC_PLAY_PAD: togglePad(); break;
         case MC_MEM_WRAP:
             g.memory.setWrap(!g.memory.wrap());
@@ -3480,6 +3577,15 @@ void applyTitleMenu(int pick, MenuRun* from = nullptr) {
             setMidiChannel(false, listUnder(titleMenuCell(pick, from), channelChoices(true), g.router.sendChannel, {},
                                             C_MENU, from));
             break;
+        case MC_BASS_CH: {
+            const int ch = listUnder(titleMenuCell(pick, from), channelChoices(true), g.router.bassChannel, {}, C_MENU, from);
+            if (ch < 0 || ch > 16 || ch == g.router.bassChannel) break;
+            memoryHoldEnd(); ShortSender s;
+            g.router.setBassChannel(static_cast<uint8_t>(ch), s);
+            g.router.note("BASS CHANNEL " + sendChannelValue(g.router.bassChannel));
+            saveIfChanged();
+            break;
+        }
         case MC_CLOCK_IN: {  // NONE, or an input to follow the clock of (never SEND TO, KEYBOARD IN or the Leia port)
             g.inNames = inputNames();
             const std::vector<std::string> items = clockChoices();
@@ -3560,13 +3666,13 @@ void applyTitleMenu(int pick, MenuRun* from = nullptr) {
 // The MENU cells that stay open when picked: the theme, the sizes, the options, the drop-downs and PEDALS AND
 // KNOBS. PLAY PAD closes it.
 bool titleMenuKeeps(int pick) {
-    return pick == MC_DARK || pick == MC_LIGHT || (pick >= MC_ZOOM0 && pick < MC_ZOOM0 + kZoomCount) ||
+    return pick == MC_CONTROL_COLOURS || pick == MC_DARK || pick == MC_LIGHT || (pick >= MC_ZOOM0 && pick < MC_ZOOM0 + kZoomCount) ||
            pick == MC_REMEMBER || pick == MC_TRAY_ON_CLOSE || pick == MC_MEM_WRAP || pick == MC_STARTUP ||
            titleMenuDropDown(pick) || pick == MC_LEARN || pick == MC_LEARN_CLEAR || pick == MC_TAP;
 }
 
 // The MENU pop-up at the window's size now, canvas (0, 0) at its client corner. No size is greyed: one too
-// big for this screen says so on the status line when picked.
+// big for this screen remains selectable.
 void titleMenuBuild(MenuRun& m) {
     m.size = kZoomMetrics[zoomIndex(g.zoom)];
     m.k = zoomMult();
@@ -3634,10 +3740,53 @@ bool presetPanelPick(PopupMenu& pm, std::vector<std::string>& names, int cmd, Me
         pm.renew(presetMenu(names, v.preset), presetActs(v), follow);
     };
     switch (cmd) {
+        case PA_COPY_TEXT: {
+            std::vector<std::string> shown;
+            for (const auto& s : saveChoices()) shown.push_back(choiceCaps(C_SAVE, s));
+            const int cell = pm.find(PZ_ACTS, 4);
+            const int pick = cell < 0 ? -1 : listUnder(pm.p.cells[static_cast<size_t>(cell)].r, shown, saveWithKeyDefault() ? 0 : 1, std::vector<bool>(), C_PRESET, run);
+            if (pick >= 0) {
+                const std::string name = v.presetName.empty() ? v.preset : v.presetName;
+                r.note(putPresetClipboard(sharedPresetText(r, name, pick == 0)) ? "Current chord setup copied as text" : "Could not copy preset text");
+            }
+            pm.setActs(presetActs(v)); return false;
+        }
+        case PA_PASTE_TEXT: {
+            std::string text, name, error; PresetReadReport report;
+            if (!getPresetClipboard(text)) r.note("Clipboard needs valid preset text of up to 64 KB");
+            else if (!importSharedPreset(presetsFolder(), text, name, error, report)) r.note("Preset not imported: " + error);
+            else {
+                r.note("Imported into USER: " + name + ". Select it to load" + (report.newer ? std::string("; made by a newer Leia") : std::string()) + (report.bad ? "; " + std::to_string(report.bad) + " lines not understood" : std::string()));
+                pm.setEditing(false); renew(false); pm.choose(0);
+                const auto& rows = pm.chosen().rows;
+                for (size_t i = 0; i < rows.size(); ++i) if (!rows[i].heading && rows[i].label == name) { pm.selRow(static_cast<int>(i)); break; }
+            }
+            pm.setActs(presetActs(v)); return false;
+        }
         case PA_NAME:
             pm.setEditing(true);
             pm.setActs(presetActs(v));
             return false;
+        case PA_INIT: {
+            memoryHoldEnd();
+            r.stop(ShortSender{});
+            keepBeforeLoad(true);  // undo INIT restores this exact setup, not an earlier browse
+            if (initPreset(r)) {
+                r.note("Could not initialize preset");
+                g.loadUndo.valid=false;
+                return false;
+            }
+            v.preset.clear();
+            v.presetName.clear();
+            presetNameChanged();
+            pm.setEditing(false);
+            loadDone();
+            v.undoLoad=true;
+            r.note("Preset initialized: default chord settings; pins and sketch kept");
+            saveIfChanged();
+            renew(true);
+            return false;
+        }
         case PA_UNDO_LOAD:
             undoPresetLoad();
             renew(true);
@@ -3830,7 +3979,14 @@ void act(int id) {
         case C_OFF: setMode(0); break;
         case C_SMART: setMode(1); break;
         case C_FREE: setMode(2); break;
-        case C_KEY: case C_SCALE: case C_LAYOUT: case C_COLOUR: case C_RANGE: case C_VOICING: case C_FAMILY:
+        case C_SKETCH_MODE: setMode(3); break;
+        case C_SCALE: {
+            const auto items=scaleMenuItems();
+            const int row=listUnder(c.r,items,scaleMenuRow(currentChoice(id,r)),std::vector<bool>{},id,nullptr);
+            setChoice(id,scaleMenuModeAt(row));
+            break;
+        }
+        case C_KEY: case C_LAYOUT: case C_COLOUR: case C_RANGE: case C_VOICING: case C_FAMILY:
         case C_TARGET: case C_STRUM_RATE: case C_STRUM_DIR: case C_STRUM_LENGTH:
             setChoice(id, popupUnder(c, choicesFor(id, &r), currentChoice(id, r)));
             break;
@@ -3878,6 +4034,7 @@ void act(int id) {
                                : std::string("Sync to tempo off: RATE is in milliseconds"));
             break;
         case C_BASS: r.bassNote = !r.bassNote; break;
+        case C_HUMANIZE: r.humanize = !r.humanize; r.note(r.humanize ? "Humanize on: slight timing and velocity variation" : "Humanize off"); break;
         case C_LATCH:
             r.latch = !r.latch;
             if (!r.latch) r.releaseLatched(nowMs(), send, -1);
@@ -3953,7 +4110,7 @@ void runLearnedButtons() {
 
 // A tray menu command (TrayCmd, include\PopupMenuGui.h).
 void onTrayCommand(int id) {
-    if (id >= T_MODE0 && id < T_MODE0 + 3) setMode(id - T_MODE0);
+    if (id >= T_MODE0 && id < T_MODE0 + 4) setMode(id - T_MODE0);
     else if (id >= T_KEY0 && id < T_KEY0 + 12) setTonic(static_cast<unsigned>(id - T_KEY0));
     else if (id >= T_SCALE0 && id < T_SCALE0 + kScaleCount) setScale(static_cast<unsigned>(id - T_SCALE0));
     else if (id >= T_MIDDLEC0 && id < T_MIDDLEC0 + 3) setMiddleC(3u + static_cast<unsigned>(id - T_MIDDLEC0));
@@ -4169,6 +4326,143 @@ void listBarEnd() {
     }
 }
 
+// Sketch drag payloads are captured before any click/audition changes the view.
+MemoryItem sketchSourceItem(int id, int row) {
+    ChordRouter& r = g.router;
+    if (id >= C_MEM0 && id < C_MEM0 + kMemCells) {
+        const auto* m = g.memory.cell(id-C_MEM0);
+        return m ? *m : MemoryItem{};
+    }
+    if (id >= C_FIT0 && id < C_FIT0+kFitCells)
+        return g.view.fitSet[id-C_FIT0] ? g.view.fitItem[id-C_FIT0] : MemoryItem{};
+    if (id >= C_TRAIL0 && id < C_TRAIL0+kTrailCells) {
+        const int i=id-C_TRAIL0;
+        if (i >= r.trail.size) return {};
+        return memoryFromTrail(r.trail.newest(i), r.lastVelocity ? r.lastVelocity : 100);
+    }
+    const bool tile = id >= C_TILE0 && id < C_TILE0+12;
+    const bool list = id == C_LIST && row >= 0 && row < static_cast<int>(g.view.rows.size()) && !g.view.rows[row].header;
+    if (!tile && !list) return {};
+    const int pc = tile ? id-C_TILE0 : g.view.selKey;
+    const uint8_t key = static_cast<uint8_t>(60+pc);
+    const uint8_t vel = r.lastVelocity ? r.lastVelocity : 100;
+    if (r.bypass) return tile ? makeMemoryNote(key,vel) : MemoryItem{};
+    // The tile/list names denote pitch classes, not the remapped physical keyboard positions.
+    // Use a private router copy and the actual production voicing path, never send MIDI or mutate live choices.
+    ChordRouter copy = r;
+    if (copy.mode == ChordPlayMode::Sketch) copy.mode = ChordPlayMode::Smart;
+    copy.layout = KeyLayout::Chromatic;
+    copy.pins.clearAll();
+    copy.strum = false;
+    copy.latch = false;
+    copy.lastPlayed = MemoryItem{};
+    if (list && !applyRow(copy,static_cast<uint8_t>(pc),g.view.rows[row])) return {};
+    auto silent = [](uint32_t) {};
+    copy.play(key,vel,0,silent);
+    return copy.lastPlayed;
+}
+void armSketchDrag(int id, int x, int y, int row = -1) {
+    g.sketchDrag = App::SketchDrag{};
+    const MemoryItem item = sketchSourceItem(id,row);
+    if (!item.valid()) return;
+    auto& d=g.sketchDrag;
+    d.item=item; d.source=id; d.x=x; d.y=y; d.size=g.memory.size();
+    if (id>=C_MEM0 && id<C_MEM0+kMemCells) d.from=g.memory.cellIndex(id-C_MEM0);
+    if (id==C_LIST) { d.listPc=g.view.selKey; d.listRow=row; d.choice=g.view.rows[row]; }
+}
+int sketchDropCell(int x,int y) {
+    const auto& l=layout(g.view);
+    for(int i=0;i<kMemCells;++i) {
+        Rect a=l.r[C_MEM0+i];
+        if(i+1<kMemCells) a.w+=kGap;
+        if(a.contains(x,y)) return i;
+    }
+    return -1;
+}
+bool sketchArea(int x,int y) {
+    const auto& l=layout(g.view);
+    return Rect{kMargin,l.rowMemActions,kContentW,l.rowMem+kCtlH-l.rowMemActions}.contains(x,y);
+}
+void clearSketchDrag() {
+    g.sketchDrag=App::SketchDrag{};
+    g.view.sketchDragging=false;
+    g.view.sketchDrop=-1;
+    g.view.sketchDragHint.clear();
+    g.view.sketchDragLabel.clear();
+    g.view.sketchDragX=g.view.sketchDragY=0;
+    g.view.sketchLiftCell=-1;
+}
+void cancelSketchDrag() {
+    if(g.sketchDrag.source<0) return;
+    clearSketchDrag();
+    g.pressed=-1;
+    memoryHoldEnd();
+    if(g.hwnd && GetCapture()==g.hwnd) ReleaseCapture();
+    refreshAll();
+}
+bool updateSketchDrag(int x,int y) {
+    auto& d=g.sketchDrag;
+    if(d.source<0) return false;
+    if(!d.active) {
+        const int threshold=std::max(4,kPitch/4);
+        if(std::abs(x-d.x)<threshold && std::abs(y-d.y)<threshold) return false;
+        d.active=true;
+        memoryHoldEnd();
+        g.pressed=-1;
+    }
+    const auto& l=layout(g.view);
+    int page=-1;
+    if(l.r[C_MEM_LEFT].contains(x,y)) page=C_MEM_LEFT;
+    if(l.r[C_MEM_RIGHT].contains(x,y)) page=C_MEM_RIGHT;
+    if(page>=0 && page!=d.pageHover) {
+        if(page==C_MEM_LEFT) g.memory.pageLeft(); else g.memory.pageRight();
+    }
+    d.pageHover=page;
+    const int cell=sketchDropCell(x,y);
+    const bool full=d.from<0 && g.memory.size()>=ChordMemory::kMaxItems;
+    const int end=g.memory.size()-(d.from>=0?1:0);
+    const int actual=cell<0||full ? -1 : std::min(g.memory.page()*kMemCells+cell,end)-g.memory.page()*kMemCells;
+    const bool remove=d.from>=0 && !sketchArea(x,y);
+    g.view.sketchDragging=true;
+    g.view.sketchDrop=actual;
+    const std::string label=itemLabel(d.item,g.router.middleC);
+    g.view.sketchDragLabel=label;
+    g.view.sketchDragX=x;
+    g.view.sketchDragY=y;
+    g.view.sketchDragHint=full ? "SKETCH FULL; ESC CANCELS" : cell>=0 ? (d.from>=0 ? "DROP TO MOVE " : "DROP TO INSERT ")+label+"; ESC CANCELS" :
+        remove ? "DROP TO REMOVE "+label+"; ESC CANCELS" :
+        page>=0 ? "MOVE TO A SKETCH CELL; ESC CANCELS" : "DRAG TO A SKETCH CELL; ESC CANCELS";
+    refreshAll();
+    return true;
+}
+void finishSketchDrag(int x,int y) {
+    const auto d=g.sketchDrag;
+    const int cell=sketchDropCell(x,y);
+    clearSketchDrag();
+    g.pressed=-1;
+    memoryHoldEnd();
+    if(g.hwnd && GetCapture()==g.hwnd) ReleaseCapture();
+    bool changed=false;
+    const bool sourceOk=d.from<0 || (g.memory.size()==d.size && g.memory.at(d.from) && *g.memory.at(d.from)==d.item);
+    if(sourceOk && cell>=0) {
+        const int at=std::min(g.memory.size(),g.memory.page()*kMemCells+cell);
+        if(d.from<0) changed=g.memory.insert(at,d.item);
+        else if(!g.memory.empty()) changed=g.memory.move(d.from,std::min(at,g.memory.size()-1));
+        if(changed) {
+            const int to=d.from<0 ? at : std::min(at,g.memory.size()-1);
+            g.memory.select(to);
+            g.view.focus=C_MEM0+to%kMemCells;
+            g.router.note("Sketch: "+itemLabel(d.item,g.router.middleC)+(d.from<0?" inserted":" moved")+"; UNDO SKETCH reverses it");
+        }
+    } else if(sourceOk && d.from>=0 && !sketchArea(x,y)) {
+        changed=g.memory.remove(d.from);
+        if(changed) {g.view.focus=C_STORE; g.router.note("Sketch: "+itemLabel(d.item,g.router.middleC)+" removed; UNDO SKETCH brings it back");}
+    }
+    if(changed) saveIfChanged();
+    else if(!sourceOk) g.router.note("Sketch changed during drag; nothing moved or removed");
+    refreshAll();
+}
+
 // The pointer moved to canvas point x, y (-1, -1: it left the window): the HINT line follows the control
 // under it, else the focus (bug 6, P253). Redraws only when the control under the pointer changes. With
 // CHORDS FOR's scroll bar held, the thumb follows the pointer instead.
@@ -4177,6 +4471,7 @@ void onMouseMove(int x, int y) {
         listBarSet(scrollMove(g.listBar, listTrack(), listCount(), kListRows, g.view.listTop, x, y));
         return;
     }
+    if (updateSketchDrag(x,y)) return;
     const int id = x < 0 ? -1 : hitTest(controls(g.view), x, y);
     if (id == g.view.hover) return;
     g.view.hover = id;
@@ -4184,15 +4479,16 @@ void onMouseMove(int x, int y) {
     refreshAll();
 }
 
-// Canvas point x, y is on the status line (its row, the window's content width).
+// Canvas point x, y is on the LATEST line (connection errors link to HELP).
 bool onStatusLine(int x, int y) {
-    const int row = layout(g.view).rowStatus;
-    return x >= kMargin && x < kMargin + kContentW && y >= row && y < row + kCtlH;
+    const int row = layout(g.view).foot;
+    return x >= kMargin && x < kMargin + kContentW && y >= row && y < row + kFootPitch;
 }
 
 // second: the press is the second half of a double click (WM_LBUTTONDBLCLK); it counts as a press.
 void onMouseDown(int x, int y, bool second = false) {
     (void)second;
+    clearSketchDrag();
     const std::vector<Control> cs = controls(g.view);
     const int id = hitTest(cs, x, y);
     // M102: a click hides the focus ring and the list's cursor band until a focus key (onKey). Only the
@@ -4202,7 +4498,7 @@ void onMouseDown(int x, int y, bool second = false) {
         g.view.focusCues = false;
         refreshAll();
     };
-    if (id < 0 && onStatusLine(x, y)) {  // the status line opens the help that answers it, on the release
+    if (id < 0 && !g.view.statusOk && onStatusLine(x, y)) {  // actual connection errors link to help
         hideCues();
         g.statusPress = true;
         return;
@@ -4216,13 +4512,20 @@ void onMouseDown(int x, int y, bool second = false) {
     if (id == C_LIST) {
         const int row = listRowAt(v, x, y);
         if (row >= 0 && !v.rows[static_cast<size_t>(row)].header) {
-            v.listCursor = row;
-            applyCursorRow();
-            g.router.dirty = true;
+            armSketchDrag(id,x,y,row);
+            if(g.sketchDrag.source>=0) {
+                g.pressed=id;
+                if(g.hwnd) SetCapture(g.hwnd);
+            } else {
+                v.listCursor = row;
+                applyCursorRow();
+                g.router.dirty = true;
+            }
         }
         refreshAll();
         return;
     }
+    armSketchDrag(id,x,y);
     g.pressed = id;
     if (g.hwnd) SetCapture(g.hwnd);
     if (memoryHoldStart(id)) return;  // sounds until the button is let go
@@ -4236,13 +4539,24 @@ void onMouseUp(int x, int y) {
     }
     if (g.statusPress) {
         g.statusPress = false;
-        if (onStatusLine(x, y)) openHelp(helpPartNow());
+        if (!g.view.statusOk && onStatusLine(x, y)) openHelp(helpPartNow());
         return;
     }
-    if (g.pressed < 0) return;
+    if(g.sketchDrag.active) {finishSketchDrag(x,y);return;}
+    if (g.pressed < 0) {clearSketchDrag();return;}
+    const auto d=g.sketchDrag;
+    clearSketchDrag();
     const int id = g.pressed;
     g.pressed = -1;
     if (GetCapture() == g.hwnd) ReleaseCapture();
+    if(id==C_LIST && d.listRow>=0) {
+        const int row=listRowAt(g.view,x,y);
+        if(row>=0 && g.view.selKey==d.listPc && g.view.rows[row].value==d.choice.value && g.view.rows[row].name==d.choice.name) {
+            g.view.listCursor=row; applyCursorRow(); g.router.dirty=true;
+        }
+        refreshAll();
+        return;
+    }
     if (id >= C_MEM0 && id < C_FIT0 + kFitCells && id != C_MEM_RIGHT && id != C_STORE) {  // a held cell
         memoryHoldEnd();
         refreshAll();
@@ -4269,6 +4583,13 @@ int wheelNotches(int delta) {
 
 void onWheel(int x, int y, int notches) {
     if (!notches) return;
+    if(g.sketchDrag.source>=0) {
+        if(g.sketchDrag.active && sketchArea(x,y)) {
+            for(int i=0;i<std::abs(notches);++i) {if(notches>0) g.memory.pageLeft(); else g.memory.pageRight();}
+            updateSketchDrag(x,y);
+        }
+        return;
+    }
     const std::vector<Control> cs = controls(g.view);
     const int id = hitTest(cs, x, y);
     if (id < 0 || !cs[static_cast<size_t>(id)].enabled) return;
@@ -4276,7 +4597,7 @@ void onWheel(int x, int y, int notches) {
     if (id == C_LIST) {
         v.listTop = listTopFor(v.listTop - 3 * notches, -1, static_cast<int>(v.rows.size()));
     } else if (id == C_PRESET) {
-        if (v.focus != C_PRESET) return;  // a stray wheel tick while passing over must not load a preset
+        // Hovering PRESET is sufficient; keyboard focus does not gate wheel browsing.
         v.deleteArmed = false;
         wheelPreset(notches);
         g.router.dirty = true;
@@ -4291,6 +4612,7 @@ void onWheel(int x, int y, int notches) {
 }
 
 void onKey(WPARAM key, LPARAM lp) {
+    if(g.sketchDrag.source>=0) {if(key==VK_ESCAPE) cancelSketchDrag(); return;}
     View& v = g.view;
     const std::vector<Control> cs = controls(v);
     const bool repeat = (lp & (1 << 30)) != 0;
@@ -4523,7 +4845,7 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             break;
         case WM_DISPLAYCHANGE: case WM_SETTINGCHANGE:  // a screen or the taskbar changed: keep a size that fits
             if (msg == WM_SETTINGCHANGE && wp != SPI_SETWORKAREA) break;
-            g.zoom = shownZoom();  // the size picked stays; the status line says if it is now too big
+            g.zoom = shownZoom();  // the size picked stays, even on a smaller monitor
             sizeWindow();
             break;
         case WM_SIZE:
@@ -4596,17 +4918,21 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_MOUSELEAVE:
-            if (!g.listBar.held()) onMouseMove(-1, -1);
+            if (!g.listBar.held() && g.sketchDrag.source<0) onMouseMove(-1, -1);
             return 0;
         case WM_CAPTURECHANGED:
-            if (reinterpret_cast<HWND>(lp) != h) listBarEnd();
+            if (reinterpret_cast<HWND>(lp) != h) {listBarEnd();cancelSketchDrag();}
             edgeDragEnd();
             if (g.pressed >= 0) { g.pressed = -1; memoryHoldEnd(); refreshAll(); }
             return 0;
         case WM_KEYUP:  // a memory item held by its key stops sounding
             if (g.holdId >= 0 && g.holdKey && g.holdKey == memoryHoldKeyOf(wp, lp)) { memoryHoldEnd(); refreshAll(); }
             return 0;
+        case WM_CANCELMODE:
+            cancelSketchDrag();
+            break;
         case WM_KILLFOCUS:  // another window gets the keys: a held memory item stops
+            cancelSketchDrag();
             if (g.holdId >= 0) { memoryHoldEnd(); refreshAll(); }
             break;
         case WM_MOUSEWHEEL: {
@@ -4717,6 +5043,7 @@ struct FakeMidi {
     uintptr_t nextHandle = 0x7100;
     bool reuseHandle = false;  // the next open hands out the last handle value again
     MMRESULT outResult = MMSYSERR_NOERROR;  // what every send returns
+    unsigned failOnSend = 0;  // optional single failing short send, for accepted-prefix tests
     unsigned inOpens = 0, inCloses = 0, outOpens = 0, outCloses = 0, outSends = 0;
     std::vector<uint32_t> sent;
 };
@@ -4738,8 +5065,9 @@ MMRESULT WINAPI fkOutOpen(LPHMIDIOUT h, UINT, DWORD_PTR, DWORD_PTR, DWORD) {
 }
 MMRESULT WINAPI fkOutShort(HMIDIOUT, DWORD m) {
     ++fk.outSends;
-    if (fk.outResult == MMSYSERR_NOERROR) fk.sent.push_back(m);
-    return fk.outResult;
+    const MMRESULT result = fk.failOnSend == fk.outSends ? MMSYSERR_ERROR : fk.outResult;
+    if (result == MMSYSERR_NOERROR) fk.sent.push_back(m);
+    return result;
 }
 MMRESULT WINAPI fkOutHdr(HMIDIOUT, LPMIDIHDR, UINT) { return MMSYSERR_NOERROR; }
 MMRESULT WINAPI fkOutLong(HMIDIOUT, LPMIDIHDR, UINT) { ++fk.outSends; return fk.outResult; }
@@ -4813,13 +5141,90 @@ static bool gripCentred(const Canvas& c, Rect th, int ox, int oy) {
     if (a > b || a - inL < 1 || a - inL != inR - b) return false;
     for (int y = inT; y <= inB; ++y)
         for (int x = inL; x <= inR; ++x) {
-            const bool g = x >= a && x <= b && (y == gy || y == ly);
-            if (c.at(x, y) != (!g ? R_FACE : y == gy ? R_FACE_LO : R_FACE_HI)) return false;
+            const bool isGripPixel = x >= a && x <= b && (y == gy || y == ly);
+            if (c.at(x, y) != (!isGripPixel ? R_FACE : y == gy ? R_FACE_LO : R_FACE_HI)) return false;
         }
     const int up = gy - inT, down = inB - ly;
     return up >= 1 && up == down;
 }
 
+int outputDeliverySelftest() {
+    g.selftest = true;
+    g.midi = &kFakeMidi;
+    g.strumOut.fake = true;
+    applyAppDefaults(g.router);
+    sendShortRaw(pack(0x90,60,100));
+    if (!g.delivered.pitches().empty()) return fail(51,"closed port claimed delivery");
+    g.outState = openOutput(0,"LEIA OUTPUT TEST");
+    if (!outRunning() || !g.delivered.pitches().empty()) return fail(51,"new output session not empty");
+    sendShortRaw(pack(0x90,60,100));
+    sendShortRaw(pack(0x91,60,100));
+    sendShortRaw(pack(0x80,60,0));
+    if (!g.delivered.pitches().has(60)) return fail(51,"cross-channel ownership lost");
+    sendShortRaw(pack(0x91,60,0));
+    if (!g.delivered.pitches().empty()) return fail(51,"zero-velocity note-on not released");
+    std::vector<uint32_t> captured;
+    g.capture = &captured;
+    sendShortRaw(pack(0x90,64,100));
+    g.capture = nullptr;
+    if (captured.size()!=1 || !g.delivered.pitches().empty()) return fail(51,"capture mistaken for delivery");
+    sendShortRaw(pack(0x90,60,100));
+    sendShortRaw(pack(0xB0,64,127));
+    if (!g.delivered.pitches().has(60)) return fail(51,"sustain cleared outstanding note");
+    sendShortRaw(pack(0xB0,123,0));
+    if (!g.delivered.pitches().empty()) return fail(51,"accepted All Notes Off not accounted");
+    sendShortRaw(pack(0x91,67,100));
+    sendShortRaw(0xFF);
+    if (!g.delivered.pitches().empty()) return fail(51,"system reset not accounted");
+    auto& r = g.router;
+    auto& slot = g.strumOut;
+    r.mode=ChordPlayMode::Free;r.family=ChordFamily::Major;r.shape=0;r.bypass=false;
+    r.bassNote=false;r.latch=false;r.humanize=false;r.strumLength=StrumLength::OneStep;r.strumMs=100;
+    { ShortSender send; r.setStrum(true,nowMs(),send); }
+    r.consume(pack(0x90,60,100),nowMs(),ShortSender{});
+    bool partial=false;
+    for(unsigned i=0;i<12 && r.needsTick();++i){
+        const auto before=g.delivered.pitches();
+        armStrum();
+        if(slot.state!=App::StrumOut::Armed || g.delivered.pitches()!=before)
+            return fail(51,"armed strum claimed delivery before timer");
+        const auto step=slot.step;
+        if(step.count==2){
+            fk.failOnSend=fk.outSends+2;
+            strumFire();
+            if(slot.acceptedCount!=1||!slot.failed) return fail(51,"timer did not record accepted prefix");
+            settleStrum();
+            const unsigned cut=(step.msgs[0]>>8)&127u, skipped=(step.msgs[1]>>8)&127u;
+            if(g.outState!=PortState::Lost||g.delivered.pitches().has(cut)||g.delivered.pitches().has(skipped))
+                return fail(51,"partly accepted timer delivery accounted incorrectly");
+            partial=true;break;
+        }
+        strumFire();settleStrum();
+        if(step.count && !g.delivered.pitches().has(step.note)) return fail(51,"accepted timer note not recorded");
+    }
+    if(!partial) return fail(51,"two-message timer negative control not reached");
+    const auto oldGeneration=g.outputGeneration;
+    fk.failOnSend=0;
+    closeOutput();
+    g.outState=openOutput(0,"LEIA OUTPUT TEST");
+    if(!outRunning()||g.outputGeneration==oldGeneration||!g.delivered.pitches().empty())return fail(51,"reopen not a new empty session");
+    r.consume(pack(0x90,62,100),nowMs(),ShortSender{});
+    armStrum();
+    if(slot.state!=App::StrumOut::Armed)return fail(51,"replacement fixture did not arm");
+    closeOutput();
+    g.outState=openOutput(0,"LEIA OUTPUT TEST");
+    strumFire();settleStrum();
+    if(!g.delivered.pitches().empty())return fail(51,"old timer populated replacement port");
+    sendShortRaw(pack(0x90,60,100));
+    fk.outResult=MMSYSERR_ERROR;
+    sendShortRaw(pack(0x80,60,0));
+    if(outRunning()||!g.delivered.pitches().has(60))return fail(51,"rejected note-off was forgotten");
+    fk.outResult=MMSYSERR_NOERROR;
+    closeOutput();
+    g.outState=PortState::Missing;
+    std::puts("PASS: fake WinMM accepted delivery, capture, channel reset, partial strum, replacement and rejected release");
+    return 0;
+}
 int selftest() {
     g.selftest = true;
     g.midi = &kFakeMidi;  // first: from here on no MIDI call can reach a real device
@@ -4946,6 +5351,63 @@ int selftest() {
         r.strumLength = lengthWas;
         sent.clear();
     }
+    // Combined HUMANIZE and BASS CH: the actual sender, including timer races across channels.
+    {
+        const ChordRouter before = r;
+        App::StrumOut& so = g.strumOut;
+        { ShortSender s; r.stop(s); r.setBassChannel(1, s); }
+        r.mode = ChordPlayMode::Fixed; r.engine.setChordType(ChordType::Major);
+        r.bassNote = true; r.humanize = true; r.latch = false; r.bypass = false;
+        r.inputChannel = 0; r.sendChannel = ChordRouter::kSameChannel;
+        r.syncTempo = false; r.strumMs = 20;
+        const auto key = [&](uint8_t n, bool down) {
+            ShortSender s; r.consume(pack(down ? 0x90 : 0x80, n, down ? 90 : 0), nowMs(), s);
+        };
+        const auto balanced = [&]() {
+            int on[16][128]{};
+            for (uint32_t m : sent) {
+                unsigned st=m&0xF0u, ch=m&15u, n=(m>>8)&127u, vel=(m>>16)&127u;
+                if(st!=0x90 && st!=0x80) continue;
+                on[ch][n] += st==0x90 && vel ? 1 : -1;
+                if(on[ch][n]<0 || on[ch][n]>1) return false;
+            }
+            for(unsigned ch=0;ch<16;++ch) for(unsigned n=0;n<128;++n)
+                if((on[ch][n]!=0)!=r.outOn(ch,static_cast<uint8_t>(n))) return false;
+            return true;
+        };
+        for(bool strummed : {false,true}) for(auto dir : {StrumDirection::Up,StrumDirection::Down})
+            for(auto length : {StrumLength::Ring,StrumLength::OneStep}) {
+                r.strum=strummed; r.strumDir=dir; r.strumLength=length; sent.clear();
+                key(60,true);
+                if(!r.needsTick() || !balanced()) return fail(37,"Combined performance: first note or queue");
+                armStrum(); strumFire(); key(64,true); // sender must settle the fired event before revoicing
+                if(!balanced() || so.mismatches) return fail(37,"Combined performance: timer/revoice race");
+                for(int i=0;i<32 && r.needsTick();++i){armStrum();strumFire();so.fakePosted=false;settleStrum();}
+                key(60,false); key(64,false);
+                if(!balanced() || r.needsTick() || so.mismatches) return fail(37,"Combined performance: release or queue");
+                for(bool b:r.sounding) if(b) return fail(37,"Combined performance: chord note stranded");
+                for(bool b:r.bassSounding) if(b) return fail(37,"Combined performance: bass note stranded");
+                bool bassOn=false,chordOn=false;
+                for(uint32_t m:sent) if((m&0xF0u)==0x90 && ((m>>16)&127u)){bassOn|=(m&15u)==1;chordOn|=(m&15u)==0;}
+                if(!bassOn || !chordOn) return fail(37,"Combined performance: separate channels not heard");
+            }
+        r.strum=false; r.strumLength=StrumLength::Ring; sent.clear(); so.fake=false;
+        key(60,true); const uint64_t until=nowMs()+250;
+        while(nowMs()<until){
+            bool out; {std::lock_guard<std::mutex> hold(so.lock);out=so.state==App::StrumOut::Sent;}
+            if(out) settleStrum(); armStrum();
+            if(!r.needsTick() && so.state==App::StrumOut::Idle) break;
+            Sleep(0);
+        }
+        settleStrum();
+        if(r.needsTick() || !r.bassSounding[48] || !r.sounding[60] || !r.sounding[64] || !r.sounding[67] || !balanced())
+            return fail(37,"Combined performance: real timer lost a note");
+        key(60,false); settleStrum(); so.fake=true;
+        if(!balanced() || r.needsTick() || so.mismatches) return fail(37,"Combined performance: real timer release");
+        r=before; sent.clear();
+        printf("PASS: combined HUMANIZE/BASS CH application timer, revoice races, release and channel ownership\n");
+    }
+
     // 1. Pass-through: pads (always), knobs K1-K4, wheels, sustain, real-time. None of these
     //    may be taken as K5 while the chord knob waits to be learned.
     const uint32_t through[] = {pack(0x99, 36, 100), pack(0x89, 36, 0), pack(0xD9, 40, 0), pack(0xB0, 7, 64),
@@ -4965,7 +5427,8 @@ int selftest() {
     std::vector<uint8_t> chordOns;
     for (uint32_t m : sent)
         if ((m & 0xF0u) == 0x90u) chordOns.push_back(static_cast<uint8_t>((m >> 8) & 0x7Fu));
-    const std::string chordNames = noteNamesText(chordOns.data(), static_cast<unsigned>(chordOns.size()), g.router.middleC);
+    const std::string chordNames = noteNamesText(chordOns.data(), static_cast<unsigned>(chordOns.size()), g.router.middleC,
+                                                   g.router.sentSpeller);
     sent.clear();
     onShortIn(pack(0x80, 60, 0));
     if (sent.size() != on) return fail(2, "chord release count differs");
@@ -4987,7 +5450,7 @@ int selftest() {
     if (v.lastLine.find(capsKeepChords("notes: " + chordNames)) == std::string::npos) return fail(19, "sent notes missing from the LAST line");
     // 19b. The tray's "Middle C name" renames the notes shown, nothing else; back to C4 after.
     onTrayCommand(T_MIDDLEC0 + 2);
-    if (g.router.middleC != 5u || v.sent != noteNamesText(chordOns.data(), static_cast<unsigned>(chordOns.size()), 5) ||
+    if (g.router.middleC != 5u || v.sent != noteNamesText(chordOns.data(), static_cast<unsigned>(chordOns.size()), 5, g.router.sentSpeller) ||
         v.sent.find("C5") == std::string::npos || settingsText().find("\nmiddlec=5\n") == std::string::npos)
         return fail(19, "Middle C name C5 not shown or not saved");
     onTrayCommand(T_MIDDLEC0 + 1);
@@ -5103,6 +5566,17 @@ int selftest() {
             if (cs[C_SAVE].label != "SAVE PRESET" || !cs[C_SAVE].enabled || cs[C_DELETE].enabled)
                 return failP("SAVE should be ready and DELETE off for a new name");
         }
+        {
+            const std::string before = saveIni(r); const std::string current = v.preset;
+            std::string name, error, name2, stored; PresetReadReport report;
+            const auto shared = sharedPresetText(r, "Sharing test", false);
+            if (!importSharedPreset(g.presetDir, shared, name, error, report) || name != "Sharing test") return failP(("preset import failed: " + error).c_str());
+            if (!importSharedPreset(g.presetDir, shared, name2, error, report) || name2 != "Sharing test (2)") return failP("preset collision failed");
+            if (!loadPresetFile(g.presetDir, name, stored) || stored != shared || presetTextHasKey(stored)) return failP("import changed the shared text");
+            if (importSharedPreset(g.presetDir, "not a preset", stored, error, report)) return failP("invalid clipboard text imported");
+            if (saveIni(r) != before || v.preset != current) return failP("import changed the playing configuration");
+            if (!deletePreset(g.presetDir, name) || !deletePreset(g.presetDir, name2)) return failP("could not clean up import tests");
+        }
         const std::string inPort = r.inputPort, outPort = r.outputPort;
         const bool wasBypass = r.bypass, wasLatch = r.latch;
         const unsigned savedTonic = r.map.settings().tonic;
@@ -5157,7 +5631,8 @@ int selftest() {
             if (b != 0) return failP("a note kept sounding (or got two note-offs) when the preset loaded");
         onShortIn(pack(0x80, 60, 0));
         if (!sent.empty()) return failP("the key let go after loading sent another note-off");
-        if (r.map.settings().tonic != savedTonic || r.latch != wasLatch) return failP("preset did not bring back key and latch");
+        if (r.map.settings().tonic != savedTonic || !r.latch) return failP("preset did not restore its saved key and preserve active latch");
+        r.latch = wasLatch;  // restore the fixture for the following unrelated checks
         if (r.inputPort != inPort || r.outputPort != outPort || r.bypass != wasBypass) return failP("preset changed the ports or OFF");
         refreshAll();
         if (v.preset != "Song1" || v.lastLine.find(capsKeepChords("Preset loaded: Song1")) == std::string::npos) return failP("loaded preset not shown");
@@ -5269,9 +5744,7 @@ int selftest() {
             const BuiltinPreset& last = kBuiltinPresets[pm.order.back().index];
             g.view.focus = C_SMART;
             onWheel(cx, cy, -1);
-            if (v.preset != "Song1") return failP("a wheel tick over PRESET without focus loaded a preset");
-            g.view.focus = C_PRESET;
-            onWheel(cx, cy, -1);
+            // First wheel tick must load a preset even with focus on SMART.
             if (v.preset != first.name || v.lastLine.find(capsKeepChords("Built-in preset loaded: " + builtinLabel(first))) == std::string::npos ||
                 controls(v)[C_PRESET].value != first.name)
                 return failP("wheel down over PRESET did not load the next preset");
@@ -5305,6 +5778,43 @@ int selftest() {
             setTonic((r.map.settings().tonic + 1) % 12);
             refreshAll();
             if (v.undoLoad) return failP("a change after a preset load should end UNDO PRESET LOAD");
+            // INIT PRESET uses the real panel action. It resets musical settings,
+            // preserves local settings and memory, and has its own undo point.
+            {
+                const ChordRouter original=r;
+                const ChordMemory originalMemory=g.memory;
+                const auto originalPreset=v.preset, originalName=v.presetName;
+                r.mode=ChordPlayMode::Sketch;
+                r.bypass=false;
+                r.map.setTonic(8);
+                r.bassNote=r.latch=r.strum=r.humanize=true;
+                r.sketchStart=62;
+                const uint8_t pitches[]={60,64,67};
+                r.pins.set(60,pitches,3,"C");
+                g.memory.store(makeMemoryNote(69,91));
+                g.view.preset="Song1"; g.view.presetName="Song1";
+                const auto prior=saveIni(r);
+                const auto priorPins=r.pins.saveLines();
+                const auto priorItems=g.memory.items();
+                const auto priorPresets=listPresets(g.presetDir);
+                ChordRouter defaults; applyAppDefaults(defaults);
+                g.loadUndo.valid=true; g.loadUndo.after=prior;
+                g.loadUndo.before=presetText(defaults);
+                panelPick(PA_INIT); refreshAll();
+                if(presetText(r)!=presetText(defaults) || r.mode!=ChordPlayMode::Smart ||
+                   !v.preset.empty() || !v.presetName.empty() || !v.undoLoad ||
+                   r.pins.saveLines()!=priorPins || g.memory.items()!=priorItems ||
+                   listPresets(g.presetDir)!=priorPresets || r.sketchStart!=62)
+                    return failP("INIT PRESET resets musical settings and preserves personal data");
+                panelPick(PA_UNDO_LOAD); refreshAll();
+                if(saveIni(r)!=prior || v.preset!="Song1" || v.presetName!="Song1" || v.undoLoad ||
+                   g.memory.items()!=priorItems || listPresets(g.presetDir)!=priorPresets)
+                    return failP("INIT PRESET undo restores immediate prior setup");
+                r=original; g.memory=originalMemory;
+                g.view.preset=originalPreset; g.view.presetName=originalName; presetNameChanged();
+                g.loadUndo.valid=false;
+                printf("PASS: INIT PRESET, defaults, local settings, pins, sketch, saved presets and immediate undo\n");
+            }
             g.view.focus = C_SMART;
             sent.clear();
             applyPresetText(setup, r);
@@ -5459,7 +5969,7 @@ int selftest() {
     {
         const Popup pm = titleMenuPopup(v);
         if (pm.cells.size() != MC_COUNT || pm.cells[MC_DARK].label != "DARK" || pm.cells[MC_LIGHT].label != "LIGHT" ||
-            pm.cells[MC_ZOOM0].label != "1X" || pm.cells[MC_PLAY_PAD].label != "PLAY PAD" ||
+            pm.cells[MC_ZOOM0].label != "1X" || pm.cells[MC_CONTROL_COLOURS].label != "COLOUR-CODED CONTROLS" || pm.cells[MC_PLAY_PAD].label != "PLAY PAD" ||
             pm.cells[MC_REMEMBER].label != "REMEMBER SETTINGS" || pm.cells[MC_TRAY_ON_CLOSE].label != "X HIDES TO TRAY" ||
             pm.cells[MC_STARTUP].label != "OPEN LEIA ON STARTUP" || pm.cells[MC_QUIT].label != "QUIT" ||
             pm.cells[MC_OPEN_EXPORTS].label != "OPEN EXPORTS FOLDER")
@@ -5473,6 +5983,11 @@ int selftest() {
         return fail(14, "MENU should light the theme in use");
     act(C_LOGO);
     if (g.light != wasLight) return fail(14, "the logo should switch the theme back");
+    const bool coloursWas=g.controlColours;
+    menuPick(MC_CONTROL_COLOURS);
+    if(g.controlColours==coloursWas||v.controlColours!=g.controlColours||menuOn(MC_CONTROL_COLOURS)!=g.controlColours)return fail(14,"colour preference did not toggle");
+    menuPick(MC_CONTROL_COLOURS);
+    if(g.controlColours!=coloursWas||v.controlColours!=coloursWas)return fail(14,"colour preference did not restore");
     {
         const int zoomWas = g.zoomPicked ? g.zoomChosen : g.zoom;  // the size picked (the shown size may be 1X)
         const bool pickedWas = g.zoomPicked;
@@ -5508,6 +6023,18 @@ int selftest() {
         if (r.inputChannel != 0 || r.sendChannel != ChordRouter::kSameChannel || menuValue(MC_KEYS_CH) != "1" ||
             menuValue(MC_SEND_CH) != "SAME" || titleMenuPopup(v).cells[MC_KEYS_CH].kind != Kind::Picker)
             return fail(14, "MENU > MIDI should start at KEYBOARD CHANNEL: 1 and SEND CHANNEL: SAME, both drop-downs");
+        if (menuValue(MC_BASS_CH) != "SAME" || !titleMenuKeeps(MC_BASS_CH)) return fail(14, "Bass channel default or menu behavior");
+        menuPick(MC_BASS_CH, 2);
+        if (r.bassChannel != 2 || menuValue(MC_BASS_CH) != "3" || settingsText().find("basschannel=3\n") == std::string::npos) return fail(14, "Bass channel pick and persistence");
+        menuPick(MC_BASS_CH, -1);
+        if (r.bassChannel != 2) return fail(14, "Bass channel cancel changed setting");
+        menuPick(MC_BASS_CH, 16);
+        if (r.bassChannel != 16 || menuValue(MC_BASS_CH) != "SAME") return fail(14, "Bass channel SAME");
+        const bool humanWas = r.humanize;
+        act(C_HUMANIZE);
+        if (r.humanize == humanWas || controls(v)[C_HUMANIZE].on != r.humanize) return fail(14, "Humanize control not bound");
+        act(C_HUMANIZE);
+        if (r.humanize != humanWas) return fail(14, "Humanize toggle restore");
         menuPick(MC_KEYS_CH, 1);
         menuPick(MC_SEND_CH, 15);
         if (r.inputChannel != 1 || r.sendChannel != 15 || settingsText().find("keyboardchannel=2\n") == std::string::npos ||
@@ -5602,6 +6129,24 @@ int selftest() {
                     return "SAVE .SCL should read back as the same tuning, 1/1 on KEY";
                 if (r.log.empty() || r.log.back().find("Load this file in your instrument to hear the exact tuning.") == std::string::npos)
                     return "SAVE .SCL should tell the user to load the file in their instrument";
+                {
+                    const auto originalTable = r.tuning;
+                    const auto originalMap = r.map;
+                    const auto originalPrevious = r.previous;
+                    const unsigned originalScale = static_cast<unsigned>(r.map.settings().scale);
+                    setScale(originalScale);
+                    if (!(r.tuning == originalTable)) return "Selecting the same SCALE cleared tuning";
+                    setScale((originalScale + 1) % static_cast<unsigned>(ScaleMode::Count));
+                    if (r.tuning.any()) return "Changing SCALE retained stale tuning";
+                    r.map = originalMap; r.previous = originalPrevious;
+                    if (!writeFile(selftestSclPath(false), good)) return "Could not restore valid Scala test fixture"; const auto companion = withExtension(selftestSclPath(false), ".kbm");
+                    if (!writeFile(companion, "invalid keyboard map\n")) return "Could not write invalid companion test";
+                    const bool imported = loadScl(selftestSclPath(false));
+                    std::error_code removeError; std::filesystem::remove(u8p(companion), removeError);
+                    if (!imported || !(r.tuning == originalTable)) return "Invalid companion prevented valid Scala import";
+                    if (r.log.empty() || r.log.back().find("invalid .kbm ignored") == std::string::npos) return "Invalid companion warning missing";
+                    printf("PASS: tuning lifecycle and invalid companion handling\n");
+                }
                 r.tuning.clear();
                 r.dirty = true;
                 saveIfChanged();
@@ -5614,12 +6159,12 @@ int selftest() {
             g.exportDir.clear();
             if (err) return fail(14, err);
         }
-        {  // PEDALS AND KNOBS > CONTROL: the same drop-down, every job in its list
+        {  // MIDI CC > CONTROL: the same drop-down, every job in its list
             const int was = static_cast<int>(g.knob.target), to = (was + 1) % kLearnTargets;
             menuPick(MC_LEARN_FOR, to);
             if (static_cast<int>(g.knob.target) != to ||
                 menuValue(MC_LEARN_FOR) != learnTargetName(static_cast<LearnTarget>(to)))
-                return fail(14, "MENU > PEDALS AND KNOBS > CONTROL should pick the job from its list");
+                return fail(14, "MENU > MIDI CC > CONTROL should pick the job from its list");
             menuPick(MC_LEARN_FOR, was);
         }
         // MENU > APP > OPEN LEIA ON STARTUP: off by default; ticking writes (here the stand-in, never the
@@ -6189,19 +6734,23 @@ int selftest() {
         if (!start || !tray || !last || mp.cells[MC_HELP].label != "HELP" || mp.cells[MC_QUIT].label != "QUIT" ||
             tp.cells[T_HELP].label != "HELP" || tp.cells[T_SHOW].r.y != tp.cells[T_QUIT].r.y)
             return fail(14, "MENU > HELP (beside QUIT on the last row) and the tray's HELP should open the help at Start here");
-        const int sy = layout(v).rowStatus + 1;
+        const int sy = layout(v).foot + 1;
         g.helpOpened = -1;
+        g.view.statusOk = true;
         onMouseDown(kMargin + 1, sy);
         onMouseUp(kMargin + 1, sy);
-        const bool opened = g.helpOpened == helpPartNow();
+        if (g.helpOpened != -1 || g.statusPress) return fail(14, "healthy status must not open help");
+        g.view.statusOk = false;
+        g.view.outOk = false;
+        g.view.focusCues = false;
+        onMouseDown(kMargin + 1, sy);
+        onMouseUp(kMargin + 1, sy);
+        const bool opened = g.helpOpened == leiahelp::H_CONNECT;
         g.helpOpened = -1;
         onMouseDown(kMargin + 1, sy);
         onMouseUp(kMargin + 1, sy + 4 * kPitch);
-        if (!opened || g.helpOpened != -1 || g.statusPress) return fail(14, "a click on the status line should open the help");
-        g.view.outOk = false;
-        const bool toConnect = helpPartNow() == leiahelp::H_CONNECT;
+        if (!opened || g.helpOpened != -1 || g.statusPress) return fail(14, "only actual connection errors should open help on release");
         refreshAll();
-        if (!toConnect) return fail(14, "with NO OUTPUT, HELP should open at Connect a music program");
     }
     // The menus stay open on a setting: MENU > the other theme, then another size, then Esc. The pop-up is built
     // again after each pick (at the new scale after the size, the picked cell lit) and only Esc closes it. The
@@ -6350,6 +6899,7 @@ int selftest() {
         g.router.consumeSysex(idReq, sizeof(idReq), LongSender{});
         if (fk.outSends != 1) return fail(23, "kept sending to a dead output");
         refreshAll();
+        if (v.statusOk || v.status.find("STOPPED WORKING") == std::string::npos) return fail(23, "lost output must remain visible in LATEST");
         if (statusText(ok).find("STOPPED WORKING") == std::string::npos || ok || v.outOk ||
             v.output.find("NOT RUNNING") == std::string::npos ||
             std::none_of(r.log.begin(), r.log.end(), [](const std::string& l) { return l.find("stopped working") != std::string::npos; }))
@@ -6359,6 +6909,8 @@ int selftest() {
         fk.sent.clear();
         rescan();
         if (!outRunning() || fk.outCloses != 1 || fk.outOpens != 2) return fail(23, "rescan should close and reopen the dead output");
+        refreshAll();
+        if (!v.statusOk) return fail(23, "reconnection must restore ordinary LATEST messages");
         onShortIn(pack(0x90, 60, 100));
         onShortIn(pack(0x80, 60, 0));
         if (fk.sent.size() < 6) return fail(23, "reopened output does not send");
@@ -7405,6 +7957,186 @@ int selftest() {
             return fail(34, "pressing cell 1 should select and sound item 1");
         onMouseUp(x, y);
         if (noteOffs() != firstCount) return fail(34, "letting go of cell 1 should end its notes");
+        // Drag tests use the same mouse handlers as the actual app; restore the original sketch after.
+        {
+            const ChordMemory sketchBefore=g.memory;
+            const ChordRouter beforeRouter=r;
+            const auto at=[&](int id){const Rect a=layout(v).r[id];return POINT{a.x+a.w/2,a.y+a.h/2};};
+            const auto drag=[&](POINT a,POINT b){onMouseDown(a.x,a.y);onMouseMove(b.x,b.y);onMouseUp(b.x,b.y);};
+            const auto first=*g.memory.at(0);
+            const auto third=*g.memory.at(2);
+            sent.clear();
+            // Lift is a paint-only operation: source stays in memory, ghost moves,
+            // destination tracks the actual pointer. Verify no label truncation.
+            {
+                const auto a=at(C_MEM0), b=at(C_MEM0+2), c=at(C_MEM0+4);
+                onMouseDown(a.x,a.y);
+                if(v.sketchDragging || !v.sketchDragLabel.empty()) return fail(34,"lift before threshold");
+                onMouseMove(b.x,b.y);
+                if(!v.sketchDragging || v.sketchLiftCell!=0 || v.sketchDrop!=2 ||
+                   v.sketchDragLabel!=itemLabel(first,r.middleC) || v.sketchDragX!=b.x ||
+                   v.sketchDragY!=b.y || g.memory.items()!=sketchBefore.items())
+                    return fail(34,"lift state/source vacancy/target");
+                const Rect old=sketchLiftRect(v,layout(v));
+                onMouseMove(c.x,c.y);
+                const Rect moved=sketchLiftRect(v,layout(v));
+                if(moved.x<=old.x || v.sketchDrop!=4 || g.memory.items()!=sketchBefore.items())
+                    return fail(34,"lift follows pointer");
+                onMouseMove(b.x,b.y);
+                if(!g_snapshot.empty()) {
+                    const std::string path=narrow(g_snapshot);
+                    for(int z=0;z<kMetricsCount;++z) {
+                        UseSize use(z);
+                        for(bool light:{false,true}) {
+                            View image=v; image.light=light; image.statusOk=true;
+                            const auto lay=layout(image); const Rect target=lay.r[C_MEM0+2];
+                            image.sketchDragX=target.x+target.w/2; image.sketchDragY=target.y+target.h/2;
+                            const Rect lift=sketchLiftRect(image,lay);
+                            Canvas canvas(kW,lay.h); std::vector<TextMark> marks; canvas.marks=&marks;
+                            render(image,canvas);
+                            bool label=false;
+                            for(const auto& mark:marks) if(mark.s==image.sketchDragLabel && lift.contains(mark.x,mark.y)) label=true;
+                            if(!label || labelW(image.sketchDragLabel)>lift.w-gM.centrePad ||
+                               canvas.at(lift.x,lift.y)!=R_ACCENT || canvas.at(target.x,target.y)!=R_ACCENT ||
+                               lift.y+lift.h>target.y)
+                                return fail(34,"lift render label/target/position");
+                            if(!writeViewPng(path+"/sketch-lift-"+std::to_string(z)+(light?"-light.png":"-dark.png"),image))
+                                return fail(34,"lift snapshot failed");
+                            // Even long names remain fully readable and inside the canvas at edges.
+                            image.sketchDragLabel="Cmaj7add13#11/E CUSTOM";
+                            for(int edgeX:{-50,kW/2,kW+50}) for(int edgeY:{-50,lay.h/2,lay.h+50}) {
+                                image.sketchDragX=edgeX; image.sketchDragY=edgeY;
+                                const Rect edge=sketchLiftRect(image,lay);
+                                if(edge.x<0 || edge.y<0 || edge.x+edge.w>kW || edge.y+edge.h>lay.h ||
+                                   labelW(image.sketchDragLabel)>edge.w-gM.centrePad)
+                                    return fail(34,"lift long label or edge clipping");
+                            }
+                        }
+                    }
+                }
+                onMouseUp(b.x,b.y);
+                if(v.sketchDragging || v.sketchLiftCell!=-1 || !v.sketchDragLabel.empty())
+                    return fail(34,"lift cleanup on drop");
+            }
+            if(g.memory.size()!=9 || *g.memory.at(2)!=first || *g.memory.at(1)!=third || noteOns()!=noteOffs() || g.sketchDrag.active)
+                return fail(34,"drag reorder, balanced audition or cleanup");
+            if(!g.memory.undo() || g.memory.items()!=sketchBefore.items()) return fail(34,"drag reorder undo");
+            refreshAll();
+            drag(at(C_MEM0),POINT{4,4});
+            if(g.memory.size()!=8 || !g.memory.undo() || g.memory.items()!=sketchBefore.items()) return fail(34,"drag outside removal/undo");
+            refreshAll();
+            auto a=at(C_MEM0),b=at(C_MEM0+2);
+            onMouseDown(a.x,a.y);onMouseMove(b.x,b.y);onKey(VK_ESCAPE,0);onMouseUp(b.x,b.y);
+            if(g.memory.items()!=sketchBefore.items() || g.holdId>=0 || g.view.sketchDragging ||
+               g.view.sketchLiftCell!=-1 || !g.view.sketchDragLabel.empty()) return fail(34,"drag escape cancel");
+            // Tiny pointer movement remains a hold; losing capture cancels, never deletes.
+            a=at(C_MEM0); b=at(C_MEM0+1);
+            sent.clear();
+            onMouseDown(a.x,a.y); onMouseMove(a.x+1,a.y+1); onMouseUp(a.x+1,a.y+1);
+            if(g.memory.items()!=sketchBefore.items() || noteOns()!=noteOffs() || g.sketchDrag.source>=0)
+                return fail(34,"small movement must not edit the sketch");
+            onMouseDown(a.x,a.y);onMouseMove(b.x,b.y);
+            SendMessageW(g.hwnd,WM_CAPTURECHANGED,0,0);
+            onMouseUp(b.x,b.y);
+            if(g.memory.items()!=sketchBefore.items() || g.holdId>=0 || g.view.sketchDragging)
+                return fail(34,"lost capture must cancel a sketch drag");
+            auto tile=at(C_TILE0+4);
+            const auto expected=sketchSourceItem(C_TILE0+4,-1);
+            const auto settings=saveIni(r);
+            drag(tile,at(C_MEM0+1));
+            if(!expected.valid() || g.memory.size()!=10 || *g.memory.at(1)!=expected || saveIni(r)!=settings || !g.memory.undo())
+                return fail(34,"tile drag insert without changing harmony");
+            refreshAll();
+            if(!v.fitSet[0]) return fail(34,"missing FITS NEXT test fixture");
+            {
+                const auto fit=v.fitItem[0];
+                drag(at(C_FIT0),at(C_MEM0+1));
+                if(g.memory.size()!=10 || *g.memory.at(1)!=fit || !g.memory.undo()) return fail(34,"fits drag insert");
+                refreshAll();
+            }
+            if(!v.trailSet[0]) return fail(34,"missing LAST PLAYED test fixture");
+            {
+                const auto trail=sketchSourceItem(C_TRAIL0,-1);
+                drag(at(C_TRAIL0),at(C_MEM0+1));
+                if(g.memory.size()!=10 || *g.memory.at(1)!=trail || !g.memory.undo()) return fail(34,"trail drag insert");
+                refreshAll();
+            }
+            const int row=listMove(v.rows,-1,1);
+            if(row<0) return fail(34,"missing chord-list drag fixture");
+            g.view.listTop=listTopFor(0,row,static_cast<int>(v.rows.size()));
+            {
+                const auto m=sketchSourceItem(C_LIST,row);
+                const auto ini=saveIni(r);
+                const auto l=layout(v);
+                drag(POINT{l.list.x+8,l.listRow0+(row-v.listTop)*kListRowH+kListRowH/2},at(C_MEM0+1));
+                if(!m.valid() || g.memory.size()!=10 || *g.memory.at(1)!=m || saveIni(r)!=ini || !g.memory.undo())
+                    return fail(34,"chord-list drag insert without changing settings");
+                refreshAll();
+            }
+            g.memory.setPage(0);refreshAll();
+            a=at(C_MEM0);b=at(C_MEM_RIGHT);
+            onMouseDown(a.x,a.y);onMouseMove(b.x,b.y);
+            if(g.memory.page()!=1 || v.sketchLiftCell!=-1 || v.sketchDragLabel!=itemLabel(first,r.middleC))
+                return fail(34,"drag page navigation/lift source");
+            b=at(C_MEM0);onMouseMove(b.x,b.y);onMouseUp(b.x,b.y);
+            if(*g.memory.at(8)!=first || !g.memory.undo() || g.memory.items()!=sketchBefore.items()) return fail(34,"cross-page move/undo");
+            // Empty cells append without holes. The highlight marks the actual insertion index.
+            g.memory=ChordMemory{};refreshAll();
+            a=at(C_TILE0+4);b=at(C_MEM0+6);
+            onMouseDown(a.x,a.y);onMouseMove(b.x,b.y);
+            if(!v.sketchDragging || v.sketchDrop!=0 || v.sketchLiftCell!=-1 || v.sketchDragLabel.empty())
+                return fail(34,"empty sketch drop highlight/lift");
+            if(!g_snapshot.empty()) {
+                const std::string path=narrow(g_snapshot);
+                const auto preview=v;
+                for(int z=0;z<kMetricsCount;++z) {
+                    UseSize use(z);
+                    for(bool light:{false,true}) {
+                        View image=preview;image.light=light;image.statusOk=true;
+                        const Rect target=layout(image).r[C_MEM0+6];
+                        image.sketchDragX=target.x+target.w/2;image.sketchDragY=target.y+target.h/2;
+                        if(!writeViewPng(path+"/sketch-drag-"+std::to_string(z)+(light?"-light.png":"-dark.png"),image))
+                            return fail(34,"sketch drag snapshot failed");
+                    }
+                }
+            }
+            onMouseUp(b.x,b.y);
+            if(g.memory.size()!=1 || !g.memory.undo() || !g.memory.empty()) return fail(34,"empty sketch append/undo");
+            // A stored single note follows the same move/remove/undo rules.
+            g.memory.store(makeMemoryNote(64,93));refreshAll();
+            drag(at(C_MEM0),POINT{4,4});
+            if(!g.memory.empty() || !g.memory.undo() || g.memory.size()!=1 || *g.memory.at(0)!=makeMemoryNote(64,93))
+                return fail(34,"single-note drag removal/undo");
+            g.memory=sketchBefore;r=beforeRouter;g.view.focus=C_MEM0;sent.clear();refreshAll();
+            printf("PASS: sketch drag insert, move, remove, cancellation, page navigation and undo\n");
+        }
+        // Actual app input/control path: MIDI sketch performance, page switch, mode release.
+        {
+            const ChordRouter beforeRouter = r;
+            const ChordMemory sketchBefore = g.memory;
+            act(C_SKETCH_MODE);
+            refreshAll();
+            if (r.mode != ChordPlayMode::Sketch || r.bypass || controls(v)[C_KEEP].enabled)
+                return fail(34,"SKETCH mode button or PIN protection");
+            r.setSketchStart(60, ShortSender{});
+            sent.clear();
+            onShortIn(pack(0x90,60,100)); refreshAll();
+            if (noteOns()!=firstCount || noteOffs() || !v.memOn[0] || g.memory.cursor()!=0)
+                return fail(34,"SKETCH app MIDI cell 1");
+            act(C_MEM_RIGHT); refreshAll();
+            onShortIn(pack(0x80,60,0)); refreshAll();
+            if(noteOffs()!=firstCount || g.memory.page()!=1)
+                return fail(34,"SKETCH app held page change");
+            sent.clear();
+            onShortIn(pack(0x90,60,100)); refreshAll();
+            if(noteOns()!=g.memory.at(8)->count || g.memory.cursor()!=8 || !v.memOn[0])
+                return fail(34,"SKETCH app page 2 MIDI cell 1");
+            act(C_SMART); refreshAll();
+            if(noteOns()!=noteOffs() || r.mode!=ChordPlayMode::Smart)
+                return fail(34,"SKETCH app mode release");
+            r=beforeRouter; g.memory=sketchBefore; sent.clear(); refreshAll();
+            printf("PASS: SKETCH app mode button, MIDI slot routing, held page change, PIN protection and mode release\n");
+        }
         // Keys 1-8: key 3 sounds item 3 while held; a repeat does not retrigger.
         g.view.focus = C_STORE;
         sent.clear();
@@ -7534,6 +8266,24 @@ int selftest() {
         if (noteOns() != fit0.count) return fail(34, "a fit cell should sound its chord");
         onMouseUp(x, y);
         if (noteOffs() != fit0.count || g.memory.size() != 9) return fail(34, "a fit cell should end and store nothing");
+        // Six-note sketch persistence through the application settings path.
+        {
+            const auto savedMemory = g.memory;
+            const auto savedLast = r.lastPlayed;
+            const uint8_t notes[] = {48,55,62,63,70,77};
+            const uint8_t velocities[] = {81,82,83,84,85,86};
+            r.lastPlayed = makeMemoryItem(notes, velocities, 6, "Cm11KB");
+            const auto countBefore = g.memory.size();
+            act(C_STORE);
+            if (g.memory.size() != countBefore + 1) return fail(34, "Six-note ADD TO SKETCH failed");
+            const std::string stored = g.memory.saveLines();
+            const std::string settings = settingsText();
+            if (settings.find("memitem=48:81,55:82,62:83,63:84,70:85,77:86") == std::string::npos) return fail(34, "Six-note sketch settings lost notes or velocities");
+            ChordMemory restored;
+            if (restored.loadText(settings) != 0 || restored.size() != g.memory.size() || restored.saveLines() != stored) return fail(34, "Six-note sketch settings roundtrip failed");
+            g.memory = savedMemory; r.lastPlayed = savedLast; saveIfChanged();
+            printf("PASS: six-note sketch application STORE and settings roundtrip\n");
+        }
         // The settings file keeps the list and WRAP; a preset keeps neither.
         {
             menuPick(MC_MEM_WRAP);
@@ -7713,10 +8463,30 @@ int selftest() {
             g.outState = PortState::Missing;
             r.outputPort = "A VERY LONG NAME FOR A VIRTUAL MIDI CABLE THAT IS NOT THERE 1";
             const int zoomWas = g.zoom;
-            g.zoom = 0;  // 1X always fits: no "ZOOM ... TOO TALL" problem beside the one under test
+            const bool pickedWas = g.zoomPicked;
+            const int chosenWas = g.zoomChosen;
             bool ok = true;
             const std::string st = statusText(ok);
-            g.zoom = zoomWas;
+            if (ok) return fail(35, "missing output must be an error");
+            for (int z=0; z<kZoomCount; ++z) {
+                g.zoom = g.zoomChosen = z; g.zoomPicked = true;
+                bool errorOk = true;
+                if (shownZoom()!=z || statusText(errorOk)!=st || errorOk)
+                    return fail(35, "zoom must not hide an actual connection error");
+            }
+            g.outState = PortState::Open;
+            const std::string clockWas = r.clockPort;
+            r.clockPort.clear();
+            const std::string healthy = statusText(ok);
+            if (!ok || !has(healthy,"RUNNING:")) return fail(35,"healthy status expected");
+            for (int z=0; z<kZoomCount; ++z) {
+                g.zoom = g.zoomChosen = z;
+                if (shownZoom()!=z || statusText(ok)!=healthy || !ok)
+                    return fail(35,"chosen zoom must not generate a status warning");
+            }
+            r.clockPort = clockWas;
+            g.zoom = zoomWas; g.zoomPicked = pickedWas; g.zoomChosen = chosenWas;
+            ok = false;
             g.inState = inWas;
             g.outState = outWas;
             r.outputPort = portWas;
@@ -7749,18 +8519,19 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     g.inst = inst;
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    bool tray = false, test = false, useIni = true;
+    bool tray = false, test = false, outputTest = false, useIni = true;
     std::string ini = exeDir() + "leia.ini", oldIni = exeDir() + kOldIniName;
     for (int i = 1; i < argc; ++i) {
         const std::wstring a = argv[i];
         if (a == L"--tray") tray = true;
         else if (a == L"--selftest") test = true;
+        else if (a == L"--selftest-output") outputTest = true;
         else if (a == L"--no-ini") useIni = false;
         else if (a == L"--snapshot" && i + 1 < argc) g_snapshot = argv[++i];
         else if (a == L"--ini" && i + 1 < argc) { ini = narrow(argv[++i]); oldIni.clear(); }
     }
     LocalFree(argv);
-    if (test) {
+    if (test || outputTest) {
         // Output already redirected (pipe or file): keep it. Otherwise write to the parent console.
         HANDLE so = GetStdHandle(STD_OUTPUT_HANDLE);
         const bool redirected = so && so != INVALID_HANDLE_VALUE && GetFileType(so) != FILE_TYPE_UNKNOWN &&
@@ -7769,7 +8540,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
             FILE* f = nullptr;
             freopen_s(&f, "CONOUT$", "w", stdout);
         }
-        const int rc = selftest();
+        const int rc = outputTest ? outputDeliverySelftest() : selftest();
         std::fflush(stdout);
         return rc;
     }

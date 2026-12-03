@@ -82,7 +82,7 @@ static void test_all_chord_definitions() {
     for (unsigned c = 0; c < static_cast<unsigned>(ChordType::Count); ++c) {
         e.setChordType(static_cast<ChordType>(c));
         const auto& def = kChords[c];
-        assert(def.count >= 3 && def.count <= 5);
+        assert(def.count >= 3 && def.count <= 6);
         for (unsigned j = 1; j < def.count; ++j) assert(def.semitone[j] > def.semitone[j-1]);
         const auto on = e.noteOn(48, 101);
         assert(on.count == def.count);

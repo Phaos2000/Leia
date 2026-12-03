@@ -34,7 +34,11 @@ int main() {
           kChords[static_cast<unsigned>(ChordFamilies::shape(ChordFamily::Minor, 2))].count);
 
     // Clamped index and invalid family.
-    CHECK(ChordFamilies::shape(ChordFamily::Major, 200) == ChordType::Major13);
+    CHECK(ChordFamilies::shape(ChordFamily::Major, 200) == ChordType::MajorAdd4No5);
+    for (unsigned f=0; f<ChordFamilies::kFamilies; ++f) {
+        const auto family=static_cast<ChordFamily>(f);
+        CHECK(ChordFamilies::shape(family, 200) == ChordFamilies::shape(family, ChordFamilies::size(family)-1));
+    }
     CHECK(ChordFamilies::size(ChordFamily::Count) == 0);
     CHECK(ChordFamilies::shape(ChordFamily::Count, 0) == ChordType::Major);
 

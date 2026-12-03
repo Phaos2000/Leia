@@ -1,5 +1,6 @@
 #include "SmartChordMap.h"
 #include <stdio.h>
+#include <initializer_list>
 using namespace mpk225;
 
 static int failures = 0;
@@ -26,13 +27,75 @@ static size_t indexOf(const ChordCandidate* list, size_t n, uint8_t root, uint8_
     return n;
 }
 
+static void testThirdStack() {
+    const uint8_t mode2[] = {0,1,3,4,6,7,9,10};
+    const uint8_t mode3[] = {0,2,3,4,6,7,8,10,11};
+    const uint8_t whole[] = {0,2,4,6,8,10};
+    const unsigned want2[] = {0x91,0x49,0x91,0x49,0x91,0x49,0x91,0x49};
+    const unsigned want3[] = {0x91,0x111,0x91,0x91,0x111,0x91,0x91,0x111,0x91};
+    const unsigned wantWhole[] = {0x111,0x111,0x111,0x111,0x111,0x111};
+    auto verify = [&](ScaleMode mode, const uint8_t* degrees, const unsigned* expected, unsigned n) {
+        for (unsigned tonic=0; tonic<12; ++tonic) {
+            SmartChordMap map; CHECK(map.setSettings(make(static_cast<uint8_t>(tonic),mode,ChordColour::Triads,ChordRange::InKey)));
+            for (unsigned i=0; i<n; ++i) {
+                const uint8_t root=static_cast<uint8_t>((tonic+degrees[i])%12);
+                SmartChordMap::Selection sel; CHECK(map.select(root,sel));
+                unsigned relative=0;
+                for(unsigned pc=0;pc<12;++pc) if(sel.chord.mask & (1u<<pc)) relative |= 1u<<((pc+12-root)%12);
+                CHECK(sel.chord.root==root && relative==expected[i]);
+            }
+        }
+    };
+    verify(ScaleMode::DiminishedHalfWhole,mode2,want2,8);
+    verify(ScaleMode::Messiaen3,mode3,want3,9);
+    verify(ScaleMode::WholeTone,whole,wantWhole,6);
+    printf("Independent third-stack triad checks: 276 degrees\n");
+    for(auto mode : {ScaleMode::DiminishedHalfWhole,ScaleMode::WholeTone}) {
+        SmartChordMap map; CHECK(map.setSettings(make(0,mode,ChordColour::Sevenths,ChordRange::InKey)));
+        SmartChordMap::Selection sel; CHECK(map.select(0,sel));
+        CHECK(sel.chord.mask==(mode==ScaleMode::WholeTone ? 0x511u : 0x491u));
+    }
+}
+
+static void testExtendedTargets() {
+    const uint8_t degrees[] = {0,1,2,3,5,6,7,8,9,11};
+    for (uint8_t tonic=0; tonic<12; ++tonic) {
+        SmartChordMap map;
+        CHECK(map.setSettings(make(tonic,ScaleMode::Messiaen7,ChordColour::Sevenths,ChordRange::InKeyPlusSpice)));
+        for (unsigned d=0; d<10; ++d) {
+            const uint8_t pc=static_cast<uint8_t>((tonic+degrees[d])%12);
+            CHECK(SmartChordMap::degreePc(map.settings(),d)==pc);
+            CHECK(map.setTarget(static_cast<uint8_t>(d)));
+            CHECK(SmartChordMap::leadTargetPc(map.settings())==pc);
+            if (SmartChordMap::leadTargetOffered(map.settings(),d)) {
+                ChordCandidate list[8]; const uint8_t dominant=static_cast<uint8_t>((pc+7)%12);
+                const size_t n=SmartChordMap::leadChords(map.settings(),dominant,list,8);
+                CHECK(contains(list,n,dominant,dominant,ChordType::Dominant7));
+            }
+        }
+        CHECK(!map.setTarget(10));
+        CHECK(SmartChordMap::degreePc(map.settings(),10)==0xFF);
+        map.setScale(ScaleMode::Major);
+        CHECK(SmartChordMap::leadTargetPc(map.settings())==0xFF);
+        CHECK(!map.setTarget(7));
+        SmartChordMap::Selection sel; CHECK(map.select(tonic,sel));
+        CHECK(map.setTarget(kNoLeadTarget));
+    }
+    printf("Extended scale targets: 120 degree checks passed through test harness\n");
+}
+
 int main() {
+    testExtendedTargets();
+    testThirdStack();
+    CHECK(kScaleMasks[static_cast<unsigned>(ScaleMode::Anchihoye)] == 0x263);
+    for (unsigned i=0;i<static_cast<unsigned>(ScaleMode::Count);++i)
+        for (unsigned j=i+1;j<static_cast<unsigned>(ScaleMode::Count);++j) CHECK(kScaleMasks[i]!=kScaleMasks[j]);
     const unsigned kScales = static_cast<unsigned>(ScaleMode::Count);
     const unsigned kTypes = static_cast<unsigned>(ChordType::Count);
 
     // Root order is a permutation of all shapes.
     {
-        unsigned seen[64]{};
+        unsigned seen[static_cast<unsigned>(ChordType::Count)]{};
         for (const ChordType t : kSmartRootOrder) ++seen[static_cast<unsigned>(t)];
         for (unsigned t = 0; t < kTypes; ++t) CHECK(seen[t] == 1);
     }
@@ -79,7 +142,7 @@ int main() {
                         const size_t d = SmartChordMap::defaultIndex(s, eff, list, n);
                         CHECK(d < n);
                         ChordType expected = ChordType::Major;
-                        if (inScale && SmartChordMap::diatonicType(scale, eff, s.colour, expected)) {
+                        if (inScale && SmartChordMap::diatonicType(s, eff, s.colour, expected)) {
                             CHECK(list[d].root == eff && list[d].bass == eff && list[d].type == expected);
                             CHECK(list[d].kind == CandidateKind::Root);
                         }

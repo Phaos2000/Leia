@@ -40,11 +40,11 @@ struct SmartChordSettings {
     ScaleMode scale = ScaleMode::Major;
     ChordColour colour = ChordColour::Sevenths;
     ChordRange range = ChordRange::InKeyPlusSpice;
-    uint8_t target = 0xFF;         // lead-to scale degree 0..6 (I..vii), 0xFF = off
+    uint8_t target = 0xFF;         // lead-to scale degree 0..9 (I..X), 0xFF = off
 };
 
 inline constexpr uint8_t kNoLeadTarget = 0xFF;
-inline constexpr unsigned kMaxLeadTarget = 7;   // degrees I..vii
+inline constexpr unsigned kMaxLeadTarget = 10;  // degrees I..X
 
 // Stored relative to the BASS, and indexed by scale degree (key - tonic), so a
 // tonic change transposes every choice without touching it.
@@ -78,6 +78,11 @@ inline constexpr ChordType kSmartRootOrder[] = {
     ChordType::Dominant13Sharp9, ChordType::Dominant7Sharp9Flat13, ChordType::DiminishedMajor7,
     ChordType::Dominant7Flat9Sus4, ChordType::Dominant7Flat9Flat13, ChordType::Dominant7Flat9Sharp11,
     ChordType::Dominant9Sharp5,
+    ChordType::MajorFlat5, ChordType::MajorAdd4No5,
+    ChordType::Sus2Flat5, ChordType::Sus4Flat5,
+    ChordType::KennyBarronMinor11, ChordType::Resonance,
+    ChordType::Dominant13Add11, ChordType::SixNoteFourths,
+    ChordType::SoWhat, ChordType::Major6Sharp11, ChordType::LauridsenAddedSecond,
 };
 static_assert(sizeof(kSmartRootOrder) / sizeof(kSmartRootOrder[0]) ==
               static_cast<unsigned>(ChordType::Count), "Root order must list every shape");
@@ -160,9 +165,71 @@ public:
                     return true;
                 }
             }
-            if (level == 0) return false;
+            if (level == 0) {
+                constexpr ChordType extra[] = {
+                    ChordType::MajorFlat5, ChordType::MajorAdd4No5,
+                    ChordType::Sus2Flat5, ChordType::Sus4Flat5
+                };
+                for (const ChordType t : extra) {
+                    if (fits(SmartHarmony::voicingMask(root, t), absoluteScale)) {
+                        out = t;
+                        return true;
+                    }
+                }
+                return false;
+            }
             --level;
         }
+    }
+
+    // M75: stack thirds against the actual scale, preferring a perfect fifth.
+    static uint16_t thirdStackMask(uint16_t scale, uint8_t root, unsigned count) {
+        if (root > 11 || !(scale & (1u << root))) return 0;
+        uint16_t mask = static_cast<uint16_t>(1u << root);
+        unsigned prev = 0;
+        for (unsigned voice = 1; voice < count; ++voice) {
+            unsigned best = 0, cost = 999;
+            if (voice == 2 && prev < 7 && (scale & (1u << ((root+7)%12)))) best = 7;
+            else for (unsigned p = prev+1; p <= prev+12; ++p) {
+                const unsigned bit = 1u << ((root+p)%12);
+                if (!(scale & bit) || (mask & bit)) continue;
+                const unsigned d = p-prev;
+                const unsigned a = d > 3 ? d-3 : 3-d;
+                const unsigned b = d > 4 ? d-4 : 4-d;
+                const unsigned score = 16*(a < b ? a : b)+b;
+                if (score < cost) { cost = score; best = p; }
+            }
+            if (!best) break;
+            mask |= static_cast<uint16_t>(1u << ((root+best)%12));
+            prev = best;
+        }
+        return mask;
+    }
+
+    static bool diatonicType(const SmartChordSettings& s, uint8_t root, ChordColour colour, ChordType& out) {
+        const uint16_t scale = scaleMask(s);
+        const unsigned size = SmartHarmony::bitCount(scale);
+        if (static_cast<unsigned>(s.scale) < 12 || size == 7 || size == 12)
+            return diatonicType(scale,root,colour,out);
+        if (root > 11 || !(scale & (1u << root))) return false;
+        const unsigned level = static_cast<unsigned>(colour);
+        if (level >= static_cast<unsigned>(ChordColour::Count)) return false;
+        const uint16_t core = thirdStackMask(scale,root,3);
+        const uint16_t target = thirdStackMask(scale,root,level+3);
+        const unsigned wanted = SmartHarmony::bitCount(target);
+        unsigned best = 99999;
+        bool found = false;
+        for (const ChordType t : kSmartRootOrder) {
+            const uint16_t m = SmartHarmony::voicingMask(root,t);
+            const unsigned count = SmartHarmony::bitCount(m);
+            if (!fits(m,scale) || count < 3 || count > wanted) continue;
+            const unsigned score = 100u*SmartHarmony::bitCount(static_cast<uint16_t>(core & ~m))
+                + 12u*SmartHarmony::bitCount(static_cast<uint16_t>(target & ~m))
+                + 8u*SmartHarmony::bitCount(static_cast<uint16_t>(m & ~target));
+            if (score < best) { best = score; out = t; found = true; }
+            if (score == 0) break;
+        }
+        return found || diatonicType(scale,root,colour,out);
     }
 
     // In-key range: an off-scale key uses the nearest scale key's list (ties down).
@@ -197,7 +264,7 @@ public:
         }
         for (unsigned d = 0; d < 12; ++d) {           // secondary dominants
             const uint8_t x = static_cast<uint8_t>((s.tonic + d) % 12u);
-            if (!resolvesTo(scale, x)) continue;
+            if (!resolvesTo(s, x)) continue;
             const uint8_t r = static_cast<uint8_t>((x + 7u) % 12u);
             if (fits(SmartHarmony::voicingMask(r, ChordType::Dominant7), scale)) continue;
             b.add(r, r, ChordType::Dominant7, CandidateKind::Spice, SpiceTag::Secondary);
@@ -213,7 +280,7 @@ public:
             b.add(n, n, ChordType::Dominant7, CandidateKind::Spice, SpiceTag::TritoneSub);
         for (unsigned d = 0; d < 12; ++d) {           // diminished passing chords
             const uint8_t x = static_cast<uint8_t>((s.tonic + d) % 12u);
-            if (!resolvesTo(scale, x)) continue;
+            if (!resolvesTo(s, x)) continue;
             const uint8_t r = static_cast<uint8_t>((x + 11u) % 12u);
             if (!fits(SmartHarmony::voicingMask(r, ChordType::Diminished7), scale))
                 b.add(r, r, ChordType::Diminished7, CandidateKind::Spice, SpiceTag::Passing);
@@ -238,6 +305,12 @@ public:
     static uint8_t leadTargetPc(const SmartChordSettings& s) {
         return s.target == kNoLeadTarget ? 0xFF : degreePc(s, s.target);
     }
+    // Whether LEAD TO offers this degree: only a step whose own triad is major or minor can be led
+    // into (a diminished, augmented, sus or quartal chord is not a target), the rule the spice table uses.
+    static bool leadTargetOffered(const SmartChordSettings& s, unsigned degree) {
+        const uint8_t pc = degreePc(s, degree);
+        return pc <= 11 && resolvesTo(s, pc);
+    }
 
     // Chords that lead into the target and have their root or bass on keyPc, in a fixed
     // order: V7/x, V9/x (V7b9/x for a minor or diminished target), subV7/x, vii°7/x.
@@ -246,7 +319,7 @@ public:
         const uint8_t x = leadTargetPc(s);
         if (x > 11 || keyPc > 11 || !out) return 0;
         ChordType triad = ChordType::Major;
-        const bool darkTarget = diatonicType(scaleMask(s), x, ChordColour::Triads, triad) &&
+        const bool darkTarget = diatonicType(s, x, ChordColour::Triads, triad) &&
                                 triad != ChordType::Major && triad != ChordType::Augmented;
         struct Lead { uint8_t up; ChordType type; ChordType core; SpiceTag tag; };
         const Lead leads[] = {
@@ -311,6 +384,11 @@ public:
         if (s.range == ChordRange::Anything)
             for (const ChordType t : kSmartRootOrder)
                 b.add(keyPc, keyPc, t, CandidateKind::Other, SpiceTag::None);
+        // Offer the chromatic major-seventh bass of the minor line cliche.
+        // Append after existing choices to preserve their order and defaults.
+        if (s.range == ChordRange::Anything && s.scale == ScaleMode::NaturalMinor &&
+            (keyPc + 12u - s.tonic) % 12u == 11u)
+            b.add(s.tonic, keyPc, ChordType::MinorMajor7, CandidateKind::Other, SpiceTag::None);
         if (b.n == 0) // never silent
             b.add(keyPc, keyPc, ChordType::Power5, CandidateKind::Other, SpiceTag::None);
         return b.n;
@@ -321,7 +399,7 @@ public:
                                const ChordCandidate* list, size_t n) {
         if (!list || n == 0) return 0;
         ChordType t = ChordType::Major;
-        if (diatonicType(scaleMask(s), keyPc, s.colour, t))
+        if (diatonicType(s, keyPc, s.colour, t))
             for (size_t i = 0; i < n; ++i)
                 if (list[i].root == keyPc && list[i].bass == keyPc && list[i].type == t)
                     return i;
@@ -371,12 +449,15 @@ public:
     unsigned setScale(ScaleMode scale) {
         if (static_cast<unsigned>(scale) >= static_cast<unsigned>(ScaleMode::Count)) return 0;
         settings_.scale = scale;
+        if (settings_.target != kNoLeadTarget && settings_.target >= 7 && degreePc(settings_, settings_.target) == 0xFF)
+            settings_.target = kNoLeadTarget;
         return unavailableChoices();
     }
-    // Lead-to target: scale degree 0..6 (I..vii) or kNoLeadTarget. A choice of a lead chord
+    // Lead-to target: scale degree 0..9 (I..X) or kNoLeadTarget. A choice of a lead chord
     // plays only while its target is set; otherwise that key plays its default.
     bool setTarget(uint8_t degree) {
         if (degree != kNoLeadTarget && degree >= kMaxLeadTarget) return false;
+        if (degree != kNoLeadTarget && degree >= 7 && degreePc(settings_, degree) == 0xFF) return false;
         settings_.target = degree;
         return true;
     }
@@ -413,7 +494,21 @@ public:
         const uint8_t key = effectiveKey(settings_, keyPc);
         built_ = build(settings_, key, buffer_, kMaxCandidates);
         if (built_ == 0) return false;
-        size_t index = defaultIndex(settings_, key, buffer_, built_);
+        return finishSelection(keyPc, key, defaultIndex(settings_, key, buffer_, built_), out);
+    }
+
+protected:
+    // The desktop-only cache can supply an exact ordered list. No cache
+    // storage or allocation is added to the embedded SmartChordMap.
+    bool selectPrepared(uint8_t keyPc, uint8_t key, const ChordCandidate* list,
+                        size_t n, size_t def, Selection& out) {
+        built_ = n;
+        if (!n) return false;
+        for (size_t i = 0; i < n; ++i) buffer_[i] = list[i];
+        return finishSelection(keyPc, key, def, out);
+    }
+private:
+    bool finishSelection(uint8_t keyPc, uint8_t key, size_t index, Selection& out) {
         // Each key keeps its own choice, also an off-scale key that borrows a scale key's list
         // (In-key): choosing on C# never changes C.
         const StoredChordChoice& c = choices_[degreeOf(settings_, keyPc)];
@@ -437,6 +532,7 @@ public:
         return true;
     }
 
+public:
     // Knob step for one key. Clamped at both ends (never wraps), so the
     // direction of turning always means plainer / richer.
     bool step(uint8_t keyPc, int delta, Selection& out) {
@@ -516,10 +612,11 @@ private:
 
     // Secondary dominants and passing chords target scale degrees whose
     // diatonic triad is major or minor (not diminished/sus/other).
-    static bool resolvesTo(uint16_t scale, uint8_t x) {
+    static bool resolvesTo(const SmartChordSettings& s, uint8_t x) {
+        const uint16_t scale = scaleMask(s);
         if (!(scale & (1u << x))) return false;
         ChordType t = ChordType::Major;
-        return diatonicType(scale, x, ChordColour::Triads, t) &&
+        return diatonicType(s, x, ChordColour::Triads, t) &&
                (t == ChordType::Major || t == ChordType::Minor);
     }
 

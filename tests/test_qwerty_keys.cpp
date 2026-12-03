@@ -268,6 +268,14 @@ int main() {
         CHECK(s.m.size() == 2 && s.m[0].note == 60 && s.m[1].note == 48);
     }
 
+    {
+        QwertyKeys k; Sink s;
+        auto f10=vkDown(vk::kF10);
+        CHECK(k.onKey(f10,s)==QwertyAction::ToggleChords);
+        f10.repeat=true;
+        CHECK(k.onKey(f10,s)==QwertyAction::Handled);
+        CHECK(s.m.empty());
+    }
     if (failures) { printf("qwerty keys: %d failures\n", failures); return 1; }
     printf("qwerty keys: ok\n");
     return 0;

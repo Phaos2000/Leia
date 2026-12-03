@@ -229,6 +229,13 @@ int main() {
     textHelpers();
     keysLine();
     sclReader();
+    {
+        const SclResult r = parseScl("Inline comments and cents\n3\n5/4!comment\n701.955c\n2/1\n", "compatibility");
+        CHECK(r.ok && r.notes == 3 && closeTo(r.table.cents[4], 386.3137, 0.001) && closeTo(r.table.cents[7], 701.955));
+        CHECK(parseScl("Uppercase cents\n2\n701.955C!comment\n2/1\n", "compatibility").ok);
+        CHECK(!parseScl("Bad suffix\n2\n701.955xyz\n2/1\n", "invalid").ok);
+        CHECK(!parseScl("Bad ratio\n2\n5/0!comment\n2/1\n", "invalid").ok);
+    }
     kbmReader();
     savedFilesReadBack();
     settingsAndPresets();

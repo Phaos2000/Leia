@@ -95,6 +95,7 @@ enum class QwertyAction : uint8_t {
     UndoList,    // Ctrl+Z: UNDO LIST
     RedoList,    // Ctrl+Y: REDO LIST
     Panic,       // the panic key: all notes off
+    ToggleChords, // F10: chords on/off
 };
 
 struct QwertyKeyEvent {
@@ -205,6 +206,7 @@ struct QwertyKeys {
                 return QwertyAction::Octave;
             case vk::kDivide: if (!e.repeat) setVelocity(velocity - kVelocityStep); return QwertyAction::Velocity;
             case vk::kMultiply: if (!e.repeat) setVelocity(velocity + kVelocityStep); return QwertyAction::Velocity;
+            case vk::kF10: return e.repeat ? QwertyAction::Handled : QwertyAction::ToggleChords;
             case vk::kInsert: return e.repeat ? QwertyAction::Handled : QwertyAction::Store;
             case vk::kUp: return QwertyAction::SelectUp;     // repeats step on, like turning the knob
             case vk::kDown: return QwertyAction::SelectDown;

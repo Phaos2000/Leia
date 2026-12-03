@@ -238,7 +238,7 @@ inline bool writePadMockups(const std::string& dir, std::string& error, int size
             Canvas c(kPadW, kPadH);
             renderPad(v, c);
             const std::string path = dir + "/pad-" + kPadDemoStates[s] + sizeTag(size) + (t ? "-light.png" : "-dark.png");
-            if (!writeFile(path, encodePng(c, palette(v.light), 16))) { error = "could not write " + path; return false; }
+            if (!writeFile(path, encodePng(c, palette(v.light), kPaletteCount))) { error = "could not write " + path; return false; }
         }
     return true;
 }
