@@ -46,6 +46,9 @@ add_test(NAME leia_shared_chord_bank COMMAND leia_shared_chord_bank_test)
 add_executable(leia_shared_chord_bank_stress_test ../tests/test_shared_chord_bank_stress.cpp)
 target_include_directories(leia_shared_chord_bank_stress_test PRIVATE ../include)
 add_test(NAME leia_shared_chord_bank_stress COMMAND leia_shared_chord_bank_stress_test)
+add_executable(leia_bank_memory_edits_test tests/test_bank_memory_edits.cpp)
+target_include_directories(leia_bank_memory_edits_test PRIVATE source ../include)
+add_test(NAME leia_bank_memory_edits COMMAND leia_bank_memory_edits_test)
 # Native builds generate exact immutable harmony tables from the same builder
 # tested by the standalone engine. Cross-compilation keeps the portable runtime
 # builder, since the target executable may not run on the build machine.

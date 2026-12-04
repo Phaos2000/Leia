@@ -1,8 +1,9 @@
 #include "SharedChordBank.h"
 #include <random>
-#include <cassert>
+#include <cstdlib>
 #include <cstdio>
 #include <set>
+#define CHECK(x) do{if(!(x)){std::fprintf(stderr,"FAIL %d: %s\n",__LINE__,#x);std::abort();}}while(0)
 struct Traits {
  static bool valid(int x){return x>0&&x<=255;}
  static bool assignable(int x){return valid(x)&&x<200;}
@@ -34,18 +35,18 @@ int main(){
    case 11: changed=b.clearSketch();break;
    case 12: changed=b.undo();break;
    case 13: changed=b.redo();break;
-   case 14: changed=b.assign(key,r,s.keys[key]+1);assert(!changed);break;
+   case 14: changed=b.assign(key,r,s.keys[key]+1);CHECK(!changed);break;
   }
-  assert(B::validState(b.state()));
-  if(!changed){assert(b.encode()==old&&b.revision()==rev);rejected++;} else accepted++;
-  assert(b.state().nextRecord>=s.nextRecord&&b.state().nextStep>=s.nextStep);
-  if (b.state().nextRecord>s.nextRecord) for(auto n=s.nextRecord;n<b.state().nextRecord;n++)assert(freshR.insert(n).second);
-  if (b.state().nextStep>s.nextStep) for(auto n=s.nextStep;n<b.state().nextStep;n++)assert(freshS.insert(n).second);
+  CHECK(B::validState(b.state()));
+  if(!changed){CHECK(b.encode()==old&&b.revision()==rev);rejected++;} else accepted++;
+  CHECK(b.state().nextRecord>=s.nextRecord&&b.state().nextStep>=s.nextStep);
+  if (b.state().nextRecord>s.nextRecord) for(auto n=s.nextRecord;n<b.state().nextRecord;n++)CHECK(freshR.insert(n).second);
+  if (b.state().nextStep>s.nextStep) for(auto n=s.nextStep;n<b.state().nextStep;n++)CHECK(freshS.insert(n).second);
   if(i%5==0){
-    auto bytes=b.encode(); B restored; assert(restored.decode(bytes.data(),bytes.size()));assert(restored.encode()==bytes);roundtrips++;
+    auto bytes=b.encode(); B restored; CHECK(restored.decode(bytes.data(),bytes.size()));CHECK(restored.encode()==bytes);roundtrips++;
     auto mutated=bytes;mutated[rng()%mutated.size()]^=uint8_t(1+(rng()%255)); auto prev=restored.encode(); auto rv=restored.revision();
-    if(restored.decode(mutated.data(),mutated.size())){assert(B::validState(restored.state()));assert(restored.encode()==mutated);}else{assert(restored.encode()==prev&&restored.revision()==rv);}mutations++;
-    assert(!restored.decode(bytes.data(),rng()%bytes.size()));
+    if(restored.decode(mutated.data(),mutated.size())){CHECK(B::validState(restored.state()));CHECK(restored.encode()==mutated);}else{CHECK(restored.encode()==prev&&restored.revision()==rv);}mutations++;
+    CHECK(!restored.decode(bytes.data(),rng()%bytes.size()));
   }
  }
  printf("PASS: 30000 randomized edits (%u accepted, %u rejected), %u exact roundtrips, %u mutated-state checks, monotonic identities, atomic rejection\n",accepted,rejected,roundtrips,mutations);

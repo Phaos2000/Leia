@@ -8,6 +8,7 @@
 #include <limits>
 #include <utility>
 #include <vector>
+
 template<class Item, class Traits>
 class SharedChordBank {
 public:
@@ -30,6 +31,7 @@ private:
     State state_;
     std::vector<State> undo_, redo_;
     uint64_t revision_ = 1;
+
     static const Record* find(const State& s, Id id) {
         if (!id) return nullptr;
         const auto it = std::lower_bound(s.records.begin(),s.records.end(),id,
@@ -79,7 +81,8 @@ private:
         next.nextStep=std::max(next.nextStep,state_.nextStep);
         state_=std::move(next);++revision_;return true;
     }
-    static size_t stepIndex(const State& s,Id id) {for(size_t i=0;i<s.steps.size();++i)if(s.steps[i].id==id)return i;
+    static size_t stepIndex(const State& s,Id id) {
+        for(size_t i=0;i<s.steps.size();++i)if(s.steps[i].id==id)return i;
         return s.steps.size();
     }
 public:
@@ -179,6 +182,22 @@ public:
         if(id)commit(std::move(s));
         return id;
     }
+    Id captureAndInsert(const Item& item,size_t at){
+        if(at>state_.steps.size())return 0;
+        State s=state_;const Id recordId=insertRecord(s,item,true);
+        const Id id=insertStep(s,recordId,at);
+        if(id)commit(std::move(s));
+        return id;
+    }
+    bool captureAndReplace(Id occurrenceId,const Item& item){
+        const auto i=stepIndex(state_,occurrenceId);
+        if(i>=state_.steps.size()||!Traits::valid(item))return false;
+        if(Traits::equal(record(state_.steps[i].record)->item,item))return false;
+        State s=state_;const Id id=insertRecord(s,item,true);
+        if(!id)return false;
+        s.steps[i].record=id;commit(std::move(s));return true;
+    }
+    const State* undoState()const{return undo_.empty()?nullptr:&undo_.back();}
     bool remove(Id occurrenceId){
         const auto i=stepIndex(state_,occurrenceId);
         if(i==state_.steps.size())return false;
@@ -225,7 +244,8 @@ public:
         return out;
     }
     bool decode(const uint8_t* bytes,size_t size){
-        if(!bytes||size<24+128*4||size>2u*1024u*1024u)return false;        const uint8_t magic[]={'L','B','N','K',1,0,0,0};
+        if(!bytes||size<24+128*4||size>2u*1024u*1024u)return false;
+        const uint8_t magic[]={'L','B','N','K',1,0,0,0};
         if(!std::equal(magic,magic+8,bytes))return false;
         size_t pos=8;
         auto get=[&](Id& v){

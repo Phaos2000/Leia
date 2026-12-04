@@ -9,6 +9,7 @@
 #include "pluginterfaces/vst/ivsteditcontroller.h"
 #include "ChordEngine.h"
 #include "../source/MemoryEdits.h"
+#include "../source/ChordBankModel.h"
 #include "../source/Audition.h"
 #include "../source/EditorState.h"
 #include "../source/OutputFeedback.h"
@@ -626,8 +627,16 @@ int main(int argc,char** argv){
     CHECK(messageProbe.frame.last.mode()==2&&ons==offs);
     MemoryCommand store{messageProbe.meta.revision,uint64_t(MemAction::Store),0,0,messageProbe.frame.last};
     editMemory(store);CHECK(messageProbe.memory->size==1&&messageProbe.memory->sketch[0].notes[1]==64);
-    editMemory({messageProbe.meta.revision,uint64_t(MemAction::UndoPin),60,0,{}});
-    CHECK(!messageProbe.memory->pins[60].count&&!messageProbe.meta.canUndoPin(60));
+    // The bank has one chronological history; the older per-key undo cannot
+    // silently skip over a newer sketch edit.
+    CHECK(!messageProbe.meta.canUndoPin(60));
+    editMemory({messageProbe.meta.revision,uint64_t(MemAction::UndoPin),60,0,{}},false);
+    editMemory({messageProbe.meta.revision,uint64_t(MemAction::UndoSketch),0,0,{}});
+    CHECK(messageProbe.memory->size==0&&messageProbe.memory->pins[60].count==3&&messageProbe.meta.canRedoSketch());
+    editMemory({messageProbe.meta.revision,uint64_t(MemAction::RedoSketch),0,0,{}});
+    CHECK(messageProbe.memory->size==1&&messageProbe.meta.canUndoSketch());
+    editMemory({messageProbe.meta.revision,uint64_t(MemAction::UnassignKey),60,0,captured});
+    CHECK(!messageProbe.memory->pins[60].count);
     // Assign a captured chord to an unrelated absolute MIDI trigger through the live component.
     editMemory({messageProbe.meta.revision,uint64_t(MemAction::AssignKey),62,0,captured});
     CHECK(messageProbe.memory->pins[62].count==3&&messageProbe.memory->size==1);
@@ -637,9 +646,9 @@ int main(int argc,char** argv){
     editMemory({messageProbe.meta.revision,uint64_t(MemAction::UnassignKey),62,0,captured});
     CHECK(!messageProbe.memory->pins[62].count&&messageProbe.memory->size==1);
     editMemory({messageProbe.meta.revision,uint64_t(MemAction::UndoSketch),0,0,{}});
-    CHECK(messageProbe.memory->size==0&&messageProbe.meta.canRedoSketch());
+    CHECK(messageProbe.memory->size==1&&messageProbe.memory->pins[62].count==3&&messageProbe.meta.canRedoSketch());
     editMemory({messageProbe.meta.revision,uint64_t(MemAction::RedoSketch),0,0,{}});
-    CHECK(messageProbe.memory->size==1&&messageProbe.meta.canUndoSketch());
+    CHECK(messageProbe.memory->size==1&&!messageProbe.memory->pins[62].count&&messageProbe.meta.canUndoSketch());
     param(22,0,1);push(true,4,60,1103);run();CHECK(out.getEventCount()==3);event(1,true,4,64);
     feedback();CHECK(messageProbe.frame.last.mode()==3&&messageProbe.frame.last.note(1)==64);
     push(false,9,60,1103);run();CHECK(ons==offs);
@@ -648,8 +657,40 @@ int main(int argc,char** argv){
     push(false,7,63,1104);run();CHECK(ons==offs);
     editMemory({messageProbe.meta.revision,uint64_t(MemAction::Store),0,0,messageProbe.frame.last});
     CHECK(messageProbe.memory->size==2&&messageProbe.memory->sketch[1].count==1&&messageProbe.memory->sketch[1].notes[0]==63);
+    // Save an entirely unreferenced record: no legacy pin or sketch
+    // projection can represent it. Prove the loaded module persists it.
+    const uint8_t orphanNotes[]={49,56},orphanVel[]={81,82};
+    const auto orphan=Capture::make(49,0,49,0,0,0,0,orphanNotes,orphanVel,2,"Orphan proof");
+    editMemory({messageProbe.meta.revision,uint64_t(MemAction::AssignKey),49,0,orphan});
+    editMemory({messageProbe.meta.revision,uint64_t(MemAction::UnassignKey),49,0,orphan});
     auto editedState=owned(new MemoryStream);CHECK(component->getState(editedState.get())==kResultOk);
+    const auto* raw=reinterpret_cast<const uint8_t*>(editedState->getData());
+    const auto rawSize=size_t(editedState->getSize());
+    CHECK(rawSize>8&&raw[4]==8&&raw[5]==0&&raw[6]==0&&raw[7]==0);
+    const uint8_t mark[]={'L','B','N','K',1,0,0,0};
+    const auto* begin=std::search(raw,raw+rawSize,mark,mark+8);
+    CHECK(begin!=raw+rawSize&&begin>=raw+4&&raw+rawSize-begin>=12);
+    const auto graphSize=size_t(raw+rawSize-begin-4);
+    PluginChordBank persisted;CHECK(persisted.decode(begin,graphSize));
+    CHECK(persisted.state().steps.size()==2);
+    bool orphanFound=false;
+    for(const auto& record:persisted.state().records)if(std::string(record.item.name.data())=="Orphan proof"){
+        const auto usage=persisted.usage(record.id);
+        CHECK(!usage.keys&&!usage.steps&&record.item.velocity[1]==82);orphanFound=true;
+    }
+    CHECK(orphanFound);
     const auto oldRevision=messageProbe.meta.revision;restore(oldState.get());restore(editedState.get());requestMemory();
+    auto resaved=owned(new MemoryStream);CHECK(component->getState(resaved.get())==kResultOk);
+    CHECK(resaved->getSize()==editedState->getSize()&&
+          std::memcmp(resaved->getData(),editedState->getData(),rawSize)==0);
+    auto corrupt=std::vector<uint8_t>(raw,raw+rawSize);
+    corrupt[size_t(begin-raw)+4]=2;
+    auto malformed=owned(new MemoryStream(corrupt.data(),corrupt.size()));
+    CHECK(component->setState(malformed.get())==kResultFalse);
+    auto afterReject=owned(new MemoryStream);CHECK(component->getState(afterReject.get())==kResultOk);
+    CHECK(afterReject->getSize()==editedState->getSize()&&
+          std::memcmp(afterReject->getData(),editedState->getData(),rawSize)==0);
+    std::puts("PASS: version 8 owning-bank state, exact orphan payload, byte-identical reload and corrupt-state rejection");
     CHECK(messageProbe.meta.revision>oldRevision&&messageProbe.memory->size==2&&!messageProbe.meta.canUndoSketch());
     feedback();CHECK(!messageProbe.frame.last.count()&&!messageProbe.frame.trail[0].count());
     editMemory({oldRevision,uint64_t(MemAction::ClearSketch),0,0,{}},false);

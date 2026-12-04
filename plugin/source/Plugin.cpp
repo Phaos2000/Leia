@@ -2,7 +2,7 @@
 #include "ConfigBank.h"
 #include "Feedback.h"
 #include "OutputFeedback.h"
-#include "MemoryEdits.h"
+#include "BankMemoryEdits.h"
 #include "PerformanceActions.h"
 #include <thread>
 #include <chrono>
@@ -128,12 +128,8 @@ static bool readItem(IBStreamer& s,StoredNotes& item){
            s.readRaw(item.notes.data(),6)==6 && s.readRaw(item.velocity.data(),6)==6 &&
            s.readRaw(item.name.data(),25)==25;
 }
-static bool writeItem(IBStreamer& s,const StoredNotes& item){
-    return s.writeRaw(&item.count,1)==1 &&
-           s.writeRaw(item.notes.data(),6)==6 && s.writeRaw(item.velocity.data(),6)==6 &&
-           s.writeRaw(item.name.data(),25)==25;
-}
-static bool readState(IBStream* stream,MusicalState& state,MusicalMemory& memory){
+
+static bool readState(IBStream* stream,MusicalState& state,MusicalMemory& memory,PluginChordBank::State* graph=nullptr){
     if(!stream)return false;
     IBStreamer s(stream,kLittleEndian);
     uint32 m=0,v=0,c=0;
@@ -144,7 +140,7 @@ static bool readState(IBStream* stream,MusicalState& state,MusicalMemory& memory
         c|=defaultConfig;
     }else if(v==2){
         if(c&0xf0000000u)return false;
-    }else if(v!=3&&v!=4&&v!=5&&v!=6&&v!=7)return false;
+    }else if(v!=3&&v!=4&&v!=5&&v!=6&&v!=7&&v!=8)return false;
     if(!validConfig(c))return false;
     MusicalState next{};
     next.config=c;
@@ -157,11 +153,20 @@ static bool readState(IBStream* stream,MusicalState& state,MusicalMemory& memory
     if(v>=4){
         uint32 mode=0,start=0,page=0,size=0;
         if(!s.readInt32u(mode)||!s.readInt32u(start)||!s.readInt32u(page)||!s.readInt32u(size)||
-           mode>1||start>=sketchStartCount()||page>=sketchPages||size>sketchCapacity)return false;
-        next.sketchMode=mode;next.start=start;next.page=page;memory.resizeSketch(size);
-        for(auto& pin:memory.pins)if(!readItem(s,pin))return false;
-        for(unsigned i=0;i<size;++i)if(!readItem(s,memory.sketch[i]))return false;
-        if(!memory.valid())return false;
+           mode>1||start>=sketchStartCount()||page>=sketchPages||(v<8&&size>sketchCapacity)||(v==8&&size>2u*1024u*1024u))return false;
+        next.sketchMode=mode;next.start=start;next.page=page;
+        if(v==8){
+            std::vector<uint8_t> bytes(size);
+            PluginChordBank bank;
+            if(!size||s.readRaw(bytes.data(),size)!=size||!bank.decode(bytes.data(),bytes.size())||
+               !projectPluginBank(bank,memory))return false;
+            if(graph)*graph=bank.state();
+        }else{
+            memory.resizeSketch(size);
+            for(auto& pin:memory.pins)if(!readItem(s,pin))return false;
+            for(unsigned i=0;i<size;++i)if(!readItem(s,memory.sketch[i]))return false;
+            if(!memory.valid())return false;
+        }
     }
     if(v>=5){
         if(!s.readInt32u(next.performance))return false;
@@ -172,6 +177,7 @@ static bool readState(IBStream* stream,MusicalState& state,MusicalMemory& memory
         if(v==6&&(next.performance&~0x7fffffu))return false;
         if(!validPerformance(next.performance))return false;
     }
+    if(graph&&v<8){PluginChordBank bank;if(!migratePluginBank(memory,bank))return false;*graph=bank.state();}
     state=next;return true;
 }
 class Processor final:public AudioEffect {
@@ -353,26 +359,25 @@ public:
         IBStreamer s(stream,kLittleEndian);
         std::lock_guard<std::mutex> guard(stateWriter_);
         MusicalState state{};
-        auto memory=std::make_unique<MusicalMemory>();
         drainActionsLocked();
         if(!config_.read(state))return kResultFalse;
-        memory_.copyTo(*memory);
-        if(!s.writeInt32u(magic)||!s.writeInt32u(7)||!s.writeInt32u(state.config))return kResultFalse;
+        const auto bankBytes=memoryEdits_.bank().encode();
+        if(!s.writeInt32u(magic)||!s.writeInt32u(8)||!s.writeInt32u(state.config))return kResultFalse;
         for(auto choice:state.choices)if(!s.writeInt32u(choice))return kResultFalse;
         if(!s.writeInt32u(state.sketchMode)||!s.writeInt32u(state.start)||
-           !s.writeInt32u(state.page)||!s.writeInt32u(memory->size))return kResultFalse;
-        for(const auto& pin:memory->pins)if(!writeItem(s,pin))return kResultFalse;
-        for(unsigned i=0;i<memory->size;++i)if(!writeItem(s,memory->sketch[i]))return kResultFalse;
+           !s.writeInt32u(state.page)||!s.writeInt32u(uint32(bankBytes.size()))||
+           s.writeRaw(bankBytes.data(),uint32(bankBytes.size()))!=uint32(bankBytes.size()))return kResultFalse;
         if(!s.writeInt32u(state.performance))return kResultFalse;
         return kResultOk;
     }
     tresult PLUGIN_API setState(IBStream* stream) override{
         MusicalState state{};auto memory=std::make_unique<MusicalMemory>();
-        if(!readState(stream,state,*memory))return kResultFalse;
+        PluginChordBank::State graph;
+        if(!readState(stream,state,*memory,&graph))return kResultFalse;
         std::lock_guard<std::mutex> guard(stateWriter_);
         drainActionsLocked();
         stateEpoch_.fetch_add(1);auditions_.cancel();
-        memoryEdits_.restored();publishMemory(*memory);
+        if(!memoryEdits_.restored(std::move(graph),*memory)||!publishMemory(*memory))return kResultFalse;
         config_.restore(state);
         navigationPageStamp_.fetch_add(1);
         stateEpoch_.fetch_add(1);
@@ -757,7 +762,7 @@ private:
     }
     AuditionQueue auditions_;
     std::atomic<bool> processing_{false};
-    MemoryEdits memoryEdits_;
+    BankMemoryEdits memoryEdits_;
     PerformanceActions actions_;
     NavigationCursor navigation_;
     std::atomic<bool> navigationWrap_{true};
