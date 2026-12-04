@@ -4250,8 +4250,19 @@ bool savedCellCommand(int index, int cmd) {
 
 // The saved cell menu for item index, its top left corner at screen point pt and kept on that screen, at the
 // window's ZOOM size or the biggest smaller one that fits.
-void savedCellMenu(int index, POINT pt) {
-    if (g_menu || !g.memory.at(index)) return;
+bool addSuggestionToSketch(const MemoryItem& item) {
+    if (!item.valid() || g.memory.size() >= ChordMemory::kMaxItems) return false;
+    memoryHoldEnd();
+    const int index = g.memory.store(item);
+    if (index < 0) return false;
+    g.router.note(itemLabel(item, g.router.middleC) + " added to SKETCH");
+    saveIfChanged();
+    g.router.dirty = true;
+    return true;
+}
+
+void savedCellMenu(int index, POINT pt, const MemoryItem* suggestion = nullptr) {
+    if (g_menu || (!suggestion && !g.memory.at(index))) return;
     memoryHoldEnd();
     MONITORINFO mi{};
     mi.cbSize = sizeof(mi);
@@ -4263,7 +4274,9 @@ void savedCellMenu(int index, POINT pt) {
         m.size = kZoomMetrics[z];
         m.k = kZoomMult[z];
         const UseSize use(m.size);
-        m.menu = PopupMenu::flat(savedCellPopup(savedCellState(index)));
+        m.menu = PopupMenu::flat(suggestion
+            ? suggestionCellPopup(itemLabel(*suggestion, g.router.middleC), g.memory.size() >= ChordMemory::kMaxItems)
+            : savedCellPopup(savedCellState(index)));
         b = m.menu.p.bounds();
         if (b.w * m.k <= wa.right - wa.left && b.h * m.k <= wa.bottom - wa.top) break;
     }
@@ -4272,12 +4285,21 @@ void savedCellMenu(int index, POINT pt) {
     const int y = std::max(static_cast<int>(wa.top), std::min(static_cast<int>(pt.y), static_cast<int>(wa.bottom) - h));
     m.origin = POINT{x - b.x * m.k, y - b.y * m.k};
     const int pick = runMenu(m);
-    if (pick >= 0) savedCellCommand(index, pick);
+    if (suggestion) {
+        if (pick == SC_ADD_SUGGESTION) addSuggestionToSketch(*suggestion);
+    } else if (pick >= 0) savedCellCommand(index, pick);
     refreshAll();
 }
 
 // A right-click (or the menu key) on control id: a saved cell opens its menu. Returns whether it did.
 bool savedCellMenuAt(int id, POINT screen) {
+    if (id >= C_FIT0 && id < C_FIT0 + kFitCells) {
+        if (!g.view.fitSet[id-C_FIT0]) return false;
+        const MemoryItem item = g.view.fitItem[id-C_FIT0];
+        if (!item.valid()) return false;
+        if (!g.selftest) savedCellMenu(-1, screen, &item);
+        return true;
+    }
     if (id < C_MEM0 || id >= C_MEM0 + kMemCells) return false;
     const std::vector<Control> cs = controls(g.view);
     if (!cs[static_cast<size_t>(id)].visible || !cs[static_cast<size_t>(id)].enabled) return false;
@@ -7672,6 +7694,9 @@ int selftest() {
         if (SendMessageW(g.padHwnd, WM_SYSKEYDOWN, VK_MENU, keyLp(0x38, false, true, false, true)) != 0 ||
             SendMessageW(g.padHwnd, WM_SYSKEYDOWN, VK_F10, keyLp(0x44, false, true, false)) != 0)
             return fail(33, "a lone Alt or F10 should be swallowed");
+        // F10 is also the bypass shortcut: restore SMART before continuing the Play Pad test.
+        if (!r.bypass || !press(VK_F10, 0x44) || r.bypass)
+            return fail(33, "F10 should toggle chords off and back on");
         press('C', kC);
         sent.clear();
         if (!padKey(WM_SYSKEYUP, 'C', keyLp(kC, false, false, false, true)) || !noteOffs() || g.keys.soundingCount())
@@ -8316,6 +8341,14 @@ int selftest() {
         if (noteOns() != fit0.count) return fail(34, "a fit cell should sound its chord");
         onMouseUp(x, y);
         if (noteOffs() != fit0.count || g.memory.size() != 9) return fail(34, "a fit cell should end and store nothing");
+        // The context command stores the captured suggestion, not the latest played chord.
+        sent.clear();
+        const auto suggestion = v.fitItem[0];
+        if (!savedCellMenuAt(C_FIT0, POINT{}) || !addSuggestionToSketch(suggestion) ||
+            g.memory.size() != 10 || !g.memory.current() || *g.memory.current() != suggestion || !sent.empty())
+            return fail(34, "TRY NEXT context must save exactly the chosen chord with no MIDI output");
+        act(C_MEM_UNDO);
+        if (g.memory.size() != 9) return fail(34, "TRY NEXT context save must be undoable");
         // Six-note sketch persistence through the application settings path.
         {
             const auto savedMemory = g.memory;

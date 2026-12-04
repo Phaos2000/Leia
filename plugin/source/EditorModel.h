@@ -261,12 +261,21 @@ public:
     }
     bool openContext(int id,int x,int y,bool keyboard=false){
         using namespace chordsgui;
-        const int ix=cellIndex(id);if(!memoryMeta.revision||ix<0)return false;
+        const int ix=cellIndex(id);
+        const bool suggestion=id>=C_FIT0&&id<C_FIT0+kFitCells&&view.fitSet[id-C_FIT0];
+        if(!memoryMeta.revision||(!suggestion&&ix<0))return false;
+        contextSuggestion_=suggestion?view.fitItem[id-C_FIT0]:MemoryItem{};
+        if(suggestion&&!contextSuggestion_.valid())return false;
         stopHold();clearDrag();pressed=-1;view.pressed=-1;
-        const auto* m=memoryView_.at(ix);if(!m)return false;
-        SavedCellState state;state.index=ix;state.count=int(count_);state.label=upper(itemLabel(*m,router_.middleC));
-        state.played=feedback.last.valid();state.full=count_>=sketchCapacity;
-        auto p=savedCellPopup(state);const auto b=p.bounds();
+        Popup p;
+        if(suggestion)p=suggestionCellPopup(itemLabel(contextSuggestion_,router_.middleC),count_>=sketchCapacity);
+        else{
+            const auto* m=memoryView_.at(ix);if(!m)return false;
+            SavedCellState state;state.index=ix;state.count=int(count_);state.label=upper(itemLabel(*m,router_.middleC));
+            state.played=feedback.last.valid();state.full=count_>=sketchCapacity;
+            p=savedCellPopup(state);
+        }
+        const auto b=p.bounds();
         const int dx=std::clamp(x,0,std::max(0,kW-b.w))-b.x;
         const int dy=std::clamp(y,0,std::max(0,viewH(view)-b.h))-b.y;
         for(auto& r:p.panels){r.x+=dx;r.y+=dy;}
@@ -277,8 +286,14 @@ public:
     }
     Edits contextAction(int cmd){
         using namespace chordsgui;
+        if(contextRevision_!=memoryMeta.revision)return {};
+        if(contextSuggestion_.valid()){
+            if(cmd==SC_ADD_SUGGESTION&&count_<sketchCapacity)
+                queueEdit(MemAction::Store,0,0,toCapture(contextSuggestion_));
+            return {};
+        }
         const int ix=contextIndex_;
-        if(contextRevision_!=memoryMeta.revision||ix<0||ix>=int(count_))return {};
+        if(ix<0||ix>=int(count_))return {};
         switch(cmd){
             case SC_INSERT:if(feedback.last.valid()&&count_<sketchCapacity){queueEdit(MemAction::Insert,unsigned(ix),0,feedback.last);pendingPage_=ix/8;}break;
             case SC_REPLACE:if(feedback.last.valid())queueEdit(MemAction::Replace,unsigned(ix),0,feedback.last);break;
@@ -787,7 +802,7 @@ private:
     ChordMemory memoryView_;
     const MusicalMemory* loadedMemory_=nullptr;
     uint64_t loadedRevision_=UINT64_MAX,contextRevision_=0;
-    int contextIndex_=-1,pendingPage_=-1;
+    int contextIndex_=-1,pendingPage_=-1; MemoryItem contextSuggestion_{};
     bool rightDown_=false;
     std::vector<AuditionCommand> auditionEvents_;
     std::vector<MemoryCommand> memoryEvents_;

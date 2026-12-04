@@ -140,14 +140,14 @@ inline constexpr Metrics finishMetrics(Metrics m) {
     m.rowStrum = row(9);       // strum-plan.md 1.9, M109: LENGTH, DIRECTION, RATE, STRUM
     m.rowCaption = row(10);
     m.tileY = row(11);
-    m.rowListTitle = row(14);
-    m.listY = row(15);
+    m.rowFit = row(14);         // TRY NEXT: directly below the chord tiles
+    m.rowListTitle = row(15);
+    m.listY = row(16);
     m.listH = 8 * m.pitch - m.gap;
-    m.rowActions = row(23);
-    m.rowTrail = row(24);       // LAST PLAYED: and the last five chords
-    m.rowMemActions = row(25);  // the sketch header and its buttons
-    m.rowMem = row(26);         // the sketch cells
-    m.rowFit = row(27);         // FITS NEXT:
+    m.rowActions = row(24);
+    m.rowTrail = row(25);       // LAST PLAYED: and the last five chords
+    m.rowMemActions = row(26);  // the sketch header and its buttons
+    m.rowMem = row(27);         // the sketch cells
     m.footY = row(28);
     m.footValueX = m.margin + m.colPitch;
     m.H = m.footY + (kFootLines - 1) * m.footPitch + m.fontH + m.margin;
@@ -988,7 +988,7 @@ struct View {
     bool fitSet[kFitCells]{};
     MemoryItem fitItem[kFitCells]{};  // what a FITS NEXT cell plays (and ADD TO SKETCH then adds)
     // With no suggestion at all, the row's six (disabled) cells are drawn as this dim line instead.
-    std::string fitEmpty = "PLAY A CHORD TO SEE FITS NEXT";
+    std::string fitEmpty = "PLAY A CHORD TO SEE SUGGESTIONS";
     // What FITS NEXT ranks from: whichever happened last, a chord played or a saved item chosen.
     bool fitFromItem = false;
     int fitSeenCursor = -1;
@@ -1138,6 +1138,9 @@ inline Layout buildLayout(bool inside) {
     row(g.rowTiles);
     k += 2;  // the tiles are three rows tall
     for (int i = 0; i < 12; ++i) g.r[C_TILE0 + i] = Rect{colX(i), g.rowTiles, kTileW, kTileH};
+    // TRY NEXT: immediately after the playable tiles, before the alternative chord list.
+    row(g.rowFit);
+    for (int i = 0; i < kFitCells; ++i) g.r[C_FIT0 + i] = cellRect(1 + i, 1, g.rowFit);
     row(g.rowListTitle);
     row(y);
     k += 7;  // the list is eight rows tall
@@ -1169,9 +1172,7 @@ inline Layout buildLayout(bool inside) {
     for (int i = 0; i < kMemCells; ++i) g.r[C_MEM0 + i] = Rect{colX(1 + i), g.rowMem, kTileW, kCtlH};
     g.r[C_MEM_RIGHT] = Rect{colX(1 + kMemCells), g.rowMem, kTileW, kCtlH};
     g.r[C_MEM_REDO] = cellRect(5, 1, g.rowMem);
-    // FITS NEXT: a dim label in cell 0 (drawn by render), five suggestions in cells 1-5.
-    row(g.rowFit);
-    for (int i = 0; i < kFitCells; ++i) g.r[C_FIT0 + i] = cellRect(1 + i, 1, g.rowFit);
+
     row(g.foot);
     g.h = g.foot + (kFootLines - 1) * kFootPitch + kFontH + kMargin;
     return g;
@@ -1322,7 +1323,7 @@ inline std::vector<Control> controls(const View& v) {
 inline std::string greyReason(int id) {
     if (id >= C_TRAIL0 && id < C_TRAIL0 + kTrailCells) return "LAST PLAYED: PLAY A CHORD FIRST";
     if (id >= C_MEM0 && id < C_MEM0 + kMemCells) return "SKETCH: THIS CELL IS EMPTY. ADD TO SKETCH FILLS THE NEXT ONE";
-    if (id >= C_FIT0 && id < C_FIT0 + kFitCells) return "FITS NEXT: PLAY A CHORD FIRST";
+    if (id >= C_FIT0 && id < C_FIT0 + kFitCells) return "TRY NEXT: PLAY A CHORD FIRST";
     switch (id) {
         case C_COLOUR: return "EXTENSIONS: SMART MODE ONLY";
         case C_RANGE: return "RANGE: SMART MODE ONLY";
@@ -1375,7 +1376,7 @@ inline const char* controlHelp(int id) {
         return kCell[id - C_MEM0];
     }
     if (id >= C_FIT0 && id < C_FIT0 + kFitCells)
-        return "Hold to hear this chord; drag it into SKETCH or press ADD TO SKETCH after hearing it";
+        return "Hold to hear; right-click to add to SKETCH, or drag to insert";
     switch (id) {
         case C_SKETCH: return "Where the sketch stands: the chord chosen, how many, the page; keys 1-8 play the page shown";
         case C_MEM_LEFT: return "Show the eight sketch chords before these";
@@ -1901,7 +1902,7 @@ inline std::string hintText(const View& v, const std::vector<Control>& cs) {
     else if (id >= C_MEM0 && id < C_MEM0 + kMemCells && v.memSet[id - C_MEM0])
         help = v.memFull[id - C_MEM0] + ".  " + help;
     else if (id >= C_FIT0 && id < C_FIT0 + kFitCells && v.fitSet[id - C_FIT0])
-        help = v.fitFull[id - C_FIT0] + ".  " + help;
+        help = v.fitFull[id - C_FIT0];
     return help;
 }
 
@@ -1945,7 +1946,7 @@ inline void render(const View& v, Canvas& c, const std::vector<Control>& cs) {
     auto rule = [&](int rowTop) { c.hline(kMargin, rowTop - (kGap + 1) / 2, kContentW, R_FACE_LO); };
     rule(lay.rowMemActions);
     rule(lay.rowFit);
-    drawText(c, kMargin + gM.boxTextDx, lay.rowFit + kTextDy, "FITS NEXT:", R_TEXT_DIM, cellsW(1) - gM.boxTextDx);
+    drawText(c, kMargin + gM.boxTextDx, lay.rowFit + kTextDy, "TRY NEXT:", R_TEXT_DIM, cellsW(1) - gM.boxTextDx);
     if (!v.fitEmpty.empty())
         drawText(c, cellX(1) + gM.boxTextDx, lay.rowFit + kTextDy, v.fitEmpty, R_TEXT_DIM, cellsW(5) - 2 * gM.boxTextDx);
     // Exception 4: LATEST and HINT on a 12 px pitch, the last line kMargin from the bottom edge.
@@ -1953,7 +1954,9 @@ inline void render(const View& v, Canvas& c, const std::vector<Control>& cs) {
     drawText(c, kMargin, lay.foot, "LATEST", v.statusOk ? R_TEXT_DIM : R_ERR);
     drawText(c, kFootValueX, lay.foot, v.statusOk ? v.lastLine : v.status, v.statusOk ? R_TEXT : R_ERR, kW - kMargin - kFootValueX);
     drawText(c, kMargin, lay.foot + kFootPitch, "HINT", R_TEXT_DIM);
-    drawText(c, kFootValueX, lay.foot + kFootPitch, (v.statusOk || v.sketchDragging) ? hintText(v, cs) : std::string("CLICK LATEST FOR CONNECTION HELP"), R_TEXT_DIM, kW - kMargin - kFootValueX);
+    const int hintId = v.hover >= 0 ? v.hover : v.focus;
+    const bool tryHint = hintId >= C_FIT0 && hintId < C_FIT0 + kFitCells;
+    drawText(c, kFootValueX, lay.foot + kFootPitch, (v.statusOk || v.sketchDragging || tryHint) ? hintText(v, cs) : std::string("CLICK LATEST FOR CONNECTION HELP"), R_TEXT_DIM, kW - kMargin - kFootValueX);
     if (v.focusCues && v.focus >= 0 && v.focus < C_COUNT && cs[static_cast<size_t>(v.focus)].focusable &&
         cs[static_cast<size_t>(v.focus)].visible)
         drawFocus(c, cs[static_cast<size_t>(v.focus)].r);
@@ -2489,7 +2492,7 @@ inline void fillMemory(View& v, const ChordMemory& m, const ChordRouter& r) {
     }
     v.fitEmpty = n ? std::string()
              : prev ? "NO SUGGESTION FOR " + itemLabel(*prev, middleC)
-                    : std::string("PLAY A CHORD TO SEE FITS NEXT");
+                    : std::string("PLAY A CHORD TO SEE SUGGESTIONS");
     for (int i = 0; i < kFitCells; ++i) {
         v.fitSet[i] = static_cast<unsigned>(i) < n;
         v.fit[i].clear();
@@ -2498,8 +2501,9 @@ inline void fillMemory(View& v, const ChordMemory& m, const ChordRouter& r) {
         if (!v.fitSet[i]) continue;
         const FitSuggestion& f = fits[i];
         v.fit[i] = f.numeral.empty() ? f.name : f.name + " " + f.numeral;  // name first ("Dm7 ii"); squeezed, then "..."
-        v.fitFull[i] = f.name + (f.numeral.empty() ? "" : " " + f.numeral) +
-                       (f.purpose.empty() ? std::string() : ", " + capsKeepChords(f.purpose)) + ": " +
+        v.fitFull[i] = "AFTER " + itemLabel(source, middleC) + ": " + f.name + (f.numeral.empty() ? "" : " " + f.numeral) +
+                       (f.purpose.empty() ? std::string() : ", " + capsKeepChords(f.purpose)) +
+                       ". HOLD TO HEAR; RIGHT-CLICK TO ADD TO SKETCH. " +
                        noteNamesText(f.notes, f.count, middleC) + ", " + std::to_string(f.shared) +
                        (f.shared == 1 ? " NOTE" : " NOTES") + " SHARED, " + std::to_string(f.motion) +
                        (f.motion == 1 ? " SEMITONE" : " SEMITONES") + " OF MOTION" +

@@ -423,7 +423,7 @@ inline Popup trayPopup(const TrayState& s) {
 //   INSERT LAST PLAYED HERE | REPLACE WITH LAST PLAYED   (greyed with nothing played; INSERT also when full)
 //   MOVE LEFT | MOVE RIGHT                               (greyed at the ends)
 //   REMOVE FROM SKETCH
-enum SavedCellCmd : int { SC_INSERT, SC_REPLACE, SC_LEFT, SC_RIGHT, SC_DELETE, SC_COUNT };
+enum SavedCellCmd : int { SC_INSERT, SC_REPLACE, SC_LEFT, SC_RIGHT, SC_DELETE, SC_ADD_SUGGESTION, SC_COUNT };
 struct SavedCellState {
     int index = 0, count = 0;  // the chord (0 = first) and how many the sketch holds
     std::string label;         // the chord's name, as the cell shows it
@@ -444,6 +444,17 @@ inline Popup savedCellPopup(const SavedCellState& s) {
     r.cell(3, 3, Kind::Button, "MOVE RIGHT", SC_RIGHT, false, s.index + 1 < s.count);
     r.next();
     r.cell(0, 6, Kind::Button, "REMOVE FROM SKETCH", SC_DELETE, false);
+    r.next();
+    r.close(0);
+    return p;
+}
+
+inline Popup suggestionCellPopup(const std::string& label, bool full) {
+    Popup p;
+    PopRows r{p, kMargin, kMargin, colsW(3)};
+    p.texts.push_back(PopText{r.x, r.y, r.w, "TRY NEXT: " + label, true});
+    r.next();
+    r.cell(0, 3, Kind::Button, "ADD TO SKETCH", SC_ADD_SUGGESTION, false, !full);
     r.next();
     r.close(0);
     return p;

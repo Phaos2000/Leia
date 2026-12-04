@@ -30,6 +30,49 @@ int main(int argc,char** argv){
         }
         useMetrics(0);
     }
+    {
+        EditorModel suggestions;
+        MemoryEdits backend;
+        MusicalMemory saved;
+        suggestions.memoryMeta=backend.meta();
+        buildDemo(8,false,suggestions.view);
+        CHECK(suggestions.view.fitSet[0]&&suggestions.view.fitSet[1]);
+        const auto original=suggestions.view.fitItem[0];
+        const auto other=suggestions.view.fitItem[1];
+        CHECK(original.valid()&&other.valid()&&original!=other);
+        const auto r=suggestions.controls()[C_FIT0].r;
+        const int x=r.x+r.w/2,y=r.y+r.h/2;
+        suggestions.mouseDown(x,y,false);
+        CHECK(suggestions.mouseUp(x,y).empty()&&suggestions.picker==EditorModel::contextPicker);
+        CHECK(suggestions.takeAuditions().empty()&&suggestions.takeMemoryEdits().empty());
+        suggestions.view.fitItem[0]=other;
+        CHECK(suggestions.selectPopup(SC_ADD_SUGGESTION).empty());
+        auto edits=suggestions.takeMemoryEdits();
+        CHECK(edits.size()==1&&edits[0].action==uint64_t(MemAction::Store));
+        CHECK(backend.apply(saved,edits[0])&&saved.size==1&&backend.meta().cursor==1);
+        CHECK(saved.sketch[0].count==original.count);
+        for(unsigned i=0;i<original.count;i++){
+            CHECK(saved.sketch[0].notes[i]==original.notes[i]);
+            CHECK(saved.sketch[0].velocity[i]==original.velocity[i]);
+        }
+        CHECK(suggestions.takeAuditions().empty());
+        CHECK(backend.apply(saved,{backend.meta().revision,uint64_t(MemAction::UndoSketch),0,0,{}})&&saved.size==0);
+        CHECK(backend.apply(saved,{backend.meta().revision,uint64_t(MemAction::RedoSketch),0,0,{}})&&saved.size==1);
+        suggestions.memoryMeta=backend.meta();
+        CHECK(suggestions.openContext(C_FIT0,x,y,true));
+        suggestions.memoryMeta.revision++;
+        suggestions.selectPopup(SC_ADD_SUGGESTION);
+        CHECK(suggestions.takeMemoryEdits().empty());
+        suggestions.memoryMeta=backend.meta();
+        CHECK(suggestions.openContext(C_FIT0,x,y,true));
+        suggestions.dismiss();
+        CHECK(suggestions.takeMemoryEdits().empty());
+        suggestions.view.fitSet[0]=false;
+        CHECK(!suggestions.openContext(C_FIT0,x,y,true));
+        const auto full=suggestionCellPopup("Cmaj7",true);
+        CHECK(full.cells.size()==1&&!full.cells[0].enabled);
+        std::puts("PASS: TRY NEXT context mouse/keyboard, captured exact chord, no audition, undo/redo, stale revision, cancel, disabled full menu");
+    }
     EditorModel model;
     EditorModel::Values p{};
     p[2]=1;p[5]=1;p[6]=1;p[23]=startIndex(60);p[30]=24;p[34]=16;

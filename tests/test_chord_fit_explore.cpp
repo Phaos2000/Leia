@@ -44,6 +44,23 @@ static void checkUi(){
     r.map.setRange(ChordRange::InKeyPlusSpice);
     chordsgui::fillMemory(v,mem,r);
     check(outside()==2,"UI range invalidates cache");
+    check(v.fitFull[0].find("AFTER C")!=std::string::npos&&v.fitFull[0].find("RIGHT-CLICK TO ADD TO SKETCH")!=std::string::npos,"source and action in HINT");
+    for(int size=0;size<chordsgui::kMetricsCount;size++)for(bool labels:{false,true})for(bool light:{false,true}){
+        using namespace chordsgui;
+        useMetrics(size);v.labelsInside=labels;v.light=light;
+        const auto& l=layout(v);auto cs=controls(v);
+        check(l.rowFit>=l.rowTiles+kTileH&&l.rowFit<l.rowListTitle,"TRY NEXT below tiles");
+        check(l.list.y+l.list.h<=l.rowActions&&l.rowMem<l.foot,"list and sketch bounds");
+        check(tabNext(cs,C_TILE0+11,false)==C_FIT0&&tabNext(cs,C_FIT0+4,false)==C_LIST,"tab follows row");
+        check(tabNext(cs,C_LIST,true)==C_FIT0+4,"reverse tab follows row");
+        for(int i=0;i<kFitCells;i++){
+            auto q=cs[C_FIT0+i].r;
+            check(hitTest(cs,q.x+q.w/2,q.y+q.h/2)==C_FIT0+i,"TRY NEXT hit test");
+        }
+        Canvas canvas(kW,l.h);render(v,canvas,cs);
+        for(auto px:canvas.px)check(px<kPaletteCount,"palette bounds");
+    }
+    chordsgui::useMetrics(0);
     r.auditionCount=1;
     r.map.setRange(ChordRange::Anything);
     chordsgui::fillMemory(v,mem,r);

@@ -283,10 +283,12 @@ public:
                     if(shift&&(e.virt==VirtualKey::Left||e.virt==VirtualKey::Right)){
                         applyEdits(model_.editFocused(false,e.virt==VirtualKey::Left?-1:1));e.consumed=true;return;
                     }
-                    if(shift&&e.virt==VirtualKey::F10){
-                        const auto r=model_.controls()[model_.view.focus].r;
-                        model_.openContext(model_.view.focus,r.x,r.y+r.h,true);
-                        applyEdits({});e.consumed=true;return;
+                }
+                if(!e.isRepeat&&shift&&e.virt==VirtualKey::F10){
+                    const auto cs=model_.controls();const int f=model_.view.focus;
+                    if(f>=0&&f<int(cs.size())){
+                        const auto r=cs[f].r;
+                        if(model_.openContext(f,r.x,r.y+r.h,true)){applyEdits({});e.consumed=true;return;}
                     }
                 }
             }

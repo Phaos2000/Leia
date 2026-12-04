@@ -29,8 +29,8 @@ inline constexpr leiahelp::HelpSection pluginHelp[leiahelp::H_COUNT]={
      "Tab and Shift+Tab move between controls. Arrows move focus or browse a list. Enter or Space activates the focused control.\n"
      "Press 1 through 8 to audition the sketch cells on this page. Insert or Ctrl+Enter stores a chord. "
      "Ctrl+Z and Ctrl+Y undo and redo sketch edits. The host must route these keys to the editor."},
-    {"Sketch and FITS NEXT",
-     "Play a chord, then choose ADD TO SKETCH. Hold a cell or a FITS NEXT suggestion to hear it. "
+    {"Sketch and TRY NEXT",
+     "Play a chord, then choose ADD TO SKETCH. Hold a cell or a TRY NEXT suggestion to hear it. Right-click a suggestion and choose ADD TO SKETCH. "
      "Use PLAY PREVIOUS and PLAY NEXT to step through the sketch.\n"
      "Drag a chord to a sketch slot to insert it. Drag a saved chord to reorder it or drag it out of the sketch to remove it. "
      "Right-click a saved cell for edit commands. UNDO SKETCH can restore a removed item.\n"
