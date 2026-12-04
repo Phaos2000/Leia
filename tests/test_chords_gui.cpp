@@ -343,11 +343,11 @@ static void checkGrid(bool inside, int t) {
     for (int c : {C_COLOUR, C_RANGE, C_TARGET}) CHECK(lay.r[c].w == cellsW(2));
     CHECK(lay.r[C_VOICING].w == cellsW(3) && lay.r[C_LAYOUT].w == cellsW(3));
     for (int i=0; i<3; ++i) { const int id = C_BASS+i; CHECK(lay.r[id].x == cellX(3+i) && lay.r[id].y == lay.rowFree && lay.r[id].w == cellsW(1)); }
-    CHECK(lay.rowTiles == lay.rowCaption + kPitch && lay.rowListTitle == lay.rowTiles + kTileH + kGap);
+    CHECK(lay.rowTiles == lay.rowCaption + kPitch && lay.rowFit == lay.rowTiles + kTileH + kGap && lay.rowListTitle == lay.rowFit + kPitch);
     CHECK(lay.list.y == lay.rowListTitle + kPitch && lay.rowActions == lay.list.y + kListH + kGap);
     CHECK(lay.rowTrail == lay.rowActions + kPitch && lay.rowMemActions == lay.rowTrail + kPitch);
     CHECK(lay.rowMem == lay.rowMemActions + kPitch);
-    CHECK(lay.rowFit == lay.rowMem + kPitch && lay.foot == lay.rowFit + kPitch);
+    CHECK(lay.foot == lay.rowMem + kPitch);
     // Labels sit flush with the left edge of the box one row below them, and fit inside it.
     CHECK(inside ? lay.labels.empty() : lay.labels.size() == 14);
     for (const LayoutLabel& l : lay.labels) {
@@ -373,7 +373,7 @@ static void checkGrid(bool inside, int t) {
     } else if (gM.id == 0) {
         // Variant F at 1X: the lower rows follow one pitch apart, as in layout B.
         CHECK(lay.rowTrail == lay.rowActions + kPitch && lay.rowMemActions == lay.rowTrail + kPitch);
-        CHECK(lay.rowMem == lay.rowMemActions + kPitch && lay.rowFit == lay.rowMem + kPitch && lay.foot == lay.rowFit + kPitch);
+        CHECK(lay.rowMem == lay.rowMemActions + kPitch && lay.foot == lay.rowMem + kPitch);
         CHECK(lay.h == kHAbove && lay.h == 704);
     } else {
         CHECK(lay.h == kHAbove && lay.h == kH + 6 * kPitch);  // six label rows: ports, key, play, mode, FREE, STRUM
@@ -400,10 +400,10 @@ static void testSketchAlwaysShown() {
             const Control& k = cs[static_cast<size_t>(id)];
             CHECK(k.visible == !offCanvas(id));
             if (!k.visible) continue;
-            CHECK(lay.r[id].y >= lay.rowMemActions && lay.r[id].y <= lay.rowFit);
+            CHECK(id >= C_FIT0 ? lay.r[id].y == lay.rowFit : lay.r[id].y >= lay.rowMemActions && lay.r[id].y <= lay.rowMem);
             CHECK(hitTest(cs, k.r.x + k.r.w / 2, k.r.y + k.r.h / 2) == id);
         }
-        CHECK(lay.rowMem == lay.rowMemActions + kPitch && lay.rowFit == lay.rowMem + kPitch);
+        CHECK(lay.rowMem == lay.rowMemActions + kPitch && lay.rowFit + kPitch == lay.rowListTitle && lay.foot == lay.rowMem + kPitch);
         int f = C_STORE;
         for (int step = 0; step < C_COUNT * 2; ++step) {
             f = tabNext(cs, f, step % 3 == 0);
