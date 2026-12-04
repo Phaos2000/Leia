@@ -60,6 +60,10 @@ static ChordCandidate cand(uint8_t root, uint8_t bass, ChordType t, CandidateKin
 }
 
 #if defined(_MSC_VER)
+// Each ChordRouter is now about 46 KB, and testMainEarly / testMainLater hold so many by value that their
+// frames reach 1.4 MB and 1.2 MB with /O2, past Windows' 1 MB default: the test died with a stack overflow
+// (0xC00000FD). Reserve 16 MB here so the test does not depend on the build script's link options.
+#pragma comment(linker, "/STACK:16777216")
 #define TEST_NOINLINE __declspec(noinline)
 #else
 #define TEST_NOINLINE __attribute__((noinline))
@@ -907,7 +911,7 @@ int main() {
 }
 
 // The rest of main's old checks, in a frame of their own (testMainEarly holds the first half): one frame
-// with all of them passed the 1 MB stack once each ChordRouter (now about 20 KB) held the clock follower.
+// with all of them passed the 1 MB stack once each ChordRouter held the clock follower (see the /STACK note at the top).
 TEST_NOINLINE static void testMainLater() {
     // ---- "maj7#11" is the true maj7#11 (C E G B F#) in old files too (no chordnames=2 line) ----
     {
