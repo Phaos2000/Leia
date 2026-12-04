@@ -1060,7 +1060,7 @@ int main(int argc,char** argv){
         SendMessageW(child,WM_LBUTTONDOWN,MK_LBUTTON,pos);
         CHECK(handler.edits==before);
         SendMessageW(child,WM_LBUTTONUP,0,pos);
-        MSG msg{};while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){TranslateMessage(&msg);DispatchMessageW(&msg);}
+        MSG msg{};for(unsigned pumped=0;pumped<512&&PeekMessageW(&msg,nullptr,0,0,PM_REMOVE);++pumped){TranslateMessage(&msg);DispatchMessageW(&msg);}
         CHECK(handler.edits>0&&handler.begins==handler.ends);
         CHECK(controller->getParamNormalized(0)==(i?0.:1.));
         if(i){
@@ -1127,7 +1127,7 @@ int main(int argc,char** argv){
             const auto until=GetTickCount64()+1000;
             do{
                 MSG message{};
-                while(PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){TranslateMessage(&message);DispatchMessageW(&message);}
+                while(GetTickCount64()<until&&PeekMessageW(&message,nullptr,0,0,PM_REMOVE)){TranslateMessage(&message);DispatchMessageW(&message);}
                 Sleep(5);
             }while(GetTickCount64()<until);
             send(WM_LBUTTONUP,0,px,py);paging.barRelease(px,py);
@@ -1147,7 +1147,7 @@ int main(int argc,char** argv){
             param(0,0,0);param(22,0,0);param(2,0,0);param(35,0,0);param(1,0,0);
             push(true,4,60,1105);push(false,8,60,1105);run();
             const auto tickUntil=GetTickCount64()+250;
-            do{MSG m{};while(PeekMessageW(&m,nullptr,0,0,PM_REMOVE)){TranslateMessage(&m);DispatchMessageW(&m);}Sleep(5);}while(GetTickCount64()<tickUntil);
+            do{MSG m{};while(GetTickCount64()<tickUntil&&PeekMessageW(&m,nullptr,0,0,PM_REMOVE)){TranslateMessage(&m);DispatchMessageW(&m);}Sleep(5);}while(GetTickCount64()<tickUntil);
             CHECK(messageProbe.frame.last.count()==3&&messageProbe.frame.last.key()==60);
             auto tapControl=[&](int id){auto r=layout.r[id];tap(r.x+r.w/2,r.y+r.h/2);};
             const unsigned beforePin=messageProbe.memory->pins[60].count;
@@ -1177,7 +1177,7 @@ int main(int argc,char** argv){
             std::puts("PASS: actual native held sketch input and release on pointer-up or host focus loss");
             auto pumpEditor=[]{
                 const auto until=GetTickCount64()+200;
-                do{MSG m{};while(PeekMessageW(&m,nullptr,0,0,PM_REMOVE)){TranslateMessage(&m);DispatchMessageW(&m);}Sleep(5);}while(GetTickCount64()<until);
+                do{MSG m{};while(GetTickCount64()<until&&PeekMessageW(&m,nullptr,0,0,PM_REMOVE)){TranslateMessage(&m);DispatchMessageW(&m);}Sleep(5);}while(GetTickCount64()<until);
             };
             // The GUI just auditioned the first cell. The processor cursor
             // must be the same one used by learned host NEXT/PREVIOUS.
