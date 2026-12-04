@@ -628,6 +628,14 @@ int main(int argc,char** argv){
     editMemory(store);CHECK(messageProbe.memory->size==1&&messageProbe.memory->sketch[0].notes[1]==64);
     editMemory({messageProbe.meta.revision,uint64_t(MemAction::UndoPin),60,0,{}});
     CHECK(!messageProbe.memory->pins[60].count&&!messageProbe.meta.canUndoPin(60));
+    // Assign a captured chord to an unrelated absolute MIDI trigger through the live component.
+    editMemory({messageProbe.meta.revision,uint64_t(MemAction::AssignKey),62,0,captured});
+    CHECK(messageProbe.memory->pins[62].count==3&&messageProbe.memory->size==1);
+    push(true,4,62,1199);run();CHECK(out.getEventCount()==3);
+    event(0,true,4,60);event(1,true,4,64);event(2,true,4,67);
+    push(false,8,62,1199);run();CHECK(ons==offs);
+    editMemory({messageProbe.meta.revision,uint64_t(MemAction::UnassignKey),62,0,captured});
+    CHECK(!messageProbe.memory->pins[62].count&&messageProbe.memory->size==1);
     editMemory({messageProbe.meta.revision,uint64_t(MemAction::UndoSketch),0,0,{}});
     CHECK(messageProbe.memory->size==0&&messageProbe.meta.canRedoSketch());
     editMemory({messageProbe.meta.revision,uint64_t(MemAction::RedoSketch),0,0,{}});

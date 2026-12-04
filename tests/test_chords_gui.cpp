@@ -2335,9 +2335,9 @@ static void testFocus() {
         { const int dn = arrowNext(pc, C_TRAIL0, 0, 1); if (dn != C_MEM0 + 2) printf("down from TRAIL0: %d\n", dn); CHECK(dn == C_MEM0 + 2); }
         CHECK(arrowNext(pc, C_TRAIL0 + 3, 0, -1) == C_UNDO);
         CHECK(arrowNext(pc, C_TRAIL0 + 1, 1, 0) == C_TRAIL0 + 2);
-        CHECK(pc[C_CLEAR_PINS].label == "UNPIN ALL" && !pc[C_CLEAR_PINS].on);
+        CHECK(pc[C_CLEAR_PINS].label == "UNASSIGN ALL" && !pc[C_CLEAR_PINS].on);
         pv.clearPinsArmed = true;
-        CHECK(controls(pv)[C_CLEAR_PINS].label == "CONFIRM UNPIN" && controls(pv)[C_CLEAR_PINS].on);
+        CHECK(controls(pv)[C_CLEAR_PINS].label == "CONFIRM CLEAR" && controls(pv)[C_CLEAR_PINS].on);
         pv.learnTarget = 1;
         CHECK(controls(pv)[C_LEARN_FOR].kind == Kind::Picker && controls(pv)[C_LEARN_FOR].label == "PEDAL OR KNOB FOR" &&
               controls(pv)[C_LEARN_FOR].value == "PIN LAST");

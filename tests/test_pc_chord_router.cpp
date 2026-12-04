@@ -1303,6 +1303,25 @@ TEST_NOINLINE static void testMainLater() {
         CHECK(saveIni(appRouter()).find("pin=") == std::string::npos);  // nothing pinned, no pin lines
     }
 
+    // Context assignment is exact and silent, including edits while the trigger is held.
+    {
+        ChordRouter r=appRouter();
+        CHECK(loadIni("mode=smart\ntonic=C\nscale=major\n",r)==0);
+        Sink s;
+        const uint8_t a[]={55,58,62,65}, b[]={60,64,67}, six[]={48,52,55,59,62,65};
+        CHECK(r.assignExact(61,a,4,"Gm7")&&s.shortMsgs.empty());
+        CHECK(!r.assignExact(61,six,6,"Six")&&r.pins.holds(61,a,4));
+        r.consume(pack(0x90,61,100),0,s);
+        CHECK(r.sentCount==4&&std::equal(a,a+4,r.sentNotes));
+        const size_t sounding=s.shortMsgs.size();
+        CHECK(r.assignExact(61,b,3,"C")&&s.shortMsgs.size()==sounding);
+        r.consume(pack(0x80,61,0),0,s);
+        CHECK(countStatus(s.shortMsgs,0x90)==countStatus(s.shortMsgs,0x80));
+        r.consume(pack(0x90,61,100),0,s);
+        CHECK(r.sentCount==3&&std::equal(b,b+3,r.sentNotes));
+        r.consume(pack(0x80,61,0),0,s);
+        CHECK(r.pins.undo(61)&&r.pins.holds(61,a,4));
+    }
     // ---- Learned PIN LAST and UNDO PIN: used, never passed on, except in OFF ----
     {
         ChordRouter r = appRouter();

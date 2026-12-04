@@ -6,7 +6,7 @@
 #include <mutex>
 #include <memory>
 namespace leia::plugin {
-enum class MemAction:uint64_t{Pin=1,UndoPin,ClearPins,Store,UndoSketch,RedoSketch,Remove,Move,ClearSketch,TogglePin,Insert,Replace,MoveSelect};
+enum class MemAction:uint64_t{Pin=1,UndoPin,ClearPins,Store,UndoSketch,RedoSketch,Remove,Move,ClearSketch,TogglePin,Insert,Replace,MoveSelect,AssignKey,UnassignKey};
 struct MemoryCommand{
     uint64_t revision=0,action=0,index=0,destination=0;
     Capture capture{};
@@ -86,6 +86,19 @@ public:
                 if(same&&action==MemAction::Pin)return false;
                 before_[key]=current;pinUndo(key,true);
                 m.pins[key]=same&&action==MemAction::TogglePin?StoredNotes{}:item;break;
+            }
+            case MemAction::AssignKey:{
+                if(index>=128||!cmd.capture.valid()||cmd.capture.count()>5)return false;
+                const auto item=captureItem(cmd.capture,m,true);
+                if(!item.valid(5,false)||std::memcmp(&item,&m.pins[index],sizeof(item))==0)return false;
+                before_[index]=m.pins[index];pinUndo(index,true);m.pins[index]=item;break;
+            }
+            case MemAction::UnassignKey:{
+                if(index>=128||!cmd.capture.valid()||!m.pins[index].count)return false;
+                const auto& current=m.pins[index];
+                if(current.count!=cmd.capture.count())return false;
+                for(unsigned i=0;i<current.count;++i)if(current.notes[i]!=cmd.capture.note(i))return false;
+                before_[index]=current;pinUndo(index,true);m.pins[index]={};break;
             }
             case MemAction::UndoPin:
                 if(index>=128||!meta_.canUndoPin(index))return false;

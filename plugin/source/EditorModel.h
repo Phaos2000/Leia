@@ -263,16 +263,27 @@ public:
         using namespace chordsgui;
         const int ix=cellIndex(id);
         const bool suggestion=id>=C_FIT0&&id<C_FIT0+kFitCells&&view.fitSet[id-C_FIT0];
-        if(!memoryMeta.revision||(!suggestion&&ix<0))return false;
-        contextSuggestion_=suggestion?view.fitItem[id-C_FIT0]:MemoryItem{};
-        if(suggestion&&!contextSuggestion_.valid())return false;
+        const bool trail=id>=C_TRAIL0&&id<C_TRAIL0+kTrailCells;
+        const bool external=suggestion||trail||(id>=C_TILE0&&id<C_TILE0+12)||id==C_KEEP;
+        if(!memoryMeta.revision||(!external&&ix<0))return false;
+        contextSuggestion_=external?(id==C_KEEP?fromCapture(feedback.last):
+            trail?fromCapture(feedback.trail[id-C_TRAIL0]):sourceItem(id,-1)):MemoryItem{};
+        contextAssign_=external?contextSuggestion_:(memoryView_.at(ix)?*memoryView_.at(ix):MemoryItem{});
+        contextX_=x;contextY_=y;contextUnassign_=-1;
+        if(external&&!contextSuggestion_.valid())return false;
+        if(trail&&view.mode!=3){
+            const auto key=uint8_t(feedback.trail[id-C_TRAIL0].key());
+            if(router_.pins.holds(key,contextAssign_.notes,contextAssign_.count))contextUnassign_=key;
+        }
         stopHold();clearDrag();pressed=-1;view.pressed=-1;
         Popup p;
-        if(suggestion)p=suggestionCellPopup(itemLabel(contextSuggestion_,router_.middleC),count_>=sketchCapacity);
+        if(external)p=suggestionCellPopup(itemLabel(contextSuggestion_,router_.middleC),count_>=sketchCapacity,
+            view.mode!=3&&contextAssign_.count<=5,suggestion?"TRY NEXT":trail||id==C_KEEP?"LAST PLAYED":"CHORD",
+            contextUnassign_>=0?"UNASSIGN "+noteNameOctave(uint8_t(contextUnassign_),router_.middleC):"");
         else{
             const auto* m=memoryView_.at(ix);if(!m)return false;
             SavedCellState state;state.index=ix;state.count=int(count_);state.label=upper(itemLabel(*m,router_.middleC));
-            state.played=feedback.last.valid();state.full=count_>=sketchCapacity;
+            state.played=feedback.last.valid();state.full=count_>=sketchCapacity;state.assignable=view.mode!=3&&contextAssign_.valid()&&contextAssign_.count<=5;
             p=savedCellPopup(state);
         }
         const auto b=p.bounds();
@@ -284,12 +295,24 @@ public:
         picker=contextPicker;contextIndex_=ix;contextRevision_=memoryMeta.revision;
         menu=PopupMenu::flat(std::move(p));if(keyboard)menu.useKeys(true);syncPopup();return true;
     }
+    void assignmentPopup(chordsgui::Popup p,int which){
+        using namespace chordsgui;
+        const auto b=p.bounds();
+        const int dx=std::clamp(contextX_,0,std::max(0,kW-b.w))-b.x;
+        const int dy=std::clamp(contextY_,0,std::max(0,viewH(view)-b.h))-b.y;
+        for(auto& r:p.panels){r.x+=dx;r.y+=dy;}
+        for(auto& c:p.cells){c.r.x+=dx;c.r.y+=dy;}
+        for(auto& t:p.texts){t.x+=dx;t.y+=dy;}
+        picker=which;menu=PopupMenu::flat(std::move(p));menu.useKeys(true);syncPopup();
+    }
     Edits contextAction(int cmd){
         using namespace chordsgui;
         if(contextRevision_!=memoryMeta.revision)return {};
         if(contextSuggestion_.valid()){
             if(cmd==SC_ADD_SUGGESTION&&count_<sketchCapacity)
                 queueEdit(MemAction::Store,0,0,toCapture(contextSuggestion_));
+            if(cmd==SC_UNASSIGN_KEY&&contextUnassign_>=0&&view.mode!=3)
+                queueEdit(MemAction::UnassignKey,unsigned(contextUnassign_),0,toCapture(contextSuggestion_));
             return {};
         }
         const int ix=contextIndex_;
@@ -632,6 +655,30 @@ public:
             }
             return {};
         }
+        if(picker==contextPicker&&cmd==SC_ASSIGN_KEY){
+            if(contextRevision_!=memoryMeta.revision||view.mode==3||!contextAssign_.valid()||contextAssign_.count>5){dismiss();return {};}
+            assignmentPopup(assignmentOctaves(router_.middleC),assignmentOctavePicker);return {};
+        }
+        if(picker==assignmentOctavePicker&&cmd>=0){
+            if(cmd<=10&&contextRevision_==memoryMeta.revision)assignmentPopup(assignmentNotes(cmd,router_.middleC),assignmentNotePicker);
+            else dismiss();return {};
+        }
+        if(picker==assignmentNotePicker&&cmd>=0){
+            if(cmd>127||contextRevision_!=memoryMeta.revision||view.mode==3){dismiss();return {};}
+            assignmentKey_=cmd;
+            if(const auto* old=router_.pins.find(uint8_t(cmd))){
+
+                assignmentPopup(assignmentReplace(noteNameOctave(uint8_t(cmd),router_.middleC),
+                    old->name.empty()?noteNamesText(old->notes,old->count,router_.middleC):old->name,
+                    itemLabel(contextAssign_,router_.middleC)),assignmentConfirmPicker);return {};
+            }
+            queueEdit(MemAction::AssignKey,unsigned(cmd),0,toCapture(contextAssign_));dismiss();return {};
+        }
+        if(picker==assignmentConfirmPicker&&cmd>=0){
+            if(cmd==1&&contextRevision_==memoryMeta.revision&&view.mode!=3)
+                queueEdit(MemAction::AssignKey,unsigned(assignmentKey_),0,toCapture(contextAssign_));
+            dismiss();return {};
+        }
         if(picker==contextPicker&&cmd>=0){auto e=contextAction(cmd);dismiss();return e;}
         if(cmd<0||size_t(cmd)>=codes.size())return {};
         if(picker==presetSavePicker||picker==presetCopyPicker){
@@ -802,7 +849,9 @@ private:
     ChordMemory memoryView_;
     const MusicalMemory* loadedMemory_=nullptr;
     uint64_t loadedRevision_=UINT64_MAX,contextRevision_=0;
-    int contextIndex_=-1,pendingPage_=-1; MemoryItem contextSuggestion_{};
+    int contextIndex_=-1,pendingPage_=-1; MemoryItem contextSuggestion_{},contextAssign_{};
+    int contextX_=0,contextY_=0,assignmentKey_=0,contextUnassign_=-1;
+    static constexpr int assignmentOctavePicker=10001,assignmentNotePicker=10002,assignmentConfirmPicker=10003;
     bool rightDown_=false;
     std::vector<AuditionCommand> auditionEvents_;
     std::vector<MemoryCommand> memoryEvents_;

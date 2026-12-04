@@ -615,6 +615,13 @@ struct ChordRouter {
         }
         return true;
     }
+    bool assignExact(uint8_t key,const uint8_t* notes,uint8_t count,const std::string& name){
+        if(mode==ChordPlayMode::Sketch&&!bypass)return false;
+        if(key>=128||!notes||!count||count>ChordPins::kMaxNotes)return false;
+        if(pins.holds(key,notes,count)&&pinLabel(key)==name)return false;
+        if(!pins.set(key,notes,count,name))return false;
+        note("ASSIGNED "+keyName(key)+": "+name);return true;
+    }
     // PIN LAST: pins the newest Trail chord to its key (never unpins).
     void pinNewest() {
         if (mode == ChordPlayMode::Sketch && !bypass) return;

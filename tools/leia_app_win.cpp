@@ -4014,7 +4014,7 @@ void act(int id) {
         case C_CLEAR_PINS:
             if (!g.view.clearPinsArmed) {
                 g.view.clearPinsArmed = true;
-                r.note("Press CONFIRM UNPIN to unpin every key (any other button keeps them)");
+                r.note("Press CONFIRM CLEAR to unpin every key (any other button keeps them)");
             } else {
                 g.view.clearPinsArmed = false;
                 r.clearPins();
@@ -4261,9 +4261,7 @@ bool addSuggestionToSketch(const MemoryItem& item) {
     return true;
 }
 
-void savedCellMenu(int index, POINT pt, const MemoryItem* suggestion = nullptr) {
-    if (g_menu || (!suggestion && !g.memory.at(index))) return;
-    memoryHoldEnd();
+int runChordMemoryPopup(POINT pt, const Popup& popup) {
     MONITORINFO mi{};
     mi.cbSize = sizeof(mi);
     RECT wa{0, 0, 1 << 15, 1 << 15};
@@ -4274,9 +4272,7 @@ void savedCellMenu(int index, POINT pt, const MemoryItem* suggestion = nullptr) 
         m.size = kZoomMetrics[z];
         m.k = kZoomMult[z];
         const UseSize use(m.size);
-        m.menu = PopupMenu::flat(suggestion
-            ? suggestionCellPopup(itemLabel(*suggestion, g.router.middleC), g.memory.size() >= ChordMemory::kMaxItems)
-            : savedCellPopup(savedCellState(index)));
+        m.menu = PopupMenu::flat(popup);
         b = m.menu.p.bounds();
         if (b.w * m.k <= wa.right - wa.left && b.h * m.k <= wa.bottom - wa.top) break;
     }
@@ -4284,15 +4280,59 @@ void savedCellMenu(int index, POINT pt, const MemoryItem* suggestion = nullptr) 
     const int x = std::max(static_cast<int>(wa.left), std::min(static_cast<int>(pt.x), static_cast<int>(wa.right) - w));
     const int y = std::max(static_cast<int>(wa.top), std::min(static_cast<int>(pt.y), static_cast<int>(wa.bottom) - h));
     m.origin = POINT{x - b.x * m.k, y - b.y * m.k};
-    const int pick = runMenu(m);
-    if (suggestion) {
+    return runMenu(m);
+}
+
+void savedCellMenu(int index, POINT pt, const MemoryItem* suggestion = nullptr, const std::string& source="TRY NEXT", int originalKey=-1) {
+    if (g_menu || (!suggestion && !g.memory.at(index))) return;
+    memoryHoldEnd();
+    const MemoryItem captured = suggestion ? *suggestion : *g.memory.at(index);
+    const bool assignable = captured.valid() && captured.count <= ChordPins::kMaxNotes &&
+        g.router.mode != ChordPlayMode::Sketch;
+    auto state = suggestion ? SavedCellState{} : savedCellState(index);
+    state.assignable = assignable;
+    const bool unassign=assignable&&originalKey>=0&&originalKey<128&&
+        g.router.pins.holds(uint8_t(originalKey),captured.notes,captured.count);
+    const int pick = runChordMemoryPopup(pt, suggestion
+        ? suggestionCellPopup(itemLabel(captured,g.router.middleC),g.memory.size()>=ChordMemory::kMaxItems,assignable,source,unassign?"UNASSIGN "+g.router.keyName(uint8_t(originalKey)):"")
+        : savedCellPopup(state));
+    if(pick==SC_UNASSIGN_KEY&&unassign&&g.router.mode!=ChordPlayMode::Sketch&&
+       g.router.pins.holds(uint8_t(originalKey),captured.notes,captured.count)){
+        g.router.pins.unpin(uint8_t(originalKey));
+        g.router.note("UNASSIGNED "+g.router.keyName(uint8_t(originalKey)));saveIfChanged();
+    } else if (pick == SC_ASSIGN_KEY && assignable) {
+        const int octave = runChordMemoryPopup(pt,assignmentOctaves(g.router.middleC));
+        if (octave >= 0 && octave <= 10) {
+            const int key = runChordMemoryPopup(pt,assignmentNotes(octave,g.router.middleC));
+            if (key>=0 && key<128) {
+                const auto k=uint8_t(key);
+                const auto old=g.router.pins.pin[k];
+                const bool approved=!old.set || runChordMemoryPopup(pt,assignmentReplace(
+                    g.router.keyName(k),g.router.pinLabel(k),itemLabel(captured,g.router.middleC)))==1;
+                const auto& now=g.router.pins.pin[k];
+                if (approved && old.set==now.set && old.count==now.count && old.name==now.name &&
+                    std::equal(old.notes,old.notes+old.count,now.notes) &&
+                    g.router.assignExact(k,captured.notes,captured.count,captured.name)) saveIfChanged();
+            }
+        }
+    } else if (suggestion) {
         if (pick == SC_ADD_SUGGESTION) addSuggestionToSketch(*suggestion);
     } else if (pick >= 0) savedCellCommand(index, pick);
     refreshAll();
 }
 
 // A right-click (or the menu key) on control id: a saved cell opens its menu. Returns whether it did.
+MemoryItem sketchSourceItem(int id,int row);
 bool savedCellMenuAt(int id, POINT screen) {
+    const bool trail=id>=C_TRAIL0&&id<C_TRAIL0+kTrailCells;
+    const bool tile=id>=C_TILE0&&id<C_TILE0+12;
+    if(trail||tile||id==C_KEEP){
+        const MemoryItem item=id==C_KEEP?g.router.lastPlayed:sketchSourceItem(id,-1);
+        if(!item.valid())return false;
+        const int key=trail&&id-C_TRAIL0<g.router.trail.size?g.router.trail.newest(id-C_TRAIL0).key:-1;
+        if(!g.selftest)savedCellMenu(-1,screen,&item,tile?"CHORD":"LAST PLAYED",key);
+        return true;
+    }
     if (id >= C_FIT0 && id < C_FIT0 + kFitCells) {
         if (!g.view.fitSet[id-C_FIT0]) return false;
         const MemoryItem item = g.view.fitItem[id-C_FIT0];
@@ -4728,7 +4768,7 @@ void onKey(WPARAM key, LPARAM lp) {
         case VK_ESCAPE: {  // cancels a CONFIRM, a learn and name typing (section 5 item 7)
             std::string what;
             if (v.deleteArmed) { v.deleteArmed = false; what = "CONFIRM DELETE cancelled: the preset is kept"; }
-            if (v.clearPinsArmed) { v.clearPinsArmed = false; what = "CONFIRM UNPIN cancelled: the pins are kept"; }
+            if (v.clearPinsArmed) { v.clearPinsArmed = false; what = "CONFIRM CLEAR cancelled: the pins are kept"; }
             if (g.knob.learning) { g.knob.learning = false; what = "Learn cancelled"; }
             if (v.focus == C_PRESET_NAME) { v.focus = C_PRESET; if (what.empty()) what = "Name typing stopped"; }
             if (what.empty()) return;
@@ -5798,11 +5838,11 @@ int selftest() {
             const std::string song1 = presetText(r);
             onWheel(cx, cy, -1);
             refreshAll();
-            if (!v.undoLoad || !presetActs(v).undoLoad || controls(v)[C_UNDO].label != "UNDO PIN")
-                return failP("after a preset load UNDO PRESET LOAD should be ready and UNDO PIN keep its name");
+            if (!v.undoLoad || !presetActs(v).undoLoad || controls(v)[C_UNDO].label != "UNDO ASSIGN")
+                return failP("after a preset load UNDO PRESET LOAD should be ready and UNDO ASSIGN keep its name");
             act(C_UNDO);
             refreshAll();
-            if (!v.undoLoad || v.preset == "Song1" || controls(v)[C_UNDO].label != "UNDO PIN")
+            if (!v.undoLoad || v.preset == "Song1" || controls(v)[C_UNDO].label != "UNDO ASSIGN")
                 return failP("UNDO PIN undid a preset load");
             onWheel(cx, cy, -1);  // still browsing: the undo keeps the setup from before the first load
             refreshAll();
@@ -7545,7 +7585,7 @@ int selftest() {
         act(C_KEEP);
         act(C_CLEAR_PINS);
         refreshAll();
-        if (!v.clearPinsArmed || controls(v)[C_CLEAR_PINS].label != "CONFIRM UNPIN" || !r.pins.pinned(60))
+        if (!v.clearPinsArmed || controls(v)[C_CLEAR_PINS].label != "CONFIRM CLEAR" || !r.pins.pinned(60))
             return fail(32, "CLEAR PINS should ask for CONFIRM first");
         act(C_BASS);
         act(C_BASS);
@@ -8461,11 +8501,11 @@ int selftest() {
         refreshAll();
         if (!v.tilePinned[pcC]) return fail(35, "bug 1: C4 pinned and played should mark the C tile");
         // Bug 8: UNDO PIN keeps its name and undoes the pin.
-        if (controls(v)[C_UNDO].label != "UNDO PIN") return fail(35, "bug 8: UNDO PIN should keep its name");
+        if (controls(v)[C_UNDO].label != "UNDO ASSIGN") return fail(35, "bug 8: UNDO PIN should keep its name");
         act(C_UNDO);
         refreshAll();
         if (r.pins.pinned(60)) return fail(35, "bug 8: UNDO PIN did not undo the pin");
-        // Item 7: Escape cancels CONFIRM UNPIN, keeps the pins, and the play pad's panic key lets it through.
+        // Item 7: Escape cancels CONFIRM CLEAR, keeps the pins, and the play pad's panic key lets it through.
         act(C_KEEP);
         act(C_CLEAR_PINS);
         refreshAll();
@@ -8473,8 +8513,8 @@ int selftest() {
         if (padKey(WM_KEYDOWN, VK_ESCAPE, 0x00010001)) return fail(35, "item 7: the panic key took the Escape that cancels CONFIRM");
         onKey(VK_ESCAPE, 0x00010001);
         refreshAll();
-        if (v.clearPinsArmed || !r.pins.pinned(60) || !has(v.lastLine, "CONFIRM UNPIN cancelled"))
-            return fail(35, "item 7: Escape should cancel CONFIRM UNPIN and keep the pins");
+        if (v.clearPinsArmed || !r.pins.pinned(60) || !has(v.lastLine, "CONFIRM CLEAR cancelled"))
+            return fail(35, "item 7: Escape should cancel CONFIRM CLEAR and keep the pins");
         r.pins.clearAll();
         // Bug 5: Insert and Ctrl+Enter add to the sketch from the main window, wherever the focus is.
         tap(64);

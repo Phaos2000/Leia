@@ -1253,10 +1253,10 @@ inline void controls(const View& v, std::vector<Control>& cs) {
     Control& target = put(C_TARGET, Kind::Picker, "LEAD TO");
     target.value = v.target;
     target.enabled = !free && !v.chromaticScale;
-    put(C_KEEP, Kind::Button, "PIN LAST").enabled = v.canKeep;
+    put(C_KEEP, Kind::Button, "ASSIGN LAST").enabled = v.canKeep;
     // Bug 8: UNDO PIN only undoes pins; UNDO PRESET LOAD is the first item of the PRESET drop-down.
-    put(C_UNDO, Kind::Button, "UNDO PIN").enabled = v.canUndo;
-    Control& clearPins = put(C_CLEAR_PINS, Kind::Button, v.clearPinsArmed ? "CONFIRM UNPIN" : "UNPIN ALL");
+    put(C_UNDO, Kind::Button, "UNDO ASSIGN").enabled = v.canUndo;
+    Control& clearPins = put(C_CLEAR_PINS, Kind::Button, v.clearPinsArmed ? "CONFIRM CLEAR" : "UNASSIGN ALL");
     clearPins.enabled = v.anyPinned && !sketch;
     clearPins.on = v.clearPinsArmed && v.anyPinned && !sketch;
     // LAST PLAYED: the first empty cell says what fills the row.
@@ -1330,8 +1330,8 @@ inline std::string greyReason(int id) {
         case C_TARGET: return "LEAD TO: SMART MODE ONLY";
         case C_FAMILY: return "FAMILY: FREE MODE ONLY";
         case C_SNAP: return "SNAP TO KEY: FREE MODE ONLY";
-        case C_KEEP: return "PIN LAST: PLAY A CHORD FIRST";
-        case C_UNDO: return "UNDO PIN: NO PIN CHANGE TO UNDO";
+        case C_KEEP: return "ASSIGN LAST: PLAY A CHORD FIRST";
+        case C_UNDO: return "UNDO ASSIGN: NO ASSIGNMENT TO UNDO";
         case C_CLEAR_PINS: return "UNPIN ALL: NO KEY IS PINNED";
         case C_STORE: return "ADD: PLAY A CHORD FIRST";
         case C_MEM_PREV: return "PLAY PREVIOUS: THE SKETCH IS EMPTY";
@@ -1409,7 +1409,7 @@ inline const char* controlHelp(int id) {
         case C_TARGET: return "SMART: add chords that lead into this chord of the key to each note's list";
         case C_KEEP: return "Pin the newest chord to its exact key: that key then always plays exactly it";
         case C_UNDO: return "Undo the last pin change on the newest chord's key";
-        case C_CLEAR_PINS: return "Unpin every key: press once, then CONFIRM UNPIN. Esc cancels";
+        case C_CLEAR_PINS: return "Unassign every key: press once, then CONFIRM CLEAR. Esc cancels";
         case C_LEARN_FOR: return "MENU > MIDI CC > CONTROL: the job LEARN and CLEAR set up";
         case C_LEARN: return "Press, then move any knob, slider, lever or pedal; Esc or LEARN again cancels";
         case C_CLEAR: return "Forget the control: it reaches the output again";
@@ -1505,7 +1505,7 @@ inline int controlColourGroup(const View& v,int id) {
         case C_STORE: case C_MEM_PREV: case C_MEM_NEXT: case C_MEM_UNDO:
         case C_MEM_LEFT: case C_MEM_RIGHT: case C_MEM_REDO: return 2;
         case C_PANIC: return 3;
-        case C_KEEP: case C_UNDO: case C_CLEAR_PINS: return 4;
+        case C_KEEP: case C_UNDO: case C_CLEAR_PINS: return 2;
     }
     if(id>=C_MEM0&&id<C_MEM0+kMemCells)return 2;
     if(id>=C_FIT0&&id<C_FIT0+kFitCells)return 0;
@@ -2503,7 +2503,7 @@ inline void fillMemory(View& v, const ChordMemory& m, const ChordRouter& r) {
         v.fit[i] = f.numeral.empty() ? f.name : f.name + " " + f.numeral;  // name first ("Dm7 ii"); squeezed, then "..."
         v.fitFull[i] = "AFTER " + itemLabel(source, middleC) + ": " + f.name + (f.numeral.empty() ? "" : " " + f.numeral) +
                        (f.purpose.empty() ? std::string() : ", " + capsKeepChords(f.purpose)) +
-                       ". HOLD TO HEAR; RIGHT-CLICK TO ADD TO SKETCH. " +
+                       ". HOLD TO HEAR; RIGHT-CLICK TO ADD TO SKETCH OR ASSIGN TO KEY. " +
                        noteNamesText(f.notes, f.count, middleC) + ", " + std::to_string(f.shared) +
                        (f.shared == 1 ? " NOTE" : " NOTES") + " SHARED, " + std::to_string(f.motion) +
                        (f.motion == 1 ? " SEMITONE" : " SEMITONES") + " OF MOTION" +
