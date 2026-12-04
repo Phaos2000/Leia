@@ -42,10 +42,13 @@ inline bool projectDesktopBank(const DesktopChordBank& bank,ChordPins& pins,Chor
         if(!p.set(uint8_t(k),i.notes,i.count,i.name))return false;
         p.canUndo[k]=false;p.before[k]={};
     }
+    std::vector<MemoryItem> items;items.reserve(bank.state().steps.size());
     for(const auto& o:bank.state().steps){
         const auto* r=bank.record(o.record);
-        if(!r||!m.applyLine("memitem",ChordMemory::itemValue(r->item)))return false;
+        if(!r)return false;
+        items.push_back(r->item);
     }
+    if(!m.loadProjection(std::move(items)))return false;
     m.setWrap(wrap);
     if(cursor>=0&&cursor<m.size())m.select(cursor);
     m.setPage(std::min(page,m.pageCount()-1));

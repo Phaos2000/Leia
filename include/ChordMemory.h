@@ -259,6 +259,14 @@ public:
     bool undo() { return swapWith(undo_, redo_); }
     bool redo() { return swapWith(redo_, undo_); }
 
+    // Bank-owned routing projection: install already validated exact snapshots
+    // without serializing through settings text or creating a second undo stack.
+    bool loadProjection(std::vector<MemoryItem> next) {
+        if(next.size()>size_t(kMaxItems))return false;
+        for(const auto& item:next)if(!item.valid())return false;
+        items_=std::move(next);undo_.clear();redo_.clear();clampPage();return true;
+    }
+
     // ---- settings text -----------------------------------------------------------------------------------
     static std::string itemValue(const MemoryItem& m) {
         std::string o;
