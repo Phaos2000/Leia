@@ -341,20 +341,54 @@ int main(int argc,char** argv){
     model.memoryMeta=memoryEdits.meta();model.update(p,bankMemory.get(),true);
     CHECK(model.view.playing&&model.view.held[0]&&model.view.trailSet[0]&&model.view.selKey==0);
     CHECK(model.controls()[C_KEEP].enabled&&model.controls()[C_STORE].enabled);
+    auto sync=[&]{model.memoryMeta=memoryEdits.meta();model.update(p,bankMemory.get(),true);};
+    const std::string fiveNoteLimit="ASSIGNMENT REQUIRES AT MOST FIVE NOTES; SAVE TO BANK OR SKETCH";
+    // A six-note voicing cannot be a five-note key assignment. Quick KEEP and
+    // the LAST PLAYED cell refuse it explicitly: no edit, no audition, no
+    // mutation, and a status line that says why and what to do instead.
+    model.takeAuditions();model.takeMemoryEdits();
+    const auto revisionBefore=memoryEdits.meta().revision;
     auto [pinX,pinY]=centre(C_KEEP);model.mouseDown(pinX,pinY);
     CHECK(model.view.pressed==C_KEEP);CHECK(!bankMemory->pins[60].count);
+    CHECK(model.mouseUp(pinX,pinY).empty());
+    CHECK(model.view.lastLine==fiveNoteLimit);
+    CHECK(model.controls()[C_TRAIL0].enabled&&click(C_TRAIL0).empty());
+    CHECK(model.takeAuditions().empty()&&model.takeMemoryEdits().empty());
+    CHECK(!bankMemory->pins[60].count&&memoryEdits.meta().revision==revisionBefore);
+    sync();CHECK(model.view.lastLine==fiveNoteLimit&&!model.view.anyPinned&&!model.view.canUndo);
+    // Normal five-note assignment from a separate valid capture.
+    uint8_t pitches5[]={48,55,60,64,67},vels5[]={71,72,73,74,75};
+    auto capture5=Capture::make(60,0,60,0,0,unsigned(mpk225::ChordType::Major),0,pitches5,vels5,5);
+    CHECK(capture5.valid());
+    FeedbackFrame frame5=frame;frame5.sequence=frame.sequence+1;frame5.last=frame5.trail[0]=capture5;
+    CHECK(model.setFeedback(frame5));sync();
+    CHECK(model.view.lastLine.rfind("PLAYED: ",0)==0); // a new played chord replaces the refusal
+    model.mouseDown(pinX,pinY);CHECK(model.view.pressed==C_KEEP);
     auto pinEdits=model.mouseUp(pinX,pinY);CHECK(pinEdits.size()==1);
+    CHECK(model.takeAuditions().empty());
     auto cmd=model.command(pinEdits[0].first-EditorModel::memEditId,pinEdits[0].second);
     CHECK(memoryEdits.apply(*bankMemory,cmd));CHECK(bankMemory->pins[60].count==5&&bankMemory->pins[60].notes[4]==67);
     CHECK(!memoryEdits.apply(*bankMemory,cmd)); // old revision
-    auto sync=[&]{model.memoryMeta=memoryEdits.meta();model.update(p,bankMemory.get(),true);};
     sync();CHECK(model.view.canUndo&&model.view.anyPinned);
+    // A different chord on an assigned key is not a quick overwrite.
+    uint8_t minor5[]={48,55,60,63,67};
+    FeedbackFrame conflict=frame5;++conflict.sequence;
+    conflict.last=conflict.trail[0]=Capture::make(60,0,60,0,0,unsigned(mpk225::ChordType::Minor),0,minor5,vels5,5);
+    CHECK(conflict.last.valid()&&model.setFeedback(conflict));sync();
+    const auto revisionAssigned=memoryEdits.meta().revision;
+    CHECK(click(C_KEEP).empty()&&model.view.lastLine=="KEY ALREADY ASSIGNED: RIGHT-CLICK TO REPLACE");
+    CHECK(bankMemory->pins[60].notes[3]==64&&memoryEdits.meta().revision==revisionAssigned);
+    frame5.sequence=conflict.sequence+1;CHECK(model.setFeedback(frame5));sync();
     auto act=[&](int id){auto edits=click(id);CHECK(edits.size()==1);
         auto c=model.command(edits[0].first-EditorModel::memEditId,edits[0].second);CHECK(memoryEdits.apply(*bankMemory,c));sync();};
     act(C_UNDO);CHECK(!bankMemory->pins[60].count&&!model.view.canUndo);
-    act(C_KEEP);CHECK(click(C_CLEAR_PINS).empty()&&model.view.clearPinsArmed);
+    act(C_KEEP);CHECK(bankMemory->pins[60].count==5&&model.view.canUndo);
+    CHECK(click(C_CLEAR_PINS).empty()&&model.view.clearPinsArmed);
     click(C_TILE0+1);CHECK(!model.view.clearPinsArmed);
     CHECK(click(C_CLEAR_PINS).empty());act(C_CLEAR_PINS);CHECK(!model.view.anyPinned);
+    CHECK(model.takeAuditions().empty());
+    // Restore the exact six-note capture for STORE: SKETCH keeps all six.
+    frame.sequence=frame5.sequence+1;CHECK(model.setFeedback(frame));sync();
     act(C_STORE);CHECK(bankMemory->size==1&&bankMemory->sketch[0].count==6&&bankMemory->sketch[0].velocity[5]==86);
     act(C_MEM_UNDO);CHECK(bankMemory->size==0);act(C_MEM_REDO);CHECK(bankMemory->size==1);
     CHECK(model.memoryShortcut(MemAction::Store,true).empty());

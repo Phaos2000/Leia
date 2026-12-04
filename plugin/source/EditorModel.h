@@ -380,7 +380,10 @@ public:
     }
     bool setFeedback(const FeedbackFrame& next){
         if(!next.valid()||std::memcmp(&next,&feedback,sizeof(next))==0)return false;
-        if(next.sequence!=feedback.sequence&&next.last.count()&&next.last.mode()<3)view.selKey=int(next.last.target()%12);
+        if(next.sequence!=feedback.sequence&&next.last.count()){
+            notice_.clear(); // a newer played chord replaces a stale refusal/notice
+            if(next.last.mode()<3)view.selKey=int(next.last.target()%12);
+        }
         feedback=next;return true;
     }
     static std::string captureName(const Capture& a){
