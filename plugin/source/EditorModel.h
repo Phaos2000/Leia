@@ -184,9 +184,7 @@ public:
         if(ix>=0){const auto* m=memoryView_.at(ix);return m?*m:MemoryItem{};}
         if(id>=C_FIT0&&id<C_FIT0+kFitCells)return view.fitSet[id-C_FIT0]?view.fitItem[id-C_FIT0]:MemoryItem{};
         if(id>=C_TRAIL0&&id<C_TRAIL0+kTrailCells){
-            const auto& a=feedback.trail[id-C_TRAIL0];auto item=fromCapture(a);
-            for(unsigned i=0;i<item.count;++i)item.velocity[i]=router_.lastVelocity;
-            return item;
+            return fromCapture(feedback.trail[id-C_TRAIL0]);
         }
         const bool tile=id>=C_TILE0&&id<C_TILE0+12;
         const bool list=id==C_LIST&&row>=0&&row<int(view.rows.size())&&!view.rows[row].header;
@@ -285,13 +283,14 @@ public:
         const bool external=suggestion||trail||(id>=C_TILE0&&id<C_TILE0+12)||id==C_KEEP||list;
         if(!memoryMeta.revision||(!external&&!bankCell&&ix<0))return false;
         contextBank_=bankCell;contextRecord_=bankCell?view.bankId[id-C_BANK0]:(!external&&bankGraph_&&ix>=0&&size_t(ix)<bankGraph_->steps.size()?bankGraph_->steps[size_t(ix)].record:0);
-        contextSuggestion_=external?(id==C_KEEP?fromCapture(feedback.last):
+        contextLast_=feedback.last;
+        contextSuggestion_=external?(id==C_KEEP?fromCapture(feedback.trail[0]):
             trail?fromCapture(feedback.trail[id-C_TRAIL0]):sourceItem(id,row)):MemoryItem{};
         contextAssign_=bankCell?view.bankItem[id-C_BANK0]:external?contextSuggestion_:(memoryView_.at(ix)?*memoryView_.at(ix):MemoryItem{});
         contextX_=x;contextY_=y;contextUnassign_=-1;
         if(external&&!contextSuggestion_.valid())return false;
-        if(trail&&view.mode!=3){
-            const auto key=uint8_t(feedback.trail[id-C_TRAIL0].key());
+        if((trail||id==C_KEEP)&&view.mode!=3){
+            const auto key=uint8_t(feedback.trail[id==C_KEEP?0:id-C_TRAIL0].key());
             if(router_.pins.holds(key,contextAssign_.notes,contextAssign_.count))contextUnassign_=key;
         }
         stopHold();clearDrag();pressed=-1;view.pressed=-1;
@@ -345,8 +344,8 @@ public:
         const int ix=contextIndex_;
         if(ix<0||ix>=int(count_))return {};
         switch(cmd){
-            case SC_INSERT:if(feedback.last.valid()&&count_<sketchCapacity){queueEdit(MemAction::Insert,unsigned(ix),0,feedback.last);pendingPage_=ix/8;}break;
-            case SC_REPLACE:if(feedback.last.valid())queueEdit(MemAction::Replace,unsigned(ix),0,feedback.last);break;
+            case SC_INSERT:if(contextLast_.valid()&&count_<sketchCapacity){queueEdit(MemAction::Insert,unsigned(ix),0,contextLast_);pendingPage_=ix/8;}break;
+            case SC_REPLACE:if(contextLast_.valid())queueEdit(MemAction::Replace,unsigned(ix),0,contextLast_);break;
             case SC_LEFT:case SC_RIGHT:{
                 const int to=ix+(cmd==SC_LEFT?-1:1);if(to<0||to>=int(count_))break;
                 queueEdit(MemAction::Move,unsigned(ix),unsigned(to));pendingPage_=to/8;
@@ -443,7 +442,7 @@ public:
         for(int i=int(feedback.trail.size())-1;i>=0;--i){
             const auto& a=feedback.trail[i];if(!a.count())continue;
             TrailEntry e{};e.key=uint8_t(a.key());e.count=uint8_t(a.count());e.name=captureName(a);
-            for(unsigned n=0;n<e.count;++n)e.notes[n]=uint8_t(a.note(n));
+            for(unsigned n=0;n<e.count;++n){e.notes[n]=uint8_t(a.note(n));e.velocity[n]=uint8_t(a.velocity(n));}
             e.mode=a.mode()==2?TrailMode::Pinned:a.mode()==1?TrailMode::Free:TrailMode::Smart;
             e.type=int(a.type());r.trail.push(e);
         }
@@ -477,8 +476,9 @@ public:
         }
         seenKey_=view.selKey;
         if(memory&&(memoryMeta.revision!=loadedRevision_||memory!=loadedMemory_||!memoryMeta.revision)){
-            memoryView_.beginLoad();
-            for(unsigned i=0;i<memory->size;++i)memoryView_.applyLine("memitem",ChordMemory::itemValue(fromStored(memory->sketch[i])));
+            std::vector<MemoryItem> projected;projected.reserve(memory->size);
+            for(unsigned i=0;i<memory->size;++i)projected.push_back(fromStored(memory->sketch[i]));
+            (void)memoryView_.loadProjection(std::move(projected));
             loadedMemory_=memory;loadedRevision_=memoryMeta.revision;
         }
         if(memoryMeta.cursor&&memoryMeta.cursor<=unsigned(memoryView_.size()))memoryView_.select(int(memoryMeta.cursor-1));
@@ -839,13 +839,23 @@ public:
         if(id==C_BANK_LEFT||id==C_BANK_RIGHT){view.bankPage=unsigned(std::clamp(int(view.bankPage)+(id==C_BANK_RIGHT?1:-1),0,int(view.bankPages)-1));refreshBank();return {};}
         if(id==C_BANK_SAVE){saveBank(fromCapture(feedback.last));return {};}
         if(id==C_BANK_APPEND){if(view.bankCanAppend)queueEdit(MemAction::AppendBank,view.bankSelected);return {};}
-        if(id==C_KEEP)return {{memEditId+unsigned(MemAction::Pin),0}};
+        if(id==C_KEEP){
+            const auto& a=feedback.trail[0];const auto item=fromCapture(a);
+            if(item.count>5){note("ASSIGNMENT REQUIRES AT MOST FIVE NOTES; SAVE TO BANK OR SKETCH");return {};}
+            if(router_.pins.pinned(uint8_t(a.key()))&&!router_.pins.holds(uint8_t(a.key()),item.notes,item.count)){note("KEY ALREADY ASSIGNED: RIGHT-CLICK TO REPLACE");return {};}
+            return {{memEditId+unsigned(MemAction::Pin),0}};
+        }
         if(id==C_UNDO)return {{memEditId+unsigned(MemAction::UndoPin),0}};
         if(id==C_CLEAR_PINS){
             if(!view.clearPinsArmed){view.clearPinsArmed=true;return {};}
             view.clearPinsArmed=false;return {{memEditId+unsigned(MemAction::ClearPins),0}};
         }
-        if(id>=C_TRAIL0&&id<C_TRAIL0+kTrailCells)return {{memEditId+unsigned(MemAction::TogglePin),unsigned(id-C_TRAIL0)}};
+        if(id>=C_TRAIL0&&id<C_TRAIL0+kTrailCells){
+            const auto& a=feedback.trail[id-C_TRAIL0];const auto item=fromCapture(a);
+            if(item.count>5){note("ASSIGNMENT REQUIRES AT MOST FIVE NOTES; SAVE TO BANK OR SKETCH");return {};}
+            if(router_.pins.pinned(uint8_t(a.key()))&&!router_.pins.holds(uint8_t(a.key()),item.notes,item.count)){note("KEY ALREADY ASSIGNED: RIGHT-CLICK TO REPLACE");return {};}
+            return {{memEditId+unsigned(MemAction::TogglePin),unsigned(id-C_TRAIL0)}};
+        }
         if(id==C_STORE)return {{memEditId+unsigned(MemAction::Store),0}};
         if(id==C_MEM_UNDO)return {{memEditId+unsigned(MemAction::UndoSketch),0}};
         if(id==C_MEM_REDO)return {{memEditId+unsigned(MemAction::RedoSketch),0}};
@@ -890,7 +900,7 @@ private:
     ChordMemory memoryView_;
     const MusicalMemory* loadedMemory_=nullptr;
     uint64_t loadedRevision_=UINT64_MAX,contextRevision_=0;
-    int contextIndex_=-1,pendingPage_=-1; MemoryItem contextSuggestion_{},contextAssign_{};
+    int contextIndex_=-1,pendingPage_=-1; MemoryItem contextSuggestion_{},contextAssign_{};Capture contextLast_{};
     const PluginChordBank::State* bankGraph_=nullptr;
     uint32_t contextRecord_=0;bool contextBank_=false;
     MemoryItem pendingBankSave_{};uint64_t pendingBankRevision_=0;

@@ -56,5 +56,9 @@ int main(){
     CHECK(legacy.migrate(old,empty)&&old.find(60)->name==" C ");
     const auto imported=legacy.bank().state().keys[60];
     CHECK(legacy.appendRecord(imported,old,empty)==0&&empty.at(0)->name==" C ");
+    // Legacy unsorted sketch data remains exact in memory; assignment playback is sorted for the engine.
+    const uint8_t unordered[]={67,60,64};const auto u=makeMemoryItem(unordered,v,3,"C");
+    const auto uid=legacy.save(u,old,empty);CHECK(uid&&legacy.assignRecord(72,uid,0,old,empty));
+    CHECK(old.holds(72,n,3)&&legacy.bank().record(uid)->item==u);
     std::puts("PASS: standalone owning edit facade, independent assignments/occurrences, page and cursor semantics, global undo, exact graph persistence and legacy labels");
 }

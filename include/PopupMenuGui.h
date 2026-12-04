@@ -499,7 +499,7 @@ inline Popup assignmentNotes(int group,unsigned middleC){
 }
 inline Popup assignmentReplace(const std::string& key,const std::string& oldName,const std::string& newName){
     Popup p;PopRows r{p,kMargin,kMargin,colsW(6)};r.label("REPLACE "+key+" ASSIGNMENT?");
-    r.label(oldName+" -> "+newName);
+    p.texts.push_back(PopText{r.x,r.y,r.w,oldName+" -> "+newName,true});r.next();
     r.cell(0,3,Kind::Button,"CANCEL",0,false);r.cell(3,3,Kind::Button,"REPLACE",1,false);
     r.next();r.close(0);return p;
 }

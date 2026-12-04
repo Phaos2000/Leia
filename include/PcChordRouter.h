@@ -621,6 +621,8 @@ struct ChordRouter {
         if (mode == ChordPlayMode::Sketch && !bypass) return false;
         if (i < 0 || i >= trail.size) return false;
         const TrailEntry e = trail.newest(i);
+        if(memoryOwner==this&&e.count>ChordPins::kMaxNotes){note("ASSIGNMENT REQUIRES AT MOST FIVE NOTES; SAVE TO BANK OR SKETCH");return false;}
+        if(memoryOwner==this&&pins.pinned(e.key)&&!pins.holds(e.key,e.notes,e.count)){note("KEY ALREADY ASSIGNED: RIGHT-CLICK TO REPLACE");return false;}
         if (pins.holds(e.key, e.notes, e.count)) {
             if(!editAssignment(MemoryOp::Unassign,e.key))return false;
             note("UNPIN: " + keyName(e.key) + " follows the chord settings again");

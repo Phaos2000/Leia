@@ -152,6 +152,14 @@ int main(int argc,char** argv){
         CHECK(bankUi.openContext(C_BANK0,x,y,true));++bankUi.memoryMeta.revision;bankUi.selectPopup(SC_ADD_SUGGESTION);CHECK(bankUi.takeMemoryEdits().empty());sync();
         CHECK(click(C_SKETCH_TAB).empty()&&!bankUi.view.bankView&&bankUi.controls()[C_MEM0].visible&&bankUi.view.bankPage==1);
         CHECK(bankUi.view.fitPlayed.notes[0]==68&&viewH(bankUi.view)==height&&bankUi.takeAuditions().empty());
+        // Right-click captures exact per-note velocities and freezes the insert/replace source at menu opening.
+        const uint8_t pn[]={60,64,67},pv[]={42,89,105};
+        const auto performance=Capture::make(60,0,60,0,0,0,0,pn,pv,3,"C");
+        bankUi.feedback.trail[0]=performance;bankUi.feedback.last=performance;
+        CHECK(bankUi.sourceItem(C_TRAIL0,-1)==EditorModel::fromCapture(performance));
+        CHECK(bankUi.openContext(C_MEM0,x,y,true));bankUi.feedback.last=EditorModel::toCapture(makeMemoryNote(80,90));
+        bankUi.selectPopup(SC_REPLACE);edits=bankUi.takeMemoryEdits();
+        CHECK(edits.size()==1&&edits[0].action==uint64_t(MemAction::Replace)&&EditorModel::fromCapture(edits[0].capture)==EditorModel::fromCapture(performance));
         for(int size=0;size<kMetricsCount;++size){
             useMetrics(size);bankUi.view.bankView=true;
             const auto cs=bankUi.controls();

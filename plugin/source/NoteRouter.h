@@ -254,8 +254,9 @@ public:
             const auto a=Capture::make(pitch,channel,target,labelRoot,labelBass,unsigned(type),mode,v.notes,vels.data(),v.count,label);
             if(a.valid()){
                 ++feedback_.sequence;feedback_.last=a;
-                if(generated&&(pinned||labelRoot<12)&&(!feedback_.trail[0].count()||!a.sameChord(feedback_.trail[0]))){
-                    for(unsigned i=unsigned(feedback_.trail.size())-1;i>0;--i)feedback_.trail[i]=feedback_.trail[i-1];
+                if(generated&&(pinned||labelRoot<12)){
+                    if(!feedback_.trail[0].count()||!a.sameChord(feedback_.trail[0]))
+                        for(unsigned i=unsigned(feedback_.trail.size())-1;i>0;--i)feedback_.trail[i]=feedback_.trail[i-1];
                     feedback_.trail[0]=a;
                 }
             }

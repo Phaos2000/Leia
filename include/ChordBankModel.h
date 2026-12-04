@@ -39,7 +39,8 @@ inline bool projectDesktopBank(const DesktopChordBank& bank,ChordPins& pins,Chor
     const bool wrap=sketch.wrap();const int page=sketch.page(),cursor=sketch.cursor();
     for(unsigned k=0;k<128;++k)if(const auto* r=bank.assigned(k)){
         const auto& i=r->item;
-        if(!p.set(uint8_t(k),i.notes,i.count,i.name))return false;
+        uint8_t ordered[6]{};std::copy(i.notes,i.notes+i.count,ordered);std::sort(ordered,ordered+i.count);
+        if(!p.set(uint8_t(k),ordered,i.count,i.name))return false;
         p.canUndo[k]=false;p.before[k]={};
     }
     std::vector<MemoryItem> items;items.reserve(bank.state().steps.size());

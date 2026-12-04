@@ -957,7 +957,7 @@ struct View {
     int learnTarget = 0;  // LearnTarget: 0 CHORD SELECT, 1 PIN LAST, 2 UNDO PIN, 3 ADD TO SKETCH ... 7 PAGE >
     // The Trail row, newest left: the cell text ("C4 Am7"), the FOCUS text ("C4 plays Am7: A3 C4 E4"),
     // whether there is a chord in the cell and whether its key is pinned to exactly that chord.
-    std::string trail[kTrailCells], trailFull[kTrailCells];
+    std::string trail[kTrailCells], trailFull[kTrailCells], assignKeyTarget, lastCaptureLabel;
     bool trailSet[kTrailCells]{}, trailOn[kTrailCells]{};
     std::string pinned;      // "PINNED: C4 Am7, G3 Em" or "NO KEY IS PINNED"
     bool tilePinLabel[12]{}; // name matches the pin on the exact last-played key
@@ -1265,7 +1265,7 @@ inline void controls(const View& v, std::vector<Control>& cs) {
     Control& target = put(C_TARGET, Kind::Picker, "LEAD TO");
     target.value = v.target;
     target.enabled = !free && !v.chromaticScale;
-    put(C_KEEP, Kind::Button, "ASSIGN LAST").enabled = v.canKeep;
+    put(C_KEEP, Kind::Button, v.bankAvailable&&!v.assignKeyTarget.empty()?"ASSIGN "+v.assignKeyTarget:"ASSIGN LAST").enabled = v.canKeep;
     // Bug 8: UNDO PIN only undoes pins; UNDO PRESET LOAD is the first item of the PRESET drop-down.
     put(C_UNDO, Kind::Button, "UNDO ASSIGN").enabled = v.canUndo;
     Control& clearPins = put(C_CLEAR_PINS, Kind::Button, v.clearPinsArmed ? "CONFIRM CLEAR" : "UNASSIGN ALL");
@@ -1311,7 +1311,7 @@ inline void controls(const View& v, std::vector<Control>& cs) {
         m.on = v.memOn[i];
     }
     put(C_MEM_RIGHT, Kind::Button, "PAGE >").enabled = v.memCanRight;
-    put(C_STORE, Kind::Button, "ADD TO SKETCH").enabled = v.memCanStore;
+    put(C_STORE, Kind::Button, v.bankAvailable?"ADD LAST":"ADD TO SKETCH").enabled = v.memCanStore;
     for (int i = 0; i < kFitCells; ++i) put(C_FIT0 + i, Kind::Button, v.fit[i]).enabled = v.fitSet[i];
     put(C_MEM_PREV, Kind::Button, "PLAY PREVIOUS").enabled = v.memCanStep;
     put(C_MEM_NEXT, Kind::Button, "PLAY NEXT").enabled = v.memCanStep;
@@ -1328,7 +1328,7 @@ inline void controls(const View& v, std::vector<Control>& cs) {
     if(v.bankAvailable)cs[C_SKETCH].visible=false;
     const bool showBank=v.bankAvailable&&v.bankView;
     bankControl(C_BANK_SAVE,Kind::Button,"SAVE LAST",showBank,v.bankCanSave);
-    bankControl(C_BANK_APPEND,Kind::Button,"ADD TO SKETCH",showBank,v.bankCanAppend);
+    bankControl(C_BANK_APPEND,Kind::Button,"ADD SELECTED",showBank,v.bankCanAppend);
     bankControl(C_BANK_INFO,Kind::Button,"PAGE "+std::to_string(v.bankPage+1)+"/"+std::to_string(v.bankPages),showBank)->focusable=false;
     bankControl(C_BANK_LEFT,Kind::Button,"PAGE <",showBank,v.bankPage>0);
     bankControl(C_BANK_RIGHT,Kind::Button,"PAGE >",showBank,v.bankPage+1<v.bankPages);
@@ -1925,9 +1925,11 @@ inline std::string hintText(const View& v, const std::vector<Control>& cs) {
     if (id < 0 || id >= C_COUNT) return std::string();
     const Control& k = cs[static_cast<size_t>(id)];
     if (!k.enabled && k.kind != Kind::Tile && k.kind != Kind::List && k.kind != Kind::Logo) return greyReason(v, id);
-    if(id==C_BANK_TAB)return "BROWSE SAVED CHORDS; DOES NOT CHANGE MIDI ROUTING OR SKETCH PAGE";
+    if(id==C_BANK_TAB)return "BROWSE BANK; MIDI AND SHORTCUTS 1-8 STILL USE THE CURRENT SKETCH PAGE";
     if(id==C_SKETCH_TAB)return v.memState+". SHOW SKETCH; DOES NOT CHANGE MIDI ROUTING";
-    if(id==C_BANK_SAVE)return "SAVE THE LAST CAPTURED CHORD TO BANK WITHOUT PLAYING OR ASSIGNING IT";
+    if(id==C_BANK_SAVE)return "SAVE "+v.lastCaptureLabel+" TO BANK WITHOUT PLAYING OR ASSIGNING IT";
+    if(v.bankAvailable&&id==C_STORE)return "ADD "+v.lastCaptureLabel+" TO SKETCH WITHOUT PLAYING IT";
+    if(v.bankAvailable&&id==C_KEEP)return "ASSIGN LAST PERFORMED CHORD TO "+v.assignKeyTarget+"; RIGHT-CLICK FOR EXACT KEY PICKER";
     if(id==C_BANK_APPEND)return "ADD THE SELECTED BANK CHORD TO SKETCH WITHOUT PLAYING IT";
     if(id==C_BANK_LEFT||id==C_BANK_RIGHT)return "BROWSE BANK PAGES WITHOUT CHANGING SKETCH PAGE";
     if(id>=C_BANK0&&id<C_BANK0+kMemCells)return v.bankFull[id-C_BANK0]+". HOLD TO HEAR; RIGHT-CLICK FOR ACTIONS";
@@ -2465,7 +2467,9 @@ inline void fillBank(View& v,const State& s,uint64_t revision,Convert convert,un
         for(auto k:s.keys)v.bankKeys[i]+=k==record.id;
         for(const auto& step:s.steps)v.bankSteps[i]+=step.record==record.id;
         v.bankLabel[i]=itemLabel(v.bankItem[i],middleC);
-        v.bankFull[i]=v.bankLabel[i]+": "+noteNamesText(v.bankItem[i].notes,v.bankItem[i].count,middleC)+"; "+std::to_string(v.bankKeys[i])+" KEYS, "+std::to_string(v.bankSteps[i])+" SKETCH USES";
+        std::string assigned;
+        for(unsigned k=0;k<s.keys.size();++k)if(s.keys[k]==record.id){if(!assigned.empty())assigned+=", ";assigned+=noteNameOctave(uint8_t(k),middleC)+" ["+std::to_string(k)+"]";}
+        v.bankFull[i]=v.bankLabel[i]+": "+(assigned.empty()?std::string("UNASSIGNED"):("KEYS "+assigned))+"; "+std::to_string(v.bankSteps[i])+" SKETCH USES; "+noteNamesText(v.bankItem[i].notes,v.bankItem[i].count,middleC);
     }
 }
 inline void chooseFitSource(View& v,const MemoryItem& item,unsigned sequence){
@@ -2476,6 +2480,8 @@ inline bool isBankCell(int id){return id>=C_BANK0&&id<C_BANK0+kMemCells;}
 inline bool isBankControl(int id){return id>=C_BANK_TAB&&id<C_COUNT;}
 inline void fillMemory(View& v, const ChordMemory& m, const ChordRouter& r) {
     const unsigned middleC = r.middleC;
+    v.assignKeyTarget=r.trail.empty()?std::string():r.keyName(r.trail.newest(0).key);
+    v.lastCaptureLabel=r.lastPlayed.valid()?itemLabel(r.lastPlayed,middleC)+(r.lastHeard?" (PREVIEW)":" (PLAYED)"):"NO CHORD";
     for (int c = 0; c < kMemCells; ++c) {
         const int i = m.cellIndex(c);
         const MemoryItem* it = m.at(i);

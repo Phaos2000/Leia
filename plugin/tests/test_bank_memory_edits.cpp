@@ -11,8 +11,13 @@ int main(){
     auto doEdit=[&](MemAction action,unsigned index=0,unsigned destination=0,Capture capture={}){
         return e.apply(m,{e.meta().revision,uint64_t(action),index,destination,capture});
     };
+    const uint8_t sixNotes[]={48,55,60,64,67,71},sixVel[]={80,81,82,83,84,85};
+    const auto six=Capture::make(60,0,60,0,0,0,0,sixNotes,sixVel,6,"Cmaj7");
+    CHECK(six.valid()&&!doEdit(MemAction::Pin,0,0,six)&&!doEdit(MemAction::TogglePin,0,0,six)&&!m.pins[60].count);
     CHECK(doEdit(MemAction::AssignKey,60,0,c));
     const auto id=e.bank().state().keys[60];
+    const auto stale=Capture::make(60,0,60,0,0,0,0,n2,v,3,"Dm");
+    CHECK(!doEdit(MemAction::Pin,0,0,stale)&&!doEdit(MemAction::TogglePin,0,0,stale)&&e.bank().state().keys[60]==id);
     CHECK(id&&doEdit(MemAction::AssignKey,72,0,c));
     CHECK(e.bank().state().keys[72]==id&&e.bank().state().records.size()==1);
     CHECK(doEdit(MemAction::Store,0,0,c));

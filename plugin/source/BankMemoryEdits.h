@@ -64,13 +64,14 @@ public:
         bool changed=false;
         switch(action){
             case MemAction::Pin:case MemAction::TogglePin:{
+                if(cmd.capture.count()>5)return false;
                 const auto item=captureItem(cmd.capture,m,true);
                 if(!item.valid(5,false)||key>=128)return false;
                 const auto* current=bank_.assigned(key);
                 const bool same=current&&current->item.count==cmd.capture.count()&&
                     std::equal(item.notes.begin(),item.notes.begin()+item.count,current->item.notes.begin());
                 if(same)changed=action==MemAction::TogglePin&&bank_.unassign(key,state.keys[key]);
-                else changed=bank_.captureAndAssign(key,item,state.keys[key])!=0;
+                else if(!current)changed=bank_.captureAndAssign(key,item,state.keys[key])!=0;
                 break;
             }
             case MemAction::AssignKey:{

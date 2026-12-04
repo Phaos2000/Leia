@@ -18,6 +18,11 @@ int main(){
     auto press=[&](int c,int n,int id,int offset){expectedOffset=offset;return r.noteOn(c,n,100,id,offset,out);};
     auto release=[&](int c,int n,int id,int offset){expectedOffset=offset;return r.noteOff(c,n,id,offset,out);};
     r.setChord(mpk225::ChordType::Major);
+    {NoteRouter capture;capture.setChord(mpk225::ChordType::Major);auto silent=[](NoteRouter::Output){};
+        CHECK(capture.noteOn(0,60,41,1,0,silent));CHECK(capture.noteOff(0,60,1,0,silent));
+        CHECK(capture.lastHarmony().velocity(0)==41);
+        CHECK(capture.noteOn(0,60,109,2,0,silent));CHECK(capture.noteOff(0,60,2,0,silent));
+        CHECK(capture.lastHarmony().velocity(0)==109&&capture.lastHarmony().sameChord(capture.lastCapture()));}
     CHECK(press(0,60,1,3));CHECK(on==3 && held[0][60] && held[0][64] && held[0][67]);
     CHECK(press(0,64,2,9));CHECK(on==5);
     CHECK(press(0,60,3,10));CHECK(on==5);
