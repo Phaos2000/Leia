@@ -50,6 +50,7 @@ public:
     leia::plugin::OutputReply output{};
     unsigned outputs=0;
     leia::plugin::MemoryMeta meta{};
+    leia::plugin::PluginChordBank graph;
     std::unique_ptr<leia::plugin::MusicalMemory> memory=std::make_unique<leia::plugin::MusicalMemory>();
     IConnectionPoint* forward=nullptr;
     unsigned frames=0,memories=0;
@@ -76,7 +77,8 @@ public:
             std::memcpy(&output,data,size);CHECK(output.snapshot.valid());++outputs;
         }else if(std::strcmp(m->getMessageID(),memoryReply)==0){
             CHECK(m->getAttributes()->getBinary(memoryField,data,size)==kResultOk);
-            CHECK(decodeMemory(data,size,meta,*memory));++memories;
+            CHECK(decodeMemory(data,size,meta,*memory));
+            CHECK(m->getAttributes()->getBinary(bankField,data,size)==kResultOk&&graph.decode(static_cast<const uint8_t*>(data),size));++memories;
         }
         return forward?forward->notify(m):kResultOk;
     }
@@ -661,8 +663,24 @@ int main(int argc,char** argv){
     // projection can represent it. Prove the loaded module persists it.
     const uint8_t orphanNotes[]={49,56},orphanVel[]={81,82};
     const auto orphan=Capture::make(49,0,49,0,0,0,0,orphanNotes,orphanVel,2,"Orphan proof");
-    editMemory({messageProbe.meta.revision,uint64_t(MemAction::AssignKey),49,0,orphan});
+    editMemory({messageProbe.meta.revision,uint64_t(MemAction::SaveBank),0,0,orphan});
+    const auto savedId=messageProbe.graph.state().records.back().id;
+    CHECK(messageProbe.graph.record(savedId)&&messageProbe.graph.usage(savedId).keys==0);
+    editMemory({messageProbe.meta.revision,uint64_t(MemAction::SaveBank),0,0,orphan},false);
+    editMemory({messageProbe.meta.revision,uint64_t(MemAction::AssignBank),savedId,49,{}});
+    editMemory({messageProbe.meta.revision,uint64_t(MemAction::AssignBank),savedId,61,{}});
+    editMemory({messageProbe.meta.revision,uint64_t(MemAction::AppendBank),savedId,0,{}});
+    CHECK(messageProbe.graph.usage(savedId).keys==2&&messageProbe.graph.usage(savedId).steps==1);
+    CHECK(messageProbe.memory->pins[49].count==2&&messageProbe.memory->pins[61].count==2&&messageProbe.memory->size==3);
+    editMemory({messageProbe.meta.revision,uint64_t(MemAction::DeleteBank),savedId,0,{}},false);
+    editMemory({messageProbe.meta.revision,uint64_t(MemAction::DeleteBankCascade),savedId,0,{}});
+    CHECK(!messageProbe.graph.record(savedId)&&!messageProbe.memory->pins[49].count&&!messageProbe.memory->pins[61].count&&messageProbe.memory->size==2);
+    editMemory({messageProbe.meta.revision,uint64_t(MemAction::UndoSketch),0,0,{}});
+    CHECK(messageProbe.graph.usage(savedId).keys==2&&messageProbe.graph.usage(savedId).steps==1);
     editMemory({messageProbe.meta.revision,uint64_t(MemAction::UnassignKey),49,0,orphan});
+    editMemory({messageProbe.meta.revision,uint64_t(MemAction::UnassignKey),61,0,orphan});
+    editMemory({messageProbe.meta.revision,uint64_t(MemAction::Remove),2,0,{}});
+    CHECK(messageProbe.graph.record(savedId)&&!messageProbe.graph.usage(savedId).keys&&!messageProbe.graph.usage(savedId).steps);
     auto editedState=owned(new MemoryStream);CHECK(component->getState(editedState.get())==kResultOk);
     const auto* raw=reinterpret_cast<const uint8_t*>(editedState->getData());
     const auto rawSize=size_t(editedState->getSize());

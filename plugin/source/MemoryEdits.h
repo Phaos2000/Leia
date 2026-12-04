@@ -6,7 +6,7 @@
 #include <mutex>
 #include <memory>
 namespace leia::plugin {
-enum class MemAction:uint64_t{Pin=1,UndoPin,ClearPins,Store,UndoSketch,RedoSketch,Remove,Move,ClearSketch,TogglePin,Insert,Replace,MoveSelect,AssignKey,UnassignKey};
+enum class MemAction:uint64_t{Pin=1,UndoPin,ClearPins,Store,UndoSketch,RedoSketch,Remove,Move,ClearSketch,TogglePin,Insert,Replace,MoveSelect,AssignKey,UnassignKey,SaveBank,AssignBank,AppendBank,DeleteBank,DeleteBankCascade};
 struct MemoryCommand{
     uint64_t revision=0,action=0,index=0,destination=0;
     Capture capture{};
@@ -22,6 +22,7 @@ inline constexpr char memoryRequest[]="Leia.Memory.Request.1";
 inline constexpr char memoryReply[]="Leia.Memory.Reply.1";
 inline constexpr char memoryEdit[]="Leia.Memory.Edit.1";
 inline constexpr char memoryField[]="memory";
+inline constexpr char bankField[]="bank";
 inline constexpr char memoryRevisionField[]="revision";
 inline constexpr char memoryCommandField[]="command";
 inline StoredNotes captureItem(const Capture& c,const MusicalMemory& memory,bool pin){

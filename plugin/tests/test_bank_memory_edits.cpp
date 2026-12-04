@@ -39,5 +39,21 @@ int main(){
     CHECK(projection.valid()&&projection.size==0&&!restored.meta().canUndoSketch());
     const auto before=restored.bank().encode();
     CHECK(!restored.apply(projection,{1,uint64_t(MemAction::Store),0,0,c})&&restored.bank().encode()==before);
-    std::puts("PASS: authoritative graph edits, exact shared alias, repeat, insert/replace stable IDs, move selection, chronological undo, orphan persistence and stale command rejection");
+    CHECK(doEdit(MemAction::SaveBank,0,0,c)==false); // exact existing record
+    CHECK(doEdit(MemAction::AssignBank,id,64));
+    CHECK(doEdit(MemAction::AppendBank,id)&&e.bank().usage(id).steps==1);
+    CHECK(!doEdit(MemAction::DeleteBank,id));
+    const auto rev=e.meta().revision;
+    const auto graph=e.bank().encode(),wire=encodeMemory(e.meta(),m);
+    BankMemoryInbox inbox;
+    CHECK(inbox.receive(wire.data(),wire.size(),graph.data(),graph.size()));
+    MusicalMemory gui;PluginChordBank::State guiGraph;MemoryMeta guiMeta{};
+    CHECK(inbox.take(gui,guiGraph,guiMeta)&&guiMeta.revision==rev&&guiGraph.keys[64]==id&&gui.size==1);
+    CHECK(!inbox.receive(wire.data(),wire.size(),bytes.data(),bytes.size()));
+    CHECK(!inbox.take(gui,guiGraph,guiMeta));
+    CHECK(doEdit(MemAction::DeleteBankCascade,id)&&!e.bank().record(id)&&m.size==0&&!m.pins[64].count);
+    CHECK(doEdit(MemAction::UndoSketch)&&e.bank().record(id)&&m.size==1&&m.pins[64].count==3);
+    CHECK(doEdit(MemAction::Remove,0)&&doEdit(MemAction::UnassignKey,64,0,c)&&doEdit(MemAction::DeleteBank,id));
+    CHECK(!e.bank().record(id));
+    std::puts("PASS: authoritative graph edits, exact shared alias, repeat, insert/replace stable IDs, move selection, chronological undo, orphan persistence, graph IPC consistency and stale command rejection");
 }

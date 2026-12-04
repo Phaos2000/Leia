@@ -50,8 +50,12 @@ public:
         bank_=std::move(next);++meta_.revision;meta_.cursor=0;refresh();return true;
     }
     bool apply(MusicalMemory& m,const MemoryCommand& cmd){
-        if(cmd.revision!=meta_.revision||cmd.index>sketchCapacity||cmd.destination>=sketchCapacity)return false;
+        if(cmd.revision!=meta_.revision)return false;
         const auto action=static_cast<MemAction>(cmd.action);
+        const bool bankAction=action>=MemAction::SaveBank&&action<=MemAction::DeleteBankCascade;
+        if(bankAction){
+            if(cmd.index>std::numeric_limits<Id>::max()||cmd.destination>=128)return false;
+        }else if(cmd.index>sketchCapacity||cmd.destination>=sketchCapacity)return false;
         const unsigned index=unsigned(cmd.index),dest=unsigned(cmd.destination),key=cmd.capture.key();
         const auto& state=bank_.state();
         const auto count=state.steps.size();
@@ -109,13 +113,62 @@ public:
                 if(changed&&action==MemAction::MoveSelect)meta_.cursor=dest+1;
                 break;
             case MemAction::ClearSketch:changed=bank_.clearSketch();break;
+            case MemAction::SaveBank:{
+                const auto rev=bank_.revision();
+                if(cmd.index||cmd.destination)return false;
+                changed=bank_.store(captureItem(cmd.capture,m,false))!=0&&bank_.revision()!=rev;break;
+            }
+            case MemAction::AssignBank:
+                if(cmd.capture.count())return false;
+                changed=bank_.assign(dest,Id(index),state.keys[dest]);break;
+            case MemAction::AppendBank:
+                if(cmd.destination||cmd.capture.count())return false;
+                changed=bank_.append(Id(index))!=0;
+                if(changed)meta_.cursor=bank_.state().steps.size();
+                break;
+            case MemAction::DeleteBank:case MemAction::DeleteBankCascade:
+                if(cmd.destination||cmd.capture.count())return false;
+                changed=bank_.eraseRecord(Id(index),action==MemAction::DeleteBankCascade
+                    ?PluginChordBank::DeletePolicy::Cascade:PluginChordBank::DeletePolicy::UnreferencedOnly);break;
             default:return false;
         }
         if(!changed)return false;
-        if(action!=MemAction::Store&&action!=MemAction::Insert&&action!=MemAction::MoveSelect)
+        if(action!=MemAction::Store&&action!=MemAction::Insert&&action!=MemAction::MoveSelect&&action!=MemAction::AppendBank)
             retainSelection(selection,action==MemAction::Remove&&cursor>index?cursor-1:cursor);
         if(!projectPluginBank(bank_,m))return false;
         ++meta_.revision;refresh();return true;
+    }
+};
+// Controller receives the graph and routing projection as one revision.
+// Reject disagreement rather than rendering a different chord than audio plays.
+class BankMemoryInbox{
+    struct Snapshot {MusicalMemory memory;PluginChordBank::State graph;MemoryMeta meta;};
+    std::mutex lock_;
+    std::unique_ptr<Snapshot> pending_;
+    uint64_t latest_=0;
+public:
+    bool receive(const void* bytes,size_t size,const void* graphBytes,size_t graphSize){
+        auto next=std::make_unique<Snapshot>();
+        PluginChordBank bank;MusicalMemory projected;
+        if(!decodeMemory(bytes,size,next->meta,next->memory)||
+           !bank.decode(static_cast<const uint8_t*>(graphBytes),graphSize)||
+           !projectPluginBank(bank,projected)||projected.size!=next->memory.size)return false;
+        for(unsigned k=0;k<128;++k)
+            if(!PluginBankTraits::equal(projected.pins[k],next->memory.pins[k]))return false;
+        for(unsigned i=0;i<projected.size;++i)
+            if(!PluginBankTraits::equal(projected.sketch[i],next->memory.sketch[i]))return false;
+        next->graph=bank.state();
+        std::lock_guard<std::mutex> guard(lock_);
+        if(next->meta.revision<latest_)return true;
+        latest_=next->meta.revision;pending_=std::move(next);return true;
+    }
+    void discard(){std::lock_guard<std::mutex> guard(lock_);pending_.reset();}
+    bool take(MusicalMemory& m,PluginChordBank::State& graph,MemoryMeta& meta){
+        std::lock_guard<std::mutex> guard(lock_);
+        if(!pending_)return false;
+        if(pending_->meta.revision<meta.revision){pending_.reset();return false;}
+        m=std::move(pending_->memory);graph=std::move(pending_->graph);meta=pending_->meta;
+        pending_.reset();return true;
     }
 };
 }

@@ -738,7 +738,7 @@ private:
         drainActionsLocked();
     }
     tresult sendMemory(uint64_t known,int64 knownCursor=-1,int64 knownPageStamp=-1){
-        std::vector<uint8_t> payload;
+        std::vector<uint8_t> payload,graphPayload;
         uint64_t stamp=0;unsigned page=0;
         {
             std::lock_guard<std::mutex> guard(stateWriter_);
@@ -752,12 +752,14 @@ private:
                (knownPageStamp<0||uint64_t(knownPageStamp)==stamp))return kResultOk;
             auto m=std::make_unique<MusicalMemory>();memory_.copyTo(*m);
             payload=encodeMemory(memoryEdits_.meta(),*m);
+            graphPayload=memoryEdits_.bank().encode();
         }
         auto reply=owned(allocateMessage());if(!reply||!reply->getAttributes())return kResultFalse;
         reply->setMessageID(memoryReply);
         if(reply->getAttributes()->setInt(navigationPageField,static_cast<int64>(stamp))!=kResultOk||
            reply->getAttributes()->setInt(navigationPageValueField,page)!=kResultOk)return kResultFalse;
-        if(reply->getAttributes()->setBinary(memoryField,payload.data(),static_cast<uint32>(payload.size()))!=kResultOk)return kResultFalse;
+        if(reply->getAttributes()->setBinary(memoryField,payload.data(),static_cast<uint32>(payload.size()))!=kResultOk||
+           reply->getAttributes()->setBinary(bankField,graphPayload.data(),static_cast<uint32>(graphPayload.size()))!=kResultOk)return kResultFalse;
         return sendMessage(reply.get());
     }
     AuditionQueue auditions_;
@@ -794,7 +796,8 @@ class Controller final:public EditController,public IMidiMapping {
     unsigned editorRevision_=0;
     FeedbackBank editorFeedback_;std::mutex feedbackWriter_;
     OutputClient editorOutput_;
-    MemoryInbox memoryInbox_;
+    BankMemoryInbox memoryInbox_;
+    PluginChordBank::State editorGraph_;
     MemoryMeta editorMeta_{};
     uint64_t pendingEdit_=0,pendingAction_=0;
     int sentWrap_=-1;
@@ -834,7 +837,7 @@ class Controller final:public EditController,public IMidiMapping {
             setParamNormalized(sketchPageId,double(pageWord&0xffff)/(sketchPages-1));
             setDirty(true);
         }
-        if(memoryInbox_.take(*editorMemory_,editorMeta_)){
+        if(memoryInbox_.take(*editorMemory_,editorGraph_,editorMeta_)){
             ++editorRevision_;
             if(pendingEdit_&&editorMeta_.revision>pendingEdit_){
                 const unsigned current=unsigned(std::lround(getParamNormalized(sketchPageId)*(sketchPages-1)));
@@ -966,8 +969,10 @@ public:
         }
         if(std::strcmp(message->getMessageID(),memoryReply)==0){
             const void* bytes=nullptr;uint32 size=0;
+            const void* graph=nullptr;uint32 graphSize=0;
             if(!message->getAttributes()||message->getAttributes()->getBinary(memoryField,bytes,size)!=kResultOk||
-               !memoryInbox_.receive(bytes,size))return kResultFalse;
+               message->getAttributes()->getBinary(bankField,graph,graphSize)!=kResultOk||
+               !memoryInbox_.receive(bytes,size,graph,graphSize))return kResultFalse;
             int64 stamp=0,page=0;
             if(message->getAttributes()&&message->getAttributes()->getInt(navigationPageField,stamp)==kResultOk&&
                message->getAttributes()->getInt(navigationPageValueField,page)==kResultOk&&
@@ -1116,11 +1121,12 @@ public:
     }
     tresult PLUGIN_API setComponentState(IBStream* stream) override{
         MusicalState state{};auto memory=std::make_unique<MusicalMemory>();
-        if(!readState(stream,state,*memory))return kResultFalse;
+        PluginChordBank::State graph;
+        if(!readState(stream,state,*memory,&graph))return kResultFalse;
         for(unsigned i=0;i<paramCount;++i)
             setParamNormalized(i,double(paramValue(state,i))/paramMax(i));
 #ifdef LEIA_PIXEL_EDITOR
-        *editorMemory_=*memory;editorMeta_={};memoryInbox_.discard();pendingEdit_=pendingAction_=0;
+        *editorMemory_=*memory;editorGraph_=std::move(graph);editorMeta_={};memoryInbox_.discard();pendingEdit_=pendingAction_=0;
         ++editorRevision_;
 #endif
         return kResultOk;
