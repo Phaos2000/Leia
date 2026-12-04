@@ -820,7 +820,8 @@ enum Ctl : int {
     C_SKETCH,                                                    // the sketch header: where it stands (text, not a box)
     C_STORE, C_MEM_PREV, C_MEM_NEXT, C_MEM_UNDO,                 // ADD TO SKETCH, PLAY PREVIOUS, PLAY NEXT, UNDO
     C_MEM_LEFT, C_MEM0, C_MEM_RIGHT = C_MEM0 + 8, C_MEM_REDO,    // PAGE <, eight cells, PAGE >, REDO SKETCH
-    C_FIT0, C_COUNT = C_FIT0 + 5                                 // FITS NEXT
+    C_FIT0, C_BANK_TAB = C_FIT0 + 5, C_SKETCH_TAB, C_BANK_SAVE, C_BANK_APPEND, C_BANK_INFO,
+    C_BANK_LEFT, C_BANK0, C_BANK_RIGHT = C_BANK0 + 8, C_COUNT
 };
 inline constexpr int kTrailCells = 5;  // LAST PLAYED: the last five chords, cells 1-5
 inline constexpr int kMemCells = 8;    // one row of the sketch; PAGE < and PAGE > page through the rest
@@ -984,6 +985,13 @@ struct View {
     bool memSet[kMemCells]{}, memOn[kMemCells]{};
     bool memCanLeft = false, memCanRight = false, memCanStore = false, memCanStep = false, memCanUndo = false,
          memCanRedo = false, memWrap = true, memAny = false, memGlobalHistory = false;
+    bool bankAvailable=false, bankView=false, bankCanSave=false, bankCanAppend=false;
+    unsigned bankPage=0, bankPages=1, bankCount=0, sketchCount=0, sketchPage=0, sketchPages=1;
+    uint32_t bankSelected=0, bankId[kMemCells]{};
+    MemoryItem bankItem[kMemCells]{};
+    std::string bankLabel[kMemCells], bankFull[kMemCells];
+    unsigned bankKeys[kMemCells]{}, bankSteps[kMemCells]{};
+    uint64_t bankRevision=0; unsigned bankCachedPage=~0u,bankCachedMiddleC=~0u;
     std::string fit[kFitCells], fitFull[kFitCells];
     bool fitSet[kFitCells]{};
     MemoryItem fitItem[kFitCells]{};  // what a FITS NEXT cell plays (and ADD TO SKETCH then adds)
@@ -1172,6 +1180,10 @@ inline Layout buildLayout(bool inside) {
     for (int i = 0; i < kMemCells; ++i) g.r[C_MEM0 + i] = Rect{colX(1 + i), g.rowMem, kTileW, kCtlH};
     g.r[C_MEM_RIGHT] = Rect{colX(1 + kMemCells), g.rowMem, kTileW, kCtlH};
     g.r[C_MEM_REDO] = cellRect(5, 1, g.rowMem);
+    g.r[C_BANK_TAB]=cellRect(0,1,g.rowMemActions); g.r[C_SKETCH_TAB]=cellRect(1,1,g.rowMemActions);
+    g.r[C_BANK_SAVE]=g.r[C_STORE]; g.r[C_BANK_APPEND]=g.r[C_MEM_PREV]; g.r[C_BANK_INFO]=g.r[C_MEM_NEXT];
+    g.r[C_BANK_LEFT]=g.r[C_MEM_LEFT]; g.r[C_BANK_RIGHT]=g.r[C_MEM_RIGHT];
+    for(int i=0;i<kMemCells;++i)g.r[C_BANK0+i]=g.r[C_MEM0+i];
 
     row(g.foot);
     g.h = g.foot + (kFootLines - 1) * kFootPitch + kFontH + kMargin;
@@ -1308,6 +1320,21 @@ inline void controls(const View& v, std::vector<Control>& cs) {
     // The sketch header is text, not a control: it takes no focus and a click on it does nothing; the HINT
     // line still explains it under the mouse.
     put(C_SKETCH, Kind::Button, v.memState).focusable = false;
+    auto bankControl=[&](int id,Kind kind,const std::string& label,bool shown,bool enabled=true){
+        auto& c=put(id,kind,label);c.visible=shown;c.focusable=shown;c.enabled=enabled;return &c;
+    };
+    bankControl(C_BANK_TAB,Kind::Radio,"BANK "+std::to_string(v.bankCount),v.bankAvailable)->on=v.bankView;
+    bankControl(C_SKETCH_TAB,Kind::Radio,v.sketchPages>1?"SKETCH "+std::to_string(v.sketchPage+1)+"/"+std::to_string(v.sketchPages):"SKETCH "+std::to_string(v.sketchCount),v.bankAvailable)->on=!v.bankView;
+    if(v.bankAvailable)cs[C_SKETCH].visible=false;
+    const bool showBank=v.bankAvailable&&v.bankView;
+    bankControl(C_BANK_SAVE,Kind::Button,"SAVE LAST",showBank,v.bankCanSave);
+    bankControl(C_BANK_APPEND,Kind::Button,"ADD TO SKETCH",showBank,v.bankCanAppend);
+    bankControl(C_BANK_INFO,Kind::Button,"PAGE "+std::to_string(v.bankPage+1)+"/"+std::to_string(v.bankPages),showBank)->focusable=false;
+    bankControl(C_BANK_LEFT,Kind::Button,"PAGE <",showBank,v.bankPage>0);
+    bankControl(C_BANK_RIGHT,Kind::Button,"PAGE >",showBank,v.bankPage+1<v.bankPages);
+    for(int i=0;i<kMemCells;++i)bankControl(C_BANK0+i,Kind::Button,v.bankLabel[i],showBank,v.bankId[i]!=0)->on=v.bankId[i]&&v.bankId[i]==v.bankSelected;
+    if(showBank){for(int id:{C_STORE,C_MEM_PREV,C_MEM_NEXT,C_MEM_LEFT,C_MEM_RIGHT})cs[id].visible=cs[id].focusable=false;
+        for(int i=0;i<kMemCells;++i)cs[C_MEM0+i].visible=cs[C_MEM0+i].focusable=false;}
     for (int id = 0; id < C_COUNT; ++id) {
         Control& c = cs[static_cast<size_t>(id)];
         if (offCanvas(id)) c.visible = c.focusable = false;
@@ -1345,6 +1372,10 @@ inline std::string greyReason(int id) {
 }
 // The same, knowing the view: under SCALE Chromatic (outside FREE) RANGE, LEAD TO and KEYS say why.
 inline std::string greyReason(const View& v, int id) {
+    if(id>=C_BANK0&&id<C_BANK0+kMemCells)return "BANK: EMPTY CELL. SAVE LAST OR SAVE A CHORD FROM ITS MENU";
+    if(id==C_BANK_SAVE)return "SAVE LAST: PLAY A CHORD FIRST";
+    if(id==C_BANK_APPEND)return "ADD TO SKETCH: SELECT A BANK CHORD AND MAKE ROOM IN SKETCH";
+    if(id==C_BANK_LEFT||id==C_BANK_RIGHT)return "BANK: NO MORE PAGES IN THIS DIRECTION";
     if(v.memGlobalHistory&&id==C_MEM_UNDO)return "UNDO MEMORY: NOTHING TO UNDO";
     if(v.memGlobalHistory&&id==C_MEM_REDO)return "REDO MEMORY: NOTHING TO REDO";
     if (v.chromaticScale && v.mode != 2) {
@@ -1510,6 +1541,7 @@ inline int controlColourGroup(const View& v,int id) {
         case C_KEEP: case C_UNDO: case C_CLEAR_PINS: return 2;
     }
     if(id>=C_MEM0&&id<C_MEM0+kMemCells)return 2;
+    if(id>=C_BANK_TAB&&id<C_COUNT)return 2;
     if(id>=C_FIT0&&id<C_FIT0+kFitCells)return 0;
     return -1;
 }
@@ -1528,7 +1560,7 @@ inline void tintControl(Canvas& c,const Control& k,const View& v){
     }
 }
 inline void drawControl(Canvas& c, const Control& k, const View& v) {
-    if (k.id == C_SKETCH) {
+    if (k.id == C_SKETCH || k.id == C_BANK_INFO) {
         // Exception 18: the sketch header is dim text where a picker's text starts, like LAST PLAYED: and
         // FITS NEXT: in cell 0 of their rows, but over two cells (the state needs both).
         drawText(c, k.r.x + gM.boxTextDx, k.r.y + kTextDy, k.label, R_TEXT_DIM, k.r.w - gM.boxTextDx - gM.centrePad);
@@ -1545,7 +1577,7 @@ inline void drawControl(Canvas& c, const Control& k, const View& v) {
             // Saved and FITS NEXT cells hold chord names: one letter too many is squeezed, more is
             // cut with "...", so a cell never shows a shorter name that means another chord.
             drawButtonLabel(c, k.r, dy, k.label, text, k.on,
-                            (k.id >= C_MEM0 && k.id < C_MEM0 + kMemCells) || (k.id >= C_FIT0 && k.id < C_FIT0 + kFitCells));
+                            (k.id >= C_MEM0 && k.id < C_MEM0 + kMemCells) || (k.id >= C_FIT0 && k.id < C_FIT0 + kFitCells) || (k.id>=C_BANK0&&k.id<C_BANK0+kMemCells));
             break;
         case Kind::Radio: {
             drawBevel(c, k.r, pressed || k.on, k.enabled);
@@ -1893,9 +1925,17 @@ inline std::string hintText(const View& v, const std::vector<Control>& cs) {
     if (id < 0 || id >= C_COUNT) return std::string();
     const Control& k = cs[static_cast<size_t>(id)];
     if (!k.enabled && k.kind != Kind::Tile && k.kind != Kind::List && k.kind != Kind::Logo) return greyReason(v, id);
+    if(id==C_BANK_TAB)return "BROWSE SAVED CHORDS; DOES NOT CHANGE MIDI ROUTING OR SKETCH PAGE";
+    if(id==C_SKETCH_TAB)return v.memState+". SHOW SKETCH; DOES NOT CHANGE MIDI ROUTING";
+    if(id==C_BANK_SAVE)return "SAVE THE LAST CAPTURED CHORD TO BANK WITHOUT PLAYING OR ASSIGNING IT";
+    if(id==C_BANK_APPEND)return "ADD THE SELECTED BANK CHORD TO SKETCH WITHOUT PLAYING IT";
+    if(id==C_BANK_LEFT||id==C_BANK_RIGHT)return "BROWSE BANK PAGES WITHOUT CHANGING SKETCH PAGE";
+    if(id>=C_BANK0&&id<C_BANK0+kMemCells)return v.bankFull[id-C_BANK0]+". HOLD TO HEAR; RIGHT-CLICK FOR ACTIONS";
+    if(v.memGlobalHistory&&id==C_MEM_UNDO)return "UNDO THE LAST BANK, ASSIGNMENT OR SKETCH EDIT";
+    if(v.memGlobalHistory&&id==C_MEM_REDO)return "REDO THE LAST UNDONE MEMORY EDIT";
     std::string help = upper(controlHelp(id));
     if (k.kind == Kind::Picker && id != C_PRESET && id != C_INPUT && id != C_OUTPUT) help = "SCROLL TO CHANGE; CLICK TO OPEN. " + help;
-    if (v.mode == 3 && id == C_LAYOUT) help = "CHOOSE THE FIRST OF EIGHT WHITE MIDI KEYS THAT PLAY THE VISIBLE SKETCH";
+    if (v.mode == 3 && id == C_LAYOUT) help = "CHOOSE THE FIRST OF EIGHT WHITE MIDI KEYS THAT PLAY THE CURRENT SKETCH PAGE";
     if (v.mode == 3 && id >= C_TRAIL0 && id < C_TRAIL0 + kTrailCells) help = "DRAG INTO SKETCH; PIN EDITING IS AVAILABLE IN SMART AND FREE";
     if (id >= C_TILE0 && id < C_TILE0 + 12 && !v.tilePins[id - C_TILE0].empty()) help = v.tilePins[id - C_TILE0] + ".  " + help;
     if (id == C_CLEAR_PINS || id == C_UNDO) help = v.pinned + ".  " + help;
@@ -2407,6 +2447,33 @@ inline void fillFromRouter(View& v, ChordRouter& r, int selKey, const KnobLearn&
 // The page of eight cells in view, the caption's state text, the buttons' states, and FITS NEXT: the
 // best six chords of the current key and scale after the current item (or, before any is played, after
 // what was played last). A cell shows as many characters of its label as a tile holds.
+// Shared read-only browser: graph owns the records; paging and selection are editor-local.
+// Only graph revisions/page changes rebuild the visible cells and usage counts.
+template<class State,class Convert>
+inline void fillBank(View& v,const State& s,uint64_t revision,Convert convert,unsigned middleC,bool canSave,bool sketchFull){
+    v.bankAvailable=true;v.bankCount=unsigned(s.records.size());v.bankPages=std::max(1u,(v.bankCount+7)/8);
+    v.bankPage=std::min(v.bankPage,v.bankPages-1);v.bankCanSave=canSave;
+    const auto selected=std::lower_bound(s.records.begin(),s.records.end(),v.bankSelected,[](const auto& r,uint32_t id){return r.id<id;});
+    if(selected==s.records.end()||selected->id!=v.bankSelected)v.bankSelected=0;
+    v.bankCanAppend=v.bankSelected&&!sketchFull&&unsigned(selected-s.records.begin())/8==v.bankPage;
+    if(v.bankRevision==revision&&v.bankCachedPage==v.bankPage&&v.bankCachedMiddleC==middleC)return;
+    v.bankRevision=revision;v.bankCachedPage=v.bankPage;v.bankCachedMiddleC=middleC;
+    for(int i=0;i<kMemCells;++i){
+        const size_t n=size_t(v.bankPage)*8+unsigned(i);v.bankId[i]=0;v.bankItem[i]={};v.bankLabel[i].clear();v.bankFull[i].clear();v.bankKeys[i]=v.bankSteps[i]=0;
+        if(n>=s.records.size())continue;
+        const auto& record=s.records[n];v.bankId[i]=record.id;v.bankItem[i]=convert(record.item);
+        for(auto k:s.keys)v.bankKeys[i]+=k==record.id;
+        for(const auto& step:s.steps)v.bankSteps[i]+=step.record==record.id;
+        v.bankLabel[i]=itemLabel(v.bankItem[i],middleC);
+        v.bankFull[i]=v.bankLabel[i]+": "+noteNamesText(v.bankItem[i].notes,v.bankItem[i].count,middleC)+"; "+std::to_string(v.bankKeys[i])+" KEYS, "+std::to_string(v.bankSteps[i])+" SKETCH USES";
+    }
+}
+inline void chooseFitSource(View& v,const MemoryItem& item,unsigned sequence){
+    if(!item.valid())return;
+    v.fitPlayed=item;v.fitHasPlayed=true;v.fitFromItem=false;v.fitSeenPlayed=sequence;v.fitCacheValid=false;
+}
+inline bool isBankCell(int id){return id>=C_BANK0&&id<C_BANK0+kMemCells;}
+inline bool isBankControl(int id){return id>=C_BANK_TAB&&id<C_COUNT;}
 inline void fillMemory(View& v, const ChordMemory& m, const ChordRouter& r) {
     const unsigned middleC = r.middleC;
     for (int c = 0; c < kMemCells; ++c) {
@@ -2427,6 +2494,7 @@ inline void fillMemory(View& v, const ChordMemory& m, const ChordRouter& r) {
                     v.memFull[c] = "MIDI " + noteNameOctave(static_cast<uint8_t>(key), middleC) + ": " + v.memFull[c];
         }
     }
+    v.sketchCount=unsigned(m.size());v.sketchPage=unsigned(m.page());v.sketchPages=unsigned(m.pageCount());
     v.memAny = !m.empty();
     v.memWrap = m.wrap();
     // The header is two cells (about 35 letters at every size), so its text is short: the chord name
@@ -2471,11 +2539,11 @@ inline void fillMemory(View& v, const ChordMemory& m, const ChordRouter& r) {
         v.fitFromItem = false;
         v.fitPlayed = r.lastPlayed;
         v.fitHasPlayed = true;
-    } else if (m.cursor() != v.fitSeenCursor) v.fitFromItem = m.cursor() >= 0;
+    } else if (!v.memGlobalHistory&&m.cursor() != v.fitSeenCursor) v.fitFromItem = m.cursor() >= 0;
     v.fitSeenPlayed = r.lastPlayedCount;
     v.fitSeenCursor = m.cursor();
     const MemoryItem* prev = v.fitHasPlayed ? &v.fitPlayed : nullptr;
-    if ((v.fitFromItem || !prev) && m.current()) prev = m.current();
+    if (!v.memGlobalHistory&&(v.fitFromItem || !prev) && m.current()) prev = m.current();
     const auto& s = r.map.settings();
     const uint32_t key=uint32_t(s.tonic)|(uint32_t(s.scale)<<8)|(uint32_t(s.colour)<<16)|(uint32_t(s.range)<<24);
     const MemoryItem source=prev?*prev:MemoryItem{};

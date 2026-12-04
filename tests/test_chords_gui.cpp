@@ -195,7 +195,7 @@ static void checkGrid(bool inside, int t) {
     // are not drawn and take no room.
     std::vector<Rect> boxes;
     for (const Control& c : cs) {
-        CHECK(c.visible == !offCanvas(c.id));
+        CHECK(c.visible == (!offCanvas(c.id) && c.id < C_BANK_TAB));
         if (c.kind != Kind::Logo && c.visible) boxes.push_back(c.r);
     }
     boxes.push_back(lay.vfd);
@@ -396,7 +396,7 @@ static void testSketchAlwaysShown() {
         const Layout& lay = layout(inside);
         CHECK(cs[C_SKETCH].visible && !canFocus(cs[C_SKETCH]) && !cs[C_SKETCH].on);
         CHECK(lay.r[C_SKETCH].x == cellX(0) && lay.r[C_SKETCH].w == cellsW(2) && lay.r[C_SKETCH].y == lay.rowMemActions);
-        for (int id = C_STORE; id < C_COUNT; ++id) {
+        for (int id = C_STORE; id < C_BANK_TAB; ++id) {
             const Control& k = cs[static_cast<size_t>(id)];
             CHECK(k.visible == !offCanvas(id));
             if (!k.visible) continue;

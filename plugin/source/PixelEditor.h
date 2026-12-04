@@ -28,11 +28,11 @@ namespace leia::plugin {
 class PixelView final:public VSTGUI::CView {
 public:
     PixelView(const VSTGUI::CRect& size,Steinberg::Vst::EditController& c,
-              const MusicalMemory& memory,const unsigned& revision,EditorState& preferences,int zoom,
+              const MusicalMemory& memory,const PluginChordBank::State& graph,const unsigned& revision,EditorState& preferences,int zoom,
               const FeedbackBank& feedback,const OutputClient& output,const MemoryMeta& meta,std::function<void()> request,
               std::function<void(const MemoryCommand&)> edit,std::function<bool(const AuditionCommand&)> audition,
               std::function<void(const EditorModel::Edits&)> preset,std::function<void(int)> resize)
-        :CView(size),controller_(c),memory_(memory),revision_(revision),preferences_(preferences),
+        :CView(size),controller_(c),memory_(memory),graph_(graph),revision_(revision),preferences_(preferences),
          feedback_(feedback),output_(output),meta_(meta),request_(std::move(request)),edit_(std::move(edit)),
          audition_(std::move(audition)),preset_(std::move(preset)),resize_(std::move(resize)),model_(&preferences){
         setWantsFocus(true);
@@ -67,7 +67,7 @@ public:
         const auto metrics=useMetrics();
         model_.light=preferences_.light;
         model_.memoryMeta=meta_;
-        model_.update(values,&memory_,true);
+        model_.update(values,&memory_,true,&graph_);
         redraw_=true;invalid();
     }
     void tick(){
@@ -419,6 +419,7 @@ private:
     }
     Steinberg::Vst::EditController& controller_;
     const MusicalMemory& memory_;
+    const PluginChordBank::State& graph_;
     const unsigned& revision_;
     EditorState& preferences_;
     const FeedbackBank& feedback_;
@@ -440,11 +441,11 @@ private:
 };
 class PixelEditor final:public Steinberg::Vst::VSTGUIEditor,public Steinberg::IPlugViewContentScaleSupport {
 public:
-    PixelEditor(Steinberg::Vst::EditController* c,const MusicalMemory& memory,
+    PixelEditor(Steinberg::Vst::EditController* c,const MusicalMemory& memory,const PluginChordBank::State& graph,
                 const unsigned& revision,EditorState& preferences,const FeedbackBank& feedback,const OutputClient& output,const MemoryMeta& meta,
                 std::function<void()> request,std::function<void(const MemoryCommand&)> edit,
                 std::function<bool(const AuditionCommand&)> audition,std::function<void(const EditorModel::Edits&)> preset)
-        :VSTGUIEditor(c),controller_(c),memory_(memory),revision_(revision),preferences_(preferences),
+        :VSTGUIEditor(c),controller_(c),memory_(memory),graph_(graph),revision_(revision),preferences_(preferences),
          feedback_(feedback),output_(output),meta_(meta),request_(std::move(request)),edit_(std::move(edit)),
          audition_(std::move(audition)),preset_(std::move(preset)),zoom_(preferences.zoom){
         setRect(rectFor(zoom_));
@@ -492,7 +493,7 @@ public:
         const CRect size(0,0,chordsgui::zoomW(zoom_),chordsgui::zoomH(zoom_));
         frame=new CFrame(size,this);
         frame->setBitmapInterpolationQuality(BitmapInterpolationQuality::kLow);
-        auto* view=new PixelView(size,*controller_,memory_,revision_,preferences_,zoom_,feedback_,output_,meta_,request_,edit_,audition_,preset_,
+        auto* view=new PixelView(size,*controller_,memory_,graph_,revision_,preferences_,zoom_,feedback_,output_,meta_,request_,edit_,audition_,preset_,
             [this](int zoom){requestSize(zoom,true);});
         if(!frame->addView(view)){view->forget();frame->forget();frame=nullptr;return false;}
 #if defined(__linux__)
@@ -573,6 +574,7 @@ private:
     }
     Steinberg::Vst::EditController* controller_;
     const MusicalMemory& memory_;
+    const PluginChordBank::State& graph_;
     const unsigned& revision_;
     EditorState& preferences_;
     const FeedbackBank& feedback_;

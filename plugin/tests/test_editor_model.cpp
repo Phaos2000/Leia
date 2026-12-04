@@ -1,4 +1,5 @@
 #include "EditorModel.h"
+#include "BankMemoryEdits.h"
 #include "EditorClipboard.h"
 #include <cstdio>
 #include <cstdlib>
@@ -111,6 +112,57 @@ int main(int argc,char** argv){
         const auto full=suggestionCellPopup("Cmaj7",true);
         CHECK(full.cells.size()==1&&!full.cells[0].enabled);
         std::puts("PASS: TRY NEXT context mouse/keyboard, captured exact chord, no audition, undo/redo, stale revision, cancel, disabled full menu");
+    }
+    {
+        EditorModel bankUi;
+        BankMemoryEdits backend;
+        auto memory=std::make_unique<MusicalMemory>();
+        EditorModel::Values params{};params[2]=1;params[5]=1;params[6]=1;params[23]=startIndex(60);params[30]=24;params[34]=16;
+        for(unsigned n=0;n<10;++n){
+            const auto item=makeMemoryNote(uint8_t(60+n),uint8_t(90+n));
+            CHECK(backend.apply(*memory,{backend.meta().revision,uint64_t(MemAction::SaveBank),0,0,EditorModel::toCapture(item)}));
+        }
+        auto sync=[&]{bankUi.memoryMeta=backend.meta();bankUi.update(params,memory.get(),true,&backend.bank().state());};
+        auto click=[&](int id){const auto c=bankUi.controls()[id];return bankUi.click(c.r.x+c.r.w/2,c.r.y+c.r.h/2);};
+        sync();
+        CHECK(bankUi.view.bankAvailable&&!bankUi.view.bankView&&bankUi.view.bankPages==2);
+        const int height=viewH(bankUi.view);
+        CHECK(click(C_BANK_TAB).empty()&&bankUi.view.bankView&&bankUi.controls()[C_BANK0].visible&&!bankUi.controls()[C_MEM0].visible);
+        CHECK(viewH(bankUi.view)==height&&params[24]==0&&bankUi.takeAuditions().empty()&&bankUi.takeMemoryEdits().empty());
+        CHECK(click(C_BANK_RIGHT).empty()&&bankUi.view.bankPage==1&&bankUi.values[24]==0);
+        const auto stable=bankUi.view.bankId[0];CHECK(stable&&bankUi.view.bankItem[0].notes[0]==68);
+        const auto rect=bankUi.controls()[C_BANK0].r;
+        const int x=rect.x+rect.w/2,y=rect.y+rect.h/2;
+        bankUi.mouseDown(x,y,true);bankUi.mouseUp(x,y);
+        auto auditions=bankUi.takeAuditions();
+        CHECK(auditions.size()==2&&auditions[0].index==0&&auditions[0].capture.note(0)==68&&bankUi.view.bankSelected==stable);
+        CHECK(backend.meta().cursor==0&&bankUi.takeMemoryEdits().empty());
+        CHECK(click(C_BANK_APPEND).empty());
+        auto edits=bankUi.takeMemoryEdits();
+        CHECK(edits.size()==1&&edits[0].action==uint64_t(MemAction::AppendBank)&&edits[0].index==stable);
+        CHECK(backend.apply(*memory,edits[0])&&backend.bank().state().steps.back().record==stable);
+        CHECK(bankUi.takeAuditions().empty());sync();
+        CHECK(bankUi.view.bankSteps[0]==1&&!bankUi.view.fitHasPlayed);
+        CHECK(bankUi.openContext(C_BANK0,x,y,true));bankUi.selectPopup(SC_ASSIGN_KEY);bankUi.selectPopup(5);bankUi.selectPopup(60);
+        edits=bankUi.takeMemoryEdits();
+        CHECK(edits.size()==1&&edits[0].action==uint64_t(MemAction::AssignBank)&&edits[0].index==stable&&edits[0].destination==60);
+        CHECK(backend.apply(*memory,edits[0])&&backend.bank().state().keys[60]==stable);sync();
+        CHECK(bankUi.view.bankKeys[0]==1);
+        CHECK(bankUi.openContext(C_BANK0,x,y,true));bankUi.selectPopup(SC_EXPLORE);CHECK(bankUi.view.fitHasPlayed&&bankUi.view.fitPlayed.notes[0]==68&&bankUi.takeMemoryEdits().empty());
+        CHECK(bankUi.openContext(C_BANK0,x,y,true));++bankUi.memoryMeta.revision;bankUi.selectPopup(SC_ADD_SUGGESTION);CHECK(bankUi.takeMemoryEdits().empty());sync();
+        CHECK(click(C_SKETCH_TAB).empty()&&!bankUi.view.bankView&&bankUi.controls()[C_MEM0].visible&&bankUi.view.bankPage==1);
+        CHECK(bankUi.view.fitPlayed.notes[0]==68&&viewH(bankUi.view)==height&&bankUi.takeAuditions().empty());
+        for(int size=0;size<kMetricsCount;++size){
+            useMetrics(size);bankUi.view.bankView=true;
+            const auto cs=bankUi.controls();
+            for(size_t i=0;i<cs.size();++i)for(size_t j=i+1;j<cs.size();++j)if(cs[i].visible&&cs[j].visible){
+                const auto a=cs[i].r,b=cs[j].r;
+                CHECK(!(a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h));
+            }
+            checkRender(bankUi);
+        }
+        useMetrics(0);
+        std::puts("PASS: shared Bank view geometry, paging, identity, silent append and assignment, context revision, exploration, held audition");
     }
     EditorModel model;
     EditorModel::Values p{};

@@ -423,13 +423,13 @@ inline Popup trayPopup(const TrayState& s) {
 //   INSERT LAST PLAYED HERE | REPLACE WITH LAST PLAYED   (greyed with nothing played; INSERT also when full)
 //   MOVE LEFT | MOVE RIGHT                               (greyed at the ends)
 //   REMOVE FROM SKETCH
-enum SavedCellCmd : int { SC_INSERT, SC_REPLACE, SC_LEFT, SC_RIGHT, SC_DELETE, SC_ADD_SUGGESTION, SC_ASSIGN_KEY, SC_UNASSIGN_KEY, SC_COUNT };
+enum SavedCellCmd : int { SC_INSERT, SC_REPLACE, SC_LEFT, SC_RIGHT, SC_DELETE, SC_ADD_SUGGESTION, SC_ASSIGN_KEY, SC_UNASSIGN_KEY, SC_SAVE_BANK, SC_EXPLORE, SC_DELETE_BANK, SC_COUNT };
 struct SavedCellState {
     int index = 0, count = 0;  // the chord (0 = first) and how many the sketch holds
     std::string label;         // the chord's name, as the cell shows it
     bool played = false;       // something was played since start (the last played chord exists)
     bool full = false;         // the sketch holds as many as it can
-    bool assignable = false;
+    bool assignable = false, explore = false;
 };
 inline Popup savedCellPopup(const SavedCellState& s) {
     Popup p;
@@ -447,21 +447,35 @@ inline Popup savedCellPopup(const SavedCellState& s) {
     r.cell(0, 6, Kind::Button, "REMOVE FROM SKETCH", SC_DELETE, false);
     r.next();
     if(s.assignable){r.cell(0,6,Kind::Button,"ASSIGN TO KEY...",SC_ASSIGN_KEY,false);r.next();}
+    if(s.explore){r.cell(0,6,Kind::Button,"EXPLORE FROM HERE",SC_EXPLORE,false);r.next();}
     r.close(0);
     return p;
 }
 
-inline Popup suggestionCellPopup(const std::string& label, bool full, bool assignable=false, const std::string& source="TRY NEXT", const std::string& unassign="") {
+inline Popup suggestionCellPopup(const std::string& label, bool full, bool assignable=false, const std::string& source="TRY NEXT", const std::string& unassign="", bool bank=false) {
     Popup p;
     PopRows r{p, kMargin, kMargin, colsW(3)};
     p.texts.push_back(PopText{r.x, r.y, r.w, source + ": " + label, true});
     r.next();
+    if(bank){r.cell(0,3,Kind::Button,"SAVE TO BANK",SC_SAVE_BANK,false);r.next();
+        r.cell(0,3,Kind::Button,"EXPLORE FROM HERE",SC_EXPLORE,false);r.next();}
     r.cell(0, 3, Kind::Button, "ADD TO SKETCH", SC_ADD_SUGGESTION, false, !full);
     r.next();
     if(assignable){r.cell(0,3,Kind::Button,"ASSIGN TO KEY...",SC_ASSIGN_KEY,false);r.next();}
     if(!unassign.empty()){r.cell(0,3,Kind::Button,unassign,SC_UNASSIGN_KEY,false);r.next();}
     r.close(0);
     return p;
+}
+
+inline Popup bankCellPopup(const std::string& label,unsigned keys,unsigned steps,bool full,bool assignable){
+    Popup p;PopRows r{p,kMargin,kMargin,colsW(4)};
+    p.texts.push_back(PopText{r.x,r.y,r.w,"BANK: "+label,true});r.next();
+    r.label(std::to_string(keys)+" KEY ASSIGNMENTS / "+std::to_string(steps)+" SKETCH USES");
+    r.cell(0,4,Kind::Button,"ADD TO SKETCH",SC_ADD_SUGGESTION,false,!full);r.next();
+    r.cell(0,4,Kind::Button,"EXPLORE FROM HERE",SC_EXPLORE,false);r.next();
+    if(assignable){r.cell(0,4,Kind::Button,"ASSIGN TO KEY...",SC_ASSIGN_KEY,false);r.next();}
+    r.cell(0,4,Kind::Button,"DELETE FROM BANK",SC_DELETE_BANK,false,!keys&&!steps);r.next();
+    r.close(0);return p;
 }
 
 // Exact key picker: octave bands, then note, including absolute MIDI number.

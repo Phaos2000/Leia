@@ -995,7 +995,7 @@ public:
     }
     IPlugView* PLUGIN_API createView(FIDString name)override{
         if(name&&std::strcmp(name,ViewType::kEditor)==0)
-                        return new PixelEditor(this,*editorMemory_,editorRevision_,editorPreferences_,editorFeedback_,editorOutput_,editorMeta_,
+                        return new PixelEditor(this,*editorMemory_,editorGraph_,editorRevision_,editorPreferences_,editorFeedback_,editorOutput_,editorMeta_,
                 [this]{pollEditor();},[this](const MemoryCommand& cmd){editMemory(cmd);},
                 [this](const AuditionCommand& cmd){return sendAudition(cmd);},
                 [this](const EditorModel::Edits& edits){applyPreset(edits);});
