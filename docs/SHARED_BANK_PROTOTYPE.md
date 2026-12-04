@@ -24,25 +24,43 @@ corrupt graph protection), fake WinMM output self-test, portable chord-memory an
 suites (router test needs a larger Windows test stack), Steinberg VST3 validator 47/47,
 six rebuilt VST3/editor/graph regressions, and the full 19-target existing CTest run (19/19).
 
-## Remaining user-facing prototype work
+## Verified UI checkpoint: 3220c05
 
-The graph is live, but the compact Bank/SKETCH browser is not yet implemented.
-Do not present either current executable as the complete B interaction prototype.
+Both standalone and VST3 now expose the same compact Bank/SKETCH browser.
+No window-height change, no transport, no additional page, and no change to the
+existing memory colour family. SKETCH is the initial browser view; BANK shows
+its record count and independent page. The performance-mode SKETCH radio is
+unchanged, as are the MIDI/learned Sketch mappings.
 
-1. Add Bank/SKETCH views in the existing memory region with shared memory colour
-   semantics. Keep dimensions and all existing unrelated colour choices unchanged.
-2. Bank browsing has its own page and stable record ID selection. Do not repurpose
-   learned actions, 1–8, MIDI slots, sketch cursor, sketch page, or routing mode
-   according to whichever view is displayed. Use distinct control IDs where necessary.
-3. Bank card audition is explicit and transient. Save silently from any capturable
-   source; assign a stable bank record to an exact MIDI key; append a record to
-   Sketch by its stable identity. Show usage before deletion; default to no cascade.
-4. Separate TRY NEXT source from selection/cursor changes caused by silent edits,
-   page navigation, undo, and temporary audition. A user's actual performance or
-   explicit exploration-source choice can change suggestions; suggestions never
-   change a key's assignment just by being offered or heard.
-5. Pass synchronized VST3 graph to the editor; guard bank card actions using the
-   captured graph revision/ID, not page-relative positions or names.
-6. Validate both implementations against mouse, keyboard, learned MIDI, host
-   automation, saved/reopened state, replacement races, and held-note lifetime.
-   No manual testing is required from Phaos during this pass.
+- BANK: SAVE LAST, independent page arrows/wheel, held audition of a card,
+  ADD TO SKETCH using selected record identity, and shared undo/redo.
+- Right click (or keyboard menu): SAVE TO BANK / ADD TO SKETCH / ASSIGN TO KEY /
+  EXPLORE FROM HERE on eligible captured sources, including TRY NEXT, tiles,
+  chord-list rows and last-played history.
+- Bank cards offer append, exploration, exact-key assignment and deletion of
+  unused records only. Used records show their key/Sketch usage; deletion is
+  disabled while referenced. Sketch cells offer stable-ID assignment and explicit
+  exploration. Replacement/cancellation and revision guards protect stale menus.
+- TRY NEXT source now changes on real performance or explicit exploration;
+  navigation, save, append, undo or held auditions do not implicitly select a source.
+- Existing learned controls and positional MIDI Sketch routing remain independent
+  of the browser. No implicit assignment is introduced.
+
+Verification: strict native standalone build, full Win32 self-test with new Bank
+view/identity/silence/held-audition/exploration assertions, fake output-delivery
+self-test, portable GUI geometry/render test, rebuilt VST3 model/host/cache
+regressions, VST3 validator 47/47. Actual Bank screenshots saved in
+build-bank-desktop/snapshots/bank-{0,1,2}-{dark,light}.png and inspected at 1X in
+both themes. Standalone prototype: build-bank-desktop/Leia.exe.
+VST3 prototype: build-bank-vst3/VST3/Release/Leia.vst3.
+Neither is installed over existing Leia.
+
+## Remaining review
+
+Run adversarial interaction review on the working B prototype, especially
+discoverability of browser vs performance mode; save-versus-audition language;
+stable selection when a record is used elsewhere, reassignment cancellation,
+real host MIDI and automation, long banks, editing with notes held, exact source
+capture, accessible keyboard paths, and source/status clarity. Evaluate against
+Prototype A rather than increasing UI surface area. No user testing is needed
+immediately; keep the release and Prototype A untouched.
