@@ -19,6 +19,7 @@
 #include "ChordsGuiFont.h"
 #include "ChordsGuiIcon.h"
 #include "ChordsGuiModel.h"
+#include "ChordFitExplore.h"
 #include "DeliveredOutput.h"
 #include "MidiFileExport.h"
 #include "PlayAnywhere.h"
@@ -994,6 +995,12 @@ struct View {
     unsigned fitSeenPlayed = 0;
     MemoryItem fitPlayed{};  // the last chord really played (not only heard), what the row ranks from
     bool fitHasPlayed = false;
+    // A harmony-context change or new source is the only reason to re-rank.
+    // Idle refresh and pointer movement never run the expanded candidate search.
+    bool fitCacheValid=false;
+    uint32_t fitCachedContext=0;
+    unsigned fitCachedMiddleC=0,fitCachedVelocity=0;
+    MemoryItem fitCachedPrev{};
     int focus = C_SMART, pressed = -1;
     int hover = -1;  // the control under the mouse: the HINT line follows it, else the focus
     // M102, the Windows rule: the focus ring and the chord list's cursor band show only once a key that
@@ -2464,18 +2471,24 @@ inline void fillMemory(View& v, const ChordMemory& m, const ChordRouter& r) {
     v.fitSeenCursor = m.cursor();
     const MemoryItem* prev = v.fitHasPlayed ? &v.fitPlayed : nullptr;
     if ((v.fitFromItem || !prev) && m.current()) prev = m.current();
+    const auto& s = r.map.settings();
+    const uint32_t key=uint32_t(s.tonic)|(uint32_t(s.scale)<<8)|(uint32_t(s.colour)<<16)|(uint32_t(s.range)<<24);
+    const MemoryItem source=prev?*prev:MemoryItem{};
+    if(v.fitCacheValid&&v.fitCachedContext==key&&v.fitCachedMiddleC==middleC&&
+       v.fitCachedVelocity==r.lastVelocity&&v.fitCachedPrev==source)return;
+    v.fitCacheValid=true;v.fitCachedContext=key;v.fitCachedMiddleC=middleC;
+    v.fitCachedVelocity=r.lastVelocity;v.fitCachedPrev=source;
     FitSuggestion fits[kFitCells];
     unsigned n = 0;
     if (prev) {
-        const SmartChordSettings& s = r.map.settings();
         FitContext ctx;
         ctx.tonic = s.tonic;
         ctx.scale = s.scale;
         ctx.colour = s.colour;
-        n = rankNext(ctx, *prev, fits, kFitCells);
+        n = rankNextExploration(ctx, *prev, s.range, fits, kFitCells);
     }
     v.fitEmpty = n ? std::string()
-             : prev ? "NOTHING IN THIS SCALE FITS AFTER " + itemLabel(*prev, middleC)
+             : prev ? "NO SUGGESTION FOR " + itemLabel(*prev, middleC)
                     : std::string("PLAY A CHORD TO SEE FITS NEXT");
     for (int i = 0; i < kFitCells; ++i) {
         v.fitSet[i] = static_cast<unsigned>(i) < n;
