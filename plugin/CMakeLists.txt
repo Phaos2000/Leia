@@ -39,6 +39,13 @@ add_executable(leia_sparse_memory_test tests/test_sparse_memory.cpp)
 target_include_directories(leia_sparse_memory_test PRIVATE source ../include)
 target_link_libraries(leia_sparse_memory_test PRIVATE Threads::Threads)
 add_test(NAME leia_sparse_memory COMMAND leia_sparse_memory_test)
+add_executable(leia_shared_chord_bank_test ../tests/test_shared_chord_bank.cpp)
+target_include_directories(leia_shared_chord_bank_test PRIVATE source ../include)
+target_link_libraries(leia_shared_chord_bank_test PRIVATE Threads::Threads)
+add_test(NAME leia_shared_chord_bank COMMAND leia_shared_chord_bank_test)
+add_executable(leia_shared_chord_bank_stress_test ../tests/test_shared_chord_bank_stress.cpp)
+target_include_directories(leia_shared_chord_bank_stress_test PRIVATE ../include)
+add_test(NAME leia_shared_chord_bank_stress COMMAND leia_shared_chord_bank_stress_test)
 # Native builds generate exact immutable harmony tables from the same builder
 # tested by the standalone engine. Cross-compilation keeps the portable runtime
 # builder, since the target executable may not run on the build machine.
