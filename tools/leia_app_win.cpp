@@ -371,12 +371,13 @@ App g;
 
 // App mutation entry points. Router-learn and GUI paths use the same owner.
 // Projection changes never emit MIDI, including while a voice is held.
+bool noteIfBankFull(const MemoryItem& item);
 bool bankAssign(ChordRouter::MemoryOp op,uint8_t key,const MemoryItem& item={}) {
     if(key>=128)return false;
     auto& b=g.bank;auto& p=g.router.pins;auto& m=g.memory;
     bool changed=false;
     switch(op){
-        case ChordRouter::MemoryOp::Assign:changed=b.assign(key,b.bank().state().keys[key],item,p,m);break;
+        case ChordRouter::MemoryOp::Assign:changed=b.assign(key,b.bank().state().keys[key],item,p,m);if(!changed)noteIfBankFull(item);break;
         case ChordRouter::MemoryOp::Unassign:changed=b.unassign(key,b.bank().state().keys[key],p,m);break;
         case ChordRouter::MemoryOp::UndoAssignment:changed=b.canUndoAssignment(key)&&b.undo(p,m);break;
         case ChordRouter::MemoryOp::ClearAssignments:changed=b.clearAssignments(p,m);break;
@@ -4045,8 +4046,14 @@ void applyCursorRow() {
     applyRow(g.router, static_cast<uint8_t>(v.selKey), v.rows[static_cast<size_t>(v.listCursor)]);
 }
 
+// A capture that failed only because the BANK has no room says so, instead of a generic refusal.
+bool noteIfBankFull(const MemoryItem& item){
+    if(!item.valid()||g.bank.bank().canCapture(item))return false;
+    g.router.note("Nothing added: the BANK is full ("+std::to_string(DesktopChordBank::maxRecords)+" chords); delete unused BANK chords first");
+    return true;
+}
 bool saveBankCapture(const MemoryItem& item){
-    const auto id=g.bank.save(item,g.router.pins,g.memory);if(!id)return false;
+    const auto id=g.bank.save(item,g.router.pins,g.memory);if(!id){noteIfBankFull(item);return false;}
     auto& v=g.view;v.bankSelected=id;const auto& records=g.bank.bank().state().records;
     const auto it=std::lower_bound(records.begin(),records.end(),id,[](const auto& record,uint32_t key){return record.id<key;});
     v.bankPage=unsigned(it-records.begin())/8;g.router.note(itemLabel(item,g.router.middleC)+" saved to BANK");saveIfChanged();g.router.dirty=true;return true;
@@ -4177,7 +4184,7 @@ void act(int id) {
 
         case C_STORE: {
             const int i = bankStore(r.lastPlayed);
-            if (i < 0) r.note("Nothing added: play a chord or a note first");
+            if (i < 0) { if (!noteIfBankFull(r.lastPlayed)) r.note("Nothing added: play a chord or a note first"); }
             else r.note("Added to the sketch as " + std::to_string(i + 1) + " of " + std::to_string(g.memory.size()) + ": " + itemLabel(r.lastPlayed, r.middleC));
             saveIfChanged();
             break;
@@ -4328,10 +4335,12 @@ bool savedCellCommand(int index, int cmd,const MemoryItem* capturedLast=nullptr,
         case SC_INSERT:
             changed = bankInsert(index, last);
             if (changed) r.note(itemLabel(last, r.middleC) + " put in as " + where + " of " + std::to_string(g.memory.size()) + ": Ctrl+Z or UNDO MEMORY takes it out");
+            else noteIfBankFull(last);
             break;
         case SC_REPLACE:
             changed = bankReplace(index, last);
             if (changed) r.note(where + " (" + label + ") is now " + itemLabel(last, r.middleC) + ": Ctrl+Z or UNDO MEMORY brings it back");
+            else noteIfBankFull(last);
             break;
         case SC_LEFT:
         case SC_RIGHT: {

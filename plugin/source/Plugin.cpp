@@ -377,7 +377,8 @@ public:
         std::lock_guard<std::mutex> guard(stateWriter_);
         drainActionsLocked();
         stateEpoch_.fetch_add(1);auditions_.cancel();
-        if(!memoryEdits_.restored(std::move(graph),*memory)||!publishMemory(*memory))return kResultFalse;
+        // An odd epoch makes process() treat every block as incoherent; never leave it odd.
+        if(!memoryEdits_.restored(std::move(graph),*memory)||!publishMemory(*memory)){stateEpoch_.fetch_add(1);return kResultFalse;}
         config_.restore(state);
         navigationPageStamp_.fetch_add(1);
         stateEpoch_.fetch_add(1);

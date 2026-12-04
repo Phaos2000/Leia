@@ -101,8 +101,22 @@ public:
         for(const auto& o:state_.steps)u.steps+=o.record==id;
         return u;
     }
+    // True when a capture of `item` can succeed: it is already a record, or a new record fits.
+    static bool canCapture(const State& s,const Item& item) {
+        if(!Traits::valid(item))return false;
+        for(const auto& r:s.records)if(Traits::equal(r.item,item))return true;
+        return hasRoom(s);
+    }
+    static bool hasRoom(const State& s){
+        return s.records.size()<maxRecords&&s.nextRecord&&s.nextRecord!=std::numeric_limits<Id>::max();
+    }
+    bool canCapture(const Item& item)const{return canCapture(state_,item);}
     static bool validState(const State& s) {
-        if(s.records.size()>maxRecords||s.steps.size()>maxSteps||!s.nextRecord||!s.nextStep)return false;
+        // An exhausted id counter needs ~4 billion creations; treat it as damage,
+        // because every later capture would fail.
+        constexpr Id idLimit=std::numeric_limits<Id>::max();
+        if(s.records.size()>maxRecords||s.steps.size()>maxSteps||!s.nextRecord||!s.nextStep||
+           s.nextRecord==idLimit||s.nextStep==idLimit)return false;
         Id last=0;
         for(const auto& r:s.records){
             if(!r.id||r.id<=last||r.id>=s.nextRecord||!Traits::valid(r.item))return false;

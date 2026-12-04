@@ -136,6 +136,7 @@ public:
     void saveBank(const MemoryItem& item){
         if(!bankGraph_||!memoryMeta.revision||!item.valid())return;
         for(size_t i=0;i<bankGraph_->records.size();++i)if(fromStored(bankGraph_->records[i].item)==item){view.bankSelected=bankGraph_->records[i].id;view.bankPage=unsigned(i)/8;refreshBank();return;}
+        if(refuseIfBankFull(item))return;
         pendingBankSave_=item;pendingBankRevision_=memoryMeta.revision;queueEdit(MemAction::SaveBank,0,0,toCapture(item));
     }
     bool isHoldControl(int id)const{
@@ -248,6 +249,7 @@ public:
         return true;
     }
     void queueEdit(MemAction action,unsigned index=0,unsigned dest=0,Capture capture={}){
+        if(capture.count()&&action!=MemAction::UnassignKey&&refuseIfBankFull(fromCapture(capture)))return;
         memoryEvents_.push_back({memoryMeta.revision,uint64_t(action),index,dest,capture});
     }
     void finishDrag(int x,int y){
@@ -381,7 +383,9 @@ public:
     bool setFeedback(const FeedbackFrame& next){
         if(!next.valid()||std::memcmp(&next,&feedback,sizeof(next))==0)return false;
         if(next.sequence!=feedback.sequence&&next.last.count()){
-            notice_.clear(); // a newer played chord replaces a stale refusal/notice
+            // A newly performed chord replaces a stale KEEP/TRAIL refusal. Auditions (mode 5)
+            // and other notices (preset load, panic) are not cleared by playing.
+            if(refusal_&&next.last.mode()!=5){notice_.clear();refusal_=false;}
             if(next.last.mode()<3)view.selKey=int(next.last.target()%12);
         }
         feedback=next;return true;
@@ -844,8 +848,9 @@ public:
         if(id==C_BANK_APPEND){if(view.bankCanAppend)queueEdit(MemAction::AppendBank,view.bankSelected);return {};}
         if(id==C_KEEP){
             const auto& a=feedback.trail[0];const auto item=fromCapture(a);
-            if(item.count>5){note("ASSIGNMENT REQUIRES AT MOST FIVE NOTES; SAVE TO BANK OR SKETCH");return {};}
-            if(router_.pins.pinned(uint8_t(a.key()))&&!router_.pins.holds(uint8_t(a.key()),item.notes,item.count)){note("KEY ALREADY ASSIGNED: RIGHT-CLICK TO REPLACE");return {};}
+            if(item.count>5){refuse("ASSIGNMENT REQUIRES AT MOST FIVE NOTES; SAVE TO BANK OR SKETCH");return {};}
+            if(router_.pins.pinned(uint8_t(a.key()))&&!router_.pins.holds(uint8_t(a.key()),item.notes,item.count)){refuse("KEY ALREADY ASSIGNED: RIGHT-CLICK TO REPLACE");return {};}
+            if(refuseIfBankFull(item))return {};
             return {{memEditId+unsigned(MemAction::Pin),0}};
         }
         if(id==C_UNDO)return {{memEditId+unsigned(MemAction::UndoPin),0}};
@@ -855,11 +860,12 @@ public:
         }
         if(id>=C_TRAIL0&&id<C_TRAIL0+kTrailCells){
             const auto& a=feedback.trail[id-C_TRAIL0];const auto item=fromCapture(a);
-            if(item.count>5){note("ASSIGNMENT REQUIRES AT MOST FIVE NOTES; SAVE TO BANK OR SKETCH");return {};}
-            if(router_.pins.pinned(uint8_t(a.key()))&&!router_.pins.holds(uint8_t(a.key()),item.notes,item.count)){note("KEY ALREADY ASSIGNED: RIGHT-CLICK TO REPLACE");return {};}
+            if(item.count>5){refuse("ASSIGNMENT REQUIRES AT MOST FIVE NOTES; SAVE TO BANK OR SKETCH");return {};}
+            if(router_.pins.pinned(uint8_t(a.key()))&&!router_.pins.holds(uint8_t(a.key()),item.notes,item.count)){refuse("KEY ALREADY ASSIGNED: RIGHT-CLICK TO REPLACE");return {};}
+            if(refuseIfBankFull(item))return {};
             return {{memEditId+unsigned(MemAction::TogglePin),unsigned(id-C_TRAIL0)}};
         }
-        if(id==C_STORE)return {{memEditId+unsigned(MemAction::Store),0}};
+        if(id==C_STORE){if(refuseIfBankFull(fromCapture(feedback.last)))return {};return {{memEditId+unsigned(MemAction::Store),0}};}
         if(id==C_MEM_UNDO)return {{memEditId+unsigned(MemAction::UndoSketch),0}};
         if(id==C_MEM_REDO)return {{memEditId+unsigned(MemAction::RedoSketch),0}};
         if(id>=C_TILE0&&id<C_TILE0+12){view.selKey=id-C_TILE0;view.listTop=0;update(values,nullptr,true);return {};}
@@ -920,7 +926,15 @@ private:
     static constexpr int presetSavePicker=chordsgui::C_COUNT+2;
     static constexpr int presetCopyPicker=chordsgui::C_COUNT+3;
     static constexpr int sketchExportPicker=chordsgui::C_COUNT+4;
-    void note(const std::string& message){notice_=message;view.lastLine=message;}
+    void note(const std::string& message){notice_=message;view.lastLine=message;refusal_=false;}
+    void refuse(const std::string& message){note(message);refusal_=true;}
+    bool refusal_=false;
+    // Sending a capture the processor must refuse for lack of BANK room would fail silently.
+    bool refuseIfBankFull(const MemoryItem& item){
+        if(!bankGraph_||!item.valid()||PluginChordBank::hasRoom(*bankGraph_))return false;
+        for(const auto& r:bankGraph_->records)if(fromStored(r.item)==item)return false;
+        refuse("BANK FULL ("+std::to_string(PluginChordBank::maxRecords)+"): DELETE UNUSED BANK CHORDS FIRST");return true;
+    }
     std::vector<std::string> presetNames()const{
         std::vector<std::string> names;
         for(const auto& entry:state_.userPresets)names.push_back(entry.name);

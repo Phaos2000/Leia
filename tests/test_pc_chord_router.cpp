@@ -2,6 +2,9 @@
 // that is not a chord key, OFF bypass, the optional chord knob, settings file,
 // port-name matching, choosing a chord from the list, function labels, and chord memory (the Trail,
 // pins, PIN LAST / UNDO PIN learned controls, CHORD SELECT from a switch pedal).
+#ifndef _CRT_SECURE_NO_WARNINGS
+#define _CRT_SECURE_NO_WARNINGS // getenv for the optional LEIA_STEP29_EXPORT_DIR dump
+#endif
 #include "PcChordRouter.h"
 #include "ChordFunctionLabel.h"
 #include "MidiFileExport.h"
@@ -650,9 +653,10 @@ TEST_NOINLINE static void testSixNoteIntegration() {
         CHECK(f.lastPlayed.count == 6 && f.trail.newest(0).count == 6);
         f.consume(pack(0x80,60,0),3100,fs);
         auto fo = pitches(fs,0x80); std::sort(fo.begin(),fo.end()); CHECK(fo == voiced);
-        f.pinNewest(); const auto* pin = f.pins.find(60); CHECK(pin && pin->count == 5);
-        if (pin && voiced.size() == 6) for (unsigned i = 0; i < 5; ++i) CHECK(pin->notes[i] == voiced[i]);
-        f.pins.unpin(60); f.style = VoicingStyle::Rootless; Sink rs;
+        // A six-note chord is refused for a key assignment, never cut to five notes.
+        f.pinNewest(); CHECK(!f.pins.find(60));
+        CHECK(!f.log.empty() && f.log.back().find("AT MOST FIVE NOTES") != std::string::npos);
+        f.style = VoicingStyle::Rootless; Sink rs;
         f.consume(pack(0x90,60,100),4000,rs); auto rootless = pitches(rs,0x90);
         CHECK(rootless.size() == 5 && mask(rootless) == (mask(exact) & ~1u));
         f.consume(pack(0x80,60,0),4100,rs);
@@ -718,7 +722,7 @@ TEST_NOINLINE static void testSixNoteExport() {
         auto rp = newRouter(); auto& r = *rp; Sink sink;
         CHECK(loadIni(std::string("mode=fixed\nchordnames=2\nchord=")+names[i]+"\n",r) == 0);
         r.strum = false; r.bassNote = false;
-        r.consume(pack(0x90,60,91+i),1000,sink);
+        r.consume(pack(0x90,60,uint8_t(91+i)),1000,sink);
         CHECK(r.lastPlayed.valid() && r.lastPlayed.count == 6);
         items.push_back(r.lastPlayed);
         for (auto d : intervals[i]) expected.push_back({i*480,0x92,60+d,91+i});

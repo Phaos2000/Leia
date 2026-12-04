@@ -360,7 +360,12 @@ int main(int argc,char** argv){
     uint8_t pitches5[]={48,55,60,64,67},vels5[]={71,72,73,74,75};
     auto capture5=Capture::make(60,0,60,0,0,unsigned(mpk225::ChordType::Major),0,pitches5,vels5,5);
     CHECK(capture5.valid());
-    FeedbackFrame frame5=frame;frame5.sequence=frame.sequence+1;frame5.last=frame5.trail[0]=capture5;
+    // Hearing an audition (mode 5) is not a newly performed chord: the refusal stays.
+    FeedbackFrame heard=frame;++heard.sequence;
+    heard.last=Capture::make(60,0,60,0,0,unsigned(mpk225::ChordType::Major),5,pitches5,vels5,5);
+    CHECK(heard.last.mode()==5&&model.setFeedback(heard));sync();
+    CHECK(model.view.lastLine==fiveNoteLimit);
+    FeedbackFrame frame5=frame;frame5.sequence=heard.sequence+1;frame5.last=frame5.trail[0]=capture5;
     CHECK(model.setFeedback(frame5));sync();
     CHECK(model.view.lastLine.rfind("PLAYED: ",0)==0); // a new played chord replaces the refusal
     model.mouseDown(pinX,pinY);CHECK(model.view.pressed==C_KEEP);
@@ -368,7 +373,13 @@ int main(int argc,char** argv){
     CHECK(model.takeAuditions().empty());
     auto cmd=model.command(pinEdits[0].first-EditorModel::memEditId,pinEdits[0].second);
     CHECK(memoryEdits.apply(*bankMemory,cmd));CHECK(bankMemory->pins[60].count==5&&bankMemory->pins[60].notes[4]==67);
-    CHECK(!memoryEdits.apply(*bankMemory,cmd)); // old revision
+    CHECK(!memoryEdits.apply(*bankMemory,cmd)); // identical pin resent: refused
+    {   // A non-idempotent Store built against the old revision is refused for staleness alone.
+        const auto stale=model.command(unsigned(MemAction::Store),0);
+        CHECK(stale.revision!=memoryEdits.meta().revision&&stale.capture.count()==5);
+        const auto sizeBefore=bankMemory->size;
+        CHECK(!memoryEdits.apply(*bankMemory,stale)&&bankMemory->size==sizeBefore);
+    }
     sync();CHECK(model.view.canUndo&&model.view.anyPinned);
     // A different chord on an assigned key is not a quick overwrite.
     uint8_t minor5[]={48,55,60,63,67};

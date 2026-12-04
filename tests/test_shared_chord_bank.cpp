@@ -77,6 +77,15 @@ int main(){
     auto fullBefore=migratedAgain.encode();
     CHECK(!migratedAgain.captureAndAssign(0,chord("Unstored"),migratedAgain.assigned(0)->id)&&migratedAgain.encode()==fullBefore);
     CHECK(migratedAgain.assign(0,migratedAgain.assigned(1)->id,migratedAgain.assigned(0)->id));
+    // Full bank: an existing chord can still be captured, a new one is reported as no room.
+    CHECK(migratedAgain.canCapture(a)&&!migratedAgain.canCapture(chord("Unstored")));
+    {
+        DesktopChordBank fresh;CHECK(fresh.canCapture(chord("Unstored")));
+        auto exhausted=fresh.state();exhausted.nextRecord=std::numeric_limits<DesktopChordBank::Id>::max();
+        CHECK(!DesktopChordBank::validState(exhausted)&&!fresh.restore(exhausted));
+        exhausted=fresh.state();exhausted.nextStep=std::numeric_limits<DesktopChordBank::Id>::max();
+        CHECK(!fresh.restore(exhausted));
+    }
     std::puts("PASS: maximum legacy desktop migration, exact snapshot projection, capacity and no eviction");
     MusicalMemory old;
     old.pins[0]=pluginItem(a);old.pins[127]=pluginItem(differentVelocity);
