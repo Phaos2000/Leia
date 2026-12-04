@@ -983,7 +983,7 @@ struct View {
     std::string sketchKeyRange, sketchKeySequence, sketchSound = "--", sketchStatus;
     bool memSet[kMemCells]{}, memOn[kMemCells]{};
     bool memCanLeft = false, memCanRight = false, memCanStore = false, memCanStep = false, memCanUndo = false,
-         memCanRedo = false, memWrap = true, memAny = false;
+         memCanRedo = false, memWrap = true, memAny = false, memGlobalHistory = false;
     std::string fit[kFitCells], fitFull[kFitCells];
     bool fitSet[kFitCells]{};
     MemoryItem fitItem[kFitCells]{};  // what a FITS NEXT cell plays (and ADD TO SKETCH then adds)
@@ -1303,8 +1303,8 @@ inline void controls(const View& v, std::vector<Control>& cs) {
     for (int i = 0; i < kFitCells; ++i) put(C_FIT0 + i, Kind::Button, v.fit[i]).enabled = v.fitSet[i];
     put(C_MEM_PREV, Kind::Button, "PLAY PREVIOUS").enabled = v.memCanStep;
     put(C_MEM_NEXT, Kind::Button, "PLAY NEXT").enabled = v.memCanStep;
-    put(C_MEM_UNDO, Kind::Button, "UNDO SKETCH").enabled = v.memCanUndo;
-    put(C_MEM_REDO, Kind::Button, "REDO SKETCH").enabled = v.memCanRedo;
+    put(C_MEM_UNDO, Kind::Button, v.memGlobalHistory?"UNDO MEMORY":"UNDO SKETCH").enabled = v.memCanUndo;
+    put(C_MEM_REDO, Kind::Button, v.memGlobalHistory?"REDO MEMORY":"REDO SKETCH").enabled = v.memCanRedo;
     // The sketch header is text, not a control: it takes no focus and a click on it does nothing; the HINT
     // line still explains it under the mouse.
     put(C_SKETCH, Kind::Button, v.memState).focusable = false;
@@ -1345,6 +1345,8 @@ inline std::string greyReason(int id) {
 }
 // The same, knowing the view: under SCALE Chromatic (outside FREE) RANGE, LEAD TO and KEYS say why.
 inline std::string greyReason(const View& v, int id) {
+    if(v.memGlobalHistory&&id==C_MEM_UNDO)return "UNDO MEMORY: NOTHING TO UNDO";
+    if(v.memGlobalHistory&&id==C_MEM_REDO)return "REDO MEMORY: NOTHING TO REDO";
     if (v.chromaticScale && v.mode != 2) {
         if (id == C_RANGE) return "RANGE: SCALE CHROMATIC HOLDS EVERY NOTE, SO NO CHORD IS OUTSIDE IT";
         if (id == C_TARGET) return "LEAD TO: SCALE CHROMATIC HAS NO STEPS TO LEAD INTO";

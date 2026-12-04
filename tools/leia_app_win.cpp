@@ -52,6 +52,8 @@
 #include <vector>
 
 #include "ChordPresets.h"
+#include "DesktopBankEdits.h"
+#include "DesktopBankSettings.h"
 #include "IndexedPaintCopy.h"
 #include "PlayAnywhere.h"
 #include "PlayPadGui.h"
@@ -341,7 +343,11 @@ struct App {
     // Chord memory (docs/CHORD_MEMORY_STAGES_2_4.md): the sketch, and what is sounding from it. A memory
     // cell, a FITS NEXT cell, PREVIOUS or NEXT sounds while the mouse button or key is held (holdId);
     // keys 1-8 likewise (holdKey: the virtual key that started it).
-    ChordMemory memory;
+    ChordMemory memory; // read/play projection; edits go through bank
+    DesktopBankEdits bank;
+    uint64_t bankTextRevision=0;
+    std::string bankText;
+    bool bankSettingsProtected=false;
     int holdId = -1;
     WPARAM holdKey = 0;
     LearnTarget holdButton = LearnTarget::ChordSelect;  // the learned NEXT / PREVIOUS holding it, if one is
@@ -361,6 +367,46 @@ struct App {
 };
 
 App g;
+
+// App mutation entry points. Router-learn and GUI paths use the same owner.
+// Projection changes never emit MIDI, including while a voice is held.
+bool bankAssign(ChordRouter::MemoryOp op,uint8_t key,const MemoryItem& item={}) {
+    if(key>=128)return false;
+    auto& b=g.bank;auto& p=g.router.pins;auto& m=g.memory;
+    bool changed=false;
+    switch(op){
+        case ChordRouter::MemoryOp::Assign:changed=b.assign(key,b.bank().state().keys[key],item,p,m);break;
+        case ChordRouter::MemoryOp::Unassign:changed=b.unassign(key,b.bank().state().keys[key],p,m);break;
+        case ChordRouter::MemoryOp::UndoAssignment:changed=b.canUndoAssignment(key)&&b.undo(p,m);break;
+        case ChordRouter::MemoryOp::ClearAssignments:changed=b.clearAssignments(p,m);break;
+    }
+    if(changed)g.router.dirty=true;
+    return changed;
+}
+void bindMemoryOwner(){
+    ChordRouter::memoryOwner=&g.router;
+    ChordRouter::memoryWriter=bankAssign;
+}
+int bankStore(const MemoryItem& item){return g.bank.store(item,g.router.pins,g.memory);}
+bool bankInsert(int i,const MemoryItem& item){return g.bank.insert(i,item,g.router.pins,g.memory);}
+bool bankReplace(int i,const MemoryItem& item){return g.bank.replace(i,item,g.router.pins,g.memory);}
+bool bankRemove(int i){return g.bank.remove(i,g.router.pins,g.memory);}
+bool bankMove(int from,int to){return g.bank.move(from,to,g.router.pins,g.memory);}
+bool bankClear(){return g.bank.clearSketch(g.router.pins,g.memory);}
+bool bankUndo(){return g.bank.undo(g.router.pins,g.memory);}
+bool bankRedo(){return g.bank.redo(g.router.pins,g.memory);}
+const std::string& bankSettingsText(){
+    const auto rev=g.bank.bank().revision();
+    if(g.bankTextRevision!=rev||g.bankText.empty()){g.bankText=desktopGraphLine(g.bank.bank());g.bankTextRevision=rev;}
+    return g.bankText;
+}
+// Explicit self-test fixture resets, never a production reconciliation route.
+void fixtureMemoryReset(bool assignments,bool sketch){
+    if(assignments)g.router.pins.clearAll();
+    if(sketch)g.memory=ChordMemory{};
+    if(!g.bank.migrate(g.router.pins,g.memory))std::abort();
+    g.bankTextRevision=0;
+}
 
 // ---- MIDI out ----------------------------------------------------------------
 bool outRunning() { return g.out && g.outState == PortState::Open; }
@@ -961,16 +1007,26 @@ KeysPrefs currentKeysPrefs() {
 std::string settingsText() {
     return saveIni(g.router) + guiIni(g.light, g.zoomPicked ? g.zoomChosen : -1, g.knob, g.view.preset,g.controlColours) +
            placesIni(g.winSet, g.winX, g.winY, g.padSet, g.padX, g.padY) + keysIni(currentKeysPrefs()) +
-           exportIni(g.exportPrefs) + optionsIni(g.remember, g.trayOnClose) + g.memory.saveLines();
+           exportIni(g.exportPrefs) + optionsIni(g.remember, g.trayOnClose) + g.memory.saveLines() + bankSettingsText();
 }
 
-// With Remember settings off only the option lines and the sketch are written: the sketch is the
-// player's work, not a setting, so it is kept whatever Remember settings says.
+// Musical memory is the player's work even with Remember settings off.
+std::string withoutAssignments(const std::string& text){
+    std::string out;
+    for(size_t pos=0;pos<text.size();){
+        size_t end=text.find('\n',pos);if(end==std::string::npos)end=text.size();
+        const std::string line=text.substr(pos,end-pos);
+        const auto key=lineKey(line);
+        if(key!="pin"&&key!="pinname")out+=line+(end<text.size()?"\n":"");
+        pos=end+1;
+    }
+    return out;
+}
 void saveIfChanged() {
-    if (g.iniPath.empty()) return;
+    if (g.iniPath.empty()||g.bankSettingsProtected) return;
     const std::string text = g.remember ? settingsText()
-                                        : withoutMemLines(replaceOptionsIni(g.keptIni, g.remember, g.trayOnClose)) +
-                                              g.memory.saveLines();
+                                        : withoutAssignments(withoutMemLines(replaceOptionsIni(g.keptIni, g.remember, g.trayOnClose))) +
+                                              g.router.pins.saveLines()+g.memory.saveLines()+bankSettingsText();
     if (text == g.savedIni) return;
     if (writeFile(g.iniPath, text)) {
         g.savedIni = text;
@@ -991,15 +1047,28 @@ bool loadSettings(const std::string& ini, const std::string& oldIni) {
     std::string text;
     bool fromOld = false;
     if (!readSettingsWithFallback(ini, oldIni, text, fromOld)) return false;
+    std::vector<uint8_t> graph;
+    std::string legacy;
+    const auto graphRead=extractDesktopGraph(text,graph,legacy);
+    if(graphRead==DesktopGraphRead::Invalid){
+        g.bankSettingsProtected=true;
+        g.router.note("BANK GRAPH DAMAGED: settings not overwritten. Keep the original file for recovery.");
+        return false;
+    }
     GuiPrefs p;
     KnobLearn knob = g.knob;
-    const std::string rest = splitGuiIni(withoutMemLines(text), p, knob);  // the memory lines are read below
+    const std::string rest = splitGuiIni(withoutMemLines(legacy), p, knob);
     g.remember = p.remember;
     g.trayOnClose = p.trayOnClose;
     if (!p.remember) {  // start from the defaults; the file is kept as it is apart from the option lines
         g.keptIni = g.savedIni = text;
-        g.memory.loadText(text);  // the sketch is loaded either way
-        g.router.note("Settings not loaded: Remember settings is off (MENU); the sketch is loaded");
+        g.memory.loadText(legacy);
+        // Old settings may contain assignments even though other preferences are not loaded.
+        ChordRouter old;loadIni(rest,old);g.router.pins=old.pins;
+        const bool valid=graphRead==DesktopGraphRead::Valid?g.bank.restore(graph.data(),graph.size(),g.router.pins,g.memory):g.bank.migrate(g.router.pins,g.memory);
+        if(!valid){g.bankSettingsProtected=true;g.router.note("BANK MIGRATION FAILED: settings not overwritten");return false;}
+        g.bankTextRevision=0;g.bankSettingsProtected=false;
+        g.router.note("Settings not loaded: Remember settings is off (MENU); musical memory is loaded");
         return true;
     }
     g.knob = knob;
@@ -1012,7 +1081,11 @@ bool loadSettings(const std::string& ini, const std::string& oldIni) {
     if (p.keys.droppedScrollLock)  // bug 10: Scroll Lock is never a panic key
         g.router.note("Scroll Lock is no longer a panic key: the settings line was dropped (Pause and Escape still are)");
     g.padWanted = p.keys.pad;
-    const unsigned bad = loadIni(rest, g.router) + g.memory.loadText(text);
+    g.router.pins.clearAll(); // A settings load replaces the legacy assignment projection.
+    const unsigned bad = loadIni(rest, g.router) + g.memory.loadText(legacy);
+    const bool valid=graphRead==DesktopGraphRead::Valid?g.bank.restore(graph.data(),graph.size(),g.router.pins,g.memory):g.bank.migrate(g.router.pins,g.memory);
+    if(!valid){g.bankSettingsProtected=true;g.router.note("BANK MIGRATION FAILED: settings not overwritten");return false;}
+    g.bankTextRevision=0;g.bankSettingsProtected=false;
     finishKnobLoad(g.router, g.knob, p);
     if (p.themeSet) g.light = p.light;
     g.controlColours=p.controlColours;
@@ -1687,6 +1760,8 @@ void refreshAll() {
     (void)clockReadoutNow();  // first: the fill reads clockRunning (TEMPO shows the clock's BPM)
     fillFromRouter(v, r, g.selKey, g.knob);
     fillMemory(v, g.memory, r);
+    v.memGlobalHistory=true;v.memCanUndo=g.bank.canUndo();v.memCanRedo=g.bank.canRedo();
+    v.canUndo=v.mode!=3&&!r.trail.empty()&&g.bank.canUndoAssignment(r.trail.newest(0).key);
     v.sketchLiftCell=-1;
     const auto& drag=g.sketchDrag;
     if (drag.active && drag.from>=0 && g.memory.size()==drag.size &&
@@ -1897,8 +1972,8 @@ void sketchUndoKey(bool redo) {
         act(redo ? C_MEM_REDO : C_MEM_UNDO);
         return;
     }
-    g.router.note(std::string(redo ? "Ctrl+Y" : "Ctrl+Z") + " acts on the sketch: Tab to the SKETCH row first, or use " +
-                  (redo ? "REDO SKETCH" : "UNDO SKETCH"));
+    g.router.note(std::string(redo ? "Ctrl+Y" : "Ctrl+Z") + " acts on memory: Tab to the SKETCH row first, or use " +
+                  (redo ? "REDO MEMORY" : "UNDO MEMORY"));
     g.router.dirty = true;
     refreshAll();
 }
@@ -3555,7 +3630,7 @@ void applyTitleMenu(int pick, MenuRun* from = nullptr) {
             break;
         case MC_MEM_CLEAR:
             memoryHoldEnd();
-            if (g.memory.clear()) g.router.note("Sketch cleared: UNDO SKETCH brings it back");
+            if (bankClear()) g.router.note("Sketch cleared: UNDO MEMORY brings it back");
             saveIfChanged();
             break;
         case MC_ANYWHERE_KEY: {  // the key that flips the pad's KEYS switch, from any window
@@ -4066,7 +4141,7 @@ void act(int id) {
         case C_MEM_LEFT: g.memory.pageLeft(); break;
         case C_MEM_RIGHT: g.memory.pageRight(); break;
         case C_STORE: {
-            const int i = g.memory.store(r.lastPlayed);
+            const int i = bankStore(r.lastPlayed);
             if (i < 0) r.note("Nothing added: play a chord or a note first");
             else r.note("Added to the sketch as " + std::to_string(i + 1) + " of " + std::to_string(g.memory.size()) + ": " + itemLabel(r.lastPlayed, r.middleC));
             saveIfChanged();
@@ -4074,17 +4149,17 @@ void act(int id) {
         }
         case C_MEM_UNDO:
             memoryHoldEnd();
-            if (g.memory.undo()) {
-                r.note("Sketch: change undone, " + std::to_string(g.memory.size()) + " in it (REDO SKETCH or Ctrl+Y puts it back)");
+            if (bankUndo()) {
+                r.note("Memory: change undone (REDO MEMORY or Ctrl+Y puts it back)");
                 saveIfChanged();
             } else {
-                r.note("Sketch: nothing to undo");
+                r.note("Memory: nothing to undo");
             }
             break;
         case C_MEM_REDO:
             memoryHoldEnd();
-            if (g.memory.redo()) { r.note("Sketch: change redone, " + std::to_string(g.memory.size()) + " in it"); saveIfChanged(); }
-            else r.note("Sketch: nothing to redo");
+            if (bankRedo()) { r.note("Memory: change redone"); saveIfChanged(); }
+            else r.note("Memory: nothing to redo");
             break;
         default:
             // A memory or FITS NEXT cell, PREVIOUS or NEXT pressed and let go (the self-test, a click
@@ -4202,7 +4277,7 @@ SavedCellState savedCellState(int index) {
     return s;
 }
 
-// One pick from the saved cell menu on item index. Every edit can be undone (UNDO SKETCH, Ctrl+Z).
+// One pick from the saved cell menu on item index. Every edit can be undone (UNDO MEMORY, Ctrl+Z).
 // Returns whether the list changed.
 bool savedCellCommand(int index, int cmd) {
     ChordRouter& r = g.router;
@@ -4214,17 +4289,17 @@ bool savedCellCommand(int index, int cmd) {
     bool changed = false;
     switch (cmd) {
         case SC_INSERT:
-            changed = g.memory.insert(index, r.lastPlayed);
-            if (changed) r.note(itemLabel(r.lastPlayed, r.middleC) + " put in as " + where + " of " + std::to_string(g.memory.size()) + ": Ctrl+Z or UNDO SKETCH takes it out");
+            changed = bankInsert(index, r.lastPlayed);
+            if (changed) r.note(itemLabel(r.lastPlayed, r.middleC) + " put in as " + where + " of " + std::to_string(g.memory.size()) + ": Ctrl+Z or UNDO MEMORY takes it out");
             break;
         case SC_REPLACE:
-            changed = g.memory.replace(index, r.lastPlayed);
-            if (changed) r.note(where + " (" + label + ") is now " + itemLabel(r.lastPlayed, r.middleC) + ": Ctrl+Z or UNDO SKETCH brings it back");
+            changed = bankReplace(index, r.lastPlayed);
+            if (changed) r.note(where + " (" + label + ") is now " + itemLabel(r.lastPlayed, r.middleC) + ": Ctrl+Z or UNDO MEMORY brings it back");
             break;
         case SC_LEFT:
         case SC_RIGHT: {
             const int to = index + (cmd == SC_LEFT ? -1 : 1);
-            changed = g.memory.move(index, to);
+            changed = bankMove(index, to);
             if (changed) {
                 g.memory.setPage(to / ChordMemory::kCells);
                 if (g.view.focus >= C_MEM0 && g.view.focus < C_MEM0 + kMemCells) g.view.focus = C_MEM0 + to % ChordMemory::kCells;
@@ -4233,10 +4308,10 @@ bool savedCellCommand(int index, int cmd) {
             break;
         }
         case SC_DELETE:
-            changed = g.memory.remove(index);
+            changed = bankRemove(index);
             if (changed) {
                 r.note(where + " of " + std::to_string(g.memory.size() + 1) + " (" + label + ") removed, " + std::to_string(g.memory.size()) +
-                       " left: Ctrl+Z or UNDO SKETCH brings it back");
+                       " left: Ctrl+Z or UNDO MEMORY brings it back");
                 if (g.view.focus >= C_MEM0 && g.view.focus < C_MEM0 + kMemCells && g.memory.cellIndex(g.view.focus - C_MEM0) < 0)
                     g.view.focus = C_STORE;
             }
@@ -4253,7 +4328,7 @@ bool savedCellCommand(int index, int cmd) {
 bool addSuggestionToSketch(const MemoryItem& item) {
     if (!item.valid() || g.memory.size() >= ChordMemory::kMaxItems) return false;
     memoryHoldEnd();
-    const int index = g.memory.store(item);
+    const int index = bankStore(item);
     if (index < 0) return false;
     g.router.note(itemLabel(item, g.router.middleC) + " added to SKETCH");
     saveIfChanged();
@@ -4293,12 +4368,14 @@ void savedCellMenu(int index, POINT pt, const MemoryItem* suggestion = nullptr, 
     state.assignable = assignable;
     const bool unassign=assignable&&originalKey>=0&&originalKey<128&&
         g.router.pins.holds(uint8_t(originalKey),captured.notes,captured.count);
+    const auto originalRecord=unassign?g.bank.bank().state().keys[size_t(originalKey)]:0;
     const int pick = runChordMemoryPopup(pt, suggestion
         ? suggestionCellPopup(itemLabel(captured,g.router.middleC),g.memory.size()>=ChordMemory::kMaxItems,assignable,source,unassign?"UNASSIGN "+g.router.keyName(uint8_t(originalKey)):"")
         : savedCellPopup(state));
     if(pick==SC_UNASSIGN_KEY&&unassign&&g.router.mode!=ChordPlayMode::Sketch&&
+       g.bank.bank().state().keys[size_t(originalKey)]==originalRecord&&
        g.router.pins.holds(uint8_t(originalKey),captured.notes,captured.count)){
-        g.router.pins.unpin(uint8_t(originalKey));
+        if(!bankAssign(ChordRouter::MemoryOp::Unassign,uint8_t(originalKey)))return;
         g.router.note("UNASSIGNED "+g.router.keyName(uint8_t(originalKey)));saveIfChanged();
     } else if (pick == SC_ASSIGN_KEY && assignable) {
         const int octave = runChordMemoryPopup(pt,assignmentOctaves(g.router.middleC));
@@ -4307,12 +4384,15 @@ void savedCellMenu(int index, POINT pt, const MemoryItem* suggestion = nullptr, 
             if (key>=0 && key<128) {
                 const auto k=uint8_t(key);
                 const auto old=g.router.pins.pin[k];
+                const auto expectedRecord=g.bank.bank().state().keys[k];
                 const bool approved=!old.set || runChordMemoryPopup(pt,assignmentReplace(
                     g.router.keyName(k),g.router.pinLabel(k),itemLabel(captured,g.router.middleC)))==1;
                 const auto& now=g.router.pins.pin[k];
-                if (approved && old.set==now.set && old.count==now.count && old.name==now.name &&
+                if (approved && g.bank.bank().state().keys[k]==expectedRecord && old.set==now.set && old.count==now.count && old.name==now.name &&
                     std::equal(old.notes,old.notes+old.count,now.notes) &&
-                    g.router.assignExact(k,captured.notes,captured.count,captured.name)) saveIfChanged();
+                    bankAssign(ChordRouter::MemoryOp::Assign,k,captured)) {
+                    g.router.note("ASSIGNED "+g.router.keyName(k)+": "+captured.name);saveIfChanged();
+                }
             }
         }
     } else if (suggestion) {
@@ -4516,17 +4596,17 @@ void finishSketchDrag(int x,int y) {
     const bool sourceOk=d.from<0 || (g.memory.size()==d.size && g.memory.at(d.from) && *g.memory.at(d.from)==d.item);
     if(sourceOk && cell>=0) {
         const int at=std::min(g.memory.size(),g.memory.page()*kMemCells+cell);
-        if(d.from<0) changed=g.memory.insert(at,d.item);
-        else if(!g.memory.empty()) changed=g.memory.move(d.from,std::min(at,g.memory.size()-1));
+        if(d.from<0) changed=bankInsert(at,d.item);
+        else if(!g.memory.empty()) changed=bankMove(d.from,std::min(at,g.memory.size()-1));
         if(changed) {
             const int to=d.from<0 ? at : std::min(at,g.memory.size()-1);
             g.memory.select(to);
             g.view.focus=C_MEM0+to%kMemCells;
-            g.router.note("Sketch: "+itemLabel(d.item,g.router.middleC)+(d.from<0?" inserted":" moved")+"; UNDO SKETCH reverses it");
+            g.router.note("Sketch: "+itemLabel(d.item,g.router.middleC)+(d.from<0?" inserted":" moved")+"; UNDO MEMORY reverses it");
         }
     } else if(sourceOk && d.from>=0 && !sketchArea(x,y)) {
-        changed=g.memory.remove(d.from);
-        if(changed) {g.view.focus=C_STORE; g.router.note("Sketch: "+itemLabel(d.item,g.router.middleC)+" removed; UNDO SKETCH brings it back");}
+        changed=bankRemove(d.from);
+        if(changed) {g.view.focus=C_STORE; g.router.note("Sketch: "+itemLabel(d.item,g.router.middleC)+" removed; UNDO MEMORY brings it back");}
     }
     if(changed) saveIfChanged();
     else if(!sourceOk) g.router.note("Sketch changed during drag; nothing moved or removed");
@@ -4720,8 +4800,8 @@ void onKey(WPARAM key, LPARAM lp) {
     if (memIndex >= 0 && !repeat && key == VK_DELETE) {  // Delete: removes the focused saved chord
         memoryHoldEnd();
         const std::string label = itemLabel(*g.memory.at(memIndex), g.router.middleC);
-        if (g.memory.remove(memIndex)) g.router.note(std::to_string(memIndex + 1) + " of " + std::to_string(g.memory.size() + 1) + " (" + label +
-                                                     ") removed, " + std::to_string(g.memory.size()) + " left: Ctrl+Z or UNDO SKETCH brings it back");
+        if (bankRemove(memIndex)) g.router.note(std::to_string(memIndex + 1) + " of " + std::to_string(g.memory.size() + 1) + " (" + label +
+                                                     ") removed, " + std::to_string(g.memory.size()) + " left: Ctrl+Z or UNDO MEMORY brings it back");
         saveIfChanged();
         if (g.memory.cellIndex(v.focus - C_MEM0) < 0) v.focus = C_STORE;  // the last one went: focus stays near
         g.router.dirty = true;
@@ -4730,7 +4810,7 @@ void onKey(WPARAM key, LPARAM lp) {
     }
     if (memIndex >= 0 && GetKeyState(VK_CONTROL) < 0 && (key == VK_LEFT || key == VK_RIGHT)) {  // moves it
         const int to = memIndex + (key == VK_LEFT ? -1 : 1);
-        if (g.memory.move(memIndex, to)) {
+        if (bankMove(memIndex, to)) {
             g.memory.setPage(to / ChordMemory::kCells);
             v.focus = C_MEM0 + to % ChordMemory::kCells;
             saveIfChanged();
@@ -5230,6 +5310,7 @@ int outputDeliverySelftest() {
     g.midi = &kFakeMidi;
     g.strumOut.fake = true;
     applyAppDefaults(g.router);
+    bindMemoryOwner();
     sendShortRaw(pack(0x90,60,100));
     if (!g.delivered.pitches().empty()) return fail(51,"closed port claimed delivery");
     g.outState = openOutput(0,"LEIA OUTPUT TEST");
@@ -5307,6 +5388,7 @@ int selftest() {
     g.midi = &kFakeMidi;  // first: from here on no MIDI call can reach a real device
     g.strumOut.fake = true;  // no real timer: the strum checks below fire the armed note by hand
     applyAppDefaults(g.router);
+    bindMemoryOwner();
     g.knob = KnobLearn{};
     std::vector<uint32_t> sent;
     g.capture = &sent;
@@ -5860,6 +5942,7 @@ int selftest() {
             {
                 const ChordRouter original=r;
                 const ChordMemory originalMemory=g.memory;
+                const auto originalBank=g.bank;
                 const auto originalPreset=v.preset, originalName=v.presetName;
                 r.mode=ChordPlayMode::Sketch;
                 r.bypass=false;
@@ -5867,8 +5950,9 @@ int selftest() {
                 r.bassNote=r.latch=r.strum=r.humanize=true;
                 r.sketchStart=62;
                 const uint8_t pitches[]={60,64,67};
-                r.pins.set(60,pitches,3,"C");
-                g.memory.store(makeMemoryNote(69,91));
+                const uint8_t velocities[]={100,100,100};
+                if(!bankAssign(ChordRouter::MemoryOp::Assign,60,makeMemoryItem(pitches,velocities,3,"C")))return failP("bank fixture assignment");
+                bankStore(makeMemoryNote(69,91));
                 g.view.preset="Song1"; g.view.presetName="Song1";
                 const auto prior=saveIni(r);
                 const auto priorPins=r.pins.saveLines();
@@ -5887,7 +5971,7 @@ int selftest() {
                 if(saveIni(r)!=prior || v.preset!="Song1" || v.presetName!="Song1" || v.undoLoad ||
                    g.memory.items()!=priorItems || listPresets(g.presetDir)!=priorPresets)
                     return failP("INIT PRESET undo restores immediate prior setup");
-                r=original; g.memory=originalMemory;
+                r=original; g.memory=originalMemory;g.bank=originalBank;g.bankTextRevision=0;
                 g.view.preset=originalPreset; g.view.presetName=originalName; presetNameChanged();
                 g.loadUndo.valid=false;
                 printf("PASS: INIT PRESET, defaults, local settings, pins, sketch, saved presets and immediate undo\n");
@@ -7448,7 +7532,10 @@ int selftest() {
             g.iniPath.clear();
             return fail(31, what);
         };
-        std::string oldText = settingsText();
+        std::string oldText;
+        std::vector<uint8_t> previousGraph;
+        if(extractDesktopGraph(settingsText(),previousGraph,oldText)!=DesktopGraphRead::Valid)
+            return failI("settings must contain a valid graph");
         const auto h = oldText.find('\n');
         oldText = "# MPK225 Chords app settings\n" + (h == std::string::npos ? oldText : oldText.substr(h + 1));
         if (!writeFile(oldP, oldText)) return failI("could not write the old settings file");
@@ -7495,6 +7582,28 @@ int selftest() {
                 return failI("Remember settings on again should save everything");
             g.trayOnClose = false;
         }
+        // The graph, including unused records and shared identities, survives remember-off and reload.
+        const auto beforeBank=g.bank.bank().encode();
+        const auto orphan=g.bank.save(makeMemoryNote(73,89),r.pins,g.memory);
+        const auto shared=g.bank.save(makeMemoryNote(74,91),r.pins,g.memory);
+        if(!orphan||!shared||!g.bank.assignRecord(61,shared,g.bank.bank().state().keys[61],r.pins,g.memory)||
+           !g.bank.assignRecord(62,shared,g.bank.bank().state().keys[62],r.pins,g.memory)||
+           g.bank.appendRecord(shared,r.pins,g.memory)<0||g.bank.appendRecord(shared,r.pins,g.memory)<0)
+            return failI("bank fixture aliases and repeats");
+        const auto expectedGraph=g.bank.bank().encode();
+        g.remember=false;g.keptIni=g.savedIni;saveIfChanged();
+        if(!loadSettings(newP,oldP)||g.bank.bank().encode()!=expectedGraph||!g.bank.bank().record(orphan))
+            return failI("remember-off loses bank records or references");
+        const std::string validText=g.savedIni;
+        const std::string corrupt="memgraph=00\n";
+        if(!writeFile(newP,corrupt)||loadSettings(newP,oldP)||!g.bankSettingsProtected)
+            return failI("damaged graph accepted");
+        saveIfChanged();
+        if(!readFile(newP,got)||got!=corrupt)return failI("damaged graph overwritten");
+        if(!writeFile(newP,validText)||!loadSettings(newP,oldP)||g.bankSettingsProtected||g.bank.bank().encode()!=expectedGraph)
+            return failI("valid graph recovery failed");
+        if(!g.bank.restore(beforeBank.data(),beforeBank.size(),r.pins,g.memory))return failI("restore fixture");
+        g.bankTextRevision=0;g.remember=true;
         std::filesystem::remove_all(u8p(top), ec);
         g.iniPath.clear();
     }
@@ -7510,7 +7619,7 @@ int selftest() {
         rescan();
         if (!g.in || !outRunning()) return fail(32, "fake ports did not open");
         setMode(1);
-        r.pins.clearAll();
+        fixtureMemoryReset(true,false);
         r.trail.clear();
         refreshAll();
         if (controls(v)[C_KEEP].enabled || controls(v)[C_UNDO].enabled || controls(v)[C_TRAIL0].enabled)
@@ -7609,7 +7718,7 @@ int selftest() {
         // A pad (note 36 on channel 10) learned for ADD TO SKETCH, a key for PLAY NEXT: neither reaches the output, the
         // pad stores the last chord, the key sounds the next saved chord while held. CHORD SELECT takes no note.
         {
-            g.memory = ChordMemory{};
+            fixtureMemoryReset(false,true);
             onShortIn(pack(0x90, 60, 100));
             onShortIn(pack(0x80, 60, 0));
             act(C_LEARN);  // CHORD SELECT is picked: a note is played, not learned
@@ -7648,7 +7757,7 @@ int selftest() {
             onShortIn(pack(0x99, 36, 100));
             onShortIn(pack(0x89, 36, 0));
             if (g.memory.size() != 1 || fk.sent.empty()) return fail(32, "a cleared pad should play again");
-            g.memory = ChordMemory{};
+            fixtureMemoryReset(false,true);
         }
         closeOutput();
         closeInput();
@@ -7699,7 +7808,7 @@ int selftest() {
         const uint8_t kZ = 0x2C, kX = 0x2D, kC = 0x2E;
         setMode(1);
         r.latch = false;
-        r.pins.clearAll();
+        fixtureMemoryReset(true,false);
         r.trail.clear();
         refreshAll();
         if (g.padHwnd || v.playPad || menuOn(MC_PLAY_PAD)) return fail(33, "the play pad should start closed");
@@ -7772,7 +7881,7 @@ int selftest() {
             g.padCtrl = false;
             refreshAll();
             if (!outside || noteOns() || g.memory.size() != listBefore + 1 ||
-                v.lastLine.find(capsKeepChords("ACTS ON THE SKETCH")) == std::string::npos && v.lastLine.find(capsKeepChords("acts on the sketch")) == std::string::npos)
+                v.lastLine.find(capsKeepChords("ACTS ON MEMORY")) == std::string::npos && v.lastLine.find(capsKeepChords("acts on memory")) == std::string::npos)
                 return fail(33, "Ctrl+Z outside the sketch group should change nothing and say why");
             g.view.focus = C_MEM_UNDO;
             sent.clear();
@@ -8025,8 +8134,7 @@ int selftest() {
         auto menuEnabled = [&](int cmd) { return titleMenuPopup(v).cells[static_cast<size_t>(cmd)].enabled; };
         setMode(1);
         r.latch = false;
-        r.pins.clearAll();
-        g.memory = ChordMemory{};  // an empty list with no history
+        fixtureMemoryReset(true,true);  // an empty list with no history
         refreshAll();
         if (!controls(v)[C_STORE].visible || !controls(v)[C_MEM0].visible) return fail(34, "SKETCH should always be shown");
         if (v.memAny || v.memState != "SKETCH EMPTY: PLAY, THEN ADD" || controls(v)[C_MEM0].enabled ||
@@ -8075,6 +8183,7 @@ int selftest() {
         // Drag tests use the same mouse handlers as the actual app; restore the original sketch after.
         {
             const ChordMemory sketchBefore=g.memory;
+            const auto bankBefore=g.bank;
             const ChordRouter beforeRouter=r;
             const auto at=[&](int id){const Rect a=layout(v).r[id];return POINT{a.x+a.w/2,a.y+a.h/2};};
             const auto drag=[&](POINT a,POINT b){onMouseDown(a.x,a.y);onMouseMove(b.x,b.y);onMouseUp(b.x,b.y);};
@@ -8135,10 +8244,10 @@ int selftest() {
             }
             if(g.memory.size()!=9 || *g.memory.at(2)!=first || *g.memory.at(1)!=third || noteOns()!=noteOffs() || g.sketchDrag.active)
                 return fail(34,"drag reorder, balanced audition or cleanup");
-            if(!g.memory.undo() || g.memory.items()!=sketchBefore.items()) return fail(34,"drag reorder undo");
+            if(!bankUndo() || g.memory.items()!=sketchBefore.items()) return fail(34,"drag reorder undo");
             refreshAll();
             drag(at(C_MEM0),POINT{4,4});
-            if(g.memory.size()!=8 || !g.memory.undo() || g.memory.items()!=sketchBefore.items()) return fail(34,"drag outside removal/undo");
+            if(g.memory.size()!=8 || !bankUndo() || g.memory.items()!=sketchBefore.items()) return fail(34,"drag outside removal/undo");
             refreshAll();
             auto a=at(C_MEM0),b=at(C_MEM0+2);
             onMouseDown(a.x,a.y);onMouseMove(b.x,b.y);onKey(VK_ESCAPE,0);onMouseUp(b.x,b.y);
@@ -8159,21 +8268,21 @@ int selftest() {
             const auto expected=sketchSourceItem(C_TILE0+4,-1);
             const auto settings=saveIni(r);
             drag(tile,at(C_MEM0+1));
-            if(!expected.valid() || g.memory.size()!=10 || *g.memory.at(1)!=expected || saveIni(r)!=settings || !g.memory.undo())
+            if(!expected.valid() || g.memory.size()!=10 || *g.memory.at(1)!=expected || saveIni(r)!=settings || !bankUndo())
                 return fail(34,"tile drag insert without changing harmony");
             refreshAll();
             if(!v.fitSet[0]) return fail(34,"missing FITS NEXT test fixture");
             {
                 const auto fit=v.fitItem[0];
                 drag(at(C_FIT0),at(C_MEM0+1));
-                if(g.memory.size()!=10 || *g.memory.at(1)!=fit || !g.memory.undo()) return fail(34,"fits drag insert");
+                if(g.memory.size()!=10 || *g.memory.at(1)!=fit || !bankUndo()) return fail(34,"fits drag insert");
                 refreshAll();
             }
             if(!v.trailSet[0]) return fail(34,"missing LAST PLAYED test fixture");
             {
                 const auto trail=sketchSourceItem(C_TRAIL0,-1);
                 drag(at(C_TRAIL0),at(C_MEM0+1));
-                if(g.memory.size()!=10 || *g.memory.at(1)!=trail || !g.memory.undo()) return fail(34,"trail drag insert");
+                if(g.memory.size()!=10 || *g.memory.at(1)!=trail || !bankUndo()) return fail(34,"trail drag insert");
                 refreshAll();
             }
             const int row=listMove(v.rows,-1,1);
@@ -8184,7 +8293,7 @@ int selftest() {
                 const auto ini=saveIni(r);
                 const auto l=layout(v);
                 drag(POINT{l.list.x+8,l.listRow0+(row-v.listTop)*kListRowH+kListRowH/2},at(C_MEM0+1));
-                if(!m.valid() || g.memory.size()!=10 || *g.memory.at(1)!=m || saveIni(r)!=ini || !g.memory.undo())
+                if(!m.valid() || g.memory.size()!=10 || *g.memory.at(1)!=m || saveIni(r)!=ini || !bankUndo())
                     return fail(34,"chord-list drag insert without changing settings");
                 refreshAll();
             }
@@ -8194,9 +8303,9 @@ int selftest() {
             if(g.memory.page()!=1 || v.sketchLiftCell!=-1 || v.sketchDragLabel!=itemLabel(first,r.middleC))
                 return fail(34,"drag page navigation/lift source");
             b=at(C_MEM0);onMouseMove(b.x,b.y);onMouseUp(b.x,b.y);
-            if(*g.memory.at(8)!=first || !g.memory.undo() || g.memory.items()!=sketchBefore.items()) return fail(34,"cross-page move/undo");
+            if(*g.memory.at(8)!=first || !bankUndo() || g.memory.items()!=sketchBefore.items()) return fail(34,"cross-page move/undo");
             // Empty cells append without holes. The highlight marks the actual insertion index.
-            g.memory=ChordMemory{};refreshAll();
+            fixtureMemoryReset(false,true);refreshAll();
             a=at(C_TILE0+4);b=at(C_MEM0+6);
             onMouseDown(a.x,a.y);onMouseMove(b.x,b.y);
             if(!v.sketchDragging || v.sketchDrop!=0 || v.sketchLiftCell!=-1 || v.sketchDragLabel.empty())
@@ -8216,19 +8325,20 @@ int selftest() {
                 }
             }
             onMouseUp(b.x,b.y);
-            if(g.memory.size()!=1 || !g.memory.undo() || !g.memory.empty()) return fail(34,"empty sketch append/undo");
+            if(g.memory.size()!=1 || !bankUndo() || !g.memory.empty()) return fail(34,"empty sketch append/undo");
             // A stored single note follows the same move/remove/undo rules.
-            g.memory.store(makeMemoryNote(64,93));refreshAll();
+            bankStore(makeMemoryNote(64,93));refreshAll();
             drag(at(C_MEM0),POINT{4,4});
-            if(!g.memory.empty() || !g.memory.undo() || g.memory.size()!=1 || *g.memory.at(0)!=makeMemoryNote(64,93))
+            if(!g.memory.empty() || !bankUndo() || g.memory.size()!=1 || *g.memory.at(0)!=makeMemoryNote(64,93))
                 return fail(34,"single-note drag removal/undo");
-            g.memory=sketchBefore;r=beforeRouter;g.view.focus=C_MEM0;sent.clear();refreshAll();
+            g.memory=sketchBefore;r=beforeRouter;g.bank=bankBefore;g.bankTextRevision=0;g.view.focus=C_MEM0;sent.clear();refreshAll();
             printf("PASS: sketch drag insert, move, remove, cancellation, page navigation and undo\n");
         }
         // Actual app input/control path: MIDI sketch performance, page switch, mode release.
         {
             const ChordRouter beforeRouter = r;
             const ChordMemory sketchBefore = g.memory;
+            const auto bankBefore=g.bank;
             act(C_SKETCH_MODE);
             refreshAll();
             if (r.mode != ChordPlayMode::Sketch || r.bypass || controls(v)[C_KEEP].enabled)
@@ -8249,7 +8359,7 @@ int selftest() {
             act(C_SMART); refreshAll();
             if(noteOns()!=noteOffs() || r.mode!=ChordPlayMode::Smart)
                 return fail(34,"SKETCH app mode release");
-            r=beforeRouter; g.memory=sketchBefore; sent.clear(); refreshAll();
+            r=beforeRouter; g.memory=sketchBefore;g.bank=bankBefore;g.bankTextRevision=0; sent.clear(); refreshAll();
             printf("PASS: SKETCH app mode button, MIDI slot routing, held page change, PIN protection and mode release\n");
         }
         // Keys 1-8: key 3 sounds item 3 while held; a repeat does not retrigger.
@@ -8281,14 +8391,14 @@ int selftest() {
         if (!g.memory.wrap()) return fail(34, "WRAP should turn back on");
         // SKETCH always shown (Q230): its header is text, never focused; a click or double click on it
         // changes nothing (the window keeps its height, the cells stay); keys 1-8, number pad 1-8,
-        // ADD TO SKETCH and UNDO SKETCH work.
+        // ADD TO SKETCH and UNDO MEMORY work.
         {
             g.memory.setPage(0);
             refreshAll();
             const Control hc = controls(v)[C_SKETCH];
             if (!hc.visible || hc.focusable || !controls(v)[C_MEM0].visible || !controls(v)[C_MEM_REDO].visible ||
                 v.memState.find(", PAGE ") == std::string::npos)
-                return fail(34, "SKETCH: header text with the page, never focused; cells and REDO SKETCH shown");
+                return fail(34, "SKETCH: header text with the page, never focused; cells and REDO MEMORY shown");
             const int hWas = g.canvas.h;
             const auto sizeWas = g.memory.size();
             const int cursorWas = g.memory.cursor();
@@ -8324,7 +8434,7 @@ int selftest() {
             act(C_STORE);
             if (g.memory.size() != listWas + 1 || g.canvas.h != hWas) return fail(34, "ADD TO SKETCH should store");
             act(C_MEM_UNDO);
-            if (g.memory.size() != listWas) return fail(34, "UNDO SKETCH");
+            if (g.memory.size() != listWas) return fail(34, "UNDO MEMORY");
         }
         // Delete on a focused cell, then UNDO and REDO.
         g.memory.setPage(0);
@@ -8337,7 +8447,7 @@ int selftest() {
         act(C_MEM_REDO);
         act(C_MEM_UNDO);
         if (g.memory.size() != 9) return fail(34, "REDO then UNDO");
-        // Q126: the saved cell menu: insert, replace, move and delete, each undone by UNDO SKETCH.
+        // Q126: the saved cell menu: insert, replace, move and delete, each undone by UNDO MEMORY.
         {
             const MemoryItem one = *g.memory.at(1), two = *g.memory.at(2), played = r.lastPlayed;
             if (!savedCellMenuAt(C_MEM0 + 1, POINT{}) || savedCellMenuAt(C_STORE, POINT{}))
@@ -8350,12 +8460,12 @@ int selftest() {
             if (!savedCellCommand(1, SC_INSERT) || g.memory.size() != 10 || !(*g.memory.at(1) == played) || !(*g.memory.at(2) == one))
                 return fail(34, "INSERT LAST PLAYED HERE should put the last chord before the cell");
             act(C_MEM_UNDO);
-            if (g.memory.size() != 9 || !(*g.memory.at(1) == one)) return fail(34, "UNDO SKETCH should take the insert out");
+            if (g.memory.size() != 9 || !(*g.memory.at(1) == one)) return fail(34, "UNDO MEMORY should take the insert out");
             if (!(one == played)) {
                 if (!savedCellCommand(1, SC_REPLACE) || !(*g.memory.at(1) == played) || g.memory.size() != 9)
                     return fail(34, "REPLACE WITH LAST PLAYED should swap the cell's chord");
                 act(C_MEM_UNDO);
-                if (!(*g.memory.at(1) == one)) return fail(34, "UNDO SKETCH should bring the replaced chord back");
+                if (!(*g.memory.at(1) == one)) return fail(34, "UNDO MEMORY should bring the replaced chord back");
             }
             if (!savedCellCommand(1, SC_RIGHT) || !(*g.memory.at(2) == one) || !(*g.memory.at(1) == two))
                 return fail(34, "MOVE RIGHT should swap the cell with the next");
@@ -8367,7 +8477,7 @@ int selftest() {
                 return fail(34, "DELETE should remove the cell");
             act(C_MEM_UNDO);
             if (g.memory.size() != 9 || !(*g.memory.at(1) == one) || !(*g.memory.at(2) == two))
-                return fail(34, "UNDO SKETCH should bring the deleted chord back");
+                return fail(34, "UNDO MEMORY should bring the deleted chord back");
             refreshAll();
         }
         // FITS NEXT: filled from the current item; a fit cell sounds while held.
@@ -8392,6 +8502,7 @@ int selftest() {
         // Six-note sketch persistence through the application settings path.
         {
             const auto savedMemory = g.memory;
+            const auto savedBank=g.bank;
             const auto savedLast = r.lastPlayed;
             const uint8_t notes[] = {48,55,62,63,70,77};
             const uint8_t velocities[] = {81,82,83,84,85,86};
@@ -8403,8 +8514,10 @@ int selftest() {
             const std::string settings = settingsText();
             if (settings.find("memitem=48:81,55:82,62:83,63:84,70:85,77:86") == std::string::npos) return fail(34, "Six-note sketch settings lost notes or velocities");
             ChordMemory restored;
-            if (restored.loadText(settings) != 0 || restored.size() != g.memory.size() || restored.saveLines() != stored) return fail(34, "Six-note sketch settings roundtrip failed");
-            g.memory = savedMemory; r.lastPlayed = savedLast; saveIfChanged();
+            std::vector<uint8_t> graph;std::string legacy;
+            if(extractDesktopGraph(settings,graph,legacy)!=DesktopGraphRead::Valid||graph!=g.bank.bank().encode())return fail(34,"Six-note graph persistence failed");
+            if (restored.loadText(legacy) != 0 || restored.size() != g.memory.size() || restored.saveLines() != stored) return fail(34, "Six-note sketch settings roundtrip failed");
+            g.memory = savedMemory;g.bank=savedBank;g.bankTextRevision=0; r.lastPlayed = savedLast; saveIfChanged();
             printf("PASS: six-note sketch application STORE and settings roundtrip\n");
         }
         // The settings file keeps the list and WRAP; a preset keeps neither.
@@ -8412,7 +8525,9 @@ int selftest() {
             menuPick(MC_MEM_WRAP);
             const std::string text = settingsText();
             ChordMemory copy;
-            if (copy.loadText(text) != 0 || copy.size() != 9 || copy.wrap() || copy.at(0)->count != firstCount ||
+            std::vector<uint8_t> graph;std::string legacy;
+            if(extractDesktopGraph(text,graph,legacy)!=DesktopGraphRead::Valid||graph!=g.bank.bank().encode())return fail(34,"settings graph differs from the owning bank");
+            if (copy.loadText(legacy) != 0 || copy.size() != 9 || copy.wrap() || copy.at(0)->count != firstCount ||
                 !std::equal(firstNotes, firstNotes + firstCount, copy.at(0)->notes))
                 return fail(34, "the settings file did not keep the list and WRAP");
             const std::string preset = presetText(r);
@@ -8474,7 +8589,7 @@ int selftest() {
         if (!g.memory.empty() || !controls(v)[C_MEM_UNDO].enabled) return fail(34, "CLEAR SKETCH");
         act(C_MEM_UNDO);
         if (g.memory.size() != 9) return fail(34, "UNDO after CLEAR SKETCH should bring the list back");
-        g.memory = ChordMemory{};
+        fixtureMemoryReset(false,true);
         refreshAll();
         sent.clear();
     }
@@ -8486,8 +8601,7 @@ int selftest() {
             onShortIn(pack(0x80, key, 0));
         };
         setMode(1);
-        r.pins.clearAll();
-        g.memory = ChordMemory{};
+        fixtureMemoryReset(true,true);
         g.view.focus = C_SMART;
         refreshAll();
         // Bug 1: C4 pinned, then C3 played: the C tile shows no pin mark; C4 again shows it.
@@ -8515,7 +8629,7 @@ int selftest() {
         refreshAll();
         if (v.clearPinsArmed || !r.pins.pinned(60) || !has(v.lastLine, "CONFIRM CLEAR cancelled"))
             return fail(35, "item 7: Escape should cancel CONFIRM CLEAR and keep the pins");
-        r.pins.clearAll();
+        fixtureMemoryReset(true,false);
         // Bug 5: Insert and Ctrl+Enter add to the sketch from the main window, wherever the focus is.
         tap(64);
         const int n0 = g.memory.size();
@@ -8530,7 +8644,7 @@ int selftest() {
         onKey('Z', 0);
         g.padCtrl = false;
         refreshAll();
-        if (g.memory.size() != n0 + 2 || !has(v.lastLine, "acts on the sketch")) return fail(35, "bug 9: Ctrl+Z outside the sketch changed it");
+        if (g.memory.size() != n0 + 2 || !has(v.lastLine, "acts on memory")) return fail(35, "bug 9: Ctrl+Z outside the sketch changed it");
         g.view.focus = C_MEM_UNDO;
         g.padCtrl = true;
         onKey('Z', 0);
@@ -8549,7 +8663,7 @@ int selftest() {
                 return fail(35, "bug 6: with the mouse gone the HINT should follow the focus");
         }
         // Bug 4, item 2: a control that greys out keeps the focus and the HINT says why.
-        g.memory = ChordMemory{};
+        fixtureMemoryReset(false,true);
         g.view.focus = C_MEM_NEXT;
         refreshAll();
         if (v.focus != C_MEM_NEXT || controls(v)[C_MEM_NEXT].enabled || hintText(v, controls(v)) != greyReason(C_MEM_NEXT))
@@ -8617,8 +8731,7 @@ int selftest() {
                 return fail(35, ("bug 7: the missing-output status is too long or names another program: " + st).c_str());
         }
         // Bugs 10 and 11 are checked in tests\test_chords_gui.cpp (settings reader, help lengths).
-        g.memory = ChordMemory{};
-        r.pins.clearAll();
+        fixtureMemoryReset(true,true);
         g.view.focus = C_SMART;
         refreshAll();
         sent.clear();
@@ -8685,6 +8798,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     SetProcessDPIAware();
 
     applyAppDefaults(g.router);
+    bindMemoryOwner();
     g.light = systemPrefersLight();
     if (useIni) loadSettings(ini, oldIni);
     g.startup = readStartup();

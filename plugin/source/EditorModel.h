@@ -488,6 +488,7 @@ public:
         view.canKeep=memoryMeta.revision&&view.mode!=3&&feedback.trail[0].count();
         view.canUndo=view.canKeep&&memoryMeta.canUndoPin(feedback.trail[0].key());
         view.memCanStore=memoryMeta.revision&&feedback.last.valid()&&count_<sketchCapacity;
+        view.memGlobalHistory=true;
         view.memCanUndo=memoryMeta.revision&&memoryMeta.canUndoSketch();
         view.memCanRedo=memoryMeta.revision&&memoryMeta.canRedoSketch();
         if(count_){

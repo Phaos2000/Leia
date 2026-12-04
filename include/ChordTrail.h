@@ -19,6 +19,7 @@ enum class TrailMode : uint8_t { Smart, Free, Fixed, Pinned };
 
 struct TrailEntry {
     uint8_t notes[6]{};
+    uint8_t velocity[6]{}; // exact most recent played velocities, zero only for old test fixtures
     uint8_t count = 0;
     std::string name;       // chord name as shown, e.g. "Am7"
     uint8_t key = 0;        // MIDI note number of the key that played it
@@ -48,7 +49,9 @@ struct ChordTrail {
         if (e.count == 0 || e.count > 6) return false;
         if (size > 0) {
             const TrailEntry& n = newest(0);
-            if (n.key == e.key && sameNotes(n.notes, n.count, e.notes, e.count)) return false;
+            if (n.key == e.key && sameNotes(n.notes, n.count, e.notes, e.count)) {
+                items[(head+kCapacity-1)%kCapacity]=e;return false;
+            }
         }
         items[head] = e;
         head = (head + 1) % kCapacity;

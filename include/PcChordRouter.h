@@ -591,6 +591,22 @@ struct ChordRouter {
     // Chord memory (ChordTrail.h, ChordPins.h) and the learned PIN LAST / UNDO PIN controls.
     ChordTrail trail;
     ChordPins pins;
+    // The standalone app binds its owning memory graph to this exact router.
+    // Copies used for previews and portable router tests remain independent.
+    enum class MemoryOp { Assign, Unassign, UndoAssignment, ClearAssignments };
+    using MemoryWriter=bool(*)(MemoryOp,uint8_t,const MemoryItem&);
+    inline static const ChordRouter* memoryOwner=nullptr;
+    inline static MemoryWriter memoryWriter=nullptr;
+    bool editAssignment(MemoryOp op,uint8_t key,const MemoryItem& item={}){
+        if(this==memoryOwner&&memoryWriter)return memoryWriter(op,key,item);
+        switch(op){
+            case MemoryOp::Assign:return pins.set(key,item.notes,item.count,item.name);
+            case MemoryOp::Unassign:return pins.unpin(key);
+            case MemoryOp::UndoAssignment:return pins.undo(key);
+            case MemoryOp::ClearAssignments:pins.clearAll();return true;
+        }
+        return false;
+    }
     MidiActions actions;
     SwitchPedal selectPedal;  // CHORD SELECT: tells a 0/127 switch pedal from a knob (MidiLearn.h)
 
@@ -606,10 +622,12 @@ struct ChordRouter {
         if (i < 0 || i >= trail.size) return false;
         const TrailEntry e = trail.newest(i);
         if (pins.holds(e.key, e.notes, e.count)) {
-            pins.unpin(e.key);
+            if(!editAssignment(MemoryOp::Unassign,e.key))return false;
             note("UNPIN: " + keyName(e.key) + " follows the chord settings again");
         } else {
-            pins.set(e.key, e.notes, e.count, e.name);
+            auto item=memoryFromTrail(e,lastVelocity?lastVelocity:100);
+            if(item.count>ChordPins::kMaxNotes)item.count=ChordPins::kMaxNotes;
+            if(!editAssignment(MemoryOp::Assign,e.key,item))return false;
             note("PIN: " + keyName(e.key) + " now always plays " + e.name + " (" +
                  noteNamesText(e.notes, e.count, middleC) + ")");
         }
@@ -619,7 +637,8 @@ struct ChordRouter {
         if(mode==ChordPlayMode::Sketch&&!bypass)return false;
         if(key>=128||!notes||!count||count>ChordPins::kMaxNotes)return false;
         if(pins.holds(key,notes,count)&&pinLabel(key)==name)return false;
-        if(!pins.set(key,notes,count,name))return false;
+        uint8_t velocities[6]{};for(unsigned i=0;i<count;++i)velocities[i]=lastVelocity?lastVelocity:100;
+        if(!editAssignment(MemoryOp::Assign,key,makeMemoryItem(notes,velocities,count,name)))return false;
         note("ASSIGNED "+keyName(key)+": "+name);return true;
     }
     // PIN LAST: pins the newest Trail chord to its key (never unpins).
@@ -638,14 +657,13 @@ struct ChordRouter {
         if (mode == ChordPlayMode::Sketch && !bypass) return;
         if (trail.empty()) { note("UNDO PIN: play a chord first"); return; }
         const uint8_t key = trail.newest(0).key;
-        if (!pins.undo(key)) { note("UNDO PIN: " + keyName(key) + " has no pin change to undo"); return; }
+        if (!editAssignment(MemoryOp::UndoAssignment,key)) { note("UNDO PIN: " + keyName(key) + " has no pin change to undo"); return; }
         note("UNDO PIN: " + keyName(key) +
              (pins.pinned(key) ? " plays " + pinLabel(key) + " again" : " is not pinned any more"));
     }
     void clearPins() {
         if (mode == ChordPlayMode::Sketch && !bypass) return;
-        pins.clearAll();
-        note("CLEAR PINS: no key is pinned");
+        if(editAssignment(MemoryOp::ClearAssignments,0))note("CLEAR PINS: no key is pinned");
     }
 
     void note(const std::string& line) {
@@ -1092,7 +1110,7 @@ struct ChordRouter {
         }
         if (!fallback) {
             entry.count = v.count;
-            for (uint8_t i = 0; i < v.count; ++i) entry.notes[i] = v.notes[i];
+            for (uint8_t i = 0; i < v.count; ++i) {entry.notes[i] = v.notes[i];entry.velocity[i]=vels[i];}
             entry.name = name;
             entry.spell = chordSp;
             (void)trail.push(entry);

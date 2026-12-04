@@ -100,10 +100,10 @@ inline MemoryItem makeMemoryNote(uint8_t note, uint8_t velocity) {
     return makeMemoryItem(&note, &velocity, 1);
 }
 
-// A Trail entry (ChordTrail.h). The Trail does not keep velocities, so every note gets the one given.
+// A Trail entry: exact captured velocities when available, fallback only for old fixtures.
 inline MemoryItem memoryFromTrail(const TrailEntry& e, uint8_t velocity) {
     uint8_t v[MemoryItem::kMaxNotes];
-    for (uint8_t& x : v) x = velocity;
+    for (unsigned i=0;i<MemoryItem::kMaxNotes;++i) v[i]=e.velocity[i]?e.velocity[i]:velocity;
     return makeMemoryItem(e.notes, v, e.count > MemoryItem::kMaxNotes ? 0 : e.count, e.name);
 }
 

@@ -1,5 +1,5 @@
 // Standalone adapter: the existing router and sketch consume projections.
-// This prototype does not yet replace their live edit paths.
+// DesktopBankEdits owns the graph mutations; these helpers project for playback.
 #pragma once
 #include "ChordMemory.h"
 #include "ChordPins.h"
