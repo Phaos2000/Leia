@@ -820,14 +820,15 @@ enum Ctl : int {
     C_SKETCH,                                                    // the sketch header: where it stands (text, not a box)
     C_STORE, C_MEM_PREV, C_MEM_NEXT, C_MEM_UNDO,                 // ADD TO SKETCH, PLAY PREVIOUS, PLAY NEXT, UNDO
     C_MEM_LEFT, C_MEM0, C_MEM_RIGHT = C_MEM0 + 8, C_MEM_REDO,    // PAGE <, eight cells, PAGE >, REDO SKETCH
-    C_FIT0, C_COUNT = C_FIT0 + 5                                 // FITS NEXT
+    C_FIT0, C_CLEAR_SKETCH = C_FIT0 + 5,                         // TRY NEXT; CLEAR SKETCH (keep-chords build)
+    C_COUNT
 };
 inline constexpr int kTrailCells = 5;  // LAST PLAYED: the last five chords, cells 1-5
 inline constexpr int kMemCells = 8;    // one row of the sketch; PAGE < and PAGE > page through the rest
 inline constexpr int kFitCells = 5;    // FITS NEXT: the best five by rankNext, cells 1-5
 // Controls that live off the canvas: in the PRESET drop-down or the MIDI CC panel.
 inline constexpr bool offCanvas(int id) {
-    return id == C_PRESET_NAME || id == C_SAVE || id == C_DELETE || id == C_LEARN_FOR || id == C_LEARN || id == C_CLEAR;
+    return id == C_MEM_UNDO || id == C_PRESET_NAME || id == C_SAVE || id == C_DELETE || id == C_LEARN_FOR || id == C_LEARN || id == C_CLEAR;
 }
 enum class Kind : uint8_t { Button, Toggle, Radio, Picker, Tile, List, Logo, Edit };
 
@@ -963,6 +964,15 @@ struct View {
     bool tilePinned[12]{};   // the key last played on this tile's note is pinned (exactly that key)
     std::string tilePins[12];  // this note's pinned keys, for the HINT line: "PINNED: C4 Am7, C5 G"
     bool canKeep = false, canUndo = false, anyPinned = false, clearPinsArmed = false;
+    // Keep-chords build: the chord ASSIGN and ADD name (the selection, else the newest), whether ASSIGN
+    // waits for a key (PLAY ANY PIANO KEY), the one history's step names, CLEAR SKETCH's second press, the
+    // counts the two clears show, and each note box's key-name bar ("E3 E4") with how many keys it names.
+    std::string selName;
+    bool assignArmed = false, canRedo = false, clearSketchArmed = false;
+    std::string undoName, redoName;
+    int keyCount = 0, sketchCount = 0;
+    std::string tileKeys[12];
+    int tileKeyCount[12]{};
     // undoLoad: the newest change is a preset load, so the PRESET drop-down's UNDO PRESET LOAD row is on and
     // puts back the chords from before it (the app sets it). UNDO PIN only ever undoes pins (bug 8).
     bool undoLoad = false;
@@ -1065,9 +1075,10 @@ inline Layout buildLayout(bool inside) {
         g.rows.push_back(y);
         ++k;
     };
-    // Title bar: the icon and the title over cells 0-1, the two-cell PRESET: <NAME> drop-down in cells 3-4 and
-    // the one-cell MENU button in cell 5 (the right margin), over the other right-hand buttons. Cell 2 stays empty.
+    // Title bar: the icon and the title over cells 0-1, PANIC in cell 2 (keep-chords build, audit 5.6), the
+    // two-cell PRESET: <NAME> drop-down in cells 3-4 and the one-cell MENU button in cell 5 (the right margin).
     g.r[C_LOGO] = Rect{kMargin, 0, kTitleX + textW(kTitle, gM.titleScale) - kMargin, kHeadH};
+    g.r[C_PANIC] = cellRect(2, 1, kTitleBtnY);
     g.r[C_PRESET] = cellRect(3, 2, kTitleBtnY);
     g.r[C_MENU] = cellRect(5, 1, kTitleBtnY);
     labelRow();
@@ -1141,19 +1152,24 @@ inline Layout buildLayout(bool inside) {
     // TRY NEXT: immediately after the playable tiles, before the alternative chord list.
     row(g.rowFit);
     for (int i = 0; i < kFitCells; ++i) g.r[C_FIT0 + i] = cellRect(1 + i, 1, g.rowFit);
+    // The list title in cells 0-3; RESET NOTE and RESET LIST CHOICES in cells 4-5 (audit 5.6).
     row(g.rowListTitle);
+    g.r[C_RESET_NOTE] = cellRect(4, 1, g.rowListTitle);
+    g.r[C_RESET_ALL] = cellRect(5, 1, g.rowListTitle);
     row(y);
     k += 7;  // the list is eight rows tall
     g.list = Rect{kMargin, y, kContentW, kListH};
     g.listRow0 = y + kListPadTop;
     g.r[C_LIST] = g.list;
     row(g.rowActions);
-    g.r[C_RESET_NOTE] = cellRect(0, 1, g.rowActions);
-    g.r[C_RESET_ALL] = cellRect(1, 1, g.rowActions);
-    g.r[C_PANIC] = cellRect(2, 1, g.rowActions);
-    g.r[C_KEEP] = cellRect(3, 1, g.rowActions);
-    g.r[C_UNDO] = cellRect(4, 1, g.rowActions);
-    g.r[C_CLEAR_PINS] = cellRect(5, 1, g.rowActions);
+    // Keep-chords actions (audit 5.6): ASSIGN <chord> TO KEY, ADD <chord> TO SKETCH, the one UNDO and REDO,
+    // UNASSIGN ALL KEYS and CLEAR SKETCH.
+    g.r[C_KEEP] = cellRect(0, 1, g.rowActions);
+    g.r[C_STORE] = cellRect(1, 1, g.rowActions);
+    g.r[C_UNDO] = cellRect(2, 1, g.rowActions);
+    g.r[C_MEM_REDO] = cellRect(3, 1, g.rowActions);
+    g.r[C_CLEAR_PINS] = cellRect(4, 1, g.rowActions);
+    g.r[C_CLEAR_SKETCH] = cellRect(5, 1, g.rowActions);
     // LAST PLAYED: a dim label in cell 0 (drawn by render), the last five chords in cells 1-5.
     row(g.rowTrail);
     for (int i = 0; i < kTrailCells; ++i) g.r[C_TRAIL0 + i] = cellRect(1 + i, 1, g.rowTrail);
@@ -1161,17 +1177,16 @@ inline Layout buildLayout(bool inside) {
     // sketch stands, like LAST PLAYED: and FITS NEXT:) starts the row; ADD TO SKETCH, PLAY PREVIOUS, PLAY NEXT
     // and UNDO SKETCH fill the rest. Exception 15: the page buttons and the eight cells are one column (a tile)
     // wide, so ten of them and the one-cell REDO SKETCH fill the twelve columns.
+    // Keep-chords build: the header (SAVED CHORDS: n, PAGE p OF q) in cells 0-1, then PLAY PREVIOUS, PLAY
+    // NEXT, PAGE < and PAGE >; the eight one-column cells in columns 0-7. C_MEM_UNDO is retired (one UNDO).
     row(g.rowMemActions);
     g.r[C_SKETCH] = cellRect(0, 2, g.rowMemActions);
-    g.r[C_STORE] = cellRect(2, 1, g.rowMemActions);
-    g.r[C_MEM_PREV] = cellRect(3, 1, g.rowMemActions);
-    g.r[C_MEM_NEXT] = cellRect(4, 1, g.rowMemActions);
-    g.r[C_MEM_UNDO] = cellRect(5, 1, g.rowMemActions);
+    g.r[C_MEM_PREV] = cellRect(2, 1, g.rowMemActions);
+    g.r[C_MEM_NEXT] = cellRect(3, 1, g.rowMemActions);
+    g.r[C_MEM_LEFT] = cellRect(4, 1, g.rowMemActions);
+    g.r[C_MEM_RIGHT] = cellRect(5, 1, g.rowMemActions);
     row(g.rowMem);
-    g.r[C_MEM_LEFT] = Rect{colX(0), g.rowMem, kTileW, kCtlH};
-    for (int i = 0; i < kMemCells; ++i) g.r[C_MEM0 + i] = Rect{colX(1 + i), g.rowMem, kTileW, kCtlH};
-    g.r[C_MEM_RIGHT] = Rect{colX(1 + kMemCells), g.rowMem, kTileW, kCtlH};
-    g.r[C_MEM_REDO] = cellRect(5, 1, g.rowMem);
+    for (int i = 0; i < kMemCells; ++i) g.r[C_MEM0 + i] = Rect{colX(i), g.rowMem, kTileW, kCtlH};
 
     row(g.foot);
     g.h = g.foot + (kFootLines - 1) * kFootPitch + kFontH + kMargin;
@@ -1223,7 +1238,7 @@ inline void controls(const View& v, std::vector<Control>& cs) {
     put(C_OFF, Kind::Radio, "OFF").on = v.mode == 0;
     put(C_SMART, Kind::Radio, "SMART").on = v.mode == 1;
     put(C_FREE, Kind::Radio, "FREE").on = v.mode == 2;
-    put(C_SKETCH_MODE, Kind::Radio, "SKETCH").on = v.mode == 3;
+    put(C_SKETCH_MODE, Kind::Radio, "PLAY SKETCH").on = v.mode == 3;
     put(C_KEY, Kind::Picker, "KEY").value = v.tonic;
     put(C_SCALE, Kind::Picker, "SCALE").value = v.scale;
     // Scale audit 04: under SCALE Chromatic every chord is in the scale (RANGE adds nothing), no step has a
@@ -1247,18 +1262,29 @@ inline void controls(const View& v, std::vector<Control>& cs) {
     for (int i = 0; i < 12; ++i) put(C_TILE0 + i, Kind::Tile, "").on = i == v.selKey;
     put(C_LIST, Kind::List, "");
     put(C_RESET_NOTE, Kind::Button, "RESET NOTE");
-    put(C_RESET_ALL, Kind::Button, "RESET ALL");
+    put(C_RESET_ALL, Kind::Button, "RESET LIST CHOICES");
     put(C_PANIC, Kind::Button, "PANIC");
     // Exception 11: LEAD TO is a one-cell picker; its box shows the numeral only (Exception 14).
     Control& target = put(C_TARGET, Kind::Picker, "LEAD TO");
     target.value = v.target;
     target.enabled = !free && !v.chromaticScale;
-    put(C_KEEP, Kind::Button, "ASSIGN LAST").enabled = v.canKeep;
-    // Bug 8: UNDO PIN only undoes pins; UNDO PRESET LOAD is the first item of the PRESET drop-down.
-    put(C_UNDO, Kind::Button, "UNDO ASSIGN").enabled = v.canUndo;
-    Control& clearPins = put(C_CLEAR_PINS, Kind::Button, v.clearPinsArmed ? "CONFIRM CLEAR" : "UNASSIGN ALL");
-    clearPins.enabled = v.anyPinned && !sketch;
-    clearPins.on = v.clearPinsArmed && v.anyPinned && !sketch;
+    // Keep-chords build: ASSIGN <chord> TO KEY arms (PLAY ANY PIANO KEY) and the next piano key takes the chord.
+    const std::string sel = v.selName.empty() ? std::string("CHORD") : v.selName;
+    Control& assign = put(C_KEEP, Kind::Button, v.assignArmed ? std::string("PLAY ANY PIANO KEY") : "ASSIGN " + sel + " TO KEY");
+    assign.enabled = v.canKeep && !sketch;
+    assign.on = v.assignArmed;
+    // One UNDO and REDO for keys, SKETCH and the list choices, naming the step. UNDO PRESET LOAD stays the
+    // first item of the PRESET drop-down (bug 8).
+    put(C_UNDO, Kind::Button, v.canUndo ? "UNDO: " + v.undoName : std::string("UNDO")).enabled = v.canUndo;
+    put(C_MEM_REDO, Kind::Button, v.canRedo ? "REDO: " + v.redoName : std::string("REDO")).enabled = v.canRedo;
+    Control& clearPins = put(C_CLEAR_PINS, Kind::Button, v.clearPinsArmed ? "CONFIRM: " + std::to_string(v.keyCount) + (v.keyCount == 1 ? " KEY" : " KEYS")
+                                                                          : "UNASSIGN ALL " + std::to_string(v.keyCount));
+    clearPins.enabled = v.anyPinned;
+    clearPins.on = v.clearPinsArmed && v.anyPinned;
+    Control& clearSketch = put(C_CLEAR_SKETCH, Kind::Button, v.clearSketchArmed ? "CONFIRM: " + std::to_string(v.sketchCount) + " SAVED"
+                                                                                : "CLEAR SKETCH " + std::to_string(v.sketchCount));
+    clearSketch.enabled = v.sketchCount > 0;
+    clearSketch.on = v.clearSketchArmed && v.sketchCount > 0;
     // LAST PLAYED: the first empty cell says what fills the row.
     for (int i = 0; i < kTrailCells; ++i) {
         const bool firstEmpty = !v.trailSet[i] && (i == 0 || v.trailSet[i - 1]);
@@ -1299,12 +1325,11 @@ inline void controls(const View& v, std::vector<Control>& cs) {
         m.on = v.memOn[i];
     }
     put(C_MEM_RIGHT, Kind::Button, "PAGE >").enabled = v.memCanRight;
-    put(C_STORE, Kind::Button, "ADD TO SKETCH").enabled = v.memCanStore;
+    put(C_STORE, Kind::Button, "ADD " + sel + " TO SKETCH").enabled = v.memCanStore;
     for (int i = 0; i < kFitCells; ++i) put(C_FIT0 + i, Kind::Button, v.fit[i]).enabled = v.fitSet[i];
     put(C_MEM_PREV, Kind::Button, "PLAY PREVIOUS").enabled = v.memCanStep;
     put(C_MEM_NEXT, Kind::Button, "PLAY NEXT").enabled = v.memCanStep;
-    put(C_MEM_UNDO, Kind::Button, "UNDO SKETCH").enabled = v.memCanUndo;
-    put(C_MEM_REDO, Kind::Button, "REDO SKETCH").enabled = v.memCanRedo;
+    put(C_MEM_UNDO, Kind::Button, "UNDO").enabled = false;  // retired: the one UNDO (C_UNDO) covers SKETCH
     // The sketch header is text, not a control: it takes no focus and a click on it does nothing; the HINT
     // line still explains it under the mouse.
     put(C_SKETCH, Kind::Button, v.memState).focusable = false;
@@ -1312,6 +1337,16 @@ inline void controls(const View& v, std::vector<Control>& cs) {
         Control& c = cs[static_cast<size_t>(id)];
         if (offCanvas(id)) c.visible = c.focusable = false;
     }
+    // Keep-chords: a label naming the chord or the step falls back to its short form when it does not fit
+    // its one cell (a long chord name, a long step name); the display above still names the chosen chord.
+    const auto fit = [&](int id, const char* shortLabel) {
+        Control& c = cs[static_cast<size_t>(id)];
+        if (textW(c.label) > c.r.w - 6) c.label = shortLabel;
+    };
+    fit(C_KEEP, v.assignArmed ? "PLAY A KEY" : "ASSIGN TO KEY");
+    fit(C_STORE, "ADD TO SKETCH");
+    fit(C_UNDO, "UNDO");
+    fit(C_MEM_REDO, "REDO");
 }
 inline std::vector<Control> controls(const View& v) {
     std::vector<Control> cs;
@@ -1322,7 +1357,7 @@ inline std::vector<Control> controls(const View& v) {
 // Item 2: a greyed control still takes the focus, and the hint line says why it is grey.
 inline std::string greyReason(int id) {
     if (id >= C_TRAIL0 && id < C_TRAIL0 + kTrailCells) return "LAST PLAYED: PLAY A CHORD FIRST";
-    if (id >= C_MEM0 && id < C_MEM0 + kMemCells) return "SKETCH: THIS CELL IS EMPTY. ADD TO SKETCH FILLS THE NEXT ONE";
+    if (id >= C_MEM0 && id < C_MEM0 + kMemCells) return "SKETCH: THIS CELL IS EMPTY. ADD ... TO SKETCH FILLS THE NEXT ONE";
     if (id >= C_FIT0 && id < C_FIT0 + kFitCells) return "TRY NEXT: PLAY A CHORD FIRST";
     switch (id) {
         case C_COLOUR: return "EXTENSIONS: SMART MODE ONLY";
@@ -1330,14 +1365,15 @@ inline std::string greyReason(int id) {
         case C_TARGET: return "LEAD TO: SMART MODE ONLY";
         case C_FAMILY: return "FAMILY: FREE MODE ONLY";
         case C_SNAP: return "SNAP TO KEY: FREE MODE ONLY";
-        case C_KEEP: return "ASSIGN LAST: PLAY A CHORD FIRST";
-        case C_UNDO: return "UNDO ASSIGN: NO ASSIGNMENT TO UNDO";
-        case C_CLEAR_PINS: return "UNPIN ALL: NO KEY IS PINNED";
-        case C_STORE: return "ADD: PLAY A CHORD FIRST";
+        case C_KEEP: return "ASSIGN: PLAY OR CLICK A CHORD FIRST";
+        case C_UNDO: return "UNDO: NOTHING TO UNDO";
+        case C_CLEAR_PINS: return "UNASSIGN ALL KEYS: NO KEY IS ASSIGNED";
+        case C_CLEAR_SKETCH: return "CLEAR SKETCH: THE SKETCH IS EMPTY";
+        case C_STORE: return "ADD TO SKETCH: PLAY OR CLICK A CHORD FIRST";
         case C_MEM_PREV: return "PLAY PREVIOUS: THE SKETCH IS EMPTY";
         case C_MEM_NEXT: return "PLAY NEXT: THE SKETCH IS EMPTY";
-        case C_MEM_UNDO: return "UNDO SKETCH: NOTHING TO UNDO";
-        case C_MEM_REDO: return "REDO SKETCH: NOTHING TO REDO";
+        case C_MEM_UNDO: return "UNDO: NOTHING TO UNDO";
+        case C_MEM_REDO: return "REDO: NOTHING TO REDO";
         case C_MEM_LEFT: return "PAGE <: THIS IS THE FIRST PAGE";
         case C_MEM_RIGHT: return "PAGE >: THIS IS THE LAST PAGE";
         default: return "GREYED OUT";
@@ -1349,7 +1385,7 @@ inline std::string greyReason(const View& v, int id) {
         if (id == C_RANGE) return "RANGE: SCALE CHROMATIC HOLDS EVERY NOTE, SO NO CHORD IS OUTSIDE IT";
         if (id == C_TARGET) return "LEAD TO: SCALE CHROMATIC HAS NO STEPS TO LEAD INTO";
     }
-    if (v.mode == 3 && (id == C_KEEP || id == C_UNDO || id == C_CLEAR_PINS)) return "PIN EDITING: RETURN TO SMART OR FREE. YOUR PINS ARE KEPT.";
+    if (v.mode == 3 && id == C_KEEP) return "ASSIGN: RETURN TO SMART OR FREE. ASSIGNED KEYS ARE KEPT.";
     if (v.mode == 3 && (id == C_BASS || id == C_LATCH || id == C_HUMANIZE || id == C_SYNC || id == C_STRUM || id == C_STRUM_RATE || id == C_STRUM_DIR || id == C_STRUM_LENGTH)) return "SKETCH PLAYS STORED PITCHES DIRECTLY; GENERATION OPTIONS ARE KEPT FOR SMART AND FREE";
     if (v.chromaticScale && id == C_LAYOUT && v.mode != 3) return "KEYS: SCALE CHROMATIC USES EVERY KEY AS IT IS";
     return greyReason(id);
@@ -1360,19 +1396,19 @@ inline std::string greyReason(const View& v, int id) {
 // One-line help for each control (the HINT line, 107 characters at most, for the control under the
 // mouse, else the one with the focus; tests/test_chords_gui.cpp checks the length).
 inline const char* controlHelp(int id) {
-    if (id >= C_TILE0 && id < C_TILE0 + 12) return "Click to list its chords; drag its chord into SKETCH";
+    if (id >= C_TILE0 && id < C_TILE0 + 12) return "Click to select and hear its chord and list its chords; drag it into SKETCH or onto a key's box";
     if (id >= C_TRAIL0 && id < C_TRAIL0 + kTrailCells)
-        return "Click to pin or unpin this chord; drag it into SKETCH";
+        return "Click to select and hear this chord; drag it into SKETCH; right-click to assign it";
     if (id >= C_MEM0 && id < C_MEM0 + kMemCells) {
         static const char* const kCell[kMemCells] = {
-            "Hold to play, or press key 1. Drag to move or remove. Right-click for edits",
-            "Hold to play, or press key 2. Drag to move or remove. Right-click for edits",
-            "Hold to play, or press key 3. Drag to move or remove. Right-click for edits",
-            "Hold to play, or press key 4. Drag to move or remove. Right-click for edits",
-            "Hold to play, or press key 5. Drag to move or remove. Right-click for edits",
-            "Hold to play, or press key 6. Drag to move or remove. Right-click for edits",
-            "Hold to play, or press key 7. Drag to move or remove. Right-click for edits",
-            "Hold to play, or press key 8. Drag to move or remove. Right-click for edits"};
+            "Click to select and hear, or press key 1. Drag to move or onto a note box. Right-click for edits",
+            "Click to select and hear, or press key 2. Drag to move or onto a note box. Right-click for edits",
+            "Click to select and hear, or press key 3. Drag to move or onto a note box. Right-click for edits",
+            "Click to select and hear, or press key 4. Drag to move or onto a note box. Right-click for edits",
+            "Click to select and hear, or press key 5. Drag to move or onto a note box. Right-click for edits",
+            "Click to select and hear, or press key 6. Drag to move or onto a note box. Right-click for edits",
+            "Click to select and hear, or press key 7. Drag to move or onto a note box. Right-click for edits",
+            "Click to select and hear, or press key 8. Drag to move or onto a note box. Right-click for edits"};
         return kCell[id - C_MEM0];
     }
     if (id >= C_FIT0 && id < C_FIT0 + kFitCells)
@@ -1381,11 +1417,12 @@ inline const char* controlHelp(int id) {
         case C_SKETCH: return "Where the sketch stands: the chord chosen, how many, the page; keys 1-8 play the page shown";
         case C_MEM_LEFT: return "Show the eight sketch chords before these";
         case C_MEM_RIGHT: return "Show the eight sketch chords after these";
-        case C_STORE: return "Add what you played last, exactly (a chord or one note), to the end of the sketch (also Insert)";
+        case C_STORE: return "Add the selected chord (else what you played last) to the end of the sketch (also Insert)";
         case C_MEM_PREV: return "Play the sketch chord before the current one (MENU > SKETCH: WRAP AT THE ENDS)";
         case C_MEM_NEXT: return "Play the sketch chord after the current one (MENU > SKETCH: WRAP AT THE ENDS)";
-        case C_MEM_UNDO: return "Undo the last change to the sketch (also Ctrl+Z in the sketch)";
-        case C_MEM_REDO: return "Redo the sketch change undone (also Ctrl+Y in the sketch)";
+        case C_MEM_UNDO: return "Undo the last change to keys, SKETCH or list choices (also Ctrl+Z)";
+        case C_MEM_REDO: return "Redo the change undone (also Ctrl+Y)";
+        case C_CLEAR_SKETCH: return "Empty the sketch: press once, then CONFIRM. UNDO puts it back. Esc cancels";
         case C_MENU: return "HELP; VIEW: theme, size; TOOLS: play pad; SKETCH; MIDI: channels, pedals, knobs; APP: settings, quit";
         case C_INPUT: return "The keyboard to read (MIDI input)";
         case C_OUTPUT: return "Where chords go: the Leia port when installed, else a virtual MIDI cable";
@@ -1393,7 +1430,7 @@ inline const char* controlHelp(int id) {
         case C_OFF: return "OFF: every key and control passes through unchanged";
         case C_SMART: return "SMART: each note plays a chord that fits the key and scale";
         case C_FREE: return "FREE: every key plays the same chord shape on its own note";
-        case C_SKETCH_MODE: return "SKETCH: eight white MIDI keys play the eight visible sketch cells";
+        case C_SKETCH_MODE: return "PLAY SKETCH: eight white MIDI keys play the eight visible sketch cells";
         case C_KEY: return "Home note of the key";
         case C_SCALE: return "Scale the SMART chords come from";
         case C_LAYOUT: return "All keys play their own note, or the white keys play the scale";
@@ -1402,14 +1439,14 @@ inline const char* controlHelp(int id) {
         case C_VOICING: return "How the chord notes are spread";
         case C_FAMILY: return "FREE: the family of chord shapes";
         case C_SNAP: return "FREE: move notes outside the key onto the nearest key note";
-        case C_LIST: return "Chords for the chosen note: Up/Down to move, Enter to choose";
+        case C_LIST: return "Click to select and hear; Enter or right-click > MAKE THIS THE NOTE'S CHORD to choose it";
         case C_RESET_NOTE: return "The chosen note plays its default chord again";
-        case C_RESET_ALL: return "Every note plays its default chord again";
+        case C_RESET_ALL: return "Every note plays its default chord again (assigned keys and SKETCH stay)";
         case C_PANIC: return "All notes off: stop sounding and queued notes, clear sustain and latch";
         case C_TARGET: return "SMART: add chords that lead into this chord of the key to each note's list";
-        case C_KEEP: return "Pin the newest chord to its exact key: that key then always plays exactly it";
-        case C_UNDO: return "Undo the last pin change on the newest chord's key";
-        case C_CLEAR_PINS: return "Unassign every key: press once, then CONFIRM CLEAR. Esc cancels";
+        case C_KEEP: return "Then play any piano key: it plays this chord. Press again for its own key. Esc cancels";
+        case C_UNDO: return "Undo the last change to keys, SKETCH or list choices (also Ctrl+Z)";
+        case C_CLEAR_PINS: return "Unassign every key: press once, then CONFIRM. UNDO puts them back. Esc cancels";
         case C_LEARN_FOR: return "MENU > MIDI CC > CONTROL: the job LEARN and CLEAR set up";
         case C_LEARN: return "Press, then move any knob, slider, lever or pedal; Esc or LEARN again cancels";
         case C_CLEAR: return "Forget the control: it reaches the output again";
@@ -1477,21 +1514,18 @@ inline Rect sketchLiftRect(const View& v, const Layout& lay) {
     const int w = std::min(kW - 2 * kMargin - shadow,
                            std::max(kTileW, labelW(v.sketchDragLabel) + 2 * kGap + gM.centrePad));
     const int h = kCtlH;
-    const int x = std::clamp(v.sketchDragX - w / 2, kMargin, kW - kMargin - w - shadow);
-    // Keep the pointer and destination visible beneath the floating cell.
-    int y = v.sketchDragY - h - h / 2 - kGap - shadow;
-    if (y < kMargin) y = v.sketchDragY + kGap;
-    y = std::clamp(y, kMargin, lay.h - kMargin - h - shadow);
+    (void)shadow;
+    // Centred on the pointer: the drop lands where the box's centre is (KeepChords.h dropCellAt).
+    const int x = std::clamp(v.sketchDragX - w / 2, kMargin, kW - kMargin - w);
+    const int y = std::clamp(v.sketchDragY - h / 2, kMargin, lay.h - kMargin - h);
     return Rect{x, y, w, h};
 }
+// An outline only: the cell or note box it will land on shows through (the HINT line names the chord).
 inline void drawSketchLift(Canvas& c, const View& v, const Layout& lay) {
     if (!v.sketchDragging || v.sketchDragLabel.empty()) return;
     const Rect r = sketchLiftRect(v, lay);
-    const int shadow = std::max(2, kGap / 2);
-    c.fill(Rect{r.x + shadow, r.y + shadow, r.w, r.h}, R_LINE);
-    drawBevel(c, r, false, true);
     c.frame(r, R_ACCENT);
-    drawButtonLabel(c, r, 0, v.sketchDragLabel, R_TEXT, false, false);
+    c.frame(Rect{r.x + 1, r.y + 1, r.w - 2, r.h - 2}, R_ACCENT);
 }
 
 inline int controlColourGroup(const View& v,int id) {
@@ -1616,6 +1650,17 @@ inline void drawControl(Canvas& c, const Control& k, const View& v) {
     tintControl(c,k,v);
 }
 
+// The key-name bar of a note box: its third text line, one font height plus a pixel above and below.
+inline Rect tileKeyBar(Rect r) {
+    const int y = r.y + gM.tileY0 + 2 * gM.tileLinePitch - 2;
+    return Rect{r.x + 2, y, r.w - 4, kFontH + 4};
+}
+// The x at the bar's right end (shown on hover of a selected box holding one key).
+inline Rect tileUnassignBox(Rect r) {
+    const Rect b = tileKeyBar(r);
+    const int w = std::min(b.w / 3, kFontH + 6);
+    return Rect{b.x + b.w - w, b.y, w, b.h};
+}
 inline void drawTile(Canvas& c, const Control& k, const View& v) {
     const int pc = k.id - C_TILE0;
     const Tile& t = v.tiles[pc];
@@ -1652,8 +1697,23 @@ inline void drawTile(Canvas& c, const Control& k, const View& v) {
     const Rect led{k.r.x + (k.r.w - gM.tLampW) / 2, k.r.y + k.r.h - gM.tLampUp, gM.tLampW, gM.tLampH};
     if (v.held[pc]) c.fill(led, R_ACCENT);
     else c.frame(Rect{led.x, led.y, led.w, led.h}, sel ? R_DISP_OFF : R_FACE_LO);
-    // Exception 15: a key whose chord is pinned gets a 3 x 3 ACCENT square 3 px right of the lamp.
-    if (v.tilePinned[pc]) c.fill(Rect{led.x + led.w + gM.pinGap, led.y, gM.pinS, gM.pinS}, v.controlColours&&v.mode!=0&&v.mode!=3?R_PIN_ACCENT:R_ACCENT);
+    // Keep-chords build (D1 a): a note whose keys hold assigned chords shows a key-name bar ("E3 E4") over its
+    // numeral line, framed in the accent; YOUR CHOICE stays the * of the caption (D7 a: drawn differently). The
+    // 3 x 3 square of Exception 15 is gone. Hovering a selected note box whose bar names one key shows an x
+    // at the bar's right end: a click there unassigns that key (its chord goes to SKETCH, D4 b).
+    if (!v.tileKeys[pc].empty() && v.mode != 0) {
+        const Rect bar = tileKeyBar(k.r);
+        c.fill(bar, sel ? R_DISP_BG : R_FACE);
+        c.frame(bar, R_ACCENT);
+        const bool x = sel && v.hover == k.id && v.tileKeyCount[pc] == 1;
+        const Rect text = x ? Rect{bar.x, bar.y, bar.w - tileUnassignBox(k.r).w, bar.h} : bar;
+        drawCentredSqueezed(c, text, bar.y + (bar.h - kFontH) / 2, v.tileKeys[pc], sel ? R_DISP_ON : R_TEXT);
+        if (x) {
+            const Rect b = tileUnassignBox(k.r);
+            c.vline(b.x, b.y + 1, b.h - 2, R_ACCENT);
+            drawCentred(c, b, b.y + (b.h - kFontH) / 2, "X", R_ACCENT);
+        }
+    }
 }
 
 // One scroll bar for every list (CHORDS FOR, the PRESET panel, the drop-down lists, HELP). Every list keeps
@@ -1894,7 +1954,7 @@ inline std::string hintText(const View& v, const std::vector<Control>& cs) {
     std::string help = upper(controlHelp(id));
     if (k.kind == Kind::Picker && id != C_PRESET && id != C_INPUT && id != C_OUTPUT) help = "SCROLL TO CHANGE; CLICK TO OPEN. " + help;
     if (v.mode == 3 && id == C_LAYOUT) help = "CHOOSE THE FIRST OF EIGHT WHITE MIDI KEYS THAT PLAY THE VISIBLE SKETCH";
-    if (v.mode == 3 && id >= C_TRAIL0 && id < C_TRAIL0 + kTrailCells) help = "DRAG INTO SKETCH; PIN EDITING IS AVAILABLE IN SMART AND FREE";
+    if (v.mode == 3 && id >= C_TRAIL0 && id < C_TRAIL0 + kTrailCells) help = "DRAG INTO SKETCH; ASSIGNING KEYS WORKS IN SMART AND FREE";
     if (id >= C_TILE0 && id < C_TILE0 + 12 && !v.tilePins[id - C_TILE0].empty()) help = v.tilePins[id - C_TILE0] + ".  " + help;
     if (id == C_CLEAR_PINS || id == C_UNDO) help = v.pinned + ".  " + help;
     if (id >= C_TRAIL0 && id < C_TRAIL0 + kTrailCells && v.trailSet[id - C_TRAIL0])
@@ -1936,7 +1996,7 @@ inline void render(const View& v, Canvas& c, const std::vector<Control>& cs) {
     drawText(c, kMargin, lay.rowCaption + kTextDy,
              v.mode==0 ? "CHORD CONFIGURATION: OFF - MIDI KEYS PASS THROUGH UNCHANGED" : v.mode==3 ? "CHORD PALETTE: DRAG CHORDS INTO SKETCH; MIDI KEYS PLAY THE SKETCH" : "CHORD ON EACH NOTE  (\xE2\x96\xB2 = HOME NOTE, * = YOUR CHOICE, DOTTED = OUTSIDE THE SCALE)", R_TEXT_DIM,
              kContentW);
-    drawText(c, kMargin, lay.rowListTitle + kTextDy, v.listTitle, R_TEXT, kContentW);
+    drawText(c, kMargin, lay.rowListTitle + kTextDy, v.listTitle, R_TEXT, cellsW(4));
     drawList(c, v, lay);
     // Dim labels in cell 0 of the LAST PLAYED and FITS NEXT rows, where a picker's text starts.
     drawText(c, kMargin + gM.boxTextDx, lay.rowTrail + kTextDy, "LAST PLAYED:", R_TEXT_DIM, cellsW(1) - gM.boxTextDx);
@@ -2387,18 +2447,26 @@ inline void fillFromRouter(View& v, ChordRouter& r, int selKey, const KnobLearn&
         v.tilePinLabel[pc]=pin&&!pin->name.empty()&&tile.chord==pin->name+(tile.custom?" *":"");
     }
     std::string pinned;
+    v.keyCount = 0;
+    for (std::string& tk : v.tileKeys) tk.clear();
+    for (int& tc : v.tileKeyCount) tc = 0;
     for (unsigned key = 0; key < 128; ++key) {
         if (!r.pins.pinned(static_cast<uint8_t>(key))) continue;
-        std::string& tp = v.tilePins[r.targetKey(static_cast<uint8_t>(key)) % 12u];
-        tp += (tp.empty() ? "PINNED: " : ", ") + r.keyName(static_cast<uint8_t>(key)) + " " + r.pinLabel(static_cast<uint8_t>(key));
-        pinned += (pinned.empty() ? "PINNED: " : ", ") + r.keyName(static_cast<uint8_t>(key)) + " " +
+        const unsigned pc = r.targetKey(static_cast<uint8_t>(key)) % 12u;
+        std::string& tp = v.tilePins[pc];
+        tp += (tp.empty() ? "ASSIGNED: " : ", ") + r.keyName(static_cast<uint8_t>(key)) + " " + r.pinLabel(static_cast<uint8_t>(key));
+        pinned += (pinned.empty() ? "ASSIGNED: " : ", ") + r.keyName(static_cast<uint8_t>(key)) + " " +
                   r.pinLabel(static_cast<uint8_t>(key));
+        v.tileKeys[pc] += (v.tileKeys[pc].empty() ? "" : " ") + r.keyName(static_cast<uint8_t>(key));
+        ++v.tileKeyCount[pc];
+        ++v.keyCount;
     }
     v.anyPinned = !pinned.empty();
-    v.pinned = v.anyPinned ? pinned : std::string("NO KEY IS PINNED");
+    v.pinned = v.anyPinned ? pinned : std::string("NO KEY IS ASSIGNED");
+    // The app overrides canKeep (a clicked chord counts) and canUndo / canRedo (the one history).
     v.canKeep = v.mode != 3 && !r.trail.empty();
-    v.canUndo = v.mode != 3 && !r.trail.empty() && r.pins.canUndo[r.trail.newest(0).key & 0x7Fu];
-    if (!v.anyPinned || v.mode == 3) v.clearPinsArmed = false;
+    v.selName = r.trail.empty() ? std::string() : r.trail.newest(0).name;
+    if (!v.anyPinned) v.clearPinsArmed = false;
 }
 
 // ---- chord memory -> view ---------------------------------------------------------------------------
@@ -2949,7 +3017,7 @@ inline constexpr const char* kDemoStates[kDemoCount] = {"smart-list", "free",   
 inline constexpr const char* kDemoTitles[kDemoCount] = {
     "SMART, chord list for A", "FREE, minor shapes", "OFF: everything passes through", "Keyboard focus in the chord list",
     "A note playing",          "Keyboard disconnected", "Pedal learning (MENU > MIDI > MIDI CC)",
-    "Preset loaded: PRESET in the title bar", "Last chords, two keys pinned, PIN LAST on CC 64",
+    "Preset loaded: PRESET in the title bar", "Last chords, two keys assigned, ASSIGN on CC 64",
     "Eleven sketch chords on two pages, chord 3 held, fits next"};
 
 inline void buildDemo(int state, bool light, View& v) {

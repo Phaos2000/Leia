@@ -51,8 +51,10 @@ static void checkUi(){
         const auto& l=layout(v);auto cs=controls(v);
         check(l.rowFit>=l.rowTiles+kTileH&&l.rowFit<l.rowListTitle,"TRY NEXT below tiles");
         check(l.list.y+l.list.h<=l.rowActions&&l.rowMem<l.foot,"list and sketch bounds");
-        check(tabNext(cs,C_TILE0+11,false)==C_FIT0&&tabNext(cs,C_FIT0+4,false)==C_LIST,"tab follows row");
-        check(tabNext(cs,C_LIST,true)==C_FIT0+4,"reverse tab follows row");
+        // Keep-chords: RESET NOTE and RESET ALL sit on the list title row, between TRY NEXT and the list.
+        auto skipReset=[&](int id,bool back){while(id==C_RESET_NOTE||id==C_RESET_ALL)id=tabNext(cs,id,back);return id;};
+        check(tabNext(cs,C_TILE0+11,false)==C_FIT0&&skipReset(tabNext(cs,C_FIT0+4,false),false)==C_LIST,"tab follows row");
+        check(skipReset(tabNext(cs,C_LIST,true),true)==C_FIT0+4,"reverse tab follows row");
         for(int i=0;i<kFitCells;i++){
             auto q=cs[C_FIT0+i].r;
             check(hitTest(cs,q.x+q.w/2,q.y+q.h/2)==C_FIT0+i,"TRY NEXT hit test");

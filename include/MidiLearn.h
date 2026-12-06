@@ -42,8 +42,8 @@ inline constexpr int kLearnButtons = kLearnTargets - 1;  // all but CHORD SELECT
 inline const char* learnTargetName(LearnTarget t) {
     switch (t) {
         case LearnTarget::ChordSelect: return "CHORD SELECT";
-        case LearnTarget::KeepLast: return "PIN LAST";
-        case LearnTarget::UndoPin: return "UNDO PIN";
+        case LearnTarget::KeepLast: return "ASSIGN TO KEY";
+        case LearnTarget::UndoPin: return "UNDO";
         case LearnTarget::Store: return "ADD TO SKETCH";
         case LearnTarget::Next: return "PLAY NEXT";
         case LearnTarget::Previous: return "PLAY PREVIOUS";

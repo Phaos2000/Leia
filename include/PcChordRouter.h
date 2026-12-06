@@ -607,10 +607,10 @@ struct ChordRouter {
         const TrailEntry e = trail.newest(i);
         if (pins.holds(e.key, e.notes, e.count)) {
             pins.unpin(e.key);
-            note("UNPIN: " + keyName(e.key) + " follows the chord settings again");
+            note("UNASSIGNED: " + keyName(e.key) + " follows the chord settings again");
         } else {
             pins.set(e.key, e.notes, e.count, e.name);
-            note("PIN: " + keyName(e.key) + " now always plays " + e.name + " (" +
+            note("ASSIGNED: " + keyName(e.key) + " now always plays " + e.name + " (" +
                  noteNamesText(e.notes, e.count, middleC) + ")");
         }
         return true;
@@ -625,10 +625,10 @@ struct ChordRouter {
     // PIN LAST: pins the newest Trail chord to its key (never unpins).
     void pinNewest() {
         if (mode == ChordPlayMode::Sketch && !bypass) return;
-        if (trail.empty()) { note("PIN LAST: play a chord first"); return; }
+        if (trail.empty()) { note("ASSIGN: play a chord first"); return; }
         const TrailEntry& e = trail.newest(0);
         if (pins.holds(e.key, e.notes, e.count)) {
-            note("PIN LAST: " + keyName(e.key) + " already keeps " + e.name);
+            note("ASSIGN: " + keyName(e.key) + " already plays " + e.name);
             return;
         }
         (void)pinTrail(0);
@@ -636,16 +636,16 @@ struct ChordRouter {
     // UNDO PIN: the newest Trail chord's key goes back to what it had before its last pin change.
     void undoNewest() {
         if (mode == ChordPlayMode::Sketch && !bypass) return;
-        if (trail.empty()) { note("UNDO PIN: play a chord first"); return; }
+        if (trail.empty()) { note("UNDO: play a chord first"); return; }
         const uint8_t key = trail.newest(0).key;
-        if (!pins.undo(key)) { note("UNDO PIN: " + keyName(key) + " has no pin change to undo"); return; }
-        note("UNDO PIN: " + keyName(key) +
-             (pins.pinned(key) ? " plays " + pinLabel(key) + " again" : " is not pinned any more"));
+        if (!pins.undo(key)) { note("UNDO: " + keyName(key) + " has no change to undo"); return; }
+        note("UNDO: " + keyName(key) +
+             (pins.pinned(key) ? " plays " + pinLabel(key) + " again" : " is not assigned any more"));
     }
     void clearPins() {
         if (mode == ChordPlayMode::Sketch && !bypass) return;
         pins.clearAll();
-        note("CLEAR PINS: no key is pinned");
+        note("UNASSIGN ALL KEYS: no key is assigned");
     }
 
     void note(const std::string& line) {
@@ -1118,7 +1118,7 @@ struct ChordRouter {
             for (uint8_t i = 0; i < batch.count; ++i) if (batch.events[i].status == 0x90) chordNoteOn(send, batch.events[i].note, batch.events[i].velocity);
         }
         // "SMART: A4 plays Am7 (2 of 26), 4 notes: A4 C5 E5 G5", note names from the Middle C setting.
-        const std::string who = std::string(pinned ? "PINNED" : kPlayModeNames[static_cast<unsigned>(mode)]) +
+        const std::string who = std::string(pinned ? "ASSIGNED" : kPlayModeNames[static_cast<unsigned>(mode)]) +
                                 ": " + keyName(key) + " plays ";
         const std::string notesText = noteNamesText(v.notes, v.count, middleC, chordSp);
         std::string line;
@@ -1339,7 +1339,7 @@ struct ChordRouter {
         if (mode == ChordPlayMode::Smart) {
             if (lastKey < 0) { note("Touch a key first, then move CHORD SELECT"); return; }
             if (pins.pinned(static_cast<uint8_t>(lastKey))) {
-                note(keyName(static_cast<uint8_t>(lastKey)) + " is pinned: unpin it to change its chord");
+                note(keyName(static_cast<uint8_t>(lastKey)) + " is assigned: unassign it to change its chord");
                 return;
             }
             SmartChordMap::Selection sel;
@@ -1529,9 +1529,8 @@ struct ChordRouter {
         if (button != LearnTarget::ChordSelect) {
             const uint8_t value = type == 0xB0 ? velocity : (on ? 127 : 0);
             if (actions.button(button).press(value)) {
-                if (button == LearnTarget::KeepLast) pinNewest();
-                else if (button == LearnTarget::UndoPin) undoNewest();
-                else if (listPresses[static_cast<int>(button)] < 255) ++listPresses[static_cast<int>(button)];
+                // Keep-chords build: ASSIGN and UNDO are counted too; the app arms ASSIGN and runs the one UNDO.
+                if (listPresses[static_cast<int>(button)] < 255) ++listPresses[static_cast<int>(button)];
             }
             return;
         }
@@ -1843,7 +1842,7 @@ inline std::string saveIni(const ChordRouter& r) {
         if (r.actions.of(t).valid()) o << learnTargetKey(t) << "=" << r.actions.of(t).iniValue() << "\n";
     }
     if (r.pins.countPinned()) {
-        o << "# Pinned keys: key:notes (MIDI note numbers); that key always plays exactly these notes\n";
+        o << "# Assigned keys: key:notes (MIDI note numbers); that key always plays exactly these notes\n";
         o << r.pins.saveLines();
     }
     return o.str();

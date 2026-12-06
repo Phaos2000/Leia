@@ -214,7 +214,7 @@ inline bool applyRow(ChordRouter& r, uint8_t pc, const Row& row) {
     std::string kept;
     for (unsigned key = 0; key < 128; ++key)
         if (r.pins.pinned(static_cast<uint8_t>(key)) && r.targetKey(static_cast<uint8_t>(key)) % 12u == pc) kept += (kept.empty() ? "" : ", ") + r.keyName(static_cast<uint8_t>(key));
-    r.note(pcName(r, pc) + " now plays " + row.name + (kept.empty() ? "" : " (pinned, unchanged: " + kept + ")"));
+    r.note(pcName(r, pc) + " now plays " + row.name + (kept.empty() ? "" : " (assigned, unchanged: " + kept + ")"));
     return true;
 }
 

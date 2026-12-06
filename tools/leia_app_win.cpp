@@ -53,6 +53,7 @@
 
 #include "ChordPresets.h"
 #include "IndexedPaintCopy.h"
+#include "KeepChords.h"
 #include "PlayAnywhere.h"
 #include "PlayPadGui.h"
 #include "PopupMenuGui.h"
@@ -125,7 +126,9 @@ constexpr UINT_PTR TIMER_REFRESH = 1, TIMER_RESCAN = 2, TIMER_RESCAN_SOON = 3, T
                    TIMER_ANYWHERE = 6,  // ALL WINDOWS: checks that Windows still runs the keyboard hook
                    TIMER_SCROLL = 7,    // CHORDS FOR's scroll bar held on its track: the next page (Q190)
                    TIMER_STRUM = 8,     // no multimedia timer was free: wakes the window when the strum note is due
-                   TIMER_CLOCK = 9;     // CLOCK IN is open: the display's clock readout, ten times a second
+                   TIMER_CLOCK = 9,     // CLOCK IN is open: the display's clock readout, ten times a second
+                   TIMER_HOLD_END = 10, // a short click on a chord: it sounds out its 250 ms, then stops
+                   TIMER_KEEP = 11;     // ASSIGN or a two-press clear is armed: lapses and the 10 s time-out
 constexpr UINT_PTR kMenuBarTimer = 2;   // a pop-up's scroll bar held on its track (timer 1 watches the front window)
 constexpr int kAnywhereHotkey = 1;      // RegisterHotKey id of the KEYS switch key (F9)
 constexpr unsigned kInBufs = 4, kInBufSize = 4096, kOutBufs = 8;
@@ -345,6 +348,23 @@ struct App {
     int holdId = -1;
     WPARAM holdKey = 0;
     LearnTarget holdButton = LearnTarget::ChordSelect;  // the learned NEXT / PREVIOUS holding it, if one is
+    uint64_t holdSince = 0;      // when the held chord started (a click sounds at least kMinHoldMs)
+    bool holdEndPending = false; // let go early: TIMER_HOLD_END stops it
+    // Keeping chords (include\KeepChords.h, docs\KEEP_CHORDS_BUILD_01.md): one UNDO / REDO for assigned
+    // keys, SKETCH and the list choices; ASSIGN armed by a press; the two-press clears; the clicked chord.
+    KeepHistory keepHistory;
+    KeepSnapshot keepShadow;     // the state at the last refresh: a difference is one step
+    bool keepShadowSet = false;
+    std::string keepStepName;    // the next step's name ("" = worked out from the change)
+    AssignArm assign;
+    bool assignSwallow[2][128]{};  // [MPK225, PC][key]: an occupied key's first press and its note-off
+    TwoPressConfirm clearKeys, clearSketch;
+    bool keepTimerOn = false;
+    struct Selection {
+        bool set = false;
+        MemoryItem item;
+        int key = -1;  // the key it came from, or -1
+    } sel;                       // the chord last clicked: ASSIGN and ADD act on it until Esc
     std::string exportDir;  // self-test: a temporary exports folder instead of the one next to the settings file
     ExportPrefs exportPrefs;  // the EXPORT panel's tempo, step and channel (export= in the settings file)
 
@@ -1333,7 +1353,7 @@ void savePressed(bool withKey) {
     presetNameChanged();
     // Says what a preset does not keep (Q155, audit item 10).
     r.note(std::string(exists ? "Preset replaced: " : "Preset saved: ") + name + (withKey ? "" : " (no KEY)") +
-           ". Pins and the sketch are not kept");
+           ". Assigned keys and the sketch are not kept");
     saveIfChanged();
 }
 
@@ -1363,9 +1383,15 @@ void keepBeforeLoad(bool force = false) {
     g.loadUndo.preset = g.view.preset;
     g.loadUndo.presetName = g.view.presetName;
 }
+void keepResync();
 void loadDone() {
     g.loadUndo.after = saveIni(g.router);
     g.loadUndo.valid = true;
+    // A preset load is not a step of UNDO (its own undo is in PRESET's menu). Each UNDO step holds the whole
+    // list choices, so a step from before the load would bring the old preset's choices back: the history starts
+    // again here.
+    g.keepHistory.clear();
+    keepResync();
 }
 
 void undoPresetLoad() {
@@ -1382,6 +1408,8 @@ void undoPresetLoad() {
     presetNameChanged();
     r.note(g.loadUndo.preset.empty() ? std::string("Preset load undone: the chords from before it are back")
                                      : "Preset load undone: back to " + g.loadUndo.preset);
+    g.keepHistory.clear();
+    keepResync();
     saveIfChanged();
 }
 
@@ -1455,12 +1483,58 @@ void deletePressed(const std::string& name) {
 }
 
 void runLearnedButtons();
+void assignKey(uint8_t key, const MemoryItem& m);
+void cancelAssign(const char* why);
 
 // One short MIDI message from the keyboard. A control the learn step wants becomes the job picked under
 // MENU > MIDI > MIDI CC: a CC for any job, a key or pad (note on) for a button. The learned message itself never
 // reaches the output; for a CC the app sends that CC at 0 once instead, so a pedal that was down when it was
 // learned does not leave the receiving program's sustain on. Everything else goes to the router as before,
 // then the learned sketch buttons it saw are run.
+// ASSIGN armed (KeepChords.h AssignArm): the next piano key, from the MPK225 or the PC keys, takes the
+// chord, and that press sounds it. A key that holds another chord needs a second press: the first is
+// swallowed (with its note-off). Returns true when the message must not reach the router.
+bool assignCapture(uint32_t m, KeySource src) {
+    ChordRouter& r = g.router;
+    const uint8_t status = static_cast<uint8_t>(m & 0xF0u), ch = static_cast<uint8_t>(m & 0x0Fu);
+    const uint8_t key = static_cast<uint8_t>((m >> 8) & 0x7Fu), vel = static_cast<uint8_t>((m >> 16) & 0x7Fu);
+    const int s = src == KeySource::Pc ? 1 : 0;
+    const bool on = status == 0x90u && vel > 0, off = status == 0x80u || (status == 0x90u && vel == 0);
+    if (off && g.assignSwallow[s][key]) {
+        g.assignSwallow[s][key] = false;
+        return true;
+    }
+    if (!on || !g.assign.armed || !r.chordInput(ch)) return false;
+    for (int t = 1; t < kLearnTargets; ++t)  // a learned pad or key is a button, not a piano key
+        if (r.actions.of(static_cast<LearnTarget>(t)).isNote(ch, key)) return false;
+    if (r.mode == ChordPlayMode::Sketch && !r.bypass) {
+        cancelAssign(" (SKETCH plays the keys)");
+        return false;
+    }
+    const MemoryItem item = g.assign.item;
+    switch (g.assign.press(key, r.pins, nowMs())) {
+        case AssignArm::Press::Ignored: return false;
+        case AssignArm::Press::NeedSecondPress:
+            r.note(r.keyName(key) + " ALREADY PLAYS " + r.pinLabel(key) + ". PRESS " + r.keyName(key) +
+                   " AGAIN TO REPLACE IT, OR ANOTHER KEY.");
+            g.assignSwallow[s][key] = true;
+            r.dirty = true;
+            refreshAll();
+            return true;
+        case AssignArm::Press::AlreadyThere:
+        case AssignArm::Press::Assigned: assignKey(key, item); break;
+    }
+    r.dirty = true;
+    return false;  // the press goes on and sounds the chord the key now plays
+}
+// The window getting the keys is Leia's own (the main window, the play pad or a pop-up).
+bool ourWindow(HWND w) {
+    if (!w) return false;
+    if (w == g.hwnd || w == g.padHwnd) return true;
+    const HWND owner = GetWindow(w, GW_OWNER);
+    return owner && (owner == g.hwnd || owner == g.padHwnd);
+}
+
 void onShortIn(uint32_t m) {
     ChordRouter& r = g.router;
     const uint8_t status = static_cast<uint8_t>(m & 0xFFu);
@@ -1501,6 +1575,10 @@ void onShortIn(uint32_t m) {
                                            : (status & 0xF0u) == 0x90u ? ": CHORD SELECT learns knobs, sliders and pedals only"
                                                                        : ": only a CC, key or pad can be learned"));
         r.dirty = true;
+    }
+    if (assignCapture(m, KeySource::Midi)) {
+        runLearnedButtons();
+        return;
     }
     r.consume(m, nowMs(), ShortSender{}, KeySource::Midi, &g.memory);
     if ((status & 0xE0u) == 0x80u) r.dirty = true;  // note on / off: held keys light up
@@ -1666,6 +1744,112 @@ void paint(HDC dc, const RECT& clip, const Canvas& cv, bool light, int k = 0) {
                       px.data(), reinterpret_cast<const BITMAPINFO*>(&bi), DIB_RGB_COLORS);
 }
 
+// ---- keeping chords: the one UNDO history ---------------------------------------------
+void memoryHoldEnd();
+std::string keepShort(std::string s) {
+    if (s.size() > 10) s.resize(10);
+    return s;
+}
+// The name of the step that took a to b, as UNDO shows it ("ASSIGN E4", "ADD Am7", "CLEAR SKETCH").
+std::string keepStepNameFor(const KeepSnapshot& a, const KeepSnapshot& b) {
+    const ChordRouter& r = g.router;
+    int changed = 0, removed = 0, last = -1;
+    for (int k = 0; k < 128; ++k) {
+        if (samePin(a.pins[k], b.pins[k])) continue;
+        ++changed;
+        last = k;
+        if (!b.pins[k].set) ++removed;
+    }
+    if (changed == 1) return std::string(b.pins[last].set ? "ASSIGN " : "UNASSIGN ") + r.keyName(static_cast<uint8_t>(last));
+    if (changed > 1) return removed == changed ? "UNASSIGN ALL KEYS" : "ASSIGN KEYS";
+    if (a.sketch.size() != b.sketch.size() || !std::equal(a.sketch.begin(), a.sketch.end(), b.sketch.begin())) {
+        if (b.sketch.empty()) return "CLEAR SKETCH";
+        size_t i = 0;
+        while (i < a.sketch.size() && i < b.sketch.size() && a.sketch[i] == b.sketch[i]) ++i;
+        if (b.sketch.size() > a.sketch.size()) return "ADD " + keepShort(itemLabel(b.sketch[i], r.middleC));
+        if (b.sketch.size() < a.sketch.size()) return "REMOVE " + keepShort(itemLabel(a.sketch[i], r.middleC));
+        return "MOVE IN SKETCH";
+    }
+    int choices = 0, d1 = 0;
+    for (int d = 0; d < 12; ++d)
+        if (!sameChoice(a.choices[d], b.choices[d])) ++choices, d1 = d;
+    if (choices > 1) return "RESET LIST CHOICES";
+    return std::string("CHOICE ") + kTonicNames[d1];
+}
+// Called by every refresh: a change since the last one becomes one UNDO step.
+void keepTrack() {
+    ChordRouter& r = g.router;
+    const KeepSnapshot now = captureKeep(r.pins, g.memory, r.map);
+    if (g.keepShadowSet && !sameKeep(g.keepShadow, now))
+        g.keepHistory.record(g.keepStepName.empty() ? keepStepNameFor(g.keepShadow, now) : g.keepStepName, g.keepShadow, now);
+    g.keepShadow = now;
+    g.keepShadowSet = true;
+    g.keepStepName.clear();
+}
+// A preset load or the settings read at start: the new state is the starting point, not a step.
+void keepResync() {
+    g.keepShadowSet = false;
+    keepTrack();
+}
+// Names the next step; anything not yet recorded is recorded first, under its own name.
+void keepName(const std::string& name) {
+    keepTrack();
+    g.keepStepName = name;
+}
+void keepUndo(bool redo) {
+    ChordRouter& r = g.router;
+    memoryHoldEnd();
+    keepTrack();
+    KeepSnapshot cur = captureKeep(r.pins, g.memory, r.map);
+    const std::string name = redo ? g.keepHistory.redo(cur) : g.keepHistory.undo(cur);
+    if (name.empty()) {
+        r.note(redo ? "REDO: nothing to redo" : "UNDO: nothing to undo");
+        return;
+    }
+    applyKeep(cur, r.pins, g.memory, r.map);
+    keepResync();
+    r.note(std::string(redo ? "REDONE: " : "UNDONE: ") + name + (redo ? "" : " (REDO puts it back)"));
+    r.dirty = true;
+    saveIfChanged();
+}
+std::string pinNameOf(const MemoryItem& m) { return m.name.empty() ? itemLabel(m, g.router.middleC) : m.name; }
+// Gives key the chord (ASSIGN pressed twice, a capture, a drop on a note box).
+void assignKey(uint8_t key, const MemoryItem& m) {
+    ChordRouter& r = g.router;
+    if (r.pins.holds(key, m.notes, m.count)) {
+        r.note(r.keyName(key) + " ALREADY PLAYS " + itemLabel(m, r.middleC));
+        return;
+    }
+    keepName("ASSIGN " + r.keyName(key));
+    if (!r.pins.set(key, m.notes, m.count, pinNameOf(m))) return;
+    r.note(r.keyName(key) + " NOW PLAYS " + itemLabel(m, r.middleC) + " (UNDO takes it back)");
+    r.dirty = true;
+    saveIfChanged();
+}
+// The armed ASSIGN, the two-press clears and the selection are gone (Esc, focus loss, time-out).
+void cancelAssign(const char* why) {
+    if (!g.assign.armed) return;
+    g.assign.cancel();
+    g.router.note(std::string("ASSIGN cancelled") + why + ": no key changed");
+    g.router.dirty = true;
+    refreshAll();
+}
+// UNASSIGN <key> and MOVE TO SKETCH: the key is freed and its chord goes to the end of SKETCH (D4 b).
+void unassignKey(int key) {
+    ChordRouter& r = g.router;
+    if (key < 0 || key > 127) return;
+    const uint8_t k = static_cast<uint8_t>(key);
+    keepName("UNASSIGN " + r.keyName(k));
+    switch (freeKey(r.pins, g.memory, k, r.lastVelocity)) {
+        case FreeResult::NotAssigned: r.note(r.keyName(k) + " has no chord assigned"); break;
+        case FreeResult::Freed: r.note("UNASSIGNED " + r.keyName(k) + ": its chord is already in SKETCH (UNDO assigns it again)"); break;
+        case FreeResult::FreedToSketch: r.note("UNASSIGNED " + r.keyName(k) + ": its chord moved to the end of SKETCH (UNDO puts it back)"); break;
+    }
+    r.dirty = true;
+    saveIfChanged();
+    refreshAll();
+}
+
 // Rebuild the view from the router and the ports, render it, and repaint only what changed.
 void refreshAll() {
     syncSize();
@@ -1693,6 +1877,28 @@ void refreshAll() {
         drag.from/kMemCells==g.memory.page()) {
         const auto* source=g.memory.at(drag.from);
         if(source && *source==drag.item) v.sketchLiftCell=drag.from%kMemCells;
+    }
+    keepTrack();
+    {
+        const uint64_t t = nowMs();
+        v.canUndo = g.keepHistory.canUndo();
+        v.canRedo = g.keepHistory.canRedo();
+        v.undoName = g.keepHistory.undoName();
+        v.redoName = g.keepHistory.redoName();
+        v.assignArmed = g.assign.armed;
+        v.sketchCount = g.memory.size();
+        v.clearPinsArmed = g.clearKeys.isArmed(t) && v.anyPinned;
+        v.clearSketchArmed = g.clearSketch.isArmed(t) && v.sketchCount > 0;
+        if (g.sel.set) {
+            v.selName = itemLabel(g.sel.item, r.middleC);
+            v.canKeep = v.mode != 3;
+        }
+        const bool armed = v.assignArmed || v.clearPinsArmed || v.clearSketchArmed;
+        if (g.hwnd && !g.selftest && armed != g.keepTimerOn) {
+            g.keepTimerOn = armed;
+            if (armed) SetTimer(g.hwnd, TIMER_KEEP, 250, nullptr);
+            else KillTimer(g.hwnd, TIMER_KEEP);
+        }
     }
     if (g.loadUndo.valid && saveIni(r) != g.loadUndo.after) g.loadUndo.valid = false;  // something changed since
     v.undoLoad = g.loadUndo.valid;
@@ -1872,6 +2078,7 @@ void padNote(uint8_t note, uint8_t velocity, bool on) {
     ChordRouter& r = g.router;
     const uint32_t m = ((on ? 0x90u : 0x80u) | r.keysChannel()) | (static_cast<uint32_t>(note) << 8) |
                        (static_cast<uint32_t>(velocity) << 16);
+    if (assignCapture(m, KeySource::Pc)) return;
     r.consume(m, nowMs(), ShortSender{}, KeySource::Pc, &g.memory);
     r.dirty = true;
 }
@@ -1890,15 +2097,9 @@ void act(int id);
 void memoryHoldEnd();
 WPARAM memoryHoldKeyOf(WPARAM key, LPARAM lp, bool digits);
 bool memoryKey(WPARAM key, LPARAM lp, bool repeat, bool digits);
-// Ctrl+Z and Ctrl+Y undo and redo the sketch only while the focus is in the sketch group (bug 9, P253);
-// anywhere else the status line says so and nothing changes.
+// Ctrl+Z and Ctrl+Y: the one UNDO / REDO (assigned keys, SKETCH, list choices), wherever the focus is.
 void sketchUndoKey(bool redo) {
-    if (g.view.focus >= C_STORE && g.view.focus <= C_MEM_REDO) {
-        act(redo ? C_MEM_REDO : C_MEM_UNDO);
-        return;
-    }
-    g.router.note(std::string(redo ? "Ctrl+Y" : "Ctrl+Z") + " acts on the sketch: Tab to the SKETCH row first, or use " +
-                  (redo ? "REDO SKETCH" : "UNDO SKETCH"));
+    keepUndo(redo);
     g.router.dirty = true;
     refreshAll();
 }
@@ -1915,7 +2116,8 @@ bool padKey(UINT msg, WPARAM wp, LPARAM lp) {
     ChordRouter& r = g.router;
     // Escape cancels a CONFIRM, a learn or name typing first (item 7); only with nothing to cancel is it a panic key.
     if (e.down && !e.repeat && e.vkey == VK_ESCAPE &&
-        (g.view.deleteArmed || g.view.clearPinsArmed || g.knob.learning || g.view.focus == C_PRESET_NAME))
+        (g.view.deleteArmed || g.view.clearPinsArmed || g.view.clearSketchArmed || g.assign.armed || g.knob.learning ||
+         g.view.focus == C_PRESET_NAME))
         return false;
     if (!e.down) {  // a number pad key 1-8 held for a saved chord stops it
         if (g.holdId >= 0 && g.holdKey && g.holdKey == memoryHoldKeyOf(wp, lp, false)) {
@@ -1963,8 +2165,8 @@ bool padKey(UINT msg, WPARAM wp, LPARAM lp) {
             r.groupStep(a == QwertyAction::GroupLeft ? -1 : 1);
             r.dirty = true;
             return true;
-        case QwertyAction::KeepLast: r.pinNewest(); r.dirty = true; return true;
-        case QwertyAction::UndoPin: r.undoNewest(); r.dirty = true; return true;
+        case QwertyAction::KeepLast: act(C_KEEP); return true;   // arms ASSIGN, as the button does
+        case QwertyAction::UndoPin: act(C_UNDO); return true;    // the one UNDO
         case QwertyAction::Panic: {
             g.keys.releaseAll([](uint8_t, uint8_t, bool) {});  // the router's panic below ends every note
             memoryHoldEnd();
@@ -2363,6 +2565,7 @@ LRESULT padHandle(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             if (LOWORD(wp) == WA_INACTIVE) {
                 if (g.padActive || g.keys.soundingCount()) padReleaseAll(true);
                 memoryHoldEnd();
+                if (!ourWindow(reinterpret_cast<HWND>(lp))) cancelAssign(" (another program has the keys)");
                 g.padActive = false;
             } else {
                 g.padActive = true;
@@ -2373,6 +2576,7 @@ LRESULT padHandle(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_KILLFOCUS:
             padReleaseAll(true);
             memoryHoldEnd();
+            if (!ourWindow(reinterpret_cast<HWND>(wp))) cancelAssign(" (another program has the keys)");
             g.padActive = false;
             g.router.dirty = true;
             break;
@@ -3224,35 +3428,43 @@ std::string exportMemory(bool sheet) {
     return writeExport(sheet, path) ? path : std::string();
 }
 
-// Sounds a saved item (or a suggestion) until memoryHoldEnd: the press of a memory cell, a FITS NEXT
-// cell, PREVIOUS or NEXT, or a key 1-8. Returns whether id is one of those.
-bool memoryHoldStart(int id, WPARAM key = 0) {
-    ChordRouter& r = g.router;
-    ShortSender send;
-    const MemoryItem* m = nullptr;
-    if (id >= C_MEM0 && id < C_MEM0 + kMemCells) {
-        const int i = g.memory.cellIndex(id - C_MEM0);
-        if (i >= 0 && g.memory.select(i)) m = g.memory.current();
-    } else if (id >= C_FIT0 && id < C_FIT0 + kFitCells) {
-        if (g.view.fitSet[id - C_FIT0]) m = &g.view.fitItem[id - C_FIT0];
-    } else if (id == C_MEM_PREV) {
-        m = g.memory.previous();
-    } else if (id == C_MEM_NEXT) {
-        m = g.memory.next();
-    } else {
-        return false;
+// ---- the note boxes' keys (item 11: a box carries the chord at its own key) -----------
+// The newest played key that plays note pc, or -1.
+int tileTrailKey(int pc) {
+    const ChordRouter& r = g.router;
+    for (int i = 0; i < r.trail.size; ++i) {
+        const int k = r.trail.newest(i).key;
+        if (k >= 0 && k < 128 && static_cast<int>(r.targetKey(static_cast<uint8_t>(k)) % 12u) == pc) return k;
     }
-    if (m) {
-        const MemoryItem item = *m;  // a suggestion's item lives in the view, which the refresh rebuilds
-        r.auditionOn(item, send);
-        g.holdId = id;
-        g.holdKey = key;
-    }
-    r.dirty = true;
-    refreshAll();
-    return true;
+    return -1;
 }
-void memoryHoldEnd() {
+// The assigned key in note pc's box: the newest played one if it is assigned, else the lowest, or -1.
+int tilePinnedKey(int pc) {
+    const ChordRouter& r = g.router;
+    const int t = tileTrailKey(pc);
+    if (t >= 0 && r.pins.pinned(static_cast<uint8_t>(t))) return t;
+    for (int k = 0; k < 128; ++k)
+        if (r.pins.pinned(static_cast<uint8_t>(k)) && static_cast<int>(r.targetKey(static_cast<uint8_t>(k)) % 12u) == pc) return k;
+    return -1;
+}
+// The key a note box stands for: its assigned key, else the newest played key of that note, else the
+// note in middle C's octave.
+int tileOriginKey(int pc) {
+    const int p = tilePinnedKey(pc);
+    if (p >= 0) return p;
+    const int t = tileTrailKey(pc);
+    return t >= 0 ? t : 60 + pc;
+}
+// A chord dropped on note pc's box goes to the newest played key of that note, else middle C's octave.
+uint8_t tileDropKey(int pc) {
+    const int t = tileTrailKey(pc);
+    return static_cast<uint8_t>(t >= 0 ? t : 60 + pc);
+}
+
+constexpr uint64_t kMinHoldMs = 250;  // a click sounds at least this long (item 4)
+void holdEndNow() {
+    if (g.hwnd) KillTimer(g.hwnd, TIMER_HOLD_END);
+    g.holdEndPending = false;
     if (g.holdId < 0) return;
     ShortSender send;
     g.router.auditionOff(send);
@@ -3260,6 +3472,65 @@ void memoryHoldEnd() {
     g.holdKey = 0;
     g.holdButton = LearnTarget::ChordSelect;
     g.router.dirty = true;
+}
+MemoryItem sketchSourceItem(int id, int row);
+// Sounds a chord until memoryHoldEnd: the press of a memory cell, a FITS NEXT cell, PREVIOUS or NEXT, a
+// key 1-8, a LAST PLAYED cell, a note box or a CHORDS FOR row (its cursor row). The chord becomes the
+// selection that ASSIGN and ADD act on. A latched chord is let go first; nothing is edited. Returns
+// whether id is one of those.
+bool memoryHoldStart(int id, WPARAM key = 0) {
+    ChordRouter& r = g.router;
+    ShortSender send;
+    MemoryItem item;
+    int from = -1;
+    if (id >= C_MEM0 && id < C_MEM0 + kMemCells) {
+        const int i = g.memory.cellIndex(id - C_MEM0);
+        if (i >= 0 && g.memory.select(i) && g.memory.current()) item = *g.memory.current();
+    } else if (id >= C_FIT0 && id < C_FIT0 + kFitCells) {
+        if (g.view.fitSet[id - C_FIT0]) item = g.view.fitItem[id - C_FIT0];  // the view is rebuilt: a copy
+    } else if (id == C_MEM_PREV) {
+        if (const MemoryItem* m = g.memory.previous()) item = *m;
+    } else if (id == C_MEM_NEXT) {
+        if (const MemoryItem* m = g.memory.next()) item = *m;
+    } else if (id >= C_TRAIL0 && id < C_TRAIL0 + kTrailCells) {
+        if (id - C_TRAIL0 < r.trail.size) {
+            item = sketchSourceItem(id, -1);
+            from = r.trail.newest(id - C_TRAIL0).key;
+        }
+    } else if (id >= C_TILE0 && id < C_TILE0 + 12) {
+        g.selKey = id - C_TILE0;
+        item = sketchSourceItem(id, -1);
+        from = tileOriginKey(id - C_TILE0);
+    } else if (id == C_LIST) {
+        item = sketchSourceItem(C_LIST, g.view.listCursor);
+    } else {
+        return false;
+    }
+    if (item.valid()) {
+        holdEndNow();
+        r.releaseLatched(nowMs(), send, -1);
+        r.auditionOn(item, send);
+        g.holdId = id;
+        g.holdKey = key;
+        g.holdSince = nowMs();
+        g.sel.set = true;
+        g.sel.item = item;
+        g.sel.key = from;
+    }
+    r.dirty = true;
+    refreshAll();
+    return true;
+}
+// Let go: the chord stops, but not before it has sounded kMinHoldMs (TIMER_HOLD_END ends a short click).
+void memoryHoldEnd() {
+    if (g.holdId < 0 || g.holdEndPending) return;
+    const uint64_t held = nowMs() - g.holdSince;
+    if (g.hwnd && !g.selftest && held < kMinHoldMs) {
+        g.holdEndPending = true;
+        SetTimer(g.hwnd, TIMER_HOLD_END, static_cast<UINT>(kMinHoldMs - held), nullptr);
+        return;
+    }
+    holdEndNow();
 }
 
 // Which sketch key a key message is: '1'-'8' for the digit row (when digits counts), 0x100 + scan code
@@ -3963,16 +4234,18 @@ void applyCursorRow() {
 void act(int id) {
     ChordRouter& r = g.router;
     ShortSender send;
+    if (id == C_MEM_UNDO) id = C_UNDO;  // retired: one UNDO
     const std::vector<Control> cs = controls(g.view);
     if (id < 0 || id >= C_COUNT || !cs[static_cast<size_t>(id)].enabled) return;
     if (id == C_SKETCH) return;  // text, not a button (Q230)
     if (id != C_DELETE) g.view.deleteArmed = false;  // CONFIRM must be the very next press
-    if (id != C_CLEAR_PINS) g.view.clearPinsArmed = false;
+    if (id != C_CLEAR_PINS) g.clearKeys.cancel();
+    if (id != C_CLEAR_SKETCH) g.clearSketch.cancel();
     const Control& c = cs[static_cast<size_t>(id)];
-    if (id >= C_TILE0 && id < C_TILE0 + 12) {
-        g.selKey = id - C_TILE0;
-    } else if (id >= C_TRAIL0 && id < C_TRAIL0 + kTrailCells) {
-        r.pinTrail(id - C_TRAIL0);
+    if ((id >= C_TILE0 && id < C_TILE0 + 12) || (id >= C_TRAIL0 && id < C_TRAIL0 + kTrailCells)) {
+        // A click selects the chord and sounds it; it never assigns or edits (item 4).
+        if (memoryHoldStart(id)) memoryHoldEnd();
+        if (id >= C_TILE0 && id < C_TILE0 + 12) g.selKey = id - C_TILE0;
     } else switch (id) {
         case C_LOGO: setTheme(!g.light); break;
         case C_MENU: applyTitleMenu(popupTitleMenu()); break;
@@ -3999,27 +4272,70 @@ void act(int id) {
             setChoice(id, popupUnder(c, choicesFor(id, &r), currentChoice(id, r)));
             break;
         case C_SNAP: r.snap = !r.snap; break;
-        case C_LIST: applyCursorRow(); break;
+        case C_LIST:  // Enter on the list: the cursor row becomes YOUR CHOICE
+            keepName(std::string("CHOOSE ") + kTonicNames[g.view.selKey]);
+            applyCursorRow();
+            break;
         case C_RESET_NOTE:
             if (r.mode == ChordPlayMode::Free) { r.shape = 0; r.note("FREE shape back to the first in the family"); }
             else {
+                keepName(std::string("RESET ") + kTonicNames[g.view.selKey]);
                 r.map.resetKey(static_cast<uint8_t>(g.view.selKey));
                 r.note(std::string(kTonicNames[g.view.selKey]) + " plays its default chord again");
             }
             break;
-        case C_RESET_ALL: r.resetAll(); break;
+        case C_RESET_ALL: keepName("RESET LIST CHOICES"); r.resetAll(); break;
         case C_PANIC: r.panic(send); break;
-        case C_KEEP: r.pinNewest(); break;
-        case C_UNDO: r.undoNewest(); break;  // pins only; a preset load is undone in the PRESET drop-down (bug 8)
-        case C_CLEAR_PINS:
-            if (!g.view.clearPinsArmed) {
-                g.view.clearPinsArmed = true;
-                r.note("Press CONFIRM CLEAR to unpin every key (any other button keeps them)");
-            } else {
-                g.view.clearPinsArmed = false;
-                r.clearPins();
+        case C_KEEP: {  // ASSIGN <chord> TO KEY: arms; the next piano key takes it (KeepChords.h AssignArm)
+            if (g.assign.armed) {  // pressed again: the chord's own key
+                const int own = g.assign.ownKey();
+                const MemoryItem item = g.assign.item;
+                if (own >= 0 && own < 128) {
+                    g.assign.cancel();
+                    assignKey(static_cast<uint8_t>(own), item);
+                } else {
+                    r.note("ASSIGN " + itemLabel(item, r.middleC) + ": it has no key of its own. PLAY ANY PIANO KEY, or Esc");
+                }
+                break;
             }
+            MemoryItem item = g.sel.set ? g.sel.item : r.lastPlayed;
+            const int origin = g.sel.set ? g.sel.key : (r.trail.empty() ? -1 : r.trail.newest(0).key);
+            g.assign.arm(item, origin, C_KEEP, nowMs());
+            if (!g.assign.armed) { r.note("ASSIGN: play or click a chord first"); break; }
+            r.note("ASSIGN " + itemLabel(item, r.middleC) + ": PLAY ANY PIANO KEY" +
+                   (origin >= 0 && origin < 128 ? " (ASSIGN again: " + r.keyName(static_cast<uint8_t>(origin)) + ")" : std::string()) +
+                   ". Esc cancels");
             break;
+        }
+        case C_UNDO: keepUndo(false); break;     // keys, SKETCH and list choices; a preset load: PRESET's menu
+        case C_MEM_REDO: keepUndo(true); break;
+        case C_CLEAR_PINS: {
+            const int n = g.view.keyCount;
+            if (!g.clearKeys.press(nowMs())) {
+                r.note("Press UNASSIGN ALL again to unassign " + std::to_string(n) + (n == 1 ? " key" : " keys") +
+                       " (UNDO brings them back; any other button keeps them)");
+                break;
+            }
+            keepName("UNASSIGN ALL KEYS");
+            r.pins.clearAll();  // not freeKey per key: SKETCH is not flooded; UNDO brings the keys back
+            r.note("UNASSIGNED ALL " + std::to_string(n) + (n == 1 ? " KEY" : " KEYS") + " (UNDO brings them back)");
+            saveIfChanged();
+            break;
+        }
+        case C_CLEAR_SKETCH: {
+            const int n = g.memory.size();
+            if (!g.clearSketch.press(nowMs())) {
+                r.note("Press CLEAR SKETCH again to remove " + std::to_string(n) + (n == 1 ? " chord" : " chords") +
+                       " (UNDO brings them back; any other button keeps them)");
+                break;
+            }
+            memoryHoldEnd();
+            keepName("CLEAR SKETCH");
+            g.memory.clear();
+            r.note("SKETCH CLEARED: " + std::to_string(n) + (n == 1 ? " chord" : " chords") + " removed (UNDO brings them back)");
+            saveIfChanged();
+            break;
+        }
         case C_LEARN_FOR:
             setChoice(id, popupUnder(c, choicesFor(id, &r), static_cast<int>(g.knob.target)));
             break;
@@ -4065,27 +4381,14 @@ void act(int id) {
         case C_DELETE: deletePressed(sanitizePresetName(g.view.presetName)); break;
         case C_MEM_LEFT: g.memory.pageLeft(); break;
         case C_MEM_RIGHT: g.memory.pageRight(); break;
-        case C_STORE: {
-            const int i = g.memory.store(r.lastPlayed);
+        case C_STORE: {  // ADD <chord> TO SKETCH: the selection, else the last played chord
+            const MemoryItem item = g.sel.set ? g.sel.item : r.lastPlayed;
+            const int i = g.memory.store(item);
             if (i < 0) r.note("Nothing added: play a chord or a note first");
-            else r.note("Added to the sketch as " + std::to_string(i + 1) + " of " + std::to_string(g.memory.size()) + ": " + itemLabel(r.lastPlayed, r.middleC));
+            else r.note("Added to the sketch as " + std::to_string(i + 1) + " of " + std::to_string(g.memory.size()) + ": " + itemLabel(item, r.middleC));
             saveIfChanged();
             break;
         }
-        case C_MEM_UNDO:
-            memoryHoldEnd();
-            if (g.memory.undo()) {
-                r.note("Sketch: change undone, " + std::to_string(g.memory.size()) + " in it (REDO SKETCH or Ctrl+Y puts it back)");
-                saveIfChanged();
-            } else {
-                r.note("Sketch: nothing to undo");
-            }
-            break;
-        case C_MEM_REDO:
-            memoryHoldEnd();
-            if (g.memory.redo()) { r.note("Sketch: change redone, " + std::to_string(g.memory.size()) + " in it"); saveIfChanged(); }
-            else r.note("Sketch: nothing to redo");
-            break;
         default:
             // A memory or FITS NEXT cell, PREVIOUS or NEXT pressed and let go (the self-test, a click
             // whose press the mouse code did not see): a short tap.
@@ -4293,13 +4596,18 @@ void savedCellMenu(int index, POINT pt, const MemoryItem* suggestion = nullptr, 
     state.assignable = assignable;
     const bool unassign=assignable&&originalKey>=0&&originalKey<128&&
         g.router.pins.holds(uint8_t(originalKey),captured.notes,captured.count);
+    const bool listRow=source=="CHORDS FOR";
+    const std::string makeChoice=listRow ? std::string("MAKE THIS ")+kTonicNames[g.view.selKey]+"'S CHORD" : std::string();
     const int pick = runChordMemoryPopup(pt, suggestion
-        ? suggestionCellPopup(itemLabel(captured,g.router.middleC),g.memory.size()>=ChordMemory::kMaxItems,assignable,source,unassign?"UNASSIGN "+g.router.keyName(uint8_t(originalKey)):"")
+        ? suggestionCellPopup(itemLabel(captured,g.router.middleC),g.memory.size()>=ChordMemory::kMaxItems,assignable,source,
+                              unassign?"UNASSIGN "+g.router.keyName(uint8_t(originalKey)):"",makeChoice)
         : savedCellPopup(state));
-    if(pick==SC_UNASSIGN_KEY&&unassign&&g.router.mode!=ChordPlayMode::Sketch&&
+    if((pick==SC_UNASSIGN_KEY||pick==SC_MOVE_TO_SKETCH)&&unassign&&g.router.mode!=ChordPlayMode::Sketch&&
        g.router.pins.holds(uint8_t(originalKey),captured.notes,captured.count)){
-        g.router.pins.unpin(uint8_t(originalKey));
-        g.router.note("UNASSIGNED "+g.router.keyName(uint8_t(originalKey)));saveIfChanged();
+        unassignKey(originalKey);  // both free the key; its chord goes to SKETCH unless SKETCH has it
+    } else if (pick == SC_MAKE_CHOICE && listRow) {
+        keepName(std::string("CHOOSE ") + kTonicNames[g.view.selKey]);
+        applyCursorRow();
     } else if (pick == SC_ASSIGN_KEY && assignable) {
         const int octave = runChordMemoryPopup(pt,assignmentOctaves(g.router.middleC));
         if (octave >= 0 && octave <= 10) {
@@ -4311,8 +4619,10 @@ void savedCellMenu(int index, POINT pt, const MemoryItem* suggestion = nullptr, 
                     g.router.keyName(k),g.router.pinLabel(k),itemLabel(captured,g.router.middleC)))==1;
                 const auto& now=g.router.pins.pin[k];
                 if (approved && old.set==now.set && old.count==now.count && old.name==now.name &&
-                    std::equal(old.notes,old.notes+old.count,now.notes) &&
-                    g.router.assignExact(k,captured.notes,captured.count,captured.name)) saveIfChanged();
+                    std::equal(old.notes,old.notes+old.count,now.notes)) {
+                    keepName("ASSIGN "+g.router.keyName(k));
+                    if (g.router.assignExact(k,captured.notes,captured.count,captured.name)) saveIfChanged();
+                }
             }
         }
     } else if (suggestion) {
@@ -4327,10 +4637,17 @@ bool savedCellMenuAt(int id, POINT screen) {
     const bool trail=id>=C_TRAIL0&&id<C_TRAIL0+kTrailCells;
     const bool tile=id>=C_TILE0&&id<C_TILE0+12;
     if(trail||tile||id==C_KEEP){
-        const MemoryItem item=id==C_KEEP?g.router.lastPlayed:sketchSourceItem(id,-1);
+        const MemoryItem item=id==C_KEEP?(g.sel.set?g.sel.item:g.router.lastPlayed):sketchSourceItem(id,-1);
         if(!item.valid())return false;
-        const int key=trail&&id-C_TRAIL0<g.router.trail.size?g.router.trail.newest(id-C_TRAIL0).key:-1;
-        if(!g.selftest)savedCellMenu(-1,screen,&item,tile?"CHORD":"LAST PLAYED",key);
+        const int key=trail&&id-C_TRAIL0<g.router.trail.size?g.router.trail.newest(id-C_TRAIL0).key:
+                      tile?tilePinnedKey(id-C_TILE0):-1;
+        if(!g.selftest)savedCellMenu(-1,screen,&item,tile?"CHORD":id==C_KEEP?"ASSIGN":"LAST PLAYED",key);
+        return true;
+    }
+    if(id==C_LIST){
+        const MemoryItem item=sketchSourceItem(C_LIST,g.view.listCursor);
+        if(!item.valid())return false;
+        if(!g.selftest)savedCellMenu(-1,screen,&item,"CHORDS FOR");
         return true;
     }
     if (id >= C_FIT0 && id < C_FIT0 + kFitCells) {
@@ -4414,8 +4731,18 @@ MemoryItem sketchSourceItem(int id, int row) {
     const bool list = id == C_LIST && row >= 0 && row < static_cast<int>(g.view.rows.size()) && !g.view.rows[row].header;
     if (!tile && !list) return {};
     const int pc = tile ? id-C_TILE0 : g.view.selKey;
-    const uint8_t key = static_cast<uint8_t>(60+pc);
     const uint8_t vel = r.lastVelocity ? r.lastVelocity : 100;
+    if (tile) {  // item 11: the chord at the box's own key (its assigned key, else the newest played one)
+        const int pinned = tilePinnedKey(pc);
+        if (pinned >= 0) {
+            const PinnedChord& p = r.pins.pin[pinned];
+            uint8_t v[MemoryItem::kMaxNotes];
+            for (uint8_t& x : v) x = vel;
+            return makeMemoryItem(p.notes, v, p.count, p.name);
+        }
+    }
+    const int trail = tile ? tileTrailKey(pc) : -1;
+    const uint8_t key = trail >= 0 ? r.targetKey(static_cast<uint8_t>(trail)) : static_cast<uint8_t>(60+pc);
     if (r.bypass) return tile ? makeMemoryNote(key,vel) : MemoryItem{};
     // The tile/list names denote pitch classes, not the remapped physical keyboard positions.
     // Use a private router copy and the actual production voicing path, never send MIDI or mutate live choices.
@@ -4440,14 +4767,21 @@ void armSketchDrag(int id, int x, int y, int row = -1) {
     if (id>=C_MEM0 && id<C_MEM0+kMemCells) d.from=g.memory.cellIndex(id-C_MEM0);
     if (id==C_LIST) { d.listPc=g.view.selKey; d.listRow=row; d.choice=g.view.rows[row]; }
 }
-int sketchDropCell(int x,int y) {
+// The SKETCH cells as one drop strip, padded by a gap all round (KeepChords.h dropCellAt).
+DropStrip sketchStrip() {
     const auto& l=layout(g.view);
-    for(int i=0;i<kMemCells;++i) {
-        Rect a=l.r[C_MEM0+i];
-        if(i+1<kMemCells) a.w+=kGap;
-        if(a.contains(x,y)) return i;
-    }
-    return -1;
+    const Rect a=l.r[C_MEM0], b=l.r[C_MEM0+kMemCells-1];
+    DropStrip s;
+    s.x=a.x-kGap; s.y=a.y-kGap; s.w=b.x+b.w-a.x+2*kGap; s.h=a.h+2*kGap;
+    s.cellX0=a.x; s.pitch=std::max(1,l.r[C_MEM0+1].x-a.x); s.cells=kMemCells;
+    return s;
+}
+// x, y: the pointer, which is the dragged box's centre (ChordsGui.h sketchLiftRect).
+int sketchDropCell(int x,int y) { return dropCellAt(sketchStrip(),x,y); }
+// The note box under the pointer, or -1.
+int tileAt(int x,int y) {
+    const int id=hitTest(controls(g.view),x,y);
+    return id>=C_TILE0 && id<C_TILE0+12 ? id-C_TILE0 : -1;
 }
 bool sketchArea(int x,int y) {
     const auto& l=layout(g.view);
@@ -4490,18 +4824,27 @@ bool updateSketchDrag(int x,int y) {
     d.pageHover=page;
     const int cell=sketchDropCell(x,y);
     const bool full=d.from<0 && g.memory.size()>=ChordMemory::kMaxItems;
-    const int end=g.memory.size()-(d.from>=0?1:0);
-    const int actual=cell<0||full ? -1 : std::min(g.memory.page()*kMemCells+cell,end)-g.memory.page()*kMemCells;
-    const bool remove=d.from>=0 && !sketchArea(x,y);
+    const int landing=full ? -1 : dropLanding(g.memory.page(),kMemCells,cell,g.memory.size(),d.from>=0);
+    const int actual=landing<0 ? -1 : landing-g.memory.page()*kMemCells;
+    const int tile=cell<0 ? tileAt(x,y) : -1;
+    const bool ownTile=tile>=0 && d.source==C_TILE0+tile;
+    const bool assignable=tile>=0 && !ownTile && g.router.mode!=ChordPlayMode::Sketch && d.item.count<=ChordPins::kMaxNotes;
     g.view.sketchDragging=true;
     g.view.sketchDrop=actual;
     const std::string label=itemLabel(d.item,g.router.middleC);
     g.view.sketchDragLabel=label;
     g.view.sketchDragX=x;
     g.view.sketchDragY=y;
-    g.view.sketchDragHint=full ? "SKETCH FULL; ESC CANCELS" : cell>=0 ? (d.from>=0 ? "DROP TO MOVE " : "DROP TO INSERT ")+label+"; ESC CANCELS" :
-        remove ? "DROP TO REMOVE "+label+"; ESC CANCELS" :
-        page>=0 ? "MOVE TO A SKETCH CELL; ESC CANCELS" : "DRAG TO A SKETCH CELL; ESC CANCELS";
+    std::string hint;
+    if(cell>=0) hint=full ? "SKETCH FULL; ESC CANCELS" : (d.from>=0 ? "DROP TO MOVE " : "DROP TO INSERT ")+label+"; ESC CANCELS";
+    else if(assignable) {
+        const uint8_t k=tileDropKey(tile);
+        hint="DROP: "+g.router.keyName(k);
+        if(g.router.pins.pinned(k) && !g.router.pins.holds(k,d.item.notes,d.item.count)) hint+=" (REPLACES "+g.router.pinLabel(k)+")";
+        hint+="; ESC CANCELS";
+    }
+    else hint=page>=0 ? "MOVE TO A SKETCH CELL; ESC CANCELS" : "DRAG TO A SKETCH CELL OR A NOTE BOX; ESC CANCELS";
+    g.view.sketchDragHint=hint;
     refreshAll();
     return true;
 }
@@ -4514,22 +4857,31 @@ void finishSketchDrag(int x,int y) {
     if(g.hwnd && GetCapture()==g.hwnd) ReleaseCapture();
     bool changed=false;
     const bool sourceOk=d.from<0 || (g.memory.size()==d.size && g.memory.at(d.from) && *g.memory.at(d.from)==d.item);
-    if(sourceOk && cell>=0) {
-        const int at=std::min(g.memory.size(),g.memory.page()*kMemCells+cell);
-        if(d.from<0) changed=g.memory.insert(at,d.item);
-        else if(!g.memory.empty()) changed=g.memory.move(d.from,std::min(at,g.memory.size()-1));
+    const int landing=dropLanding(g.memory.page(),kMemCells,cell,g.memory.size(),d.from>=0);
+    const int tile=cell<0 ? tileAt(x,y) : -1;
+    if(sourceOk && landing>=0) {
+        if(d.from<0) changed=g.memory.insert(landing,d.item);
+        else if(landing!=d.from) changed=g.memory.move(d.from,landing);
         if(changed) {
-            const int to=d.from<0 ? at : std::min(at,g.memory.size()-1);
-            g.memory.select(to);
-            g.view.focus=C_MEM0+to%kMemCells;
-            g.router.note("Sketch: "+itemLabel(d.item,g.router.middleC)+(d.from<0?" inserted":" moved")+"; UNDO SKETCH reverses it");
+            keepName(d.from<0 ? "ADD TO SKETCH" : "MOVE IN SKETCH");
+            g.memory.select(landing);
+            g.view.focus=C_MEM0+landing%kMemCells;
+            g.router.note("Sketch: "+itemLabel(d.item,g.router.middleC)+(d.from<0?" inserted":" moved")+"; UNDO reverses it");
         }
-    } else if(sourceOk && d.from>=0 && !sketchArea(x,y)) {
-        changed=g.memory.remove(d.from);
-        if(changed) {g.view.focus=C_STORE; g.router.note("Sketch: "+itemLabel(d.item,g.router.middleC)+" removed; UNDO SKETCH brings it back");}
+    } else if(tile>=0 && d.source!=C_TILE0+tile && g.router.mode!=ChordPlayMode::Sketch && d.item.count<=ChordPins::kMaxNotes) {
+        // D5 a: a drop on a note box assigns the chord to that note's key (a second look when it replaces one)
+        const uint8_t k=tileDropKey(tile);
+        bool ok=true;
+        if(g.router.pins.pinned(k) && !g.router.pins.holds(k,d.item.notes,d.item.count) && !g.selftest) {
+            POINT pt{}; GetCursorPos(&pt);
+            ok=runChordMemoryPopup(pt,assignmentReplace(g.router.keyName(k),g.router.pinLabel(k),itemLabel(d.item,g.router.middleC)))==1;
+        }
+        if(ok) assignKey(k,d.item);
+        else g.router.note("DROP cancelled: "+g.router.keyName(k)+" keeps "+g.router.pinLabel(k));
     }
+    // Anywhere else (off the strip, its own place, Esc): nothing is removed or changed.
     if(changed) saveIfChanged();
-    else if(!sourceOk) g.router.note("Sketch changed during drag; nothing moved or removed");
+    else if(!sourceOk) g.router.note("Sketch changed during drag; nothing moved");
     refreshAll();
 }
 
@@ -4579,21 +4931,25 @@ void onMouseDown(int x, int y, bool second = false) {
     if (id == C_LIST && listBarPress(x, y)) return;  // the scroll bar: the focus and the cursor row stay (Q190)
     if (v.focusCues) v.focusCues = false, g.router.dirty = true;  // redrawn below, or by the refresh timer
     if (canFocus(cs[static_cast<size_t>(id)])) v.focus = id;
-    if (id == C_LIST) {
+    if (id == C_LIST) {  // item 4: selects the row's chord and sounds it; YOUR CHOICE is not changed
         const int row = listRowAt(v, x, y);
         if (row >= 0 && !v.rows[static_cast<size_t>(row)].header) {
+            v.listCursor = row;
             armSketchDrag(id,x,y,row);
-            if(g.sketchDrag.source>=0) {
-                g.pressed=id;
-                if(g.hwnd) SetCapture(g.hwnd);
-            } else {
-                v.listCursor = row;
-                applyCursorRow();
-                g.router.dirty = true;
-            }
+            g.pressed=id;
+            if(g.hwnd) SetCapture(g.hwnd);
+            memoryHoldStart(C_LIST);
+            return;
         }
         refreshAll();
         return;
+    }
+    if (id >= C_TILE0 && id < C_TILE0 + 12) {  // the x on a selected box with one key: UNASSIGN it
+        const int pc = id - C_TILE0;
+        if (pc == v.selKey && v.tileKeyCount[pc] == 1 && tileUnassignBox(cs[static_cast<size_t>(id)].r).contains(x, y)) {
+            unassignKey(tilePinnedKey(pc));
+            return;
+        }
     }
     armSketchDrag(id,x,y);
     g.pressed = id;
@@ -4619,14 +4975,13 @@ void onMouseUp(int x, int y) {
     const int id = g.pressed;
     g.pressed = -1;
     if (GetCapture() == g.hwnd) ReleaseCapture();
-    if(id==C_LIST && d.listRow>=0) {
-        const int row=listRowAt(g.view,x,y);
-        if(row>=0 && g.view.selKey==d.listPc && g.view.rows[row].value==d.choice.value && g.view.rows[row].name==d.choice.name) {
-            g.view.listCursor=row; applyCursorRow(); g.router.dirty=true;
-        }
+    if (g.holdId == id) {  // a chord sounding from this press: it stops (after at least kMinHoldMs)
+        memoryHoldEnd();
         refreshAll();
         return;
     }
+    if(id==C_LIST) { refreshAll(); return; }
+    (void)d;
     if (id >= C_MEM0 && id < C_FIT0 + kFitCells && id != C_MEM_RIGHT && id != C_STORE) {  // a held cell
         memoryHoldEnd();
         refreshAll();
@@ -4742,6 +5097,7 @@ void onKey(WPARAM key, LPARAM lp) {
     if ((key == VK_RETURN || key == VK_SPACE) && v.focus != C_PRESET_NAME) {  // a held cell sounds while held
         const int f = v.focus;
         const bool hold = (f >= C_MEM0 && f < C_MEM0 + kMemCells) || (f >= C_FIT0 && f < C_FIT0 + kFitCells) ||
+                          (f >= C_TRAIL0 && f < C_TRAIL0 + kTrailCells) || (f >= C_TILE0 && f < C_TILE0 + 12) ||
                           f == C_MEM_PREV || f == C_MEM_NEXT;
         if (hold) {
             if (!repeat && cs[static_cast<size_t>(f)].enabled) {
@@ -4768,9 +5124,12 @@ void onKey(WPARAM key, LPARAM lp) {
         case VK_ESCAPE: {  // cancels a CONFIRM, a learn and name typing (section 5 item 7)
             std::string what;
             if (v.deleteArmed) { v.deleteArmed = false; what = "CONFIRM DELETE cancelled: the preset is kept"; }
-            if (v.clearPinsArmed) { v.clearPinsArmed = false; what = "CONFIRM CLEAR cancelled: the pins are kept"; }
+            if (g.assign.armed) { g.assign.cancel(); what = "ASSIGN cancelled: no key changed"; }
+            if (g.clearKeys.armed) { g.clearKeys.cancel(); what = "UNASSIGN ALL KEYS cancelled: the keys stay assigned"; }
+            if (g.clearSketch.armed) { g.clearSketch.cancel(); what = "CLEAR SKETCH cancelled: SKETCH is kept"; }
             if (g.knob.learning) { g.knob.learning = false; what = "Learn cancelled"; }
             if (v.focus == C_PRESET_NAME) { v.focus = C_PRESET; if (what.empty()) what = "Name typing stopped"; }
+            if (what.empty() && g.sel.set) { g.sel = App::Selection{}; what = "Selection cleared"; }
             if (what.empty()) return;
             g.router.note(what);
             g.router.dirty = true;
@@ -4898,6 +5257,12 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             else if (wp == TIMER_RESCAN) rescan();
             else if (wp == TIMER_SAVE) saveIfChanged();
             else if (wp == TIMER_SCROLL) listBarRepeat();
+            else if (wp == TIMER_HOLD_END) { holdEndNow(); refreshAll(); }
+            else if (wp == TIMER_KEEP) {
+                if (g.assign.tick(nowMs())) g.router.note("ASSIGN cancelled: no key pressed in 10 seconds");
+                g.router.dirty = true;
+                refreshAll();
+            }
             else if (wp == TIMER_STRUM) KillTimer(h, TIMER_STRUM);  // armStrum runs after this message
             else if (wp == TIMER_CLOCK) { if (clockReadoutNow()) g.router.dirty = true; }  // CLOCK -- once ticks stop
             else if (wp == TIMER_ANYWHERE && g.witness.lost(GetTickCount())) {
@@ -4962,7 +5327,13 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             POINT s{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
             ClientToScreen(h, &s);
             if (g.view.focusCues) g.view.focusCues = false, g.router.dirty = true;  // M102: a click hides them
-            if (savedCellMenuAt(hitTest(controls(g.view), p.x, p.y), s)) return 0;
+            const int at = hitTest(controls(g.view), p.x, p.y);
+            if (at == C_LIST) {  // the row under the pointer becomes the cursor row (its menu's chord)
+                const int row = listRowAt(g.view, p.x, p.y);
+                if (row < 0 || g.view.rows[static_cast<size_t>(row)].header) break;
+                g.view.listCursor = row;
+            }
+            if (savedCellMenuAt(at, s)) return 0;
             break;
         }
         case WM_CONTEXTMENU: {  // the menu key or Shift+F10 on a focused saved cell
@@ -5008,9 +5379,10 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_CANCELMODE:
             cancelSketchDrag();
             break;
-        case WM_KILLFOCUS:  // another window gets the keys: a held memory item stops
+        case WM_KILLFOCUS:  // another window gets the keys: a held memory item stops, an armed ASSIGN ends
             cancelSketchDrag();
-            if (g.holdId >= 0) { memoryHoldEnd(); refreshAll(); }
+            if (g.holdId >= 0) { holdEndNow(); refreshAll(); }
+            if (!ourWindow(reinterpret_cast<HWND>(wp))) cancelAssign(" (another program has the keys)");
             break;
         case WM_MOUSEWHEEL: {
             POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
@@ -5838,12 +6210,12 @@ int selftest() {
             const std::string song1 = presetText(r);
             onWheel(cx, cy, -1);
             refreshAll();
-            if (!v.undoLoad || !presetActs(v).undoLoad || controls(v)[C_UNDO].label != "UNDO ASSIGN")
-                return failP("after a preset load UNDO PRESET LOAD should be ready and UNDO ASSIGN keep its name");
+            if (!v.undoLoad || !presetActs(v).undoLoad || controls(v)[C_UNDO].label.find("PRESET") != std::string::npos)
+                return failP("after a preset load UNDO PRESET LOAD should be ready and UNDO not name it");
             act(C_UNDO);
             refreshAll();
-            if (!v.undoLoad || v.preset == "Song1" || controls(v)[C_UNDO].label != "UNDO ASSIGN")
-                return failP("UNDO PIN undid a preset load");
+            if (!v.undoLoad || v.preset == "Song1" || controls(v)[C_UNDO].label.find("PRESET") != std::string::npos)
+                return failP("UNDO undid a preset load");
             onWheel(cx, cy, -1);  // still browsing: the undo keeps the setup from before the first load
             refreshAll();
             if (!v.undoLoad || v.preset == "Song1") return failP("a second wheel load should keep UNDO PRESET LOAD ready");
@@ -7512,24 +7884,27 @@ int selftest() {
         setMode(1);
         r.pins.clearAll();
         r.trail.clear();
+        g.sel = App::Selection{};  // keep-chords: nothing chosen and no UNDO steps from the checks before
+        g.keepHistory.clear();
+        keepResync();
         refreshAll();
         if (controls(v)[C_KEEP].enabled || controls(v)[C_UNDO].enabled || controls(v)[C_TRAIL0].enabled)
-            return fail(32, "PIN LAST, UNDO PIN and the Trail should be off with nothing played");
+            return fail(32, "ASSIGN TO KEY, UNDO and the Trail should be off with nothing played");
         setChoice(C_LEARN_FOR, static_cast<int>(LearnTarget::KeepLast));
         act(C_LEARN);
         refreshAll();
-        if (!g.knob.learning || v.knobText != "PIN LAST: Learning: move a control or press a pad or key")
-            return fail(32, "LEARN for PIN LAST");
+        if (!g.knob.learning || v.knobText != "ASSIGN TO KEY: Learning: move a control or press a pad or key")
+            return fail(32, "LEARN for ASSIGN TO KEY");
         act(C_LEARN);
         refreshAll();
-        if (g.knob.learning || v.knobText != "PIN LAST: None") return fail(32, "a second LEARN should cancel");
+        if (g.knob.learning || v.knobText != "ASSIGN TO KEY: None") return fail(32, "a second LEARN should cancel");
         act(C_LEARN);
         fk.sent.clear();
         onShortIn(pack(0xB0, 64, 127));
         refreshAll();
-        if (g.knob.learning || v.knobText != "PIN LAST: CC 64 ch 1" || v.knobShort != "CC 64 CH 1" ||
+        if (g.knob.learning || v.knobText != "ASSIGN TO KEY: CC 64 ch 1" || v.knobShort != "CC 64 CH 1" ||
             fk.sent.size() != 1 || fk.sent[0] != pack(0xB0, 64, 0))
-            return fail(32, "PIN LAST should take CC 64, not pass the press on, and send CC 64 at 0 once");
+            return fail(32, "ASSIGN TO KEY should take CC 64, not pass the press on, and send CC 64 at 0 once");
         onShortIn(pack(0xB0, 64, 0));
         onShortIn(pack(0x90, 60, 100));
         onShortIn(pack(0x80, 60, 0));
@@ -7542,9 +7917,9 @@ int selftest() {
         onShortIn(pack(0xB0, 64, 127));
         onShortIn(pack(0xB0, 64, 0));
         refreshAll();
-        if (!fk.sent.empty()) return fail(32, "the PIN LAST pedal reached the output");
+        if (!fk.sent.empty()) return fail(32, "the ASSIGN TO KEY pedal reached the output");
         if (!r.pins.holds(60, kept, keptCount) || !v.trailOn[0] || !v.anyPinned || !v.tilePinned[r.targetKey(60) % 12])
-            return fail(32, "PIN LAST did not pin the last chord to C4");
+            return fail(32, "ASSIGN TO KEY did not assign the last chord to C4");
         auto playsKept = [&]() {
             onShortIn(pack(0x90, 60, 100));
             onShortIn(pack(0x80, 60, 0));
@@ -7557,9 +7932,9 @@ int selftest() {
         const VoicingStyle oldStyle = r.style;
         setTonic((oldTonic + 5) % 12);
         r.style = VoicingStyle::Wide;
-        if (!playsKept()) return fail(32, "a pinned key changed with the key or voicing");
+        if (!playsKept()) return fail(32, "a assigned key changed with the key or voicing");
         onShortIn(pack(0xB1, 20, 100));  // CHORD SELECT (CC 20 ch 2 from step 9)
-        if (!playsKept()) return fail(32, "CHORD SELECT changed a pinned key");
+        if (!playsKept()) return fail(32, "CHORD SELECT changed a assigned key");
         setTonic(oldTonic);
         r.style = oldStyle;
         // The settings file keeps the pin and PIN LAST; a preset does not.
@@ -7571,37 +7946,40 @@ int selftest() {
             GuiPrefs gp;
             if (loadIni(splitGuiIni(file, gp, k), copy) != 0) return fail(32, "settings with pins have bad lines");
             if (!copy.pins.holds(60, kept, keptCount) || !copy.actions.keep.cc.is(0, 64))
-                return fail(32, "settings round trip lost the pin or PIN LAST");
+                return fail(32, "settings round trip lost the assignment or ASSIGN TO KEY");
         }
         act(C_UNDO);
         refreshAll();
-        if (r.pins.pinned(60) || v.trailOn[0] || v.anyPinned) return fail(32, "UNDO PIN should unpin C4 again");
+        if (r.pins.pinned(60) || v.trailOn[0] || v.anyPinned) return fail(32, "UNDO should unassign C4 again");
         act(C_TRAIL0);
         refreshAll();
-        if (!r.pins.holds(60, kept, keptCount) || !v.trailOn[0]) return fail(32, "a Trail click should pin");
-        act(C_TRAIL0);
-        refreshAll();
-        if (r.pins.pinned(60) || v.trailOn[0]) return fail(32, "a click on a pinned Trail cell should unpin");
+        if (r.pins.pinned(60)) return fail(32, "a Trail click should select and sound, never assign");
         act(C_KEEP);
+        refreshAll();
+        if (!g.assign.armed || r.pins.pinned(60)) return fail(32, "ASSIGN should arm and wait for a key");
+        act(C_KEEP);
+        refreshAll();
+        if (g.assign.armed || !r.pins.holds(60, kept, keptCount)) return fail(32, "ASSIGN pressed again should assign the chord's own key");
         act(C_CLEAR_PINS);
         refreshAll();
-        if (!v.clearPinsArmed || controls(v)[C_CLEAR_PINS].label != "CONFIRM CLEAR" || !r.pins.pinned(60))
-            return fail(32, "CLEAR PINS should ask for CONFIRM first");
+        if (!v.clearPinsArmed || controls(v)[C_CLEAR_PINS].label.rfind("CONFIRM:", 0) != 0 || !r.pins.pinned(60))
+            return fail(32, "UNASSIGN ALL should ask for CONFIRM first");
         act(C_BASS);
         act(C_BASS);
         refreshAll();
         if (v.clearPinsArmed || !r.pins.pinned(60)) return fail(32, "another button should keep the pins");
         act(C_CLEAR_PINS);
+        g.clearKeys.at -= 1000;  // the second press must come 0.5 s to 4 s after the first
         act(C_CLEAR_PINS);
         refreshAll();
-        if (r.pins.pinned(60) || v.anyPinned) return fail(32, "CONFIRM did not unpin");
+        if (r.pins.pinned(60) || v.anyPinned) return fail(32, "CONFIRM did not unassign");
         act(C_CLEAR);
         setChoice(C_LEARN_FOR, static_cast<int>(LearnTarget::ChordSelect));
         refreshAll();
         // CHORD SELECT has been moved since it was learned, so both texts end with its last value.
         if (r.actions.keep.cc.valid() || v.knobText.rfind("CHORD SELECT: CC 20 ch 2, last value ", 0) != 0 ||
             v.knobShort.rfind("CC 20 CH 2 =", 0) != 0)
-            return fail(32, "CLEAR for PIN LAST");
+            return fail(32, "CLEAR for ASSIGN TO KEY");
         fk.sent.clear();
         onShortIn(pack(0xB0, 64, 127));
         if (fk.sent.size() != 1 || fk.sent[0] != pack(0xB0, 64, 127)) return fail(32, "a cleared pedal should pass through");
@@ -7750,7 +8128,8 @@ int selftest() {
         if (!press(VK_DOWN, 0x50, true) || !press(VK_UP, 0x48, true) || r.chordSteps != steps + 2)
             return fail(33, "Up/Down should step CHORD SELECT");
         if (!press(VK_RIGHT, 0x4D, true) || !press(VK_LEFT, 0x4B, true)) return fail(33, "Left/Right should step the group");
-        if (!press(VK_RETURN, 0x1C) || !r.pins.pinned(48)) return fail(33, "Enter should keep the last chord");
+        if (!press(VK_RETURN, 0x1C) || !g.assign.armed || !press(VK_RETURN, 0x1C) || !r.pins.pinned(48))
+            return fail(33, "Enter should arm ASSIGN and Enter again assign the chord to its own key");
         if (!press(VK_BACK, 0x0E) || r.pins.pinned(48)) return fail(33, "Backspace should undo the pin");
         if (!press(VK_PRIOR, 0x49, true) || g.keys.octave != 4 || !press(VK_NEXT, 0x51, true) || g.keys.octave != 3)
             return fail(33, "Page Up / Page Down should change the octave");
@@ -7763,23 +8142,15 @@ int selftest() {
             press('Z', kZ);
             lift('Z', kZ);
             if (!press(VK_INSERT, 0x52, true) || g.memory.size() != listBefore + 1) return fail(33, "Insert should ADD TO SKETCH");
-            // Ctrl+Z / Ctrl+Y (bug 9): outside the sketch group they change nothing and the status line says why.
+            // Ctrl+Z / Ctrl+Y: the one UNDO / REDO, wherever the focus is, playing nothing.
             const int focusWas = v.focus;
             g.view.focus = C_SMART;
             sent.clear();
             g.padCtrl = true;
-            const bool outside = press('Z', kZ);
-            g.padCtrl = false;
-            refreshAll();
-            if (!outside || noteOns() || g.memory.size() != listBefore + 1 ||
-                v.lastLine.find(capsKeepChords("ACTS ON THE SKETCH")) == std::string::npos && v.lastLine.find(capsKeepChords("acts on the sketch")) == std::string::npos)
-                return fail(33, "Ctrl+Z outside the sketch group should change nothing and say why");
-            g.view.focus = C_MEM_UNDO;
-            sent.clear();
-            g.padCtrl = true;
             const bool undo = press('Z', kZ);
             g.padCtrl = false;
-            if (!undo || noteOns() || g.memory.size() != listBefore) return fail(33, "Ctrl+Z should undo the store, playing nothing");
+            refreshAll();
+            if (!undo || noteOns() || g.memory.size() != listBefore) return fail(33, "Ctrl+Z should undo the store from any focus, playing nothing");
             g.padCtrl = true;
             press('Y', 0x15);
             g.padCtrl = false;
@@ -8232,7 +8603,7 @@ int selftest() {
             act(C_SKETCH_MODE);
             refreshAll();
             if (r.mode != ChordPlayMode::Sketch || r.bypass || controls(v)[C_KEEP].enabled)
-                return fail(34,"SKETCH mode button or PIN protection");
+                return fail(34,"SKETCH mode button or ASSIGN protection");
             r.setSketchStart(60, ShortSender{});
             sent.clear();
             onShortIn(pack(0x90,60,100)); refreshAll();
@@ -8250,7 +8621,7 @@ int selftest() {
             if(noteOns()!=noteOffs() || r.mode!=ChordPlayMode::Smart)
                 return fail(34,"SKETCH app mode release");
             r=beforeRouter; g.memory=sketchBefore; sent.clear(); refreshAll();
-            printf("PASS: SKETCH app mode button, MIDI slot routing, held page change, PIN protection and mode release\n");
+            printf("PASS: SKETCH app mode button, MIDI slot routing, held page change, ASSIGN protection and mode release\n");
         }
         // Keys 1-8: key 3 sounds item 3 while held; a repeat does not retrigger.
         g.view.focus = C_STORE;
@@ -8471,7 +8842,7 @@ int selftest() {
         }
         // CLEAR SKETCH, then UNDO brings the list back.
         menuPick(MC_MEM_CLEAR);
-        if (!g.memory.empty() || !controls(v)[C_MEM_UNDO].enabled) return fail(34, "CLEAR SKETCH");
+        if (!g.memory.empty() || !controls(v)[C_UNDO].enabled) return fail(34, "CLEAR SKETCH");
         act(C_MEM_UNDO);
         if (g.memory.size() != 9) return fail(34, "UNDO after CLEAR SKETCH should bring the list back");
         g.memory = ChordMemory{};
@@ -8493,27 +8864,29 @@ int selftest() {
         // Bug 1: C4 pinned, then C3 played: the C tile shows no pin mark; C4 again shows it.
         tap(60);
         act(C_KEEP);
+        act(C_KEEP);  // ASSIGN, then ASSIGN again: the chord on its own key
         tap(48);
         refreshAll();
         const unsigned pcC = r.targetKey(48) % 12u;
         if (!r.pins.pinned(60) || v.tilePinned[pcC]) return fail(35, "bug 1: a pin on C4 marked the C tile after C3 played");
         tap(60);
         refreshAll();
-        if (!v.tilePinned[pcC]) return fail(35, "bug 1: C4 pinned and played should mark the C tile");
+        if (!v.tilePinned[pcC]) return fail(35, "bug 1: C4 assigned and played should mark the C tile");
         // Bug 8: UNDO PIN keeps its name and undoes the pin.
-        if (controls(v)[C_UNDO].label != "UNDO ASSIGN") return fail(35, "bug 8: UNDO PIN should keep its name");
+        if (controls(v)[C_UNDO].label.rfind("UNDO: ASSIGN", 0) != 0) return fail(35, "bug 8: UNDO should keep its name");
         act(C_UNDO);
         refreshAll();
-        if (r.pins.pinned(60)) return fail(35, "bug 8: UNDO PIN did not undo the pin");
-        // Item 7: Escape cancels CONFIRM CLEAR, keeps the pins, and the play pad's panic key lets it through.
+        if (r.pins.pinned(60)) return fail(35, "bug 8: UNDO did not undo the assignment");
+        // Item 7: Escape cancels UNASSIGN ALL's CONFIRM, keeps the keys, and the play pad's panic key lets it through.
+        act(C_KEEP);
         act(C_KEEP);
         act(C_CLEAR_PINS);
         refreshAll();
-        if (!v.clearPinsArmed) return fail(35, "CLEAR PINS did not arm");
+        if (!v.clearPinsArmed) return fail(35, "UNASSIGN ALL did not arm");
         if (padKey(WM_KEYDOWN, VK_ESCAPE, 0x00010001)) return fail(35, "item 7: the panic key took the Escape that cancels CONFIRM");
         onKey(VK_ESCAPE, 0x00010001);
         refreshAll();
-        if (v.clearPinsArmed || !r.pins.pinned(60) || !has(v.lastLine, "CONFIRM CLEAR cancelled"))
+        if (v.clearPinsArmed || !r.pins.pinned(60) || !has(v.lastLine, "UNASSIGN ALL KEYS cancelled"))
             return fail(35, "item 7: Escape should cancel CONFIRM CLEAR and keep the pins");
         r.pins.clearAll();
         // Bug 5: Insert and Ctrl+Enter add to the sketch from the main window, wherever the focus is.
@@ -8524,18 +8897,13 @@ int selftest() {
         onKey(VK_RETURN, 0);
         g.padCtrl = false;
         if (g.memory.size() != n0 + 2) return fail(35, "bug 5: Insert and Ctrl+Enter should ADD TO SKETCH");
-        // Bug 9: Ctrl+Z outside the sketch group changes nothing and says so; inside it undoes.
+        // Bug 9 (now): Ctrl+Z is the one UNDO wherever the focus is.
         g.view.focus = C_SMART;
         g.padCtrl = true;
         onKey('Z', 0);
         g.padCtrl = false;
         refreshAll();
-        if (g.memory.size() != n0 + 2 || !has(v.lastLine, "acts on the sketch")) return fail(35, "bug 9: Ctrl+Z outside the sketch changed it");
-        g.view.focus = C_MEM_UNDO;
-        g.padCtrl = true;
-        onKey('Z', 0);
-        g.padCtrl = false;
-        if (g.memory.size() != n0 + 1) return fail(35, "bug 9: Ctrl+Z in the sketch group should undo");
+        if (g.memory.size() != n0 + 1) return fail(35, "bug 9: Ctrl+Z should undo the last ADD TO SKETCH from any focus");
         // Bug 6, item 3: the HINT follows the mouse, else the focus.
         g.view.focus = C_SMART;
         refreshAll();
@@ -8629,10 +8997,10 @@ int selftest() {
     std::printf("PASS: Leia app self-test (pass-through, SMART, SysEx, window, list choice, OFF, "
                 "CHORD SELECT learn/clear, settings, keyboard, theme, tray text, icons, many chords, PRESET panel, "
                 "never send to the input, first input, old settings file, "
-                "chord memory: Trail, pins, PIN LAST, UNDO PIN, CLEAR PINS, play pad keys, "
+                "chord memory: Trail, assigned keys, ASSIGN LAST, UNDO, UNASSIGN ALL, play pad keys, "
                 "KEYS: ALL WINDOWS: F9 opens the pad, handed keys, KEYS cell, panic, sleep, lock, close, key choice, "
                 "sketch: ADD TO SKETCH, pages, held cells and keys 1-8, WRAP, UNDO, FITS NEXT, export, "
-                "audit fixes: pins per key, UNDO PIN, Escape, Insert, Ctrl+Z scope, HINT, greyed focus, status, help window)\n");
+                "audit fixes: keys per chord, UNDO, Escape, Insert, Ctrl+Z scope, HINT, greyed focus, status, help window)\n");
     return 0;
 }
 

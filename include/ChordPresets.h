@@ -120,7 +120,7 @@ inline std::string presetText(const ChordRouter& r, bool withKey = true) {
         const std::string line = all.substr(start, end - start);
         start = end + 1;
         const std::string key = lineKey(line);
-        if (line.rfind("# Leia settings", 0) == 0 || line.rfind("# Pinned keys", 0) == 0 ||
+        if (line.rfind("# Leia settings", 0) == 0 || line.rfind("# Pinned keys", 0) == 0 || line.rfind("# Assigned keys", 0) == 0 ||
             presetSkipsKey(key) || (!withKey && key == "tonic"))
             continue;
         o += line == "mode=sketch" ? "mode=smart" : line;

@@ -650,8 +650,8 @@ TEST_NOINLINE static void testSixNoteIntegration() {
         CHECK(f.lastPlayed.count == 6 && f.trail.newest(0).count == 6);
         f.consume(pack(0x80,60,0),3100,fs);
         auto fo = pitches(fs,0x80); std::sort(fo.begin(),fo.end()); CHECK(fo == voiced);
-        f.pinNewest(); const auto* pin = f.pins.find(60); CHECK(pin && pin->count == 5);
-        if (pin && voiced.size() == 6) for (unsigned i = 0; i < 5; ++i) CHECK(pin->notes[i] == voiced[i]);
+        f.pinNewest(); const auto* pin = f.pins.find(60); CHECK(pin && pin->count == 6);
+        if (pin && voiced.size() == 6) for (unsigned i = 0; i < 6; ++i) CHECK(pin->notes[i] == voiced[i]);
         f.pins.unpin(60); f.style = VoicingStyle::Rootless; Sink rs;
         f.consume(pack(0x90,60,100),4000,rs); auto rootless = pitches(rs,0x90);
         CHECK(rootless.size() == 5 && mask(rootless) == (mask(exact) & ~1u));
@@ -1310,7 +1310,7 @@ TEST_NOINLINE static void testMainLater() {
         Sink s;
         const uint8_t a[]={55,58,62,65}, b[]={60,64,67}, six[]={48,52,55,59,62,65};
         CHECK(r.assignExact(61,a,4,"Gm7")&&s.shortMsgs.empty());
-        CHECK(!r.assignExact(61,six,6,"Six")&&r.pins.holds(61,a,4));
+        CHECK(r.assignExact(61,six,6,"Six")&&r.pins.holds(61,six,6)&&r.pins.undo(61)&&r.pins.holds(61,a,4));  // six notes fit (keep-chords build)
         r.consume(pack(0x90,61,100),0,s);
         CHECK(r.sentCount==4&&std::equal(a,a+4,r.sentNotes));
         const size_t sounding=s.shortMsgs.size();
@@ -1332,14 +1332,15 @@ TEST_NOINLINE static void testMainLater() {
         r.consume(pack(0x90, 62, 100), 0, s);
         r.consume(pack(0x80, 62, 0), 0, s);
         Sink k;
+        // Keep-chords build: ASSIGN and UNDO are counted for the app (it arms ASSIGN, runs the one UNDO).
         r.consume(pack(0xB0, 20, 127), 0, k);
-        CHECK(k.shortMsgs.empty() && r.pins.pinned(62));
+        CHECK(k.shortMsgs.empty() && r.takeListPresses(LearnTarget::KeepLast) == 1);
         r.consume(pack(0xB0, 20, 100), 0, k);  // still down: no second press
         r.consume(pack(0xB0, 20, 0), 0, k);
-        CHECK(k.shortMsgs.empty() && r.pins.pinned(62) && r.pins.canUndo[62]);
+        CHECK(k.shortMsgs.empty() && r.takeListPresses(LearnTarget::KeepLast) == 0);
         r.consume(pack(0xB0, 21, 127), 0, k);
         r.consume(pack(0xB0, 21, 0), 0, k);
-        CHECK(k.shortMsgs.empty() && !r.pins.pinned(62));
+        CHECK(k.shortMsgs.empty() && r.takeListPresses(LearnTarget::UndoPin) == 1 && !r.pins.pinned(62));
         CHECK(passesUnchanged(r, pack(0xB1, 20, 127)));  // the same CC on another channel is not it
         r.setBypass(true, s);
         CHECK(passesUnchanged(r, pack(0xB0, 20, 127)) && passesUnchanged(r, pack(0xB0, 21, 127)));
@@ -1360,7 +1361,7 @@ TEST_NOINLINE static void testMainLater() {
         Sink k;
         r.consume(pack(0x99, 36, 100), 0, k);
         r.consume(pack(0x89, 36, 0), 0, k);
-        CHECK(k.shortMsgs.empty() && r.pins.pinned(62));
+        CHECK(k.shortMsgs.empty() && r.takeListPresses(LearnTarget::KeepLast) == 1);
         r.consume(pack(0x99, 36, 90), 0, k);
         r.consume(pack(0x99, 36, 0), 0, k);  // note on at velocity 0 is the release
         CHECK(k.shortMsgs.empty() && r.takeListPresses(LearnTarget::Store) == 0);
@@ -2361,32 +2362,32 @@ TEST_NOINLINE static void testAuditFixes() {
         CHECK(loadIni("pin=60:67,60,64,60\n", r) == 0);
         const PinnedChord* p = r.pins.find(60);
         CHECK(p && p->count == 3 && p->notes[0] == 60 && p->notes[1] == 64 && p->notes[2] == 67);
-        // C38, Q228 A: more than five notes keeps the lowest five, wherever they are on the line
+        // Keep-chords build: more than six notes keeps the lowest six, wherever they are on the line
         CHECK(loadIni("pin=61:80,1,2,3,4,5,6\n", r) == 0);
         const PinnedChord* q = r.pins.find(61);
-        CHECK(q && q->count == 5 && q->notes[0] == 1 && q->notes[4] == 5);
+        CHECK(q && q->count == 6 && q->notes[0] == 1 && q->notes[5] == 6);
         CHECK(loadIni("pin=62:6,5,4,3,2,1\n", r) == 0);
         const PinnedChord* q2 = r.pins.find(62);
-        CHECK(q2 && q2->count == 5 && q2->notes[0] == 1 && q2->notes[4] == 5);
+        CHECK(q2 && q2->count == 6 && q2->notes[0] == 1 && q2->notes[5] == 6);
     }
-    {   // Q228 A: a loaded six-note pin plays its lowest five notes, and saves them back as five
+    {   // Keep-chords build: a loaded six-note assignment plays all six notes and saves them back
         ChordRouter r = appRouter();
         CHECK(loadIni("pin=60:72,48,55,64,67,60\n", r) == 0);
         const PinnedChord* p = r.pins.find(60);
-        CHECK(p && p->count == 5);
+        CHECK(p && p->count == 6);
         Sink s;
         r.consume(pack(0x90, 60, 100), 0, s);
         const std::vector<uint8_t> sounded(r.sentNotes, r.sentNotes + r.sentCount);
         r.consume(pack(0x80, 60, 0), 0, s);
-        CHECK((sounded == std::vector<uint8_t>{48, 55, 60, 64, 67}));
-        CHECK(countStatus(s.shortMsgs, 0x90) == 5 && countStatus(s.shortMsgs, 0x80) == 5);
-        CHECK(r.trail.newest(0).mode == TrailMode::Pinned && r.trail.newest(0).count == 5);
-        CHECK(saveIni(r).find("pin=60:48,55,60,64,67\n") != std::string::npos);
-        // A six-note set() (from a six-note memory chord, say) keeps the lowest five too.
+        CHECK((sounded == std::vector<uint8_t>{48, 55, 60, 64, 67, 72}));
+        CHECK(countStatus(s.shortMsgs, 0x90) == 6 && countStatus(s.shortMsgs, 0x80) == 6);
+        CHECK(r.trail.newest(0).mode == TrailMode::Pinned && r.trail.newest(0).count == 6);
+        CHECK(saveIni(r).find("pin=60:48,55,60,64,67,72\n") != std::string::npos);
+        // A six-note set() (from a six-note SKETCH chord, say) keeps all six as given.
         const uint8_t six[6] = {79, 43, 50, 55, 59, 62};
         CHECK(r.pins.set(61, six, 6, ""));
         const PinnedChord* q = r.pins.find(61);
-        CHECK(q && q->count == 5 && q->notes[0] == 43 && q->notes[4] == 62);
+        CHECK(q && q->count == 6 && q->notes[0] == 79 && q->notes[5] == 62);
     }
     {   // B1, B14: a save goes through a temporary file, so a failed save leaves the old file whole;
         // a folder with letters outside English works

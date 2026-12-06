@@ -6,11 +6,11 @@
 // pin it had before the last change (or "no pin").
 //
 // Settings file lines (pins are saved there, never in presets):
-//   pin=<key>:<n1>,<n2>,...   key and notes are MIDI note numbers 0-127, one to five notes
+//   pin=<key>:<n1>,<n2>,...   key and notes are MIDI note numbers 0-127, one to six notes
 //   pinname=<key>:<name>      the chord name the window shows for that pin (optional)
 // A line that does not parse is ignored (and counted as not understood).
-// A played chord holds at most five notes (VoicedChord), so a pin keeps at most five (Q228 A): a line
-// (or a set() call) with six or more notes keeps its lowest five.
+// An assignment keeps at most six notes, as a SKETCH cell does (keep-chords build); a line with more
+// keeps its lowest six.
 //
 // Later stages (numbered slots) reuse PinnedChord as their chord record.
 #pragma once
@@ -28,7 +28,7 @@ struct PinnedChord {
 };
 
 struct ChordPins {
-    static constexpr uint8_t kMaxNotes = 5;  // the most notes a played chord holds (VoicedChord::notes)
+    static constexpr uint8_t kMaxNotes = 6;  // the most notes an assignment holds (VoicedChord, MemoryItem)
 
     PinnedChord pin[128];
     PinnedChord before[128];  // the undo level: what pin[k] was before its last change
@@ -49,8 +49,8 @@ struct ChordPins {
         return n;
     }
 
-    // Pins notes to key; the key's previous pin (or none) becomes its undo level. Up to five notes are
-    // kept as given; six keeps the lowest five, each once.
+    // Pins notes to key; the key's previous pin (or none) becomes its undo level. Up to six notes are
+    // kept as given; more keep the lowest six, each once.
     bool set(uint8_t key, const uint8_t* notes, uint8_t count, const std::string& name) {
         if (key >= 128 || count == 0 || count > 6) return false;
         for (uint8_t i = 0; i < count; ++i)
@@ -139,7 +139,7 @@ struct ChordPins {
             start = comma + 1;
         }
         // A hand-edited line may list notes in any order or twice: sounded low to high, each once.
-        // A line with more than five notes keeps the lowest five (Q228 A).
+        // A line with more than six notes keeps the lowest six.
         uint8_t notes[kMaxNotes]{}, count = 0;
         for (unsigned n = 0; n < 128 && count < kMaxNotes; ++n)
             if (listed[n]) notes[count++] = static_cast<uint8_t>(n);

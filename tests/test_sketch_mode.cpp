@@ -134,7 +134,8 @@ int main() {
     CHECK(v.memOn[0] && !v.memOn[1] && !v.canKeep && !v.canUndo);
     auto cs=controls(v);
     CHECK(cs[C_SKETCH_MODE].on && cs[C_LAYOUT].enabled && cs[C_LAYOUT].label=="SKETCH KEYS");
-    CHECK(!cs[C_KEEP].enabled && !cs[C_UNDO].enabled && !cs[C_CLEAR_PINS].enabled);
+    // Keep-chords: UNASSIGN ALL stays on in SKETCH while a key is assigned (C4 above).
+    CHECK(!cs[C_KEEP].enabled && !cs[C_UNDO].enabled && cs[C_CLEAR_PINS].enabled);
     CHECK(choicesFor(C_LAYOUT,&r).size()==starts && currentChoice(C_LAYOUT,r)>=0);
     // Render actual router/list state in both themes at each native zoom.
     std::filesystem::create_directories("sketch-previews");

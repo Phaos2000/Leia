@@ -254,6 +254,14 @@ public:
         return true;
     }
 
+    // Puts back a whole list and cursor (the shared UNDO history, KeepChords.h); not undoable here.
+    void restore(const std::vector<MemoryItem>& items, int cursor) {
+        items_ = items;
+        cursor_ = cursor;
+        clampPage();
+        follow();
+    }
+
     bool canUndo() const { return !undo_.empty(); }
     bool canRedo() const { return !redo_.empty(); }
     bool undo() { return swapWith(undo_, redo_); }
