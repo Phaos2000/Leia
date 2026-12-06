@@ -8,7 +8,7 @@ This file lets a new AI assistant, with no memory of earlier work, pick up this 
   - SMART mode: every key plays a chord that fits a chosen key and scale. FREE mode: one chord shape on every key.
   - MIDI is the signal keyboards and music programs use to send notes. A "MIDI port" is a named channel programs connect to. Leia sends to a virtual port made by the free tool **loopMIDI** (a homemade Leia port was tried and abandoned: Windows reset it on restart).
 - The folder is named "MPK225 OpenKlave" because it began as custom firmware (the keyboard's internal software) for the MPK225. **Firmware work is paused. Never flash anything to the keyboard.** The owner has no hardware recovery tools, so a bad flash could ruin it.
-- GitHub repository: `https://github.com/Phaos2000/Leia` (public, only a `main` branch with the first commit, **no pull requests**). The local git "remote" (the saved address for pushing) still says `https://github.com/Phaos2000/mpk225-openklave.git`, the old name. Do not push to it.
+- GitHub repository: `https://github.com/Phaos2000/Leia` (public, **no pull requests**). The local git "remote" (the saved address for pushing) is `origin` = `https://github.com/Phaos2000/Leia.git`. On 2026-12-06, with the owner's yes, every local branch and four "snapshot" branches of uncommitted work were pushed there, so GitHub matches this PC (see section 5). Nothing was merged. Further pushes still need the owner's yes.
 
 ## 2. Goal and priorities right now
 
@@ -19,7 +19,7 @@ This file lets a new AI assistant, with no memory of earlier work, pick up this 
 
 ## 3. The owner's rules (must follow)
 
-- **Nothing is pushed, merged, published or released without the owner's typed "yes".** All work stays local. Committing locally is fine when a task calls for it. "Merge" means combining one branch's work into another; ask first.
+- **Nothing is pushed, merged, published or released without the owner's typed "yes".** (The one-time push of 2026-12-06 was approved; that approval does not carry over.) Committing locally is fine when a task calls for it. "Merge" means combining one branch's work into another; ask first.
 - **Git identity**: commits are by `Phaos <198654460+Phaos2000@users.noreply.github.com>`. This identity is **not** saved in git config on this PC; earlier sessions passed it per commit. Do the same and do not change git config:
   `git -c user.name="Phaos" -c user.email="198654460+Phaos2000@users.noreply.github.com" commit ...`
 - **Privacy**: never put the owner's name, email or project details into requests to outside services. The noreply address above is the only email used in commits.
@@ -63,14 +63,27 @@ Existing docs (read these instead of copies here):
 
 | Branch | Folder | State |
 |---|---|---|
-| `development/v0.2-chord-pipeline` (current) | `D:\000 software projects\MPK225 OpenKlave` | Main local line. Last commit `b5913f4` (TEMPO/TAP greyed when CLOCK IN is a port). 148 commits ahead of the old remote copy, 367 ahead of `main`. **Never pushed.** Has the other tool's uncommitted work (see rules). |
-| `main` | (none) | First commit only (`9c96329`). Same as GitHub. |
+| `development/v0.2-chord-pipeline` (current) | `D:\000 software projects\MPK225 OpenKlave` | Main local line. Last code commit `b5913f4` (TEMPO/TAP greyed when CLOCK IN is a port); after it only the HANDOFF.md commits. 148 commits ahead of the old remote copy, 367 ahead of `main`. Pushed 2026-12-06. Has the other tool's uncommitted work (see rules). |
+| `main` | (none) | First commit only (`9c96329`). Same as GitHub. Not changed by the push. |
 | `feature/leia-keep-chords` = **Prototype C** | `D:\000 software projects\MPK225 OpenKlave\work\keep-chords-native` | Based on `f613d3f`. **All of C's work is uncommitted**: 13 changed files (+797/-331) plus new `include\KeepChords.h`, `tests\test_keep_chords.cpp`, `build-c\`, `sketch-previews\`, `.gitignore`. Built app: `build-c\Leia.exe` (2026-12-05 12:23), LATCH off in `build-c\leia.ini`. Paused. |
 | `feature/leia-fits-next` = **Prototype A** | `D:\000 software projects\MPK225 OpenKlave\work\fits-next-native` | Commit `f613d3f`. App: `fits-evidence\assignment-a\Leia.exe` (LATCH starts on). Do not modify. |
 | `feature/leia-shared-bank` = **Prototype B** | `D:\000 software projects\MPK225 OpenKlave\work\shared-bank-native` | Commit `d2fb481`, 5 uncommitted files. App: `build-bank-desktop\Leia.exe`. One test crashed and was never rechecked. Do not modify. |
 | `feature/leia-sequencer-v4` | `D:\000 software projects\MPK225 OpenKlave\work\sequencer-v4-native` | `d809f2a`, 263 uncommitted changes. Sequencer and CPU work, not ours. Do not touch. |
 | `optimization/leia-profile-20261203` | `...\work\cpu-optimization-20261203\commit-checkpoint-20261203` | `d809f2a`. CPU work, not ours. Do not touch. |
 | `chords-grid-rework`, `claude/chords-*` (5 branches) | some under `.claude\worktrees\` | Old, finished November work. Candidates for cleanup, only with the owner's yes. |
+
+All 13 branches above are on GitHub as of 2026-12-06 (they hold only their committed work).
+
+**Snapshot branches** (on GitHub, 2026-12-06). Uncommitted work cannot be pushed, so each worktree's uncommitted files were copied into a separate commit on a `snapshot/...` branch, on top of that worktree's last commit. The working folders and their staged files were not changed. They are copies for safekeeping, not finished work: do not merge them. To look at one: `git diff <its base> <snapshot branch>`.
+
+| Snapshot branch | Copy of | Base |
+|---|---|---|
+| `snapshot/main-folder-uncommitted-20261206` | The other tool's uncommitted work in the main folder (about 40 tracked files) plus the untracked notes, designs, tests, `.goal`, `.handoffs`, `.inbox`, `Leia prototypes\`, `LEIA-PROTOTYPES-TEST.md`, `.github\workflows\leia-vst3.yml`. | `010b19b` on `development/v0.2-chord-pipeline` |
+| `snapshot/prototype-c-uncommitted-20261206` | All of Prototype C's unfinished code (13 files plus `KeepChords.h`, `test_keep_chords.cpp`, `.gitignore`, `sketch-previews\`). | `f613d3f` (`feature/leia-keep-chords`) |
+| `snapshot/prototype-b-uncommitted-20261206` | Prototype B's UX audit (`docs\UX_AUDIT_KEEP_CHORDS_01.md`, `docs\review-ux-01\`). | `d2fb481` (`feature/leia-shared-bank`) |
+| `snapshot/sequencer-v4-uncommitted-20261206` | The sequencer branch's 30 changed tracked files. | `d809f2a` (`feature/leia-sequencer-v4`) |
+
+**Left out of GitHub on purpose (only on this PC):** built programs and build folders (`build*\`, `*.exe`, `*.obj`); the scratch and test folders `work\` (apart from the four worktree snapshots above), `local-test\`, `tmp\` and `sequencer-evidence\`; Akai's downloaded firmware and manuals (`vendor-downloads\`: copyrighted, and the repository is public); this PC's registry and keyboard backups (`device-backup\`). This includes the owner's test findings file `D:\000 software projects\MPK225 OpenKlave\work\LEIA-BANK-SKETCH-CLAUDE-HANDOFF-20261204.md`. A snapshot goes out of date as soon as anyone edits its folder again. To refresh one, repeat the method (temporary git index, `git commit-tree`, `git update-ref`) and push only with the owner's yes.
 
 Shortcuts to all three prototypes: `D:\000 software projects\MPK225 OpenKlave\Leia prototypes\`. The owner's everyday copy: `D:\000 software projects\MPK225 OpenKlave\local-test\Leia.exe` (desktop shortcut points to it).
 
