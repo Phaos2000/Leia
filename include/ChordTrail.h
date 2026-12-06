@@ -26,6 +26,7 @@ struct TrailEntry {
     uint8_t degree = 0xFF;  // SMART: semitones of the chord's key above the home note (0-11); 0xFF otherwise
     int type = -1;          // SMART and FREE: the ChordType index; -1 for a pinned chord
     mpk225::NoteSpeller spell = mpk225::plainSpeller();  // how its notes are spelled on screen
+    uint8_t velocity[6]{}; // exact original per-note attacks for sequencer capture
 };
 
 inline bool sameNotes(const uint8_t* a, uint8_t na, const uint8_t* b, uint8_t nb) {

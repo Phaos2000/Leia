@@ -1,5 +1,6 @@
 #pragma once
 #include "EditorModel.h"
+#include "SequencePanel.h"
 #include "pluginterfaces/gui/iplugviewcontentscalesupport.h"
 #include "public.sdk/source/vst/vstguieditor.h"
 #include "vstgui/lib/cbitmap.h"
@@ -12,6 +13,10 @@
 #include <limits>
 #include <cstring>
 #if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #include "vstgui/lib/platform/win32/win32factory.h"
 #include "NativeIndexedBitmap.h"
 #elif defined(__linux__)
@@ -29,12 +34,13 @@ class PixelView final:public VSTGUI::CView {
 public:
     PixelView(const VSTGUI::CRect& size,Steinberg::Vst::EditController& c,
               const MusicalMemory& memory,const unsigned& revision,EditorState& preferences,int zoom,
-              const FeedbackBank& feedback,const OutputClient& output,const MemoryMeta& meta,std::function<void()> request,
+              const FeedbackBank& feedback,const OutputClient& output,const MemoryMeta& meta,SequenceEditorClient& sequenceClient,std::function<void()> request,
               std::function<void(const MemoryCommand&)> edit,std::function<bool(const AuditionCommand&)> audition,
-              std::function<void(const EditorModel::Edits&)> preset,std::function<void(int)> resize)
+              std::function<void(const EditorModel::Edits&)> preset,std::function<void(int)> resize,std::function<void(bool)> detach)
         :CView(size),controller_(c),memory_(memory),revision_(revision),preferences_(preferences),
          feedback_(feedback),output_(output),meta_(meta),request_(std::move(request)),edit_(std::move(edit)),
-         audition_(std::move(audition)),preset_(std::move(preset)),resize_(std::move(resize)),model_(&preferences){
+         audition_(std::move(audition)),preset_(std::move(preset)),resize_(std::move(resize)),model_(&preferences),
+         sequenceClient_(sequenceClient),sequencePanel_(sequenceClient,meta,audition_,std::move(detach)){
         setWantsFocus(true);
         model_.zoom=zoom;
         refresh(true);
@@ -61,7 +67,9 @@ public:
             values[i]=static_cast<unsigned>(std::lround(std::clamp(controller_.getParamNormalized(i),0.,1.)*EditorModel::maximum(i)));
         FeedbackFrame f{};const bool liveChanged=feedback_.read(f)&&model_.setFeedback(f);
         const bool outputChanged=model_.setOutput(output_.snapshot(outputNowMs()));
-        const bool changed=force||seen_!=revision_||values!=model_.values||liveChanged||outputChanged||model_.light!=preferences_.light;
+        const bool sequenceChanged=seenSequence_!=sequenceClient_.update;
+        seenSequence_=sequenceClient_.update;
+        const bool changed=force||seen_!=revision_||values!=model_.values||liveChanged||outputChanged||model_.light!=preferences_.light||sequenceChanged;
         if(!changed)return;
         seen_=revision_;
         const auto metrics=useMetrics();
@@ -76,13 +84,28 @@ public:
             model_.renewHold();
             dispatchPending();
         }
-        request_();
+        const auto before=revision_;request_();
+        if(sequencePanel_.active()||!sequenceClient_.revision||before!=revision_){if(sequenceClient_.poll)sequenceClient_.poll();}
+        if(++sequenceHoldTicks_>=10){sequenceHoldTicks_=0;sequencePanel_.renew();}
         refresh();
+    }
+    seq::Page sequencePage()const{return sequencePanel_.state.page;}
+    void setSequenceNavigation(std::function<bool(seq::Page)> f){sequenceNavigation_=std::move(f);}
+    using ExternalDrop=std::function<bool(const seq::Chord&,uint64_t,int,int,bool)>;
+    void setExternalDrop(ExternalDrop f){externalDrop_=std::move(f);}
+    bool receiveExternalDrop(const seq::Chord& chord,uint64_t revision,int px,int py,bool replace){
+        const auto metrics=useMetrics();sequenceClient_.take();
+        const bool changed=sequencePanel_.externalDrop(chord,revision,canvasCoordinate(px),canvasCoordinate(py),replace);
+        redraw_=true;invalid();return changed;
+    }
+    void setSequencePage(seq::Page page,bool detached=false){
+        sequencePanel_.cancel();sequencePanel_.state.page=page;sequencePanel_.state.detached=detached;redraw_=true;invalid();
+        if(page!=seq::Page::Main&&sequenceClient_.poll)sequenceClient_.poll();
     }
     void cancelGestures(){
         const auto metrics=useMetrics();
         scrollTimer_->stop();
-        model_.cancel();
+        model_.cancel();sequencePanel_.cancel();
         applyEdits({});
     }
     void draw(VSTGUI::CDrawContext* ctx)override{
@@ -98,7 +121,9 @@ public:
 #endif
         if(redraw_){
             const auto metrics=useMetrics();
-            model_.renderInto(canvas_);bitmap_=nullptr;
+            if(sequencePanel_.active())sequencePanel_.render(canvas_);
+            else {model_.renderInto(canvas_);if(model_.picker<0)sequencePanel_.drawMain(canvas_,model_.view);}
+            bitmap_=nullptr;
             bool available=true;
 #if defined(_WIN32)
             // VSTGUI initializes its WIC factory on the host's module-loading
@@ -211,8 +236,19 @@ public:
         const auto metrics=useMetrics();
         if(getFrame())getFrame()->setFocusView(this);
         scrollTimer_->stop();
+        const auto x=canvasCoordinate(e.mousePosition.x),y=canvasCoordinate(e.mousePosition.y);
+        if(sequencePanel_.active()){if(left)sequencePanel_.press(x,y);redraw_=true;invalid();e.consumed=true;return;}
+        if(left&&model_.picker<0&&sequencePanel_.mainPress(x,y)){model_.cancel();applyEdits({});e.consumed=true;return;}
         model_.mouseDown(canvasCoordinate(e.mousePosition.x),canvasCoordinate(e.mousePosition.y),left,
                          e.modifiers.has(VSTGUI::ModifierKey::Shift),int(e.clickCount));
+        if(model_.dragging()){
+            dragSequenceRevision_=sequenceClient_.revision;auto item=model_.drag.item;
+            const int source=model_.drag.source;
+            if(source>=chordsgui::C_TRAIL0&&source<chordsgui::C_TRAIL0+chordsgui::kTrailCells){
+                auto exact=EditorModel::fromCapture(model_.feedback.trail[source-chordsgui::C_TRAIL0]);if(exact.valid())item=exact;
+            }
+            dragChord_=seq::Chord::fromMemory(item);
+        }else {dragChord_={};dragSequenceRevision_=0;}
         if(model_.paging()){
             scrollTimer_->setFireTime(chordsgui::kScrollFirstDelayMs);scrollTimer_->start();
         }
@@ -221,7 +257,13 @@ public:
     void onMouseUpEvent(VSTGUI::MouseUpEvent& e)override{
         const auto metrics=useMetrics();
         scrollTimer_->stop();
-        applyEdits(model_.mouseUp(canvasCoordinate(e.mousePosition.x),canvasCoordinate(e.mousePosition.y)));
+        const auto x=canvasCoordinate(e.mousePosition.x),y=canvasCoordinate(e.mousePosition.y);
+        if(sequencePanel_.active()){sequencePanel_.release(x,y);redraw_=true;invalid();e.consumed=true;return;}
+        if(sequencePanel_.mainRelease(x,y)){if(sequencePanel_.active()&&sequenceNavigation_&&sequenceNavigation_(sequencePanel_.state.page))sequencePanel_.state.page=seq::Page::Main;redraw_=true;invalid();e.consumed=true;return;}
+        if(model_.drag.active&&externalDrop_&&externalDrop_(dragChord_,dragSequenceRevision_,int(e.mousePosition.x),int(e.mousePosition.y),e.modifiers.has(VSTGUI::ModifierKey::Shift))){
+            model_.cancel();applyEdits({});e.consumed=true;return;
+        }
+        applyEdits(model_.mouseUp(x,y));
         e.consumed=true;
     }
     void onMouseCancelEvent(VSTGUI::MouseCancelEvent& e)override{
@@ -233,16 +275,18 @@ public:
     void onMouseExitEvent(VSTGUI::MouseExitEvent&)override{
         if(model_.listBar.held()||model_.menu.bar.held()||model_.dragging())return;
         const auto metrics=useMetrics();
-        model_.mouseMove(-1,-1);redraw_=true;invalid();
+        if(sequencePanel_.active()||sequencePanel_.mainOverlay())sequencePanel_.move(-1,-1);else model_.mouseMove(-1,-1);redraw_=true;invalid();
     }
     void onMouseWheelEvent(VSTGUI::MouseWheelEvent& e)override{
         if(e.deltaY==0)return;
         const auto metrics=useMetrics();
+        if(sequencePanel_.active()||sequencePanel_.mainOverlay()){sequencePanel_.wheel(e.deltaY>0?1:-1);redraw_=true;invalid();e.consumed=true;return;}
         applyEdits(model_.wheel(canvasCoordinate(e.mousePosition.x),canvasCoordinate(e.mousePosition.y),e.deltaY));
         e.consumed=true;
     }
     void onMouseMoveEvent(VSTGUI::MouseMoveEvent& e)override{
         const auto metrics=useMetrics();
+        if(sequencePanel_.active()||sequencePanel_.mainOverlay()){sequencePanel_.move(canvasCoordinate(e.mousePosition.x),canvasCoordinate(e.mousePosition.y));redraw_=true;invalid();return;}
         model_.mouseMove(canvasCoordinate(e.mousePosition.x),canvasCoordinate(e.mousePosition.y));
         applyEdits({});
     }
@@ -258,6 +302,16 @@ public:
             return;
         }
         if(e.type!=EventType::KeyDown)return;
+        if(sequencePanel_.active()||sequencePanel_.mainOverlay()){
+            PopKey k=PK_ESC;bool mapped=true;int character=int(e.character);
+            switch(e.virt){
+                case VirtualKey::Up:k=PK_UP;break;case VirtualKey::Down:k=PK_DOWN;break;case VirtualKey::Left:k=PK_LEFT;break;case VirtualKey::Right:k=PK_RIGHT;break;
+                case VirtualKey::Home:k=PK_HOME;break;case VirtualKey::End:k=PK_END;break;case VirtualKey::PageUp:k=PK_PGUP;break;case VirtualKey::PageDown:k=PK_PGDN;break;
+                case VirtualKey::Return:case VirtualKey::Enter:k=PK_ENTER;break;case VirtualKey::Escape:k=PK_ESC;break;
+                case VirtualKey::Tab:character=9;mapped=false;break;case VirtualKey::Back:character=8;mapped=false;break;default:mapped=false;break;
+            }
+            if(sequencePanel_.key(mapped?k:static_cast<PopKey>(-1),character,ctrl,e.isRepeat)){redraw_=true;invalid();e.consumed=true;}return;
+        }
         if(model_.picker<0){
             const auto ch=e.character;
             if(!ctrl&&!alt&&!shift&&e.virt==VirtualKey::F10){
@@ -431,6 +485,13 @@ private:
     unsigned holdTicks_=0;
     VSTGUI::SharedPointer<VSTGUI::CVSTGUITimer> scrollTimer_;
     EditorModel model_;
+    SequenceEditorClient& sequenceClient_;
+    SequencePanel sequencePanel_;
+    std::function<bool(seq::Page)> sequenceNavigation_;
+    ExternalDrop externalDrop_;
+    seq::Chord dragChord_{};
+    uint64_t dragSequenceRevision_=0;
+    uint64_t seenSequence_=0;unsigned sequenceHoldTicks_=0;
     bool redraw_=true;
     VSTGUI::SharedPointer<VSTGUI::CBitmap> bitmap_;
     chordsgui::Canvas canvas_{1,1};
@@ -439,12 +500,12 @@ private:
 class PixelEditor final:public Steinberg::Vst::VSTGUIEditor,public Steinberg::IPlugViewContentScaleSupport {
 public:
     PixelEditor(Steinberg::Vst::EditController* c,const MusicalMemory& memory,
-                const unsigned& revision,EditorState& preferences,const FeedbackBank& feedback,const OutputClient& output,const MemoryMeta& meta,
+                const unsigned& revision,EditorState& preferences,const FeedbackBank& feedback,const OutputClient& output,const MemoryMeta& meta,SequenceEditorClient& sequenceClient,
                 std::function<void()> request,std::function<void(const MemoryCommand&)> edit,
                 std::function<bool(const AuditionCommand&)> audition,std::function<void(const EditorModel::Edits&)> preset)
         :VSTGUIEditor(c),controller_(c),memory_(memory),revision_(revision),preferences_(preferences),
          feedback_(feedback),output_(output),meta_(meta),request_(std::move(request)),edit_(std::move(edit)),
-         audition_(std::move(audition)),preset_(std::move(preset)),zoom_(preferences.zoom){
+         audition_(std::move(audition)),preset_(std::move(preset)),zoom_(preferences.zoom),sequenceClient_(sequenceClient){
         setRect(rectFor(zoom_));
     }
 #if defined(__linux__)
@@ -490,8 +551,8 @@ public:
         const CRect size(0,0,chordsgui::zoomW(zoom_),chordsgui::zoomH(zoom_));
         frame=new CFrame(size,this);
         frame->setBitmapInterpolationQuality(BitmapInterpolationQuality::kLow);
-        auto* view=new PixelView(size,*controller_,memory_,revision_,preferences_,zoom_,feedback_,output_,meta_,request_,edit_,audition_,preset_,
-            [this](int zoom){requestSize(zoom,true);});
+        auto* view=new PixelView(size,*controller_,memory_,revision_,preferences_,zoom_,feedback_,output_,meta_,sequenceClient_,request_,edit_,audition_,preset_,
+            [this](int zoom){requestSize(zoom,true);},[this](bool detach){setDetached(detach);});
         if(!frame->addView(view)){view->forget();frame->forget();frame=nullptr;return false;}
 #if defined(__linux__)
         if(!frame->open(parent,type,&config)){frame->forget();frame=nullptr;return false;}
@@ -499,10 +560,21 @@ public:
         if(!frame->open(parent,type)){frame->forget();frame=nullptr;return false;}
 #endif
         view_=view;
+#if defined(_WIN32)
+        view_->setExternalDrop([this,parent](const seq::Chord& chord,uint64_t revision,int x,int y,bool replace){
+            if(!detachedView_||!detachedWindow_||!IsWindowVisible(detachedWindow_)||IsIconic(detachedWindow_))return false;
+            POINT p{x,y};ClientToScreen(static_cast<HWND>(parent),&p);
+            auto hit=WindowFromPoint(p);if(hit!=detachedWindow_&&!IsChild(detachedWindow_,hit))return false;
+            ScreenToClient(detachedWindow_,&p);RECT r{};GetClientRect(detachedWindow_,&r);if(!PtInRect(&r,p))return false;
+            detachedView_->receiveExternalDrop(chord,revision,p.x,p.y,replace);return true; // even rejected drops never delete MAIN source
+        });
+        view_->setSequenceNavigation([this](seq::Page p){if(!detachedView_||!detachedWindow_)return false;detachedView_->setSequencePage(p,true);ShowWindow(detachedWindow_,SW_RESTORE);SetForegroundWindow(detachedWindow_);return true;});
+#endif
         timer_=owned(new CVSTGUITimer([view](CVSTGUITimer*){view->tick();},50,true));
         return true;
     }
     void PLUGIN_API close()override{
+        closeDetached(false);
         if(timer_){timer_->stop();timer_=nullptr;}
         if(view_)view_->cancelGestures();
         view_=nullptr;
@@ -542,6 +614,60 @@ public:
     END_DEFINE_INTERFACES(VSTGUIEditor)
     REFCOUNT_METHODS(VSTGUIEditor)
 private:
+    void setDetached(bool detach){
+#if defined(_WIN32)
+        if(detach)openDetached();
+        else if(detachedWindow_)PostMessageW(detachedWindow_,WM_APP+41,0,0);
+#else
+        (void)detach;
+#endif
+    }
+    void closeDetached(bool dock){
+#if defined(_WIN32)
+        if(!detachedWindow_)return;
+        const auto page=detachedView_?detachedView_->sequencePage():seq::Page::Sequence;
+        if(detachedTimer_){detachedTimer_->stop();detachedTimer_=nullptr;}
+        if(detachedView_)detachedView_->cancelGestures();
+        detachedView_=nullptr;
+        if(detachedFrame_){detachedFrame_->close();detachedFrame_=nullptr;}
+        auto hwnd=detachedWindow_;detachedWindow_=nullptr;DestroyWindow(hwnd);
+        UnregisterClassW(L"Leia.Sequencer.V4",GetModuleHandleW(nullptr));
+        if(dock&&view_)view_->setSequencePage(page==seq::Page::Main?seq::Page::Sequence:page);
+#else
+        (void)dock;
+#endif
+    }
+#if defined(_WIN32)
+    static LRESULT CALLBACK detachedProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l){
+        auto* self=reinterpret_cast<PixelEditor*>(GetWindowLongPtrW(hwnd,GWLP_USERDATA));
+        if(msg==WM_NCCREATE){self=static_cast<PixelEditor*>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams);SetWindowLongPtrW(hwnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(self));}
+        if(self&&(msg==WM_CLOSE||msg==WM_APP+41)){self->closeDetached(msg!=WM_CLOSE);return 0;}
+        return DefWindowProcW(hwnd,msg,w,l);
+    }
+    void openDetached(){
+        using namespace VSTGUI;
+        if(detachedWindow_||!view_)return;
+        auto inst=GetModuleHandleW(nullptr);WNDCLASSW wc{};wc.lpfnWndProc=detachedProc;wc.hInstance=inst;wc.lpszClassName=L"Leia.Sequencer.V4";wc.hCursor=LoadCursorW(nullptr,MAKEINTRESOURCEW(32512));
+        if(!RegisterClassW(&wc)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)return;
+        RECT size{0,0,chordsgui::zoomW(zoom_),chordsgui::zoomH(zoom_)};
+        constexpr DWORD style=WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX;
+        AdjustWindowRectEx(&size,style,FALSE,WS_EX_TOOLWINDOW);
+        detachedWindow_=CreateWindowExW(WS_EX_TOOLWINDOW,wc.lpszClassName,L"Leia / Sequencer",style,
+            CW_USEDEFAULT,CW_USEDEFAULT,size.right-size.left,size.bottom-size.top,nullptr,nullptr,inst,this);
+        if(!detachedWindow_)return;
+        const CRect r(0,0,chordsgui::zoomW(zoom_),chordsgui::zoomH(zoom_));
+        detachedFrame_=new CFrame(r,nullptr);detachedFrame_->setBitmapInterpolationQuality(BitmapInterpolationQuality::kLow);
+        detachedView_=new PixelView(r,*controller_,memory_,revision_,preferences_,zoom_,feedback_,output_,meta_,sequenceClient_,
+            request_,edit_,audition_,preset_,[](int){},[this](bool){setDetached(false);});
+        if(!detachedFrame_->addView(detachedView_)){detachedView_->forget();detachedView_=nullptr;detachedFrame_->forget();detachedFrame_=nullptr;closeDetached(false);return;}
+        if(!detachedFrame_->open(detachedWindow_,PlatformType::kHWND)){detachedFrame_->forget();detachedFrame_=nullptr;detachedView_=nullptr;closeDetached(false);return;}
+        detachedView_->setSequencePage(view_->sequencePage(),true);view_->setSequencePage(seq::Page::Main);
+        auto* view=detachedView_;detachedTimer_=owned(new CVSTGUITimer([view](CVSTGUITimer*){view->tick();},50,true));
+        ShowWindow(detachedWindow_,SW_SHOWNOACTIVATE);
+    }
+    HWND detachedWindow_=nullptr;VSTGUI::CFrame* detachedFrame_=nullptr;PixelView* detachedView_=nullptr;
+    VSTGUI::SharedPointer<VSTGUI::CVSTGUITimer> detachedTimer_;
+#endif
     static Steinberg::ViewRect rectFor(int zoom){
         return {0,0,chordsgui::zoomW(zoom),chordsgui::zoomH(zoom)};
     }
@@ -581,6 +707,7 @@ private:
     std::function<bool(const AuditionCommand&)> audition_;
     std::function<void(const EditorModel::Edits&)> preset_;
     int zoom_;
+    SequenceEditorClient& sequenceClient_;
     bool hostScaleChange_=false;
     PixelView* view_=nullptr;
     VSTGUI::SharedPointer<VSTGUI::CVSTGUITimer> timer_;

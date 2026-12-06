@@ -2405,7 +2405,7 @@ inline void fillMemory(View& v, const ChordMemory& m, const ChordRouter& r) {
         v.mem[c].clear();
         v.memFull[c].clear();
         if (!it) continue;
-        const std::string label = itemLabel(*it, middleC);
+        const std::string label = it->count ? itemLabel(*it, middleC) : "REST";
         v.mem[c] = label;  // drawn squeezed, then cut with "..." (never a shorter, different name)
         v.memFull[c] = std::to_string(i + 1) + " OF " + std::to_string(m.size()) + ", " + label + ": " +
                        noteNamesText(it->notes, it->count, middleC);
@@ -2426,7 +2426,7 @@ inline void fillMemory(View& v, const ChordMemory& m, const ChordRouter& r) {
     else if (m.cursor() < 0) v.memState = "SKETCH: " + std::to_string(m.size()) + (m.size() == 1 ? " CHORD" : " CHORDS") + pages;
     else
         v.memState = "SKETCH " + std::to_string(m.cursor() + 1) + "/" + std::to_string(m.size()) + ": " +
-                     itemLabel(*m.at(m.cursor()), middleC) + pages;
+                     (m.at(m.cursor())->count ? itemLabel(*m.at(m.cursor()), middleC) : "REST") + pages;
     if (v.mode == 3) {
         const auto* h = r.latestSketchHold();
         if (r.auditionCount && r.lastHeard && r.lastPlayed.valid()) {

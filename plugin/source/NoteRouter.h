@@ -31,7 +31,7 @@ public:
     template<class Emit>
     void setBypass(bool v,int at,Emit&& emit)noexcept{
         if(bypass_==v)return;
-        if(v)cancelGenerated(at,emit);
+        if(v){stopSequence(at,emit);cancelGenerated(at,emit);}
         bypass_=v;previous_={};feedbackDirty_=true;
     }
     // Preserve independent raw notes, and keep retired input IDs until their
@@ -145,6 +145,42 @@ public:
         feedback_.last.info=(feedback_.last.info&~(uint64_t(7)<<28))|(uint64_t(5)<<28);
         feedbackDirty_=true;
     }
+    // Sequencer voices are independent of manual keys, audition and source
+    // strum queues. Only emitted attacks acquire a reference. Gate/transport
+    // stop cancels un-emitted strum notes before releasing owned references.
+    template<class Emit>
+    void stopSequence(int at,Emit&& emit)noexcept{
+        for(unsigned i=0;i<sequenceCount_;++i)releaseSequenceVoice(i,at,emit);
+        sequenceCount_=sequenceNext_=0;
+    }
+    template<class Emit>
+    bool startSequence(const uint8_t* notes,const uint8_t* velocity,unsigned count,unsigned channel,int at,Emit&& emit)noexcept{
+        if(!notes||!velocity||!count||count>sequenceVoices_.size()||channel>=channelCount)return false;
+        for(unsigned i=0;i<count;++i){
+            if(notes[i]>=keyCount||!velocity[i]||velocity[i]>127)return false;
+            for(unsigned j=0;j<i;++j)if(notes[j]==notes[i])return false;
+        }
+        stopSequence(at,emit);
+        if(bypass_)return false;
+        sequenceChannel_=uint8_t(channel);sequenceCount_=uint8_t(count);
+        unsigned peak=1;
+        for(unsigned i=0;i<count;++i){
+            sequenceVoices_[i]={0,notes[i],velocity[i],false};
+            peak=std::max(peak,unsigned(velocity[i]));
+        }
+        if(perf_.strum){
+            std::sort(sequenceVoices_.begin(),sequenceVoices_.begin()+count,[](const auto& a,const auto& b){return a.pitch<b.pitch;});
+            bool down=perf_.direction==1;
+            if(perf_.direction==2){down=sequenceDown_;sequenceDown_=!sequenceDown_;}
+            if(down)std::reverse(sequenceVoices_.begin(),sequenceVoices_.begin()+count);
+        }
+        const auto base=clock_.at(at);
+        const auto gap=perf_.strum?clock_.gap(perf_,uint8_t(peak)):0.;
+        sequenceOneStep_=perf_.strum&&perf_.oneStep;
+        for(unsigned i=0;i<count;++i)sequenceVoices_[i].due=base+(i&&perf_.strum?std::max<uint64_t>(1,clock_.samples(i*gap)):0);
+        while(sequenceNext_<sequenceCount_&&sequenceVoices_[sequenceNext_].due<=base)attackSequenceVoice(at,emit);
+        return true;
+    }
     template<class Emit>
     void expireAudition(int offset,Emit&& emit)noexcept{
         if(auditionToken_&&clock_.at(offset)>=auditionDeadline_)stopAudition(offset,emit);
@@ -153,7 +189,14 @@ public:
     void advance(int offset,Emit&& emit)noexcept{
         const auto until=clock_.at(offset);
 
-        while(pendingTotal_){
+        while(pendingTotal_||sequenceNext_<sequenceCount_){
+            if(sequenceNext_<sequenceCount_&&(!pendingTotal_||
+                sequenceVoices_[sequenceNext_].due<=pending_[pendingHeap_[0]/keyCount][pendingHeap_[0]%keyCount].due)){
+                const uint64_t due=sequenceVoices_[sequenceNext_].due;
+                if(due>until)break;
+                const int when=static_cast<int>(due>clock_.at(0)?due-clock_.at(0):0);
+                attackSequenceVoice(when,emit);continue;
+            }
             const unsigned slot=pendingHeap_[0];
             const unsigned bc=slot/keyCount,bn=slot%keyCount;
             const auto& first=pending_[bc][bn];
@@ -326,6 +369,7 @@ public:
     void allNotesOff(unsigned c,int at,Emit&& emit)noexcept{
         if(c>=16)return;
         if(c==0)stopAudition(at,emit);
+        if(c==sequenceChannel_)stopSequence(at,emit);
         for(unsigned k=0;k<keyCount;++k){
             releaseVoices(c,k,at,emit);keys_[c][k]={};
         }
@@ -340,6 +384,7 @@ public:
         for(auto& channel:keys_)channel.fill(Key{});
         refs_={};sourceRefs_={};active_={};activeCount_=0;feedbackKeys_={};previous_={};sustain_={};clearPending();altDown_={};
         audition_={};auditionToken_=auditionDeadline_=0;
+        sequenceCount_=sequenceNext_=0;sequenceDown_=false;
         lastUp_.fill(clock_.at(at));feedbackDirty_=true;
     }
     void reset()noexcept{panic(0,[](Output){});}
@@ -396,6 +441,10 @@ private:
     uint64_t serial_=0;uint32_t seed_=0xA341316Cu;
     Performance perf_{};PerformanceClock clock_{};
     FeedbackFrame feedback_{};
+    struct SequenceVoice{uint64_t due=0;uint8_t pitch=0,velocity=0;bool held=false;};
+    std::array<SequenceVoice,6> sequenceVoices_{};
+    uint8_t sequenceCount_=0,sequenceNext_=0,sequenceChannel_=0;
+    bool sequenceDown_=false,sequenceOneStep_=false;
     Capture audition_{};
     uint64_t auditionToken_=0,auditionDeadline_=0;
     bool feedbackDirty_=true;
@@ -515,6 +564,21 @@ private:
         feedbackDirty_=true;
         if(active_[c][n]!=on){if(on)++activeCount_;else --activeCount_;active_[c][n]=on;}
         emit(Output{at,static_cast<uint8_t>(c),static_cast<uint8_t>(n),vel,on});
+    }
+    template<class Emit>
+    void releaseSequenceVoice(unsigned i,int at,Emit& emit)noexcept{
+        auto& v=sequenceVoices_[i];if(!v.held)return;v.held=false;
+        if(--refs_[sequenceChannel_][v.pitch]==0){
+            cancel(sequenceChannel_,v.pitch);
+            if(active_[sequenceChannel_][v.pitch])output(sequenceChannel_,v.pitch,0,false,at,emit);
+        }
+    }
+    template<class Emit>
+    void attackSequenceVoice(int at,Emit& emit)noexcept{
+        const unsigned i=sequenceNext_++;
+        if(sequenceOneStep_&&i)releaseSequenceVoice(i-1,at,emit);
+        auto& v=sequenceVoices_[i];v.held=true;++refs_[sequenceChannel_][v.pitch];
+        if(!active_[sequenceChannel_][v.pitch])output(sequenceChannel_,v.pitch,v.velocity,true,at,emit);
     }
     template<class Emit>
     void releaseVoices(unsigned c,unsigned k,int at,Emit& emit)noexcept{

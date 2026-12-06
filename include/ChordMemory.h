@@ -254,8 +254,8 @@ public:
         return true;
     }
 
-    bool canUndo() const { return !undo_.empty(); }
-    bool canRedo() const { return !redo_.empty(); }
+    bool canUndo() const { return projected_ ? projectedUndo_ : !undo_.empty(); }
+    bool canRedo() const { return projected_ ? projectedRedo_ : !redo_.empty(); }
     bool undo() { return swapWith(undo_, redo_); }
     bool redo() { return swapWith(redo_, undo_); }
 
@@ -303,6 +303,7 @@ public:
 
     // Before a load that goes line by line through applyLine(): empties the list and the undo history.
     void beginLoad() {
+        projected_=false;
         items_.clear();
         undo_.clear();
         redo_.clear();
@@ -360,7 +361,13 @@ public:
         return bad;
     }
 
+protected:
+    void setSequenceProjection(std::vector<MemoryItem> v,int cursor,int page,bool undo,bool redo){
+        items_=std::move(v);cursor_=cursor;page_=page;clampPage();
+        projected_=true;projectedUndo_=undo;projectedRedo_=redo;
+    }
 private:
+    bool projected_=false,projectedUndo_=false,projectedRedo_=false;
     struct Snapshot {
         std::vector<MemoryItem> items;
         int cursor = -1;

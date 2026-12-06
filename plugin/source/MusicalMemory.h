@@ -14,7 +14,7 @@ struct StoredNotes {
     uint8_t count=0;
     std::array<uint8_t,6> notes{},velocity{};
     std::array<char,25> name{};
-    bool valid(unsigned maxCount,bool allowEmpty)const noexcept {
+    bool valid(unsigned maxCount,bool allowEmpty,bool ordered=true)const noexcept {
         if(count>maxCount||(!allowEmpty&&!count)||name[24]!=0)return false;
         if(!count){
             for(auto x:notes)if(x)return false;
@@ -24,7 +24,8 @@ struct StoredNotes {
         }
         for(unsigned i=0;i<6;++i){
             if(i<count){if(notes[i]>127||!velocity[i]||velocity[i]>127||
-                (i&&notes[i]<=notes[i-1]))return false;}
+                (ordered&&i&&notes[i]<=notes[i-1]))return false;
+                for(unsigned j=0;j<i;++j)if(notes[i]==notes[j])return false;}
             else if(notes[i]||velocity[i])return false;
         }
         bool ended=false;
@@ -45,7 +46,7 @@ struct MusicalMemory {
     bool valid()const noexcept {
         if(size>sketchCapacity||size!=sketch.size())return false;
         for(const auto& p:pins)if(!p.valid(5,true))return false;
-        for(unsigned i=0;i<size;++i)if(!sketch[i].valid(6,false))return false;
+        for(unsigned i=0;i<size;++i)if(!sketch[i].valid(6,true,false))return false;
         return true;
     }
 };

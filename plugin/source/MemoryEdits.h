@@ -68,6 +68,10 @@ public:
         if(index>=m.size)return false;
         meta_.cursor=index+1;return true;
     }
+    void sequenceFlags(bool undo,bool redo)noexcept{meta_.flags=(undo?1:0)|(redo?2:0);}
+    void sequenceChanged(uint64_t cursor,bool undo,bool redo)noexcept{
+        meta_.cursor=cursor;++meta_.revision;sequenceFlags(undo,redo);
+    }
     void restored()noexcept{
         ++meta_.revision;meta_.undoLow=meta_.undoHigh=meta_.flags=meta_.cursor=0;
         before_={};undo_.clear();redo_.clear();

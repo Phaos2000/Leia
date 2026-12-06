@@ -12,6 +12,8 @@
 #include "../source/Audition.h"
 #include "../source/EditorState.h"
 #include "../source/OutputFeedback.h"
+#include "../source/SequenceEditorClient.h"
+#include "../source/SequencePluginTransport.h"
 #include "../source/PerformanceActions.h"
 #include <thread>
 #include <chrono>
@@ -50,6 +52,9 @@ public:
     unsigned outputs=0;
     leia::plugin::MemoryMeta meta{};
     std::unique_ptr<leia::plugin::MusicalMemory> memory=std::make_unique<leia::plugin::MusicalMemory>();
+    leia::seq::Document sequenceDoc;
+    uint64_t sequenceRevision=0;
+    leia::plugin::SequenceStatus sequenceStatus{};
     IConnectionPoint* forward=nullptr;
     unsigned frames=0,memories=0;
     tresult PLUGIN_API queryInterface(const TUID iid,void** obj)override{
@@ -76,6 +81,13 @@ public:
         }else if(std::strcmp(m->getMessageID(),memoryReply)==0){
             CHECK(m->getAttributes()->getBinary(memoryField,data,size)==kResultOk);
             CHECK(decodeMemory(data,size,meta,*memory));++memories;
+        }else if(std::strcmp(m->getMessageID(),sequenceReply)==0){
+            int64 rev=0;CHECK(m->getAttributes()->getInt(sequenceRevisionField,rev)==kResultOk&&rev>0);
+            sequenceRevision=uint64_t(rev);
+            CHECK(m->getAttributes()->getBinary(sequenceStatusField,data,size)==kResultOk&&size==sizeof(sequenceStatus));
+            std::memcpy(&sequenceStatus,data,size);CHECK(sequenceStatus.valid());
+            if(m->getAttributes()->getBinary(sequenceDocumentField,data,size)==kResultOk)
+                CHECK(leia::seq::decode(sequenceDoc,data,size));
         }
         return forward?forward->notify(m):kResultOk;
     }
@@ -646,6 +658,42 @@ int main(int argc,char** argv){
     feedback();CHECK(!messageProbe.frame.last.count()&&!messageProbe.frame.trail[0].count());
     editMemory({oldRevision,uint64_t(MemAction::ClearSketch),0,0,{}},false);
     std::puts("PASS: loaded-module non-RT feedback, exact PIN, SKETCH and OFF capture, memory edits, undo/redo, stale revisions and state persistence");
+    // Actual processor transport, not the portable scheduler harness.
+    auto transportCommand=[&](SequenceAction action,SequenceClock clock){
+        auto m=owned(new HostMessage);m->setMessageID(sequenceTransportMessage);
+        SequenceCommand cmd{uint64_t(action),1,uint64_t(clock),1000000};
+        CHECK(m->getAttributes()->setBinary(sequenceCommandField,&cmd,sizeof(cmd))==kResultOk);
+        CHECK(processorPoint->notify(m.get())==kResultOk);
+    };
+    param(0,0,0);run();CHECK(ons==offs);
+    transportCommand(SequenceAction::PlaySequence,SequenceClock::Internal);
+    run();CHECK(out.getEventCount()==3);event(0,true,0,60);event(1,true,0,64);event(2,true,0,67);
+    const int beat=int(std::ceil(60.*setup.sampleRate/1000.));
+    for(int base=128;base<=beat;base+=128){
+        run();if(base+128<=beat)CHECK(out.getEventCount()==0);
+        else {CHECK(out.getEventCount()==4);event(0,false,beat-base,60);event(3,true,beat-base,63);}
+    }
+    transportCommand(SequenceAction::Stop,SequenceClock::Internal);run();
+    CHECK(out.getEventCount()==1);event(0,false,0,63);CHECK(ons==offs);
+    ProcessContext seqContext{};seqContext.tempo=120.;seqContext.projectTimeMusic=4.;
+    transportCommand(SequenceAction::PlaySequence,SequenceClock::Host);
+    run();CHECK(out.getEventCount()==0); // no host context
+    d.processContext=&seqContext;
+    seqContext.state=ProcessContext::kPlaying|ProcessContext::kTempoValid;
+    run();CHECK(out.getEventCount()==0); // missing PPQ
+    seqContext.state|=ProcessContext::kProjectTimeMusicValid;
+    run();CHECK(out.getEventCount()==3);event(0,true,0,60);
+    seqContext.state&=~ProcessContext::kPlaying;
+    run();CHECK(out.getEventCount()==3);event(0,false,0,60);CHECK(ons==offs);
+    run();CHECK(out.getEventCount()==0);
+    seqContext.state|=ProcessContext::kPlaying;seqContext.projectTimeMusic=4.5;
+    run();CHECK(out.getEventCount()==0); // seek inside prior chord, no chase
+    seqContext.projectTimeMusic=5.;
+    run();CHECK(out.getEventCount()==1);event(0,true,0,63);
+    transportCommand(SequenceAction::Stop,SequenceClock::Host);
+    run();CHECK(out.getEventCount()==1);event(0,false,0,63);CHECK(ons==offs);
+    d.processContext=nullptr;
+    std::puts("PASS: actual native processor sequence INTERNAL and HOST clock, exact gate/retrigger, invalid PPQ wait, host stop/resume and seek without chase");
     // The editor is detached: the real module's host-assigned actions must
     // work headlessly and be serialized by an immediate project save.
     restore(oldState.get());
@@ -1156,6 +1204,92 @@ int main(int argc,char** argv){
                 push(false,5,60,1300+pass);run();CHECK(ons==offs);
             }
             std::puts("PASS: native PANIC repeated presses release real output notes");
+            // Native page navigation and editing: all actions are actual
+            // HWND mouse messages; only the document inspection uses IPC.
+            auto inspectSequence=[&]{
+                auto m=owned(new HostMessage);m->setMessageID(sequenceRequest);
+                CHECK(m->getAttributes()->setInt(sequenceRevisionField,0)==kResultOk);
+                CHECK(processorPoint->notify(m.get())==kResultOk);
+                CHECK(messageProbe.sequenceRevision>0);
+            };
+            auto pageTap=[&](int col,int row,int cols=1){
+                tap(gM.margin+col*gM.colPitch+(cols*gM.colPitch-gM.gap)/2,gM.row0+row*gM.pitch+gM.ctlH/2);
+                pumpEditor();
+            };
+            inspectSequence();const auto priorId=messageProbe.sequenceDoc.state().edit;
+            const auto priorCount=messageProbe.sequenceDoc.state().find(priorId)->steps.size();
+            tap(gM.margin+4*gM.colPitch+gM.colW/2,gM.titleBtnY+gM.ctlH/2);pumpEditor();
+            RedrawWindow(child,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW);
+            pageTap(6,1,2);inspectSequence();
+            const auto seqId=messageProbe.sequenceDoc.state().edit;
+            CHECK(seqId!=priorId&&messageProbe.sequenceDoc.state().find(seqId)->steps.empty());
+            CHECK(messageProbe.sequenceDoc.state().find(priorId)->steps.size()==priorCount);
+            pageTap(0,0,2); // MAIN
+            param(0,0,0);param(22,0,0);param(2,0,0);param(35,0,0);param(1,0,0);
+            push(true,4,60,2301);push(false,8,60,2301);run();pumpEditor();
+            tapControl(C_STORE);pumpEditor();inspectSequence();
+            CHECK(messageProbe.sequenceDoc.state().find(seqId)->steps.size()==1);
+            CHECK(messageProbe.memory->size==1);
+            tap(gM.margin+4*gM.colPitch+gM.colW/2,gM.titleBtnY+gM.ctlH/2);pumpEditor();
+            RedrawWindow(child,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW);
+            pageTap(9,19,3);inspectSequence();CHECK(messageProbe.sequenceDoc.state().find(seqId)->steps.size()==2);
+            CHECK(!messageProbe.sequenceDoc.state().find(seqId)->steps[0].chord.count);
+            const int chordY=gM.row0+9*gM.pitch+gM.ctlH/2;
+            int rx=gM.margin+gM.colPitch+gM.colW/2;
+            send(WM_LBUTTONDOWN,MK_LBUTTON,rx,chordY);send(WM_MOUSEMOVE,MK_LBUTTON,rx+gM.colPitch,chordY);
+            send(WM_LBUTTONUP,0,rx+gM.colPitch,chordY);pumpEditor();inspectSequence();
+            CHECK(messageProbe.sequenceDoc.state().find(seqId)->steps[0].chord.count==3);
+            CHECK(!messageProbe.sequenceDoc.state().find(seqId)->steps[1].chord.count);
+            pageTap(4,0,2); // ARRANGE
+            const int poolX=gM.margin+2*gM.colPitch+gM.colW/2,poolY=gM.row0+4*gM.pitch+gM.ctlH/2;
+            const int blockX=gM.margin+gM.colW/2,blockY=gM.row0+11*gM.pitch+gM.ctlH/2;
+            send(WM_LBUTTONDOWN,MK_LBUTTON,poolX,poolY);send(WM_MOUSEMOVE,MK_LBUTTON,blockX,blockY);
+            send(WM_LBUTTONUP,0,blockX,blockY);pumpEditor();inspectSequence();
+            CHECK(messageProbe.sequenceDoc.state().arrangement.size()==1&&messageProbe.sequenceDoc.state().arrangement[0].sequence==seqId);
+            if(messageProbe.sequenceStatus.clock){pageTap(0,22,2);run();pumpEditor();}
+ pageTap(6,0,2);run();CHECK(out.getEventCount()==3);
+            tap(gM.margin+10*gM.colPitch+gM.colW/2,gM.titleBtnY+gM.ctlH/2);pumpEditor();
+            HWND detached=FindWindowW(L"Leia.Sequencer.V4",L"Leia / Sequencer");DWORD pid=0;
+            CHECK(detached&&GetWindowThreadProcessId(detached,&pid)&&pid==GetCurrentProcessId());
+            HWND seqChild=GetWindow(detached,GW_CHILD);CHECK(seqChild&&IsWindow(seqChild));
+            run();CHECK(out.getEventCount()==0&&ons>offs); // pop-out did not stop transport
+            RedrawWindow(seqChild,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW);
+            const auto dock=MAKELPARAM(gM.margin+10*gM.colPitch+gM.colW/2,gM.titleBtnY+gM.ctlH/2);
+            SendMessageW(seqChild,WM_LBUTTONDOWN,MK_LBUTTON,dock);SendMessageW(seqChild,WM_LBUTTONUP,0,dock);pumpEditor();
+            CHECK(!IsWindow(detached));run();CHECK(out.getEventCount()==0&&ons>offs);
+            pageTap(8,0,2);run();CHECK(out.getEventCount()==3&&ons==offs);
+            pageTap(0,0,2);inspectSequence();
+            CHECK(messageProbe.sequenceDoc.state().find(priorId)->steps.size()==priorCount);
+            const auto exact=messageProbe.sequenceDoc.state().find(seqId)->steps[0].chord.memory();
+            tap(gM.margin+4*gM.colPitch+gM.colW/2,gM.titleBtnY+gM.ctlH/2);pumpEditor();
+            RedrawWindow(child,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW);
+            tap(gM.margin+10*gM.colPitch+gM.colW/2,gM.titleBtnY+gM.ctlH/2);pumpEditor();
+            HWND copyWindow=FindWindowW(L"Leia.Sequencer.V4",L"Leia / Sequencer");CHECK(copyWindow&&IsWindow(copyWindow));
+            HWND copyChild=GetWindow(copyWindow,GW_CHILD);CHECK(copyChild&&IsWindow(copyChild));
+            RedrawWindow(copyChild,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW);
+            POINT destination{gM.margin+2*gM.colPitch+gM.colW/2,chordY};
+            ClientToScreen(copyWindow,&destination);ScreenToClient(parent,&destination);
+            const auto source=layout.r[C_MEM0];
+            send(WM_LBUTTONDOWN,MK_LBUTTON,source.x+source.w/2,source.y+source.h/2);
+            send(WM_MOUSEMOVE,MK_LBUTTON,destination.x,destination.y);
+            send(WM_LBUTTONUP,0,destination.x,destination.y);pumpEditor();inspectSequence();run();
+            const auto* copied=messageProbe.sequenceDoc.state().find(seqId);
+            POINT debugPoint=destination;ClientToScreen(parent,&debugPoint);auto wh=WindowFromPoint(debugPoint);std::fprintf(stderr,"COPY DEBUG count=%zu first=%u second=%u exact=%d hit=%p detached=%p child=%p dest=%ld,%ld\n",copied->steps.size(),unsigned(copied->steps.empty()?0:copied->steps[0].chord.count),unsigned(copied->steps.size()<2?0:copied->steps[1].chord.count),int(copied->steps.size()>1&&copied->steps[1].chord.memory()==exact),wh,copyWindow,copyChild,destination.x,destination.y);
+            CHECK(copied->steps.size()==2&&copied->steps[0].chord.memory()==exact&&copied->steps[1].chord.memory()==exact);
+            SendMessageW(copyWindow,WM_CLOSE,0,0);pumpEditor();CHECK(!IsWindow(copyWindow));
+            CHECK(messageProbe.sequenceDoc.state().find(priorId)->steps.size()==priorCount);
+            std::puts("PASS: native MAIN drag copies exact chord into detached timed rest without deleting source");
+            RedrawWindow(child,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW);
+            const auto header=layout.r[C_SKETCH];auto targetPick=[&](WPARAM navKey){
+                tap(header.x+gM.colW/2,header.y+header.h/2);
+                SendMessageW(child,WM_KEYDOWN,navKey,1);SendMessageW(child,WM_KEYUP,navKey,1);
+                SendMessageW(child,WM_KEYDOWN,VK_RETURN,1);SendMessageW(child,WM_KEYUP,VK_RETURN,1);
+                pumpEditor();inspectSequence();
+            };
+            targetPick(VK_HOME);CHECK(messageProbe.sequenceDoc.state().edit==priorId);
+            targetPick(VK_END);CHECK(messageProbe.sequenceDoc.state().edit==seqId);
+            std::puts("PASS: MAIN capture target selector changes target without altering authored chords");
+            std::puts("PASS: HWND MAIN to SEQ, new target capture, explicit rest, drag reorder, linked ARRANGE, pop-out/dock without stopping, explicit STOP");
         }
         CHECK(view->removed()==kResultOk); CHECK(GetWindow(parent,GW_CHILD)==nullptr);
     }

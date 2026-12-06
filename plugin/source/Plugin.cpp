@@ -3,6 +3,9 @@
 #include "Feedback.h"
 #include "OutputFeedback.h"
 #include "MemoryEdits.h"
+#include "SequencePluginModel.h"
+#include "SequencePluginTransport.h"
+#include "SequenceEditorClient.h"
 #include "PerformanceActions.h"
 #include <thread>
 #include <chrono>
@@ -133,7 +136,7 @@ static bool writeItem(IBStreamer& s,const StoredNotes& item){
            s.writeRaw(item.notes.data(),6)==6 && s.writeRaw(item.velocity.data(),6)==6 &&
            s.writeRaw(item.name.data(),25)==25;
 }
-static bool readState(IBStream* stream,MusicalState& state,MusicalMemory& memory){
+static bool readState(IBStream* stream,MusicalState& state,MusicalMemory& memory,seq::Document* sequence=nullptr){
     if(!stream)return false;
     IBStreamer s(stream,kLittleEndian);
     uint32 m=0,v=0,c=0;
@@ -144,7 +147,7 @@ static bool readState(IBStream* stream,MusicalState& state,MusicalMemory& memory
         c|=defaultConfig;
     }else if(v==2){
         if(c&0xf0000000u)return false;
-    }else if(v!=3&&v!=4&&v!=5&&v!=6&&v!=7)return false;
+    }else if(v!=3&&v!=4&&v!=5&&v!=6&&v!=7&&v!=8)return false;
     if(!validConfig(c))return false;
     MusicalState next{};
     next.config=c;
@@ -162,6 +165,7 @@ static bool readState(IBStream* stream,MusicalState& state,MusicalMemory& memory
         for(auto& pin:memory.pins)if(!readItem(s,pin))return false;
         for(unsigned i=0;i<size;++i)if(!readItem(s,memory.sketch[i]))return false;
         if(!memory.valid())return false;
+        if(v<8)for(const auto& item:memory.sketch)if(!item.valid(6,false))return false;
     }
     if(v>=5){
         if(!s.readInt32u(next.performance))return false;
@@ -172,6 +176,16 @@ static bool readState(IBStream* stream,MusicalState& state,MusicalMemory& memory
         if(v==6&&(next.performance&~0x7fffffu))return false;
         if(!validPerformance(next.performance))return false;
     }
+    if(v==8){
+        uint32 length=0;if(!s.readInt32u(length)||!length||length>INT32_MAX)return false;
+        std::vector<uint8_t> bytes;std::array<uint8_t,65536> chunk{};
+        for(uint32 left=length;left;){auto n=std::min<uint32>(left,uint32(chunk.size()));
+            if(s.readRaw(chunk.data(),n)!=int32(n))return false;
+            bytes.insert(bytes.end(),chunk.begin(),chunk.begin()+n);left-=n;}
+        seq::Document decoded;
+        if(!seq::decode(decoded,bytes.data(),bytes.size())||!sameProjection(decoded,memory))return false;
+        if(sequence&&!sequence->restore(decoded.state(),decoded.nextId()))return false;
+    }else if(sequence&&!migrateSequence(memory,*sequence))return false;
     state=next;return true;
 }
 class Processor final:public AudioEffect {
@@ -185,6 +199,44 @@ public:
     static FUnknown* create(void*){return static_cast<IAudioProcessor*>(new Processor);}
     tresult PLUGIN_API notify(IMessage* message)override{
         if(!message||!message->getMessageID())return kInvalidArgument;
+        if(std::strcmp(message->getMessageID(),sequenceRequest)==0){
+            int64 known=0;
+            if(!message->getAttributes()||message->getAttributes()->getInt(sequenceRevisionField,known)!=kResultOk||known<0)return kResultFalse;
+            return sendSequence(uint64_t(known));
+        }
+        if(std::strcmp(message->getMessageID(),sequenceEdit)==0){
+            const void* data=nullptr;uint32 size=0;seq::EditCommand command{};
+            if(!message->getAttributes()||message->getAttributes()->getBinary(sequenceCommandField,data,size)!=kResultOk||
+               !data||size!=sizeof(command))return kResultFalse;
+            std::memcpy(&command,data,size);
+            try{
+                std::lock_guard<std::mutex> guard(stateWriter_);drainActionsLocked();syncCursorLocked();
+                auto memory=std::make_unique<MusicalMemory>();memory_.copyTo(*memory);
+                auto draft=sequenceDocument_;draft.setMainCursor(memoryEdits_.meta().cursor);
+                const auto oldId=draft.state().edit;
+                if(!seq::applyEdit(draft,command)||!projectSequence(draft,*memory))return kResultFalse;
+                if(draft.state().edit!=oldId)draft.setMainCursor(0);
+                else draft.setMainCursor(draft.state().mainCursor);
+                seq::PlaybackPlan plan;if(!seq::compilePlaybackPlan(draft,plan))return kResultFalse;
+                sequenceDocument_=std::move(draft);
+                memoryEdits_.sequenceChanged(sequenceDocument_.state().mainCursor,sequenceDocument_.canUndo(),sequenceDocument_.canRedo());
+                if(!sequencePlans_.publish(std::move(plan))||!publishMemory(*memory))return kResultFalse;
+            }catch(...){return kResultFalse;}
+            sendSequence(0);sendMemory(0);return kResultOk;
+        }
+        if(std::strcmp(message->getMessageID(),sequenceTransportMessage)==0){
+            const void* bytes=nullptr;uint32 size=0;SequenceCommand command;
+            if(!message->getAttributes()||message->getAttributes()->getBinary(sequenceCommandField,bytes,size)!=kResultOk||
+                !bytes||size!=sizeof(command))return kResultFalse;
+            std::memcpy(&command,bytes,size);if(!command.valid())return kResultFalse;
+            std::lock_guard<std::mutex> guard(stateWriter_);drainActionsLocked();
+            if(command.action==uint64_t(SequenceAction::PlaySequence)&&!sequenceDocument_.state().find(command.sequence))return kResultFalse;
+            if(command.action==uint64_t(SequenceAction::PlayArrangement)&&sequenceDocument_.state().arrangement.empty())return kResultFalse;
+            if(command.action==uint64_t(SequenceAction::PlaySequence)||command.action==uint64_t(SequenceAction::PlayArrangement)){
+                if(!publishSequence())return kResultFalse;sequenceStop_.store(false);
+            }
+            sequenceRequests_.publish(command);return kResultOk;
+        }
         if(std::strcmp(message->getMessageID(),navigationWrapMessage)==0){
             int64 wrap=0;
             if(!message->getAttributes()||message->getAttributes()->getInt(navigationWrapField,wrap)!=kResultOk||
@@ -192,7 +244,7 @@ public:
             navigationWrap_.store(wrap!=0);return kResultOk;
         }
         if(std::strcmp(message->getMessageID(),panicMessage)==0){
-            auditions_.cancel();
+            sequenceStop_.store(true);auditions_.cancel();
             releasePending_.store(true,std::memory_order_release);
             deliveredOutput_.invalidate();
             return kResultOk;
@@ -263,7 +315,7 @@ public:
                 std::lock_guard<std::mutex> guard(stateWriter_);
                 drainActionsLocked();
                 auto next=std::make_unique<MusicalMemory>();memory_.copyTo(*next);
-                if(!memoryEdits_.apply(*next,cmd))return kResultFalse;
+                if(!applyMemoryEdit(*next,cmd))return kResultFalse;
                 if(!publishMemory(*next))return kResultFalse;
             }
             // Reply after releasing the writer lock: hosts may route synchronously.
@@ -327,10 +379,10 @@ public:
         return size==kSample32||size==kSample64?kResultTrue:kResultFalse;
     }
     uint32 PLUGIN_API getProcessContextRequirements() override{
-        return IProcessContextRequirements::kNeedTempo|IProcessContextRequirements::kNeedTransportState;
+        return IProcessContextRequirements::kNeedTempo|IProcessContextRequirements::kNeedTransportState|IProcessContextRequirements::kNeedProjectTimeMusic;
     }
     tresult PLUGIN_API setupProcessing(ProcessSetup& setup) override{
-        router_.setupClock(setup.sampleRate);
+        router_.setupClock(setup.sampleRate);sequenceSampleRate_=setup.sampleRate;sequenceStop_.store(true);
         transportPlaying_=false;
         releasePending_.store(true);
         deliveredOutput_.invalidate();
@@ -338,11 +390,11 @@ public:
     }
     tresult PLUGIN_API setProcessing(TBool state) override{
         processing_.store(state!=0);
-        if(!state){auditions_.cancel();releasePending_.store(true,std::memory_order_release);deliveredOutput_.invalidate();}
+        if(!state){sequenceStop_.store(true);auditions_.cancel();releasePending_.store(true,std::memory_order_release);deliveredOutput_.invalidate();}
         return kResultOk;
     }
     tresult PLUGIN_API setActive(TBool state) override{
-        if(!state){processing_.store(false);auditions_.cancel();releasePending_.store(true,std::memory_order_release);deliveredOutput_.invalidate();}
+        if(!state){sequenceStop_.store(true);processing_.store(false);auditions_.cancel();releasePending_.store(true,std::memory_order_release);deliveredOutput_.invalidate();}
         return AudioEffect::setActive(state);
     }
     tresult PLUGIN_API disconnect(IConnectionPoint* other)override{
@@ -357,20 +409,25 @@ public:
         drainActionsLocked();
         if(!config_.read(state))return kResultFalse;
         memory_.copyTo(*memory);
-        if(!s.writeInt32u(magic)||!s.writeInt32u(7)||!s.writeInt32u(state.config))return kResultFalse;
+        if(!s.writeInt32u(magic)||!s.writeInt32u(8)||!s.writeInt32u(state.config))return kResultFalse;
         for(auto choice:state.choices)if(!s.writeInt32u(choice))return kResultFalse;
         if(!s.writeInt32u(state.sketchMode)||!s.writeInt32u(state.start)||
            !s.writeInt32u(state.page)||!s.writeInt32u(memory->size))return kResultFalse;
         for(const auto& pin:memory->pins)if(!writeItem(s,pin))return kResultFalse;
         for(unsigned i=0;i<memory->size;++i)if(!writeItem(s,memory->sketch[i]))return kResultFalse;
         if(!s.writeInt32u(state.performance))return kResultFalse;
+        const auto bytes=seq::encode(sequenceDocument_);
+        if(bytes.size()>INT32_MAX||!s.writeInt32u(uint32(bytes.size()))||s.writeRaw(const_cast<uint8_t*>(bytes.data()),uint32(bytes.size()))!=int32(bytes.size()))return kResultFalse;
         return kResultOk;
     }
     tresult PLUGIN_API setState(IBStream* stream) override{
         MusicalState state{};auto memory=std::make_unique<MusicalMemory>();
-        if(!readState(stream,state,*memory))return kResultFalse;
+        seq::Document decoded;
+        if(!readState(stream,state,*memory,&decoded))return kResultFalse;
         std::lock_guard<std::mutex> guard(stateWriter_);
         drainActionsLocked();
+        if(!sequenceDocument_.restore(decoded.state(),decoded.nextId())||!publishSequence())return kResultFalse;
+        sequenceRequests_.publish({});sequenceStop_.store(true);
         stateEpoch_.fetch_add(1);auditions_.cancel();
         memoryEdits_.restored();publishMemory(*memory);
         config_.restore(state);
@@ -532,6 +589,15 @@ public:
                 case 5:router_.sustain(c,false,at,emit);resetExpression(c,at);break;
             }
         };
+        auto releaseSequence=[&](int at){router_.stopSequence(at,emit);};
+        auto advanceSequenced=[&](int at){
+            if(!canEmit||failed)return;
+            sequenceTransport_.dispatchThrough(at,[&](int t){if(t>0&&!failed)router_.advance(t-1,emit);},
+                releaseSequence,[&](int t,const seq::Attack& attack){
+                    if(!failed)router_.startSequence(attack.notes.data(),attack.velocity.data(),attack.count,0,t,emit);
+                });
+            if(!failed)router_.advance(at,emit);
+        };
         auto updateAt=[&](int32 offset){
             if(!canEmit||failed)return;
             const bool was=router_.sketchActive();
@@ -549,7 +615,7 @@ public:
                 for(unsigned j=0;j<activeCount;++j){const auto& c=cursors[activeCursors[j]];if(c.valid&&c.offset<at)at=c.offset;}
                 if(at==INT32_MAX||at>offset)break;
                 const int32 atSample=std::clamp(at,0,std::max(0,data.numSamples-1));
-                if(canEmit&&!failed&&atSample>0)router_.advance(atSample-1,emit);
+                if(canEmit&&!failed&&atSample>0)advanceSequenced(atSample-1);
                 for(unsigned j=0;j<activeParams;++j){
                     const auto i=activeCursors[j];auto& c=cursors[i];
                     while(c.valid&&c.offset==at){
@@ -613,7 +679,7 @@ public:
                                     }
                                 }
                             }else if(action==PerformanceAction::Panic){
-                                auditions_.cancel();
+                                sequenceTransport_.stop(atSample,releaseSequence);auditions_.cancel();
                                 if(canEmit&&!failed)router_.panic(atSample,emit);
                                 else {releasePending_.store(true);deliveredOutput_.invalidate();}
                             }else if((canEmit||data.numSamples==0)&&!failed&&!(config&bypassBit)){
@@ -629,7 +695,7 @@ public:
             }
         };
         if(!canEmit){
-            if(data.numSamples>0){auditions_.cancel();releasePending_.store(true);deliveredOutput_.invalidate();}
+            if(data.numSamples>0){sequenceStop_.store(true);auditions_.cancel();releasePending_.store(true);deliveredOutput_.invalidate();}
             applyThrough(INT32_MAX);publish();router_.finishBlock(data.numSamples);
             return kResultOk;
         }
@@ -658,6 +724,31 @@ public:
         updateAt(0);
         auditions_.synchronize([&]{router_.stopAudition(0,emit);});
         applyThrough(0);
+        if(!failed){
+            SequenceCommand command;const bool requestedCommand=sequenceRequests_.read(sequenceSeen_,command);
+            if(sequenceStop_.exchange(false)){sequenceTransport_.stop(0,releaseSequence);hostSequenceClock_.reset();}
+            else if(requestedCommand){
+                const auto action=static_cast<SequenceAction>(command.action);
+                if(action==SequenceAction::Stop){sequenceTransport_.stop(0,releaseSequence);hostSequenceClock_.reset();
+                    sequenceClock_=static_cast<SequenceClock>(command.clock);sequenceTempo_=double(command.tempoMilli)/1000.;}
+                else if(action==SequenceAction::SetTempo){if(sequenceClock_==SequenceClock::Internal)sequenceTempo_=double(command.tempoMilli)/1000.;}
+                else if(action==SequenceAction::Rewind){if(sequenceTransport_.armed())sequenceTransport_.seek(0,releaseSequence);hostSequenceClock_.reset();}
+                else {sequenceClock_=static_cast<SequenceClock>(command.clock);sequenceTempo_=double(command.tempoMilli)/1000.;
+                    hostSequenceClock_.reset();sequenceTransport_.start(action==SequenceAction::PlaySequence?seq::Scope::Sequence:seq::Scope::Arrangement,command.sequence,releaseSequence);}
+            }
+            if(sequenceTransport_.armed()){
+                bool valid=true;double tempo=sequenceTempo_;
+                if(sequenceClock_==SequenceClock::Host){
+                    const auto* c=data.processContext;valid=c&&(c->state&ProcessContext::kTempoValid);
+                    if(valid)tempo=c->tempo;
+                    valid=hostSequenceClock_.block(valid&&(c->state&ProcessContext::kPlaying),
+                        valid&&(c->state&ProcessContext::kProjectTimeMusicValid),c?c->projectTimeMusic:0.,tempo,sequenceSampleRate_,data.numSamples,
+                        [&](seq::Tick tick){return sequenceTransport_.seek(tick,releaseSequence);});
+                }
+                if(valid&&std::isfinite(tempo)&&tempo>=1&&tempo<=1000)sequenceDisplayTempo_=tempo;
+                sequenceTransport_.beginBlock(data.numSamples,sequenceSampleRate_,tempo,valid,releaseSequence);
+            }
+        }
         if(!failed)router_.expireAudition(0,emit);
         if(!failed)auditions_.drain([&](const AuditionCommand& c){if(!failed)router_.audition(c,0,emit);},
             [&]{router_.stopAudition(0,emit);});
@@ -666,7 +757,7 @@ public:
                 Event e{};if(events->getEvent(i,e)!=kResultOk||e.busIndex!=0)continue;
                 if(e.sampleOffset<0||e.sampleOffset>=data.numSamples)continue;
                 applyThrough(e.sampleOffset);
-                if(!failed)router_.advance(e.sampleOffset,emit);
+                if(!failed)advanceSequenced(e.sampleOffset);
                 if(failed)break;
                 if(e.type==Event::kNoteOnEvent){
                     if(!std::isfinite(e.noteOn.velocity))continue;
@@ -679,8 +770,15 @@ public:
             }
         }
         applyThrough(INT32_MAX);
-        if(!failed)router_.advance(data.numSamples-1,emit);
+        if(!failed)advanceSequenced(data.numSamples-1);
         if(!failed)router_.expireAudition(data.numSamples-1,emit);
+        sequenceTransport_.finishBlock();if(failed){sequenceStop_.store(true);}
+        if(sequenceClock_==SequenceClock::Internal)sequenceDisplayTempo_=sequenceTempo_;
+        const bool armed=sequenceTransport_.armed()&&!failed;
+        sequenceStatus_.publish({armed?(sequenceTransport_.running()?2u:1u):0u,uint64_t(sequenceTransport_.scope()),
+            armed?sequenceTransport_.sequenceId():0,armed?sequenceTransport_.occurrenceId():0,
+            armed?sequenceTransport_.playingStep():seq::capacity,armed?sequenceTransport_.repeat():0,
+            uint64_t(sequenceClock_),uint64_t(std::lround(sequenceDisplayTempo_*1000.)),armed&&sequenceTransport_.pendingStructure()});
         publish();router_.finishBlock(data.numSamples);
         router_.publishFeedback(feedback_,failed);publishedFeedbackEpoch_.store(epoch);
         if(deliveredDirty){
@@ -710,6 +808,29 @@ private:
         if(!memory_.replace(memory,meta.revision))return false;
         navigation_.replace(meta.revision,unsigned(meta.cursor));return true;
     }
+    tresult sendSequence(uint64_t known){
+        std::vector<uint8_t> bytes;uint64_t revision=0;SequenceStatus status{};
+        {
+            std::lock_guard<std::mutex> guard(stateWriter_);drainActionsLocked();
+            revision=sequenceDocument_.revision();if(known!=revision)bytes=seq::encode(sequenceDocument_);
+        }
+        if(!sequenceStatus_.read(status))return kResultFalse;
+        if(!processing_.load()){status.state=status.scope=status.sequence=status.occurrence=status.repeat=status.pending=0;status.step=seq::capacity;}
+        auto reply=owned(allocateMessage());if(!reply||!reply->getAttributes())return kResultFalse;
+        reply->setMessageID(sequenceReply);auto* a=reply->getAttributes();
+        if(a->setInt(sequenceRevisionField,static_cast<int64>(revision))!=kResultOk||
+            a->setBinary(sequenceStatusField,&status,sizeof(status))!=kResultOk)return kResultFalse;
+        if(!bytes.empty()&&(bytes.size()>UINT32_MAX||a->setBinary(sequenceDocumentField,bytes.data(),uint32(bytes.size()))!=kResultOk))return kResultFalse;
+        return sendMessage(reply.get());
+    }
+    bool publishSequence(){
+        seq::PlaybackPlan plan;return seq::compilePlaybackPlan(sequenceDocument_,plan)&&sequencePlans_.publish(std::move(plan));
+    }
+    bool applyMemoryEdit(MusicalMemory& memory,const MemoryCommand& cmd){
+        const auto before=sequenceDocument_.revision();
+        if(!editMainSequence(sequenceDocument_,memoryEdits_,memory,cmd))return false;
+        return before==sequenceDocument_.revision()||publishSequence();
+    }
     void drainActionsLocked(){
         syncCursorLocked();
         actions_.drain([&](const ActionRequest& req){
@@ -720,7 +841,7 @@ private:
             try{
                 auto next=std::make_unique<MusicalMemory>();
                 memory_.copyTo(*next);
-                if(memoryEdits_.apply(*next,cmd))publishMemory(*next);
+                if(applyMemoryEdit(*next,cmd))publishMemory(*next);
             }catch(...){
                 // Never throw through a host callback or terminate the worker.
             }
@@ -767,6 +888,16 @@ private:
     bool navigationRelease_=false;
     std::atomic<bool> actionStop_{true};
     std::thread actionWorker_;
+    seq::Document sequenceDocument_;
+    seq::PlanMailbox sequencePlans_;
+    seq::Transport sequenceTransport_{sequencePlans_};
+    SequenceRequests sequenceRequests_;
+    SequenceStatusBank sequenceStatus_;
+    HostSequenceClock hostSequenceClock_;
+    std::atomic<bool> sequenceStop_{false};
+    uint64_t sequenceSeen_=0;
+    SequenceClock sequenceClock_=SequenceClock::Internal;
+    double sequenceTempo_=120.,sequenceSampleRate_=48000.,sequenceDisplayTempo_=120.;
     NoteRouter router_;
     FeedbackBank feedback_;std::atomic<uint32_t> publishedFeedbackEpoch_{0};uint32_t lastFeedbackEpoch_=0;
     std::array<unsigned,16> mod_{},pressure_{};
@@ -791,6 +922,29 @@ class Controller final:public EditController,public IMidiMapping {
     OutputClient editorOutput_;
     MemoryInbox memoryInbox_;
     MemoryMeta editorMeta_{};
+    SequenceEditorClient sequenceClient_;
+    void pollSequence(){
+        sequenceClient_.take();
+        auto m=owned(allocateMessage());if(!m||!m->getAttributes())return;
+        m->setMessageID(sequenceRequest);
+        if(m->getAttributes()->setInt(sequenceRevisionField,static_cast<int64>(sequenceClient_.revision))==kResultOk)sendMessage(m.get());
+        sequenceClient_.take();
+    }
+    bool editSequence(seq::EditCommand command){
+        auto m=owned(allocateMessage());if(!m||!m->getAttributes())return false;
+        m->setMessageID(sequenceEdit);
+        if(m->getAttributes()->setBinary(sequenceCommandField,&command,sizeof(command))!=kResultOk||sendMessage(m.get())!=kResultOk)return false;
+        const auto action=static_cast<seq::EditAction>(command.action);
+        if(action==seq::EditAction::Select||action==seq::EditAction::New||action==seq::EditAction::Duplicate||action==seq::EditAction::DeleteSequence){
+            if(beginEdit(sketchPageId)==kResultOk){setParamNormalized(sketchPageId,0.);performEdit(sketchPageId,0.);endEdit(sketchPageId);}
+        }
+        setDirty(true);return true;
+    }
+    bool transportSequence(SequenceCommand command){
+        auto m=owned(allocateMessage());if(!m||!m->getAttributes())return false;
+        m->setMessageID(sequenceTransportMessage);
+        return m->getAttributes()->setBinary(sequenceCommandField,&command,sizeof(command))==kResultOk&&sendMessage(m.get())==kResultOk;
+    }
     uint64_t pendingEdit_=0,pendingAction_=0;
     int sentWrap_=-1;
     uint64_t seenNavigationPage_=0;
@@ -944,14 +1098,22 @@ public:
         return kResultOk;
     }
     tresult PLUGIN_API connect(IConnectionPoint* other)override{
-        editorOutput_.reset();sentWrap_=-1;seenNavigationPage_=0;receivedNavigationPage_.store(0);
+        sequenceClient_.reset();editorOutput_.reset();sentWrap_=-1;seenNavigationPage_=0;receivedNavigationPage_.store(0);
         const auto result=EditController::connect(other);if(result==kResultOk)sendWrap();return result;
     }
     tresult PLUGIN_API disconnect(IConnectionPoint* other)override{
-        editorOutput_.reset();return EditController::disconnect(other);
+        sequenceClient_.reset();editorOutput_.reset();return EditController::disconnect(other);
     }
     tresult PLUGIN_API notify(IMessage* message)override{
         if(!message||!message->getMessageID())return kInvalidArgument;
+        if(std::strcmp(message->getMessageID(),sequenceReply)==0){
+            int64 revision=0;const void* data=nullptr;uint32 size=0;SequenceStatus status{};
+            auto* a=message->getAttributes();if(!a||a->getInt(sequenceRevisionField,revision)!=kResultOk||revision<=0||
+                a->getBinary(sequenceStatusField,data,size)!=kResultOk||!data||size!=sizeof(status))return kResultFalse;
+            std::memcpy(&status,data,size);data=nullptr;size=0;
+            if(a->getBinary(sequenceDocumentField,data,size)!=kResultOk){data=nullptr;size=0;}
+            return sequenceClient_.receive(uint64_t(revision),data,size,status)?kResultOk:kResultFalse;
+        }
         if(std::strcmp(message->getMessageID(),outputReply)==0){
             const void* bytes=nullptr;uint32 size=0;
             if(!message->getAttributes()||message->getAttributes()->getBinary(outputField,bytes,size)!=kResultOk||
@@ -984,11 +1146,15 @@ public:
         editorFeedback_.publish(frame);return kResultOk;
     }
     IPlugView* PLUGIN_API createView(FIDString name)override{
-        if(name&&std::strcmp(name,ViewType::kEditor)==0)
-                        return new PixelEditor(this,*editorMemory_,editorRevision_,editorPreferences_,editorFeedback_,editorOutput_,editorMeta_,
+        if(name&&std::strcmp(name,ViewType::kEditor)==0){
+            sequenceClient_.poll=[this]{pollSequence();};
+            sequenceClient_.edit=[this](seq::EditCommand c){return editSequence(c);};
+            sequenceClient_.transport=[this](SequenceCommand c){return transportSequence(c);};
+            return new PixelEditor(this,*editorMemory_,editorRevision_,editorPreferences_,editorFeedback_,editorOutput_,editorMeta_,sequenceClient_,
                 [this]{pollEditor();},[this](const MemoryCommand& cmd){editMemory(cmd);},
                 [this](const AuditionCommand& cmd){return sendAudition(cmd);},
                 [this](const EditorModel::Edits& edits){applyPreset(edits);});
+        }
         return nullptr;
     }
 #endif
@@ -1115,7 +1281,7 @@ public:
         for(unsigned i=0;i<paramCount;++i)
             setParamNormalized(i,double(paramValue(state,i))/paramMax(i));
 #ifdef LEIA_PIXEL_EDITOR
-        *editorMemory_=*memory;editorMeta_={};memoryInbox_.discard();pendingEdit_=pendingAction_=0;
+        sequenceClient_.reset();*editorMemory_=*memory;editorMeta_={};memoryInbox_.discard();pendingEdit_=pendingAction_=0;
         ++editorRevision_;
 #endif
         return kResultOk;

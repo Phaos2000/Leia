@@ -57,6 +57,8 @@
 #include "PlayPadGui.h"
 #include "PopupMenuGui.h"
 #include "PresetMenu.h"
+#include "SequenceMemory.h"
+#include "../plugin/source/SequencePanel.h"
 
 #pragma comment(lib, "winmm.lib")
 #pragma comment(lib, "user32.lib")
@@ -120,6 +122,8 @@ constexpr UINT WM_APP_TICK = WM_APP + 1;
 constexpr UINT WM_APP_TRAY = WM_APP + 2;
 constexpr UINT WM_APP_SHOW = WM_APP + 3;
 constexpr UINT WM_APP_KEYS = WM_APP + 4;  // KEYS: ALL WINDOWS: a key the hook handed over (wParam vkey, lParam scan | flags)
+constexpr UINT WM_APP_SEQUENCE = WM_APP + 6;
+constexpr UINT_PTR TIMER_SEQUENCE = 10;
 constexpr UINT WM_APP_CLOCK = WM_APP + 5;  // CLOCK IN: clock bytes wait in the ring (or the driver closed the port)
 constexpr UINT_PTR TIMER_REFRESH = 1, TIMER_RESCAN = 2, TIMER_RESCAN_SOON = 3, TIMER_SAVE = 4,  // 5 was the SKETCH flash (gone, Q230)
                    TIMER_ANYWHERE = 6,  // ALL WINDOWS: checks that Windows still runs the keyboard hook
@@ -292,6 +296,8 @@ struct App {
     int pressed = -1;       // control held down by the mouse
     struct SketchDrag {
         MemoryItem item;
+        leia::seq::Chord sequenceChord{};
+        uint64_t sequenceRevision=0;
         int source = -1, from = -1, size = 0, x = 0, y = 0, pageHover = -1;
         int listPc = -1, listRow = -1;
         Row choice;
@@ -341,7 +347,20 @@ struct App {
     // Chord memory (docs/CHORD_MEMORY_STAGES_2_4.md): the sketch, and what is sounding from it. A memory
     // cell, a FITS NEXT cell, PREVIOUS or NEXT sounds while the mouse button or key is held (holdId);
     // keys 1-8 likewise (holdKey: the virtual key that started it).
-    ChordMemory memory;
+    leia::seq::SequenceMemory memory;
+    leia::plugin::SequenceEditorClient sequenceClient;
+    leia::plugin::MemoryMeta sequenceMeta{};
+    std::unique_ptr<leia::plugin::SequencePanel> sequencePanel;
+    leia::seq::PlanMailbox sequencePlans;
+    leia::seq::Transport sequence{sequencePlans};
+    uint64_t sequencePlanGeneration=0, sequenceLastUs=0, sequenceDeadline=0, sequencePanicEpoch=0;
+    double sequenceClockAnchor=0;
+    bool sequenceClockAnchored=false,sequenceReleasing=false;
+    unsigned sequenceClock=0,sequenceTempo=120000;
+    MMRESULT sequenceTimer=0;
+    HWND sequenceWindow=nullptr;
+    Canvas sequenceCanvas;
+    bool sequencePeriod=false;
     int holdId = -1;
     WPARAM holdKey = 0;
     LearnTarget holdButton = LearnTarget::ChordSelect;  // the learned NEXT / PREVIOUS holding it, if one is
@@ -390,6 +409,136 @@ struct ShortSender {
     ShortSender() { settleStrum(); }
     void operator()(uint32_t m) const { sendShortRaw(m); }
 };
+
+// The sequence clock and document run on the native window thread. Only
+// one-shot timer wakeups cross threads; MIDI ownership stays in ChordRouter.
+void refreshAll();
+void sequenceDetach(bool detach);
+void sequenceSync(){
+    auto& c=g.sequenceClient;
+    if(c.revision!=g.memory.generation()){
+        c.document.restore(g.memory.document().state(),g.memory.document().nextId());
+        c.revision=g.memory.generation();++c.update;
+    }
+    c.status={g.sequence.armed()?(g.sequence.running()?2ull:1ull):0ull,uint64_t(g.sequence.scope()),g.sequence.sequenceId(),g.sequence.occurrenceId(),g.sequence.playingStep(),g.sequence.repeat(),g.sequenceClock,g.sequenceTempo,g.sequence.pendingStructure()};
+    g.sequenceMeta.revision=c.revision;
+}
+bool sequencePublish(){
+    if(g.sequencePlanGeneration==g.memory.generation())return true;
+    leia::seq::PlaybackPlan plan;
+    if(!leia::seq::compilePlaybackPlan(g.memory.document(),plan)||!g.sequencePlans.publish(std::move(plan)))return false;
+    g.sequencePlanGeneration=g.memory.generation();return true;
+}
+void sequenceRelease(int){ShortSender send;g.router.sequenceOff(send);g.router.dirty=true;}
+void sequenceTrigger(int,const leia::seq::Attack& a){
+    ShortSender send;const double bpm=g.sequenceClock?g.router.clock.bpm():g.sequenceTempo/1000.;
+    const double gateMs=bpm>0?double(a.release-a.onset)*60000./(bpm*leia::seq::ppq):0.;
+    g.router.sequenceOn(a.notes.data(),a.velocity.data(),a.count,send,nowMs(),bpm,gateMs);g.router.dirty=true;
+}
+void sequenceCancelWake(){
+    if(g.sequenceTimer){timeKillEvent(g.sequenceTimer);g.sequenceTimer=0;}
+    if(g.hwnd)KillTimer(g.hwnd,TIMER_SEQUENCE);
+    g.sequenceDeadline=0;
+}
+void sequenceStop(){
+    g.sequence.stop(0,sequenceRelease);sequenceCancelWake();
+    if(g.sequencePeriod){timeEndPeriod(1);g.sequencePeriod=false;}
+    g.sequenceClockAnchored=false;g.router.dirty=true;
+}
+void CALLBACK sequenceWake(UINT,UINT,DWORD_PTR data,DWORD_PTR,DWORD_PTR){PostMessageW(reinterpret_cast<HWND>(data),WM_APP_SEQUENCE,0,0);}
+void sequenceAdvance(uint64_t now){
+    if(!g.sequence.armed())return;
+    if(g.router.sequencePanicEpoch!=g.sequencePanicEpoch||(!outRunning()&&!g.capture)){sequenceStop();return;}
+    if(!sequencePublish()){sequenceStop();return;}
+    double bpm=g.sequenceTempo/1000.;
+    bool valid=true;
+    if(g.sequenceClock){
+        valid=g.clockIn.h&&g.router.clock.canPlaceInTicks(int64_t(now));
+        if(valid){
+            bpm=g.router.clock.bpm();
+            double phase=g.router.clock.tickAtUs(int64_t(now));
+            if(!g.sequenceClockAnchored){g.sequenceClockAnchor=phase-double(g.sequence.tickPosition())/40.;g.sequenceClockAnchored=true;g.sequenceLastUs=now?now-1:0;}
+            else{
+                const double target=(phase-g.sequenceClockAnchor)*40.;
+                const double predicted=double(g.sequence.tickPosition())+double(now>=g.sequenceLastUs?now-g.sequenceLastUs:0)*bpm*leia::seq::ppq/60000000.;
+                const double correction=(target-predicted)*60./(leia::seq::ppq*.10);
+                bpm+=std::clamp(correction,-bpm*.05,bpm*.05);
+            }
+        }else g.sequenceClockAnchored=false;
+    }
+    auto elapsed=now>=g.sequenceLastUs?now-g.sequenceLastUs:0;
+    // Do not emit a backlog of historical chord attacks after suspend.
+    if(elapsed>1000000){sequenceStop();return;}
+    if(!elapsed&&!valid)elapsed=1;
+    if(elapsed){
+        g.sequenceLastUs=now;
+        const auto priorStep=g.sequence.playingStep();
+        const auto priorState=g.sequence.running();
+        const auto priorOccurrence=g.sequence.occurrenceId();
+        if(g.sequence.beginBlock(int(elapsed),1000000.,bpm,valid,sequenceRelease)){
+            g.sequence.dispatchThrough(int(elapsed)-1,[](int){},sequenceRelease,sequenceTrigger);
+            g.sequence.finishBlock();
+        }
+        if(priorStep!=g.sequence.playingStep()||priorState!=g.sequence.running()||priorOccurrence!=g.sequence.occurrenceId())g.router.dirty=true;
+    }
+    if(!g.sequence.armed()){sequenceStop();return;}
+}
+void sequenceArm(){
+    if(!g.sequence.armed()||!g.hwnd||g.selftest)return;
+    // External clock wakes us on its bytes; a bounded wake detects lost clock.
+    const uint64_t now=nowUs();
+    int frames=g.sequence.nextDelayFrames();
+    uint64_t delay=frames==INT_MAX?100000ull:uint64_t(frames)+1;
+    if(g.sequenceClock)delay=std::min<uint64_t>(delay,100000);
+    const uint64_t due=now+std::min<uint64_t>(delay,60000000);
+    if(g.sequenceDeadline&&g.sequenceDeadline<=due+1000)return;
+    sequenceCancelWake();g.sequenceDeadline=due;
+    const UINT ms=UINT(std::clamp<uint64_t>((delay+999)/1000,1,60000));
+    g.sequenceTimer=timeSetEvent(ms,1,sequenceWake,reinterpret_cast<DWORD_PTR>(g.hwnd),TIME_ONESHOT|TIME_CALLBACK_FUNCTION|TIME_KILL_SYNCHRONOUS);
+    if(!g.sequenceTimer)SetTimer(g.hwnd,TIMER_SEQUENCE,ms,nullptr);
+}
+bool sequenceCommand(const leia::plugin::SequenceCommand& cmd){
+    using namespace leia::plugin;using leia::seq::Scope;
+    if(!cmd.valid())return false;
+    const auto action=static_cast<SequenceAction>(cmd.action);
+    if(action==SequenceAction::SetTempo){sequenceAdvance(nowUs());g.sequenceTempo=unsigned(cmd.tempoMilli);sequenceCancelWake();sequenceArm();sequenceSync();return true;}
+    auto scope=g.sequence.scope();auto id=g.sequence.sequenceId();
+    sequenceStop();g.sequenceClock=unsigned(cmd.clock);g.sequenceTempo=unsigned(cmd.tempoMilli);
+    if(action!=SequenceAction::Stop){
+        if(action==SequenceAction::PlaySequence){scope=Scope::Sequence;id=cmd.sequence;}
+        else if(action==SequenceAction::PlayArrangement){scope=Scope::Arrangement;id=0;}
+        else if(scope==Scope::None){sequenceSync();return true;}
+        if(!sequencePublish()||!g.sequence.start(scope,id,sequenceRelease))return false;
+        g.sequencePanicEpoch=g.router.sequencePanicEpoch;
+        g.sequenceLastUs=nowUs()-1;g.sequenceClockAnchored=false;
+        if(!g.selftest)g.sequencePeriod=timeBeginPeriod(1)==TIMERR_NOERROR;
+        sequenceAdvance(nowUs());sequenceArm();
+    }
+    sequenceSync();g.router.dirty=true;return true;
+}
+void sequenceClockByte(uint8_t b,uint64_t us){
+    if(!g.sequence.armed()||!g.sequenceClock)return;
+    if(b==0xFA){
+        auto scope=g.sequence.scope();auto id=g.sequence.sequenceId();
+        g.sequence.start(scope,id,sequenceRelease);g.sequenceClockAnchored=false;g.sequenceLastUs=us;
+    }else if(b==0xFC||b==0xFF||b==0xFB){g.sequenceClockAnchored=false;g.sequenceLastUs=us;
+        g.sequence.beginBlock(1,1000000.,120.,false,sequenceRelease);}
+    sequenceCancelWake();
+}
+void initSequencePanel(){
+    if(g.sequencePanel)return;
+    g.sequenceClient.poll=[](){sequenceSync();};
+    g.sequenceClient.edit=[](leia::seq::EditCommand cmd){
+        const bool result=g.memory.editCommand(cmd,cmd.revision);sequenceSync();g.router.dirty=true;return result;
+    };
+    g.sequenceClient.transport=sequenceCommand;
+    g.sequencePanel=std::make_unique<leia::plugin::SequencePanel>(g.sequenceClient,g.sequenceMeta,nullptr,sequenceDetach);
+    g.sequencePanel->state.midiClock=true;
+    g.sequencePanel->localAudition([](const leia::seq::Chord* chord){
+        ShortSender send;if(chord)g.router.auditionOn(chord->memory(),send);else g.router.auditionOff(send);g.router.dirty=true;
+    });
+    sequenceSync();
+}
 
 void sendLongRaw(const uint8_t* data, size_t size) {
     if (g.capture) {
@@ -589,6 +738,7 @@ void closeInput() {
 }
 
 void closeOutput() {
+    sequenceStop();
     if (!g.out) return;
     // Note-offs first for raw notes and chords, so the port does not rely on its reset alone.
     g.router.releaseRawHeld(ShortSender{});
@@ -729,6 +879,7 @@ void drainClock() {
         for (; t != head; ++t) {
             const App::ClockIn::Entry e = c.ring[t % App::ClockIn::kRing];
             g.router.clockByte(e.b, e.us, e.lost);
+            sequenceClockByte(e.b,uint64_t(e.us));
         }
     }
     c.tail.store(head, std::memory_order_release);
@@ -1667,8 +1818,58 @@ void paint(HDC dc, const RECT& clip, const Canvas& cv, bool light, int k = 0) {
 }
 
 // Rebuild the view from the router and the ports, render it, and repaint only what changed.
+void refreshSequenceDetached(){
+    if(!g.sequenceWindow||!IsWindowVisible(g.sequenceWindow)||IsIconic(g.sequenceWindow))return;
+    sequenceSync();g.sequencePanel->render(g.sequenceCanvas);
+    RECT client{};GetClientRect(g.sequenceWindow,&client);
+    const int w=g.sequenceCanvas.w*zoomMult(),h=g.sequenceCanvas.h*zoomMult();
+    if(client.right!=w||client.bottom!=h){RECT r{0,0,w,h};AdjustWindowRect(&r,kStyle,FALSE);SetWindowPos(g.sequenceWindow,nullptr,0,0,r.right-r.left,r.bottom-r.top,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);}
+    InvalidateRect(g.sequenceWindow,nullptr,FALSE);
+}
+PopKey sequenceKey(WPARAM key){
+    switch(key){case VK_ESCAPE:return PK_ESC;case VK_RETURN:return PK_ENTER;case VK_UP:return PK_UP;case VK_DOWN:return PK_DOWN;case VK_LEFT:return PK_LEFT;case VK_RIGHT:return PK_RIGHT;case VK_PRIOR:return PK_PGUP;case VK_NEXT:return PK_PGDN;case VK_HOME:return PK_HOME;case VK_END:return PK_END;default:return static_cast<PopKey>(-1);}
+}
+bool sequenceKeyboard(WPARAM key,LPARAM lp){
+    const bool ctrl=GetKeyState(VK_CONTROL)<0;
+    int ch=key==VK_BACK?8:key==VK_TAB?9:ctrl?int(key):0;
+    auto k=sequenceKey(key);
+    if(int(k)<0&&!ch)return false;
+    return g.sequencePanel->key(k,ch,ctrl,(lp&(1L<<30))!=0);
+}
+LRESULT CALLBACK sequenceWndProc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
+    if(!g.sequencePanel)return DefWindowProcW(w,msg,wp,lp);
+    syncSize();initSequencePanel();auto& panel=*g.sequencePanel;
+    const int x=GET_X_LPARAM(lp)/zoomMult(),y=GET_Y_LPARAM(lp)/zoomMult();
+    switch(msg){
+        case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(w,&ps);paint(dc,ps.rcPaint,g.sequenceCanvas,g.light);EndPaint(w,&ps);return 0;}
+        case WM_LBUTTONDOWN:case WM_LBUTTONDBLCLK:SetCapture(w);panel.press(x,y);break;
+        case WM_MOUSEMOVE:if(GetCapture()==w)panel.move(x,y);else return 0;break;
+        case WM_LBUTTONUP:panel.release(x,y);if(GetCapture()==w){g.sequenceReleasing=true;ReleaseCapture();g.sequenceReleasing=false;}break;
+        case WM_CAPTURECHANGED:if(!g.sequenceWindow)return 0;if(!g.sequenceReleasing)panel.cancel();else return 0;break;
+        case WM_CANCELMODE:case WM_KILLFOCUS:panel.cancel();break;
+        case WM_MOUSEWHEEL:panel.wheel(GET_WHEEL_DELTA_WPARAM(wp));break;
+        case WM_KEYDOWN:sequenceKeyboard(wp,lp);break;
+        case WM_CHAR:if(wp>=32&&wp<127)panel.key(static_cast<PopKey>(-1),int(wp),false,false);break;
+        case WM_CLOSE:sequenceDetach(false);panel.state.page=leia::seq::Page::Main;refreshAll();return 0;
+        default:return DefWindowProcW(w,msg,wp,lp);
+    }
+    if(g.sequence.armed()){sequenceAdvance(nowUs());sequenceArm();}armStrum();refreshAll();return 0;
+}
+void sequenceDetach(bool detach){
+    if(detach){
+        if(g.sequenceWindow){SetForegroundWindow(g.sequenceWindow);return;}
+        WNDCLASSW wc{};wc.hInstance=g.inst;wc.lpfnWndProc=sequenceWndProc;wc.lpszClassName=L"LeiaStandaloneSequencerV4";wc.hCursor=LoadCursor(nullptr,IDC_ARROW);
+        if(!RegisterClassW(&wc)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)return;
+        RECT r=frameFor(g.zoom);
+        HWND w=CreateWindowExW(WS_EX_TOOLWINDOW,wc.lpszClassName,L"Leia / Sequencer",kStyle,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,g.hwnd,nullptr,g.inst,nullptr);
+        if(!w)return;g.sequenceWindow=w;g.sequencePanel->state.detached=true;ShowWindow(w,SW_SHOWNORMAL);refreshSequenceDetached();
+    }else if(g.sequenceWindow){
+        g.sequencePanel->cancel();g.sequencePanel->state.detached=false;
+        HWND w=g.sequenceWindow;g.sequenceWindow=nullptr;DestroyWindow(w);
+    }
+}
 void refreshAll() {
-    syncSize();
+    syncSize();initSequencePanel();sequenceSync();
     ChordRouter& r = g.router;
     r.dirty = false;
     // A key press (even the same key again) or a chord-knob step shows that key's list, so the
@@ -1742,6 +1943,7 @@ void refreshAll() {
     // A first frame is still made so initial focus and list state behave as before.
     const bool hidden = g.selftest ? g.testDeferMainRaster :
         g.hwnd && (!IsWindowVisible(g.hwnd) || IsIconic(g.hwnd));
+    refreshSequenceDetached();
     if (g.painted && hidden) {
         g.mainRasterDeferred = true;
         refreshPad();
@@ -1752,7 +1954,8 @@ void refreshAll() {
     if (g.scratchCanvas.w != kW || g.scratchCanvas.h != canvasHeight)
         g.scratchCanvas = Canvas(kW, canvasHeight);
     Canvas& next = g.scratchCanvas;
-    render(v, next, cs);
+    if(g.sequencePanel&&g.sequencePanel->active()&&!g.sequenceWindow)g.sequencePanel->render(next);
+    else {render(v, next, cs);g.sequencePanel->drawMain(next,v);}
     const bool all = !g.painted || g.mainRasterDeferred || g.drawnLight != v.light || next.w != g.canvas.w || next.h != g.canvas.h;
     int x0 = next.w, y0 = next.h, x1 = -1, y1 = -1;
     if (!all) {  // changed area: whole rows compared with memcmp, columns only within changed rows
@@ -4375,6 +4578,12 @@ void armSketchDrag(int id, int x, int y, int row = -1) {
     if (!item.valid()) return;
     auto& d=g.sketchDrag;
     d.item=item; d.source=id; d.x=x; d.y=y; d.size=g.memory.size();
+    d.sequenceRevision=g.memory.generation();d.sequenceChord=leia::seq::Chord::fromMemory(item);
+    if(id>=C_TRAIL0&&id<C_TRAIL0+kTrailCells&&id-C_TRAIL0<g.router.trail.size){
+        const auto& e=g.router.trail.newest(id-C_TRAIL0);
+        auto exact=makeMemoryItem(e.notes,e.velocity,e.count,e.name);
+        if(exact.valid())d.sequenceChord=leia::seq::Chord::fromMemory(exact);
+    }
     if (id>=C_MEM0 && id<C_MEM0+kMemCells) d.from=g.memory.cellIndex(id-C_MEM0);
     if (id==C_LIST) { d.listPc=g.view.selKey; d.listRow=row; d.choice=g.view.rows[row]; }
 }
@@ -4408,6 +4617,13 @@ void cancelSketchDrag() {
     if(g.hwnd && GetCapture()==g.hwnd) ReleaseCapture();
     refreshAll();
 }
+bool detachedDropPoint(int x,int y,POINT& p){
+    if(!g.sequenceWindow||!IsWindowVisible(g.sequenceWindow)||IsIconic(g.sequenceWindow))return false;
+    p={x*zoomMult(),y*zoomMult()};ClientToScreen(g.hwnd,&p);
+    auto target=WindowFromPoint(p);if(target!=g.sequenceWindow&&!IsChild(g.sequenceWindow,target))return false;
+    ScreenToClient(g.sequenceWindow,&p);RECT a{};GetClientRect(g.sequenceWindow,&a);if(!PtInRect(&a,p))return false;
+    p.x/=zoomMult();p.y/=zoomMult();return true;
+}
 bool updateSketchDrag(int x,int y) {
     auto& d=g.sketchDrag;
     if(d.source<0) return false;
@@ -4437,6 +4653,8 @@ bool updateSketchDrag(int x,int y) {
     g.view.sketchDragLabel=label;
     g.view.sketchDragX=x;
     g.view.sketchDragY=y;
+    POINT detachedPoint{};
+    if(detachedDropPoint(x,y,detachedPoint)){g.view.sketchDrop=-1;g.view.sketchDragHint="COPY TO SEQ; SHIFT REPLACES; ESC CANCELS";refreshAll();return true;}
     g.view.sketchDragHint=full ? "SKETCH FULL; ESC CANCELS" : cell>=0 ? (d.from>=0 ? "DROP TO MOVE " : "DROP TO INSERT ")+label+"; ESC CANCELS" :
         remove ? "DROP TO REMOVE "+label+"; ESC CANCELS" :
         page>=0 ? "MOVE TO A SKETCH CELL; ESC CANCELS" : "DRAG TO A SKETCH CELL; ESC CANCELS";
@@ -4451,6 +4669,11 @@ void finishSketchDrag(int x,int y) {
     memoryHoldEnd();
     if(g.hwnd && GetCapture()==g.hwnd) ReleaseCapture();
     bool changed=false;
+    POINT detachedPoint{};
+    if(detachedDropPoint(x,y,detachedPoint)){
+        sequenceSync();changed=g.sequencePanel->externalDrop(d.sequenceChord,d.sequenceRevision,detachedPoint.x,detachedPoint.y,GetKeyState(VK_SHIFT)<0);
+        if(changed)saveIfChanged();refreshAll();return;
+    }
     const bool sourceOk=d.from<0 || (g.memory.size()==d.size && g.memory.at(d.from) && *g.memory.at(d.from)==d.item);
     if(sourceOk && cell>=0) {
         const int at=std::min(g.memory.size(),g.memory.page()*kMemCells+cell);
@@ -4745,7 +4968,7 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp);
 LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     const LRESULT res = handleMessage(h, msg, wp, lp);
     if (msg != WM_DESTROY && msg != WM_NCDESTROY) {
-        if (g.hwnd) armStrum();
+        if (g.hwnd) {if(g.sequence.armed()){sequenceAdvance(nowUs());sequenceArm();}armStrum();}
         armRefresh();
     }
     return res;
@@ -4836,6 +5059,7 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             else if (wp == TIMER_RESCAN) rescan();
             else if (wp == TIMER_SAVE) saveIfChanged();
             else if (wp == TIMER_SCROLL) listBarRepeat();
+            else if (wp == TIMER_SEQUENCE) sequenceCancelWake();
             else if (wp == TIMER_STRUM) KillTimer(h, TIMER_STRUM);  // armStrum runs after this message
             else if (wp == TIMER_CLOCK) { if (clockReadoutNow()) g.router.dirty = true; }  // CLOCK -- once ticks stop
             else if (wp == TIMER_ANYWHERE && g.witness.lost(GetTickCount())) {
@@ -4864,6 +5088,7 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             if (wp != SIZE_MINIMIZED && g.mainRasterDeferred) InvalidateRect(h, nullptr, FALSE);
             return 0;
         case WM_ERASEBKGND: return 1;  // the canvas covers the whole client area
+        case WM_APP_SEQUENCE:sequenceCancelWake();return 0;
         case WM_PAINT: {
             // Restoring a deferred main canvas must never expose stale MIDI/UI state.
             if (g.mainRasterDeferred && (g.selftest ? !g.testDeferMainRaster :
@@ -4878,6 +5103,9 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: {
             g.eatRelease = false;
             const POINT p = toCanvas(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+            initSequencePanel();auto& panel=*g.sequencePanel;
+            if(panel.active()&&!g.sequenceWindow){SetCapture(h);panel.press(p.x,p.y);refreshAll();return 0;}
+            if(panel.mainPress(p.x,p.y)){SetCapture(h);return 0;}
             onMouseDown(p.x, p.y, msg == WM_LBUTTONDBLCLK);
             return 0;
         }
@@ -4888,10 +5116,14 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             }
             if (edgeDragEnd()) return 0;
             const POINT p = toCanvas(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+            initSequencePanel();auto& panel=*g.sequencePanel;
+            if(panel.mainRelease(p.x,p.y)){if(GetCapture()==h){g.sequenceReleasing=true;ReleaseCapture();g.sequenceReleasing=false;}if(g.sequenceWindow)SetForegroundWindow(g.sequenceWindow);refreshAll();return 0;}
+            if(panel.active()&&!g.sequenceWindow){panel.release(p.x,p.y);if(GetCapture()==h){g.sequenceReleasing=true;ReleaseCapture();g.sequenceReleasing=false;}refreshAll();return 0;}
             onMouseUp(p.x, p.y);
             return 0;
         }
         case WM_RBUTTONUP: {  // a saved cell: its menu (Q126)
+            if(g.sequencePanel&&g.sequencePanel->active()&&!g.sequenceWindow)return 0;
             if (g.eatRelease) {
                 g.eatRelease = false;
                 return 0;
@@ -4904,6 +5136,7 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             break;
         }
         case WM_CONTEXTMENU: {  // the menu key or Shift+F10 on a focused saved cell
+            if(g.sequencePanel&&g.sequencePanel->active()&&!g.sequenceWindow)return 0;
             if (GET_X_LPARAM(lp) != -1 || GET_Y_LPARAM(lp) != -1) break;  // a mouse right-click: WM_RBUTTONUP did it
             if (!g.view.focusCues) g.view.focusCues = true, g.router.dirty = true;  // M102: a key shows them
             const std::vector<Control> cs = controls(g.view);
@@ -4925,6 +5158,7 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_MOUSEMOVE: {
             if (g.dragWnd == h) { edgeDragMove(); refreshAll(); return 0; }
             const POINT p = toCanvas(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+            if(g.sequencePanel&&(g.sequencePanel->active()||g.sequencePanel->mainOverlay())&&!g.sequenceWindow){g.sequencePanel->move(p.x,p.y);if(GetCapture()==h)refreshAll();return 0;}
             if (g.view.hover < 0) {  // ask for WM_MOUSELEAVE, so the hint goes back to the focus
                 TRACKMOUSEEVENT t{sizeof t, TME_LEAVE, h, 0};
                 TrackMouseEvent(&t);
@@ -4936,7 +5170,7 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             if (!g.listBar.held() && g.sketchDrag.source<0) onMouseMove(-1, -1);
             return 0;
         case WM_CAPTURECHANGED:
-            if (reinterpret_cast<HWND>(lp) != h) {listBarEnd();cancelSketchDrag();}
+            if (reinterpret_cast<HWND>(lp) != h) {listBarEnd();cancelSketchDrag();if(g.sequencePanel&&!g.sequenceWindow&&!g.sequenceReleasing)g.sequencePanel->cancel();}
             edgeDragEnd();
             if (g.pressed >= 0) { g.pressed = -1; memoryHoldEnd(); refreshAll(); }
             return 0;
@@ -4947,6 +5181,7 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             cancelSketchDrag();
             break;
         case WM_KILLFOCUS:  // another window gets the keys: a held memory item stops
+            if(g.sequencePanel&&!g.sequenceWindow)g.sequencePanel->cancel();
             cancelSketchDrag();
             if (g.holdId >= 0) { memoryHoldEnd(); refreshAll(); }
             break;
@@ -4954,11 +5189,12 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             POINT pt{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
             ScreenToClient(h, &pt);
             const POINT p = toCanvas(pt.x, pt.y);
+            if(g.sequencePanel&&(g.sequencePanel->active()||g.sequencePanel->mainOverlay())&&!g.sequenceWindow){g.sequencePanel->wheel(wheelNotches(GET_WHEEL_DELTA_WPARAM(wp)));refreshAll();return 0;}
             onWheel(p.x, p.y, wheelNotches(GET_WHEEL_DELTA_WPARAM(wp)));
             return 0;
         }
-        case WM_KEYDOWN: onKey(wp, lp); return 0;
-        case WM_CHAR: onChar(static_cast<unsigned>(wp)); return 0;
+        case WM_KEYDOWN: if(g.sequencePanel&&(g.sequencePanel->active()||g.sequencePanel->mainOverlay())&&!g.sequenceWindow){sequenceKeyboard(wp,lp);refreshAll();return 0;} onKey(wp, lp); return 0;
+        case WM_CHAR: if(g.sequencePanel&&g.sequencePanel->active()&&!g.sequenceWindow){if(wp>=32&&wp<127)g.sequencePanel->key(static_cast<PopKey>(-1),int(wp),false,false);refreshAll();return 0;} onChar(static_cast<unsigned>(wp)); return 0;
         case WM_CLOSE:  // the close button (the tray menu's Quit destroys the window directly)
             if (closeToTray()) return 0;
             break;
@@ -4985,6 +5221,7 @@ LRESULT handleMessage(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return TRUE;
         case WM_DESTROY:
+            sequenceStop();sequenceDetach(false);if(g.sequencePanel)g.sequencePanel->cancel();
             settleStrum();
             KillTimer(h, TIMER_REFRESH);
             g.refreshTimerOn = false;
@@ -5239,6 +5476,106 @@ int outputDeliverySelftest() {
     g.outState=PortState::Missing;
     std::puts("PASS: fake WinMM accepted delivery, capture, channel reset, partial strum, replacement and rejected release");
     return 0;
+}
+int sequenceSelftestFixture(std::vector<uint32_t>& sent,ChordRouter& r){
+    {
+        using namespace leia::seq;
+        using leia::plugin::SequenceAction;
+        const auto oldMemory=g.memory;
+        g.capture=&sent;sequenceStop();{ShortSender send;r.panic(send);}sent.clear();
+        g.memory=ChordMemory{};refreshAll();
+        const uint8_t notes[]{67,60,64},vel[]{90,100,80};
+        const auto chord=makeMemoryItem(notes,vel,3,"C");
+        if(g.memory.store(chord)<0)return fail(55,"sequence legacy seed");
+        const auto first=g.memory.document().state().edit;
+        auto click=[&](HWND w,int x,int y){
+            LPARAM at=MAKELPARAM(x*zoomMult(),y*zoomMult());
+            SendMessageW(w,WM_LBUTTONDOWN,MK_LBUTTON,at);SendMessageW(w,WM_LBUTTONUP,0,at);
+        };
+        auto nav=[&](int col){click(g.hwnd,gM.margin+col*gM.colPitch+gM.colW/2,gM.titleBtnY+gM.ctlH/2);};
+        auto page=[&](int col,int row,int cols=1){click(g.hwnd,gM.margin+col*gM.colPitch+(cols*gM.colPitch-gM.gap)/2,gM.row0+row*gM.pitch+gM.ctlH/2);};
+        nav(4);page(6,1,2);
+        auto id=g.memory.document().state().edit;
+        if(id==first||!g.memory.empty()||g.memory.document().state().find(first)->steps.size()!=1)return fail(55,"sequence MAIN navigation/new target");
+        page(0,0,2);r.lastPlayed=chord;++r.lastPlayedCount;refreshAll();
+        auto rect=layout(g.view).r[C_STORE];click(g.hwnd,rect.x+rect.w/2,rect.y+rect.h/2);
+        if(g.memory.size()!=1||*g.memory.at(0)!=chord)return fail(55,"sequence MAIN exact capture");
+        nav(4);page(9,19,3);
+        if(g.memory.size()!=2||g.memory.at(0)->count)return fail(55,"sequence explicit rest");
+        int x=gM.margin+gM.colPitch+gM.colW/2,y=gM.row0+9*gM.pitch+gM.ctlH/2;
+        SendMessageW(g.hwnd,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(x*zoomMult(),y*zoomMult()));
+        SendMessageW(g.hwnd,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM((x+gM.colPitch)*zoomMult(),y*zoomMult()));
+        SendMessageW(g.hwnd,WM_LBUTTONUP,0,MAKELPARAM((x+gM.colPitch)*zoomMult(),y*zoomMult()));
+        if(*g.memory.at(0)!=chord||g.memory.at(1)->count)return fail(55,"sequence drag reorder");
+        page(4,0,2);
+        const int px=gM.margin+2*gM.colPitch+gM.colW/2,py=gM.row0+4*gM.pitch+gM.ctlH/2;
+        const int bx=gM.margin+gM.colW/2,by=gM.row0+11*gM.pitch+gM.ctlH/2;
+        SendMessageW(g.hwnd,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(px*zoomMult(),py*zoomMult()));
+        SendMessageW(g.hwnd,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(bx*zoomMult(),by*zoomMult()));
+        SendMessageW(g.hwnd,WM_LBUTTONUP,0,MAKELPARAM(bx*zoomMult(),by*zoomMult()));
+        const auto& document=g.memory.document();
+        if(document.state().arrangement.size()!=1||document.state().arrangement[0].sequence!=id)return fail(55,"linked arrangement drop");
+        auto saved=g.memory.saveLines();SequenceMemory restored;
+        if(restored.loadText(saved)||restored.saveLines()!=saved||restored.size()!=2||restored.at(1)->count)return fail(55,"versioned standalone sequence restore");
+        auto beforeBad=restored.saveLines();
+        if(!restored.loadText("memseq=incorrect")||restored.saveLines()!=beforeBad)return fail(55,"malformed sequence must not change state");
+        // Independent ownership: a held manual chord survives sequencer gate/release.
+        {ShortSender send;sent.clear();r.auditionOn(chord,send);
+         r.sequenceOn(notes,vel,3,send);if(sent.size()!=3)return fail(55,"duplicate sequence attack");
+         r.auditionOff(send);if(sent.size()!=3)return fail(55,"sequence cut by audition release");
+         r.sequenceOff(send);if(sent.size()!=6)return fail(55,"sequence shared release");}
+        {ShortSender send;const auto oldStrum=r.strum;const auto oldMs=r.strumMs;const auto oldSync=r.syncTempo;const auto oldDir=r.strumDir;const auto oldLength=r.strumLength;
+         r.strum=true;r.strumMs=30;r.syncTempo=false;r.strumDir=StrumDirection::Up;r.strumLength=StrumLength::OneStep;sent.clear();
+         r.sequenceOn(notes,vel,3,send,1000,120,40);if(sent.size()!=1||r.pending.size()!=1)return fail(55,"sequence strum gate placement");
+         r.tick(1030,send);if(sent.size()!=3||r.sequenceHeld.count()!=1)return fail(55,"sequence strum one-step");
+         r.sequenceOff(send);if(sent.size()!=4||r.needsTick())return fail(55,"sequence strum release");
+         r.sequenceOn(notes,vel,3,send,2000,120,200);r.stop(send);if(!r.sequenceHeld.any()||r.pending.size()!=2)return fail(55,"MAIN stop preserves sequence strum");
+         r.sequenceOff(send);if(r.needsTick()||r.sequenceHeld.any())return fail(55,"gate cancels sequence strum");
+         r.strum=oldStrum;r.strumMs=oldMs;r.syncTempo=oldSync;r.strumDir=oldDir;r.strumLength=oldLength;}
+        g.sequenceTempo=1000;sent.clear();refreshAll();
+        page(6,0,2);
+        if(!g.sequence.armed()||sent.size()!=3)return fail(55,"native arrangement play");
+        click(g.hwnd,gM.margin+10*gM.colPitch+gM.colW/2,gM.titleBtnY+gM.ctlH/2);
+        if(!g.sequenceWindow||!IsWindow(g.sequenceWindow)||!g.sequence.armed())return fail(55,"native detached sequence");
+        click(g.sequenceWindow,gM.margin+10*gM.colPitch+gM.colW/2,gM.titleBtnY+gM.ctlH/2);
+        if(g.sequenceWindow||!g.sequence.armed())return fail(55,"dock retains transport");
+        page(8,0,2);
+        if(g.sequence.armed()||sent.size()!=6||r.sequenceHeld.any())return fail(55,"explicit sequence stop");
+        // MIDI clock uses real follower and adapter with deterministic virtual arrivals.
+        const auto oldClock=g.clockIn.h;const bool oldFake=g.clockIn.fake;
+        g.clockIn.h=reinterpret_cast<HMIDIIN>(UINT_PTR(1));g.clockIn.fake=true;r.clock.reset();
+        g.sequenceClock=1;g.sequenceTempo=120000;g.sequencePanicEpoch=r.sequencePanicEpoch;
+        if(!sequencePublish()||!g.sequence.start(Scope::Sequence,id,sequenceRelease))return fail(55,"MIDI clock arm");
+        uint64_t t=nowUs();g.sequenceLastUs=t;g.sequenceClockAnchored=false;sent.clear();
+        sequenceAdvance(t+1);if(!sent.empty()||g.sequence.running())return fail(55,"MIDI waits for valid clock");
+        auto clock=[&](uint8_t b,uint64_t us){r.clockByte(b,int64_t(us));sequenceClockByte(b,us);sequenceAdvance(us);};
+        clock(0xFA,t+2);
+        for(unsigned i=0;i<14;++i)clock(0xF8,t+100+i*20833);
+        if(!g.sequence.running()||!r.sequenceHeld.any()||sent.size()!=3)return fail(55,"MIDI clock onset");
+        clock(0xFC,t+300000);
+        if(g.sequence.running()||r.sequenceHeld.any()||sent.size()!=6)return fail(55,"MIDI STOP release");
+        clock(0xFB,t+400000);
+        for(unsigned i=0;i<14;++i)clock(0xF8,t+401000+i*20833);
+        if(!g.sequence.running()||sent.size()!=6)return fail(55,"MIDI CONTINUE no historical chase");
+        clock(0xFA,t+700000);
+        for(unsigned i=0;i<14;++i)clock(0xF8,t+701000+i*20833);
+        if(!r.sequenceHeld.any()||sent.size()!=9)return fail(55,"MIDI START restarts");
+        sequenceAdvance(t+1300000);
+        if(g.sequence.running()||r.sequenceHeld.any()||sent.size()!=12)return fail(55,"MIDI clock loss releases");
+        sequenceStop();g.clockIn.h=oldClock;g.clockIn.fake=oldFake;r.clock.reset();
+        g.sequenceClock=0;g.sequenceTempo=120000;g.memory=oldMemory;g.sequencePanel->state.page=Page::Main;
+        refreshAll();sent.clear();
+        std::puts("PASS: native standalone MAIN capture, rest/drag, ARRANGE, shared ownership, persistence, pop-out/dock, INTERNAL and MIDI START/STOP/CONTINUE/loss");
+    }
+    return 0;
+}
+int sequenceSelftest(){
+    g.selftest=true;g.midi=&kFakeMidi;g.strumOut.fake=true;
+    applyAppDefaults(g.router);std::vector<uint32_t> sent;g.capture=&sent;
+    if(!createMainWindow(false))return fail(55,"sequence native test window");
+    refreshAll();const int result=sequenceSelftestFixture(sent,g.router);
+    sequenceStop();sequenceDetach(false);DestroyWindow(g.hwnd);g.hwnd=nullptr;g.capture=nullptr;
+    return result;
 }
 int selftest() {
     g.selftest = true;
@@ -5797,7 +6134,7 @@ int selftest() {
             // preserves local settings and memory, and has its own undo point.
             {
                 const ChordRouter original=r;
-                const ChordMemory originalMemory=g.memory;
+                const auto originalMemory=g.memory;
                 const auto originalPreset=v.preset, originalName=v.presetName;
                 r.mode=ChordPlayMode::Sketch;
                 r.bypass=false;
@@ -6903,7 +7240,7 @@ int selftest() {
         if (!g.mainRasterDeferred || g.canvas.px != oldPixels || sent.empty() || g.router.dirty)
             return fail(17, "hidden main raster or live MIDI state changed incorrectly");
         Canvas expected(kW, layout(g.view).h);
-        render(g.view, expected, g.controlScratch);
+        render(g.view, expected, g.controlScratch);g.sequencePanel->drawMain(expected,g.view);
         g.testDeferMainRaster = false;
         wndProc(g.hwnd, WM_PAINT, 0, 0);
         if (g.mainRasterDeferred || g.canvas.px != expected.px)
@@ -8009,7 +8346,7 @@ int selftest() {
         if (noteOffs() != firstCount) return fail(34, "letting go of cell 1 should end its notes");
         // Drag tests use the same mouse handlers as the actual app; restore the original sketch after.
         {
-            const ChordMemory sketchBefore=g.memory;
+            const auto sketchBefore=g.memory;
             const ChordRouter beforeRouter=r;
             const auto at=[&](int id){const Rect a=layout(v).r[id];return POINT{a.x+a.w/2,a.y+a.h/2};};
             const auto drag=[&](POINT a,POINT b){onMouseDown(a.x,a.y);onMouseMove(b.x,b.y);onMouseUp(b.x,b.y);};
@@ -8163,7 +8500,7 @@ int selftest() {
         // Actual app input/control path: MIDI sketch performance, page switch, mode release.
         {
             const ChordRouter beforeRouter = r;
-            const ChordMemory sketchBefore = g.memory;
+            const auto sketchBefore = g.memory;
             act(C_SKETCH_MODE);
             refreshAll();
             if (r.mode != ChordPlayMode::Sketch || r.bypass || controls(v)[C_KEEP].enabled)
@@ -8329,7 +8666,7 @@ int selftest() {
             const std::string stored = g.memory.saveLines();
             const std::string settings = settingsText();
             if (settings.find("memitem=48:81,55:82,62:83,63:84,70:85,77:86") == std::string::npos) return fail(34, "Six-note sketch settings lost notes or velocities");
-            ChordMemory restored;
+            leia::seq::SequenceMemory restored;
             if (restored.loadText(settings) != 0 || restored.size() != g.memory.size() || restored.saveLines() != stored) return fail(34, "Six-note sketch settings roundtrip failed");
             g.memory = savedMemory; r.lastPlayed = savedLast; saveIfChanged();
             printf("PASS: six-note sketch application STORE and settings roundtrip\n");
@@ -8338,7 +8675,7 @@ int selftest() {
         {
             menuPick(MC_MEM_WRAP);
             const std::string text = settingsText();
-            ChordMemory copy;
+            leia::seq::SequenceMemory copy;
             if (copy.loadText(text) != 0 || copy.size() != 9 || copy.wrap() || copy.at(0)->count != firstCount ||
                 !std::equal(firstNotes, firstNotes + firstCount, copy.at(0)->notes))
                 return fail(34, "the settings file did not keep the list and WRAP");
@@ -8550,6 +8887,7 @@ int selftest() {
         refreshAll();
         sent.clear();
     }
+    if(const int seqTest=sequenceSelftestFixture(sent,r))return seqTest;
     DestroyWindow(g.hwnd);
     g.hwnd = nullptr;
     g.capture = nullptr;
@@ -8569,19 +8907,20 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     g.inst = inst;
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    bool tray = false, test = false, outputTest = false, useIni = true;
+    bool tray = false, test = false, outputTest = false, sequenceTest=false, useIni = true;
     std::string ini = exeDir() + "leia.ini", oldIni = exeDir() + kOldIniName;
     for (int i = 1; i < argc; ++i) {
         const std::wstring a = argv[i];
         if (a == L"--tray") tray = true;
         else if (a == L"--selftest") test = true;
         else if (a == L"--selftest-output") outputTest = true;
+        else if (a == L"--selftest-sequence") sequenceTest=true;
         else if (a == L"--no-ini") useIni = false;
         else if (a == L"--snapshot" && i + 1 < argc) g_snapshot = argv[++i];
         else if (a == L"--ini" && i + 1 < argc) { ini = narrow(argv[++i]); oldIni.clear(); }
     }
     LocalFree(argv);
-    if (test || outputTest) {
+    if (test || outputTest || sequenceTest) {
         // Output already redirected (pipe or file): keep it. Otherwise write to the parent console.
         HANDLE so = GetStdHandle(STD_OUTPUT_HANDLE);
         const bool redirected = so && so != INVALID_HANDLE_VALUE && GetFileType(so) != FILE_TYPE_UNKNOWN &&
@@ -8590,7 +8929,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
             FILE* f = nullptr;
             freopen_s(&f, "CONOUT$", "w", stdout);
         }
-        const int rc = outputTest ? outputDeliverySelftest() : selftest();
+        const int rc = sequenceTest ? sequenceSelftest() : outputTest ? outputDeliverySelftest() : selftest();
         std::fflush(stdout);
         return rc;
     }

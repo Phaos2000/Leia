@@ -316,6 +316,7 @@ struct PendingNote {
     // while CLOCK IN runs); due then follows the clock's line as ticks arrive. -1: placed in ms, due is fixed.
     double tick = -1;
     bool bass = false, cutBass = false;
+    bool sequence = false;
 };
 
 // STRUM's settings (strum-plan.md 1.1-1.3). RATE: the gap between notes in ms, or VELOCITY (0): 5 ms hit
@@ -558,6 +559,10 @@ struct ChordRouter {
     // The audition voice: the notes a memory cell or a WHAT FITS cell is sounding, on the chord channel.
     uint8_t auditionNotes[MemoryItem::kMaxNotes]{};
     uint8_t auditionCount = 0;
+    std::bitset<128> sequenceHeld;
+    uint8_t sequenceChannel=0;
+    bool sequenceDown=false,sequenceOneStep=false;
+    uint64_t sequencePanicEpoch=0;
     std::vector<std::string> log;
     bool dirty = true;
     std::vector<PendingNote> pending;
@@ -690,12 +695,15 @@ struct ChordRouter {
             if (auditionNotes[i] == n) return true;
         return false;
     }
-    bool outOn(unsigned channel, uint8_t n) const {
-        channel &= 15u;
-        n &= 0x7Fu;
-        if (rawHeld[0][channel][n] || rawHeld[1][channel][n]) return true;
-        return (channel == chordChannel() && (sounding[n] || auditioning(n))) || (channel == bassOutputChannel() && bassSounding[n]);
+    bool manualOutOn(unsigned channel,uint8_t n) const {
+        channel &= 15u;n &= 0x7Fu;
+        return rawHeld[0][channel][n]||rawHeld[1][channel][n]||(channel==chordChannel()&&(sounding[n]||auditioning(n)))||(channel==bassOutputChannel()&&bassSounding[n]);
     }
+    bool outOn(unsigned channel, uint8_t n) const {
+        return (sequenceChannel==(channel&15u)&&sequenceHeld[n&127u])||manualOutOn(channel,n);
+    }
+    void cancelManualPending(){pending.erase(std::remove_if(pending.begin(),pending.end(),[](const PendingNote& p){return !p.sequence;}),pending.end());}
+    void cancelSequencePending(){pending.erase(std::remove_if(pending.begin(),pending.end(),[](const PendingNote& p){return p.sequence;}),pending.end());}
     // The chord engine takes or lets go of note n (on the chord channel).
     template <typename Send>
     void chordNoteOn(Send& send, uint8_t n, uint8_t velocity, bool bass = false) {
@@ -715,13 +723,13 @@ struct ChordRouter {
     // Waiting strum notes for one key dropped (a release: its notes never sound).
     void dropPendingKey(uint8_t key) {
         pending.erase(std::remove_if(pending.begin(), pending.end(),
-                                     [&](const PendingNote& p) { return p.key == key && p.cut != 0xFF; }),
+                                     [&](const PendingNote& p) { return !p.sequence && p.key == key && p.cut != 0xFF; }),
                       pending.end());
     }
     // Every waiting copy of pitch n dropped (the engine let go of it: no held key uses it any more).
     void dropPendingNote(uint8_t n, bool bass = false) {
         pending.erase(std::remove_if(pending.begin(), pending.end(),
-                                     [&](const PendingNote& p) { return p.note == n && p.bass == bass; }),
+                                     [&](const PendingNote& p) { return !p.sequence && p.note == n && p.bass == bass; }),
                       pending.end());
     }
 
@@ -782,7 +790,7 @@ struct ChordRouter {
     // replay: CHORD SELECT changed the held chord; it keeps the last direction and ALTERNATE does not flip.
     template <typename Send>
     void strumChord(uint8_t key, uint8_t velocity, uint64_t now, Send& send, bool replay, const uint8_t* vels) {
-        pending.clear();
+        cancelManualPending();
         bool down = strumDir == StrumDirection::Down;
         if (strumDir == StrumDirection::Alternate) {
             if (replay) {
@@ -845,6 +853,7 @@ struct ChordRouter {
             prev = n; prevBass = bass;
             ++step;
         }
+        std::stable_sort(pending.begin(),pending.end(),[](const PendingNote& a,const PendingNote& b){return a.due<b.due;});
     }
     // A tick-placed note's due in ms: the clock line's time for its tick, never before now.
     uint64_t dueOfTick(double tick, uint64_t now) const {
@@ -861,14 +870,20 @@ struct ChordRouter {
         uint8_t cut = 0xFF, note = 0, count = 0;
         uint32_t msgs[2]{};
         bool bass = false, cutBass = false;
+        bool sequence = false;
     };
     bool otherHolder(uint8_t n, bool bass = false) const {
         const unsigned c = voiceChannel(bass);
-        return rawHeld[0][c][n] || rawHeld[1][c][n] || (c == chordChannel() && auditioning(n));
+        return rawHeld[0][c][n] || rawHeld[1][c][n] || (sequenceChannel==c&&sequenceHeld[n]) || (c == chordChannel() && auditioning(n));
     }
     StrumStep stepFor(const PendingNote& p) const {
         StrumStep s;
-        s.note = p.note; s.bass = p.bass; s.cutBass = p.cutBass;
+        s.note = p.note; s.bass = p.bass; s.cutBass = p.cutBass; s.sequence=p.sequence;
+        if(p.sequence){
+            if(sequenceOneStep&&p.cut<128&&sequenceHeld[p.cut]){s.cut=p.cut;if(!manualOutOn(sequenceChannel,p.cut))s.msgs[s.count++]=pack(uint8_t(0x80|sequenceChannel),p.cut,0);}
+            if(!outOn(sequenceChannel,p.note))s.msgs[s.count++]=pack(uint8_t(0x90|sequenceChannel),p.note,p.velocity);
+            return s;
+        }
         const uint8_t c = voiceChannel(p.bass);
         if (strumLength == StrumLength::OneStep && p.cut < 128 && voiceReferences(p.cutBass, p.cut) == 1 &&
             voiceSounding(p.cutBass, p.cut)) {
@@ -880,6 +895,7 @@ struct ChordRouter {
         return s;
     }
     void takeStep(const StrumStep& s) {
+        if(s.sequence){if(s.cut<128)sequenceHeld.reset(s.cut);sequenceHeld.set(s.note);emitted+=s.count;return;}
         if (s.cut < 128) voiceSounding(s.cutBass, s.cut) = false;
         voiceSounding(s.bass, s.note & 0x7F) = true;
         emitted += s.count;
@@ -1085,7 +1101,7 @@ struct ChordRouter {
         }
         if (!fallback) {
             entry.count = v.count;
-            for (uint8_t i = 0; i < v.count; ++i) entry.notes[i] = v.notes[i];
+            for (uint8_t i = 0; i < v.count; ++i) {entry.notes[i] = v.notes[i];entry.velocity[i]=vels[i];}
             entry.name = name;
             entry.spell = chordSp;
             (void)trail.push(entry);
@@ -1274,6 +1290,8 @@ struct ChordRouter {
     // keyboard had moved them. Every hold is forgotten: keys still down start nothing until pressed again.
     template <typename Send>
     void panic(Send& send) {
+        ++sequencePanicEpoch;
+        sequenceDown=false;
         pending.clear();
         resetAlternate();
         latched.clear();
@@ -1288,6 +1306,7 @@ struct ChordRouter {
         for (bool& s : bassSounding) s = false;
         for (bool& s : sounding) s = false;
         auditionCount = 0;
+        sequenceHeld.reset();
         for (auto& source : rawHeld)
             for (auto& bits : source) bits.reset();
         for (unsigned c = 0; c < 16; ++c) {
@@ -1301,6 +1320,34 @@ struct ChordRouter {
         note("PANIC: every note and the sustain pedal off on all 16 channels");
     }
 
+    // Sequencer owns exact captured pitches independently of live chords and
+    // audition. Its original output channel survives a channel-setting edit.
+    template<class Send> void sequenceOff(Send& send){
+        cancelSequencePending();
+        for(unsigned n=0;n<128;++n)if(sequenceHeld[n]){
+            sequenceHeld.reset(n);if(!outOn(sequenceChannel,uint8_t(n)))out(send,uint8_t(0x80|sequenceChannel),uint8_t(n),0);
+        }
+    }
+    template<class Send> void sequenceOn(const uint8_t* notes,const uint8_t* velocities,unsigned count,Send& send,uint64_t now=0,double bpm=0,double gateMs=0){
+        sequenceOff(send);sequenceChannel=chordChannel();sequenceOneStep=strumLength==StrumLength::OneStep;
+        std::array<unsigned,6> order{};count=std::min(count,6u);for(unsigned i=0;i<count;++i)order[i]=i;
+        const bool spread=strum&&bpm>0&&gateMs>0;
+        if(spread){
+            const bool down=strumDir==StrumDirection::Down||(strumDir==StrumDirection::Alternate&&sequenceDown);
+            if(strumDir==StrumDirection::Alternate)sequenceDown=!sequenceDown;
+            std::sort(order.begin(),order.begin()+count,[&](unsigned a,unsigned b){return down?notes[a]>notes[b]:notes[a]<notes[b];});
+        }
+        unsigned peak=0;for(unsigned i=0;i<count;++i)peak=std::max(peak,unsigned(velocities[i]));
+        const double gap=syncTempo&&bpm>0?noteValueMs(strumRate<kNoteValueCount?strumRate:kNoteValueDefault,60000000./(24.*bpm)):double(strumMs!=kStrumVelocity?strumMs:strumGap(uint8_t(peak)));
+        for(unsigned i=0;i<count;++i){
+            auto j=order[i],n=unsigned(notes[j]);if(!spread||!i){bool was=outOn(sequenceChannel,uint8_t(n));sequenceHeld.set(n);if(!was)out(send,uint8_t(0x90|sequenceChannel),uint8_t(n),velocities[j]);}
+            else {
+                auto delay=uint64_t(std::llround(gap*i));if(double(delay)+1>=gateMs)break;
+                PendingNote p{now+delay,0,uint8_t(n),velocities[j],notes[order[i-1]]};p.sequence=true;pending.push_back(p);
+            }
+        }
+        if(spread)std::stable_sort(pending.begin(),pending.end(),[](const PendingNote& a,const PendingNote& b){return a.due<b.due;});
+    }
     // Sounds a saved chord (or a WHAT FITS suggestion) on the chord channel until auditionOff, and makes it
     // the last played, so STORE saves it. A note another holder is sounding is not sent twice.
     template <typename Send>
@@ -1558,11 +1605,12 @@ struct ChordRouter {
     // the chord notes are marked as not sounding (no second note-off later) and ALTERNATE starts at UP.
     // With STRUM off nothing changes, so Leia sends exactly what it sent before STRUM release 1.
     void strumCleared(int channel) {
+        if(channel<0||unsigned(channel)==sequenceChannel){sequenceHeld.reset();cancelSequencePending();}
         const bool clearBass = channel < 0 || static_cast<unsigned>(channel) == bassOutputChannel();
         const bool clearChord = channel < 0 || static_cast<unsigned>(channel) == chordChannel();
         if (clearBass) {
             for (bool& s : bassSounding) s = false;
-            pending.erase(std::remove_if(pending.begin(), pending.end(), [](const PendingNote& p) { return p.bass; }), pending.end());
+            pending.erase(std::remove_if(pending.begin(), pending.end(), [](const PendingNote& p) { return !p.sequence&&p.bass; }), pending.end());
         }
         if (clearChord && mode == ChordPlayMode::Sketch && !bypass) {
             engine.allNotesOff([](MidiEvent) {});
@@ -1572,7 +1620,7 @@ struct ChordRouter {
             dirty = true;
         }
         if (!clearChord || (!strum && !humanize && pending.empty())) return;
-        pending.erase(std::remove_if(pending.begin(), pending.end(), [](const PendingNote& p) { return !p.bass; }), pending.end());
+        pending.erase(std::remove_if(pending.begin(), pending.end(), [](const PendingNote& p) { return !p.sequence&&!p.bass; }), pending.end());
         for (bool& s : sounding) s = false;
         resetAlternate();
     }
@@ -1584,7 +1632,7 @@ struct ChordRouter {
         (void)send;
         if (on == strum) return;
         strum = on;
-        pending.clear();
+        cancelManualPending();
         resetAlternate();
         dirty = true;
     }
@@ -1693,7 +1741,7 @@ struct ChordRouter {
     // The app's note sender: the first waiting note's step, and that note taken off the queue as played.
     StrumStep nextStep() const { return pending.empty() ? StrumStep{} : stepFor(pending.front()); }
     bool takeNextStep(const StrumStep& s) {  // false: the queue no longer starts with that note (nothing taken)
-        if (pending.empty() || pending.front().note != s.note || pending.front().bass != s.bass) return false;
+        if (pending.empty() || pending.front().note != s.note || pending.front().bass != s.bass || pending.front().sequence != s.sequence) return false;
         pending.erase(pending.begin());
         takeStep(s);
         return true;
@@ -1702,7 +1750,7 @@ struct ChordRouter {
     template <typename Send>
     void stop(Send&& send) {
         auditionOff(send);
-        pending.clear();
+        cancelManualPending();
         latched.clear();
         clearHeldBits();
         engine.allNotesOff([&](MidiEvent e) { chordNoteOff(send, e.note); });
