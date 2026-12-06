@@ -1,0 +1,19 @@
+{
+  "name": "chords-title-menu",
+  "task": "Leia title bar: one MENU drop-down with THEME/ZOOM/HIDE, remove SHORTCUT",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795810525354,
+  "claimed": 1795810540861,
+  "session_id": "b2ba8134-0d7a-4315-beca-7ba5679e58ee",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\b2ba8134-0d7a-4315-beca-7ba5679e58ee.jsonl",
+  "reg_sid": "e0b5a1e1-8731-450d-9fb3-1fd970dc577e",
+  "updated": 1795811784183,
+  "wake_when_done": true,
+  "changed_at": 1795811767470,
+  "summary": "Commits 1456f4a + 567562c: MENU = THEME, ZOOM, separator, Remember settings, Stay in tray when closed (both saved in ini); HIDE and SHORTCUT removed; tests, selftest, palette OK; build at local-test\\Leia-menu.exe",
+  "reported": true,
+  "reported_note": "Review MPK225 say + ask",
+  "reported_at": 1795811784183
+}

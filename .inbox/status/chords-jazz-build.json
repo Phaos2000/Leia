@@ -1,0 +1,17 @@
+{
+  "name": "chords-jazz-build",
+  "task": "Jazz chord types, jazz voicings, show sent notes, presets, target-aimed leading chords in the PC chords app",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795300469090,
+  "claimed": 1795300776762,
+  "session_id": "7d0b419b-4208-4fc2-a60d-11f1b1bb6afe",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\7d0b419b-4208-4fc2-a60d-11f1b1bb6afe.jsonl",
+  "updated": 1795304405971,
+  "wake_when_done": true,
+  "summary": "Features committed and verified by parent; P1-P12 moved to chords-presets (resolved: audit P1-P12 and layout tidy now owed by chords-presets)",
+  "reported": true,
+  "reported_at": 1795304405971,
+  "reported_note": "Review MPK225 tab (results post + Q40, Q41)"
+}

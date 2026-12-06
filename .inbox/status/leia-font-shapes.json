@@ -1,0 +1,18 @@
+{
+  "name": "leia-font-shapes",
+  "task": "Redraw the 1.2X and 1.5X fonts to the 1X letter shape (1.2X capitals 6x8, 1.5X capitals 7x10)",
+  "parent": "leia-resize-build",
+  "state": "done",
+  "owes": [],
+  "registered": 1795901922344,
+  "claimed": 1795901941894,
+  "session_id": "3e9ebade-3715-422f-aa25-2e168036020e",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\3e9ebade-3715-422f-aa25-2e168036020e.jsonl",
+  "reg_sid": "ba222c7f-c960-4e6a-bc17-41bc94a317e3",
+  "updated": 1795904719744,
+  "changed_at": 1795904406462,
+  "summary": "Commits ba64249 (fonts 6x10 and 7x13, metrics, spareColumn centring, shape test) and 1562f9c (DESIGN.md); not pushed. 7 tests /W4 /WX, self-test, palette pass; 1X 21 of 21 identical. Canvases now 844x675 and 1088x888, 1.5X pad 548x360. Pictures, previews, comparison picture and local-test/Leia-resize.exe refreshed. One ASK later in .inbox/incoming/leia-font-shapes.md",
+  "reported": true,
+  "reported_at": 1795904719744,
+  "reported_note": "Review Q104"
+}

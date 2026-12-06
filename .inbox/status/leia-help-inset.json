@@ -1,0 +1,18 @@
+{
+  "name": "leia-help-inset",
+  "task": "M85: inset HELP title/text from the text area's left border",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795979173938,
+  "claimed": 1795979463541,
+  "session_id": "b544e054-c8d9-4169-a94d-621ba4cbf8bd",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\b544e054-c8d9-4169-a94d-621ba4cbf8bd.jsonl",
+  "reg_sid": "e0b5a1e1-8731-450d-9fb3-1fd970dc577e",
+  "updated": 1795980078467,
+  "changed_at": 1795980073511,
+  "summary": "M85 a0a2f49 deployed; M86 61aa48e committed and verified, TRY posted as Q188; staged as local-test\\Leia.next-61aa48e.exe (resolved: parent mpk225-main took over the Leia.exe swap for when the user closes Leia)",
+  "reported": true,
+  "reported_at": 1795980078467,
+  "reported_note": "Review Q188"
+}

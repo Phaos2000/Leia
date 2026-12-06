@@ -1,0 +1,19 @@
+{
+  "name": "leia-drawn-menus",
+  "task": "Leia-drawn pop-up menus (MENU, presets, tray) all capitals with PLAY PAD; waits for font redraw commit",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795902125952,
+  "claimed": 1795902736437,
+  "session_id": "d2b5efbe-6906-4d38-b20b-f482ba54c582",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\d2b5efbe-6906-4d38-b20b-f482ba54c582.jsonl",
+  "reg_sid": "e0b5a1e1-8731-450d-9fb3-1fd970dc577e",
+  "updated": 1795908164170,
+  "wake_when_done": true,
+  "changed_at": 1795908077227,
+  "summary": "Q108 done in 9e2a454: MENU and tray setting cells apply and keep the menu open (redrawn, re-placed at the new scale after a size change); actions still close; self-test, 7 tests, palette pass; local-test\\Leia-menus.exe rebuilt (resolved: Q108: menu stays open after changing a setting (9e2a454))",
+  "reported": true,
+  "reported_note": "Review P-posts and Q113-style ask, Q108 done",
+  "reported_at": 1795908164170
+}

@@ -1,0 +1,18 @@
+{
+  "name": "leia-list-style",
+  "task": "Q175 A: one plain-row list look for PRESET, drop-downs and HELP parts (like CHORDS FOR) plus the 10 agreed fixes in .goal\\q174\\MERGED.md; one new commit; exe copy; TRY note",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795971740531,
+  "claimed": 1795972518031,
+  "session_id": "b544e054-c8d9-4169-a94d-621ba4cbf8bd",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\b544e054-c8d9-4169-a94d-621ba4cbf8bd.jsonl",
+  "reg_sid": "e0b5a1e1-8731-450d-9fb3-1fd970dc577e",
+  "updated": 1795974967999,
+  "changed_at": 1795974822096,
+  "summary": "Commit 86589ae (Q175 A, MERGED.md fixes 1-10): pick-lists (PRESET, drop-downs, HELP parts) use CHORDS FOR plain rows on a screen, one scroll bar, focus ring vs hover outline, sticky heading (cursor no longer hidden under it); tests updated; selftest 0, 45/46 tests (midi_driver needs --dll); local-test\\Leia.exe DB7A0750...9B12, previous kept; TRY note .inbox\\incoming\\leia-list-style.md",
+  "reported": true,
+  "reported_at": 1795974967999,
+  "reported_note": ".inbox\\incoming\\leia-list-style.md, TRY Q180"
+}

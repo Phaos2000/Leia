@@ -1,0 +1,14 @@
+{
+  "name": "brick-risk-audit",
+  "task": "Full offline brick-risk audit of MPK225 replacement firmware: docs/BRICK_RISK_AUDIT_2026-11.md, offline fixes with tests, local commit",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795279135579,
+  "claimed": 1795279154038,
+  "session_id": "bff67ec4-fd6d-44f4-bafe-3b6dfc39d9c0",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\bff67ec4-fd6d-44f4-bafe-3b6dfc39d9c0.jsonl",
+  "updated": 1795280382934,
+  "wake_when_done": true,
+  "summary": "Brick-risk audit doc + go/no-go checklist; handover hardened (SysTick stop, MSP); ELF guard: vector table + 0x20000C00 RAM limit; 52 MSVC + ARM compiles pass; commit 7da12cf local, not pushed; asks in .inbox/incoming/brick-risk-audit.md (resolved: Doc docs/BRICK_RISK_AUDIT_2026-11.md, tests and commit 7da12cf ready for parent to check)"
+}

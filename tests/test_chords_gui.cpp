@@ -68,7 +68,8 @@ static void testFont() {
             char name[48];
             formatChordName(name, sizeof(name), static_cast<uint8_t>(root), static_cast<ChordType>(t), static_cast<uint8_t>(root));
             const size_t n = glyphs(name).size();
-            CHECK(squeezedW(n) <= 55 - 4);
+            if (squeezedW(glyphs(compactTileChordName(name)).size()) > 51) printf("LONG CHORD: type=%u name=%s width=%d\n",t,name,static_cast<int>(squeezedW(n)));
+            CHECK(squeezedW(glyphs(compactTileChordName(name)).size()) <= 55 - 4);
             CHECK(glyphsW(n) <= 74);
         }
     // Every glyph of every font stays inside its columns.
@@ -198,7 +199,27 @@ static void checkGrid(bool inside, int t) {
         if (c.kind != Kind::Logo && c.visible) boxes.push_back(c.r);
     }
     boxes.push_back(lay.vfd);
+    // Exception: the approved four-mode region divides the existing right three cells into
+    // four equal radios. Check all internal boundaries, gaps, widths and the outer grid.
+    const int modeX = cellX(3), modeW = cellsW(3), radioW = modeW - 3*kGap;
+    for (int i = 0; i < 4; ++i) {
+        const Rect q = lay.r[C_OFF+i];
+        const int left = modeX + (radioW*i)/4 + i*kGap;
+        const int right = modeX + (radioW*(i+1))/4 + i*kGap;
+        CHECK(q.x == left && q.x+q.w == right && q.y == lay.rowKey && q.h == kCtlH);
+        CHECK(sc(q.x) == sc(left) && sc(q.x+q.w) == sc(right));
+        CHECK(q.w >= radioW/4 && q.w <= (radioW+3)/4);
+        if (i) CHECK(q.x == lay.r[C_OFF+i-1].x+lay.r[C_OFF+i-1].w+kGap);
+    }
+    CHECK(lay.r[C_OFF].x == modeX && lay.r[C_SKETCH_MODE].x+lay.r[C_SKETCH_MODE].w == modeX+modeW);
     for (const Rect& r : boxes) {
+        if (r.y == lay.rowKey && r.x >= modeX) {
+            bool exact = false;
+            for (int i = C_OFF; i <= C_SKETCH_MODE; ++i)
+                if (r.x==lay.r[i].x && r.w==lay.r[i].w && r.h==lay.r[i].h) exact=true;
+            CHECK(exact && onRow(r.y));
+            continue;
+        }
         if (!onColumnLeft(r.x) || !onColumnRight(r.x + r.w)) printf("off grid x: %d..%d\n", r.x, r.x + r.w);
         CHECK(onColumnLeft(r.x) && onColumnRight(r.x + r.w));
         const int k0 = (r.x - kMargin) / kColPitch, k1 = (r.x + r.w - kColW - kMargin) / kColPitch;
@@ -229,10 +250,15 @@ static void checkGrid(bool inside, int t) {
                     break;
                 }
                 [[fallthrough]];
-            case Kind::Radio: CHECK(c.r.w == cellsW(1) && c.r.h == kCtlH && (c.r.x - kMargin) % (2 * kColPitch) == 0); break;
+            case Kind::Radio:
+                if (c.id >= C_OFF && c.id <= C_SKETCH_MODE) {
+                    CHECK(c.r.w >= radioW/4 && c.r.w <= (radioW+3)/4 && c.r.h == kCtlH);
+                    CHECK(c.kind == Kind::Radio && c.r.y == lay.rowKey);
+                } else CHECK(c.r.w == cellsW(1) && c.r.h == kCtlH && (c.r.x - kMargin) % (2 * kColPitch) == 0);
+                break;
             // Pickers are one or two cells (the PRESET picker in the title bar is two).
             case Kind::Picker:
-                CHECK((c.r.w == cellsW(1) || c.r.w == cellsW(2)) && c.r.h == kCtlH);
+                CHECK((c.r.w == cellsW(1) || c.r.w == cellsW(2) || ((c.id == C_VOICING || c.id == C_LAYOUT) && c.r.w == cellsW(3))) && c.r.h == kCtlH);
                 break;
             case Kind::Edit: CHECK(c.r.w == cellsW(2) && c.r.h == kCtlH); break;
             case Kind::Tile: CHECK(c.r.w == kTileW && c.r.h == kTileH); break;
@@ -251,7 +277,7 @@ static void checkGrid(bool inside, int t) {
         if (c != C_LOGO && c != C_PRESET && c != C_MENU && !offCanvas(c)) CHECK(lay.r[c].y >= kHeadH);
     CHECK(lay.r[C_LOGO].x + lay.r[C_LOGO].w <= cellX(2));
     // Every row of boxes fills all six cells, from the left margin to the right margin, with kGap between.
-    std::vector<int> rowTops = {lay.rowPorts, lay.rowKey,  lay.rowPlay,    lay.rowMode,  lay.rowStrum,
+    std::vector<int> rowTops = {lay.rowPorts, lay.rowKey,  lay.rowPlay,    lay.rowMode,  lay.rowFree, lay.rowStrum,
                                 lay.rowActions, lay.rowTrail, lay.rowMemActions, lay.rowMem, lay.rowFit};
     for (int y : rowTops) {
         std::vector<Rect> row;
@@ -260,14 +286,23 @@ static void checkGrid(bool inside, int t) {
         std::sort(row.begin(), row.end(), [](const Rect& a, const Rect& b) { return a.x < b.x; });
         const bool labelled = y == lay.rowTrail || y == lay.rowFit;  // label in cell 0, boxes in 1-5
         // Exception 21: the SMART row ends with LEAD TO in cell 4; its cell 5 is empty (STRUM has its own row).
-        const int rightEdge = y == lay.rowMode ? cellX(5) - kGap : kW - kMargin;
+        const int rightEdge = kW - kMargin;
         CHECK(!row.empty() && row.front().x == (labelled ? cellX(1) : kMargin) && row.back().x + row.back().w == rightEdge);
         int cells = 0;
         for (size_t i = 0; i < row.size(); ++i) {
             cells += row[i].w == kTileW ? 0 : (row[i].w + kGap) / (cellsW(1) + kGap);
             if (i) CHECK(row[i].x - (row[i - 1].x + row[i - 1].w) == kGap);
         }
-        const int want = y == lay.rowMem ? 1 : labelled || y == lay.rowMode ? 5 : 6;  // the memory row: ten one-column boxes and STORE
+        if (y == lay.rowKey) {
+            CHECK(row.size() == 6);
+            if (row.size() == 6) {
+                CHECK(row[0].w == cellsW(1) && row[1].w == cellsW(2));
+                CHECK(row[2].x == modeX && row[5].x+row[5].w == modeX+modeW);
+                CHECK(row[2].w+row[3].w+row[4].w+row[5].w == radioW);
+            }
+            continue;
+        }
+        const int want = y == lay.rowMem ? 1 : labelled ? 5 : 6;  // the memory row: ten one-column boxes and STORE
         if (y == lay.rowMem) CHECK(row.size() == 11);
         if (cells != want) printf("row y=%d fills %d cells\n", y, cells);
         CHECK(cells == want);
@@ -284,36 +319,37 @@ static void checkGrid(bool inside, int t) {
         if (i) CHECK(lay.rows[i] > lay.rows[i - 1]);
     }
     CHECK((kVfdH + kGap) % kPitch == 0 && (kTileH + kGap) % kPitch == 0 && (kListH + kGap) % kPitch == 0);
-    CHECK(lay.rowStatus == lay.rowPorts + kPitch && lay.vfd.y == lay.rowStatus + kPitch);
+    CHECK(lay.vfd.y == lay.rowPorts + kPitch);
     CHECK(lay.rowKey == lay.vfd.y + kVfdH + kGap + (inside ? 0 : kPitch));
-    // Q206 A: the FREE row (FAMILY in cells 0-1, SNAP TO KEY in cell 2) under the SMART row; cells 3-5 stay empty.
+    // Candidate E: stable row pitch, input mapping first, whole-cell controls only.
     CHECK(lay.rowFree == lay.rowMode + (inside ? 1 : 2) * kPitch && lay.rowStrum == lay.rowFree + (inside ? 1 : 2) * kPitch);
     CHECK(lay.rowCaption == lay.rowStrum + kPitch);
-    // The STRUM row (strum-plan.md 1.9): RATE cells 0-1, DIRECTION 2-3, LENGTH 4, STRUM 5.
-    // M109: LENGTH 1, DIRECTION 2, RATE, STRUM 1: the switch last like BASS and LATCH. M132: SYNC TO TEMPO
-    // takes RATE's second cell (an interim place until the sections layout is decided).
-    CHECK(lay.r[C_STRUM_LENGTH].x == cellX(0) && lay.r[C_STRUM_LENGTH].w == cellsW(1) && lay.r[C_STRUM_LENGTH].y == lay.rowStrum);
-    CHECK(lay.r[C_STRUM_DIR].x == cellX(1) && lay.r[C_STRUM_DIR].w == cellsW(2) && lay.r[C_STRUM_DIR].y == lay.rowStrum);
-    CHECK(lay.r[C_STRUM_RATE].x == cellX(3) && lay.r[C_STRUM_RATE].w == cellsW(1) && lay.r[C_STRUM_RATE].y == lay.rowStrum);
-    CHECK(lay.r[C_SYNC].x == cellX(4) && lay.r[C_SYNC].w == cellsW(1) && lay.r[C_SYNC].y == lay.rowStrum);
-    CHECK(lay.r[C_SYNC].x + lay.r[C_SYNC].w + kGap == lay.r[C_STRUM].x);  // side by side
-    CHECK(lay.r[C_STRUM].x == cellX(5) && lay.r[C_STRUM].w == cellsW(1) && lay.r[C_STRUM].y == lay.rowStrum);
+    CHECK(lay.r[C_LAYOUT].x == cellX(0) && lay.r[C_LAYOUT].w == cellsW(3) && lay.r[C_LAYOUT].y == lay.rowPlay);
+    CHECK(lay.r[C_VOICING].x == cellX(0) && lay.r[C_VOICING].w == cellsW(3) && lay.r[C_VOICING].y == lay.rowFree);
+    CHECK(lay.r[C_STRUM].x == cellX(0) && lay.r[C_STRUM].w == cellsW(1) && lay.r[C_STRUM].y == lay.rowStrum);
+    CHECK(lay.r[C_STRUM_RATE].x == cellX(1) && lay.r[C_STRUM_RATE].w == cellsW(1) && lay.r[C_STRUM_RATE].y == lay.rowStrum);
+    CHECK(lay.r[C_SYNC].x == cellX(2) && lay.r[C_SYNC].w == cellsW(1) && lay.r[C_SYNC].y == lay.rowStrum);
+    CHECK(lay.r[C_STRUM_DIR].x == cellX(3) && lay.r[C_STRUM_DIR].w == cellsW(2) && lay.r[C_STRUM_DIR].y == lay.rowStrum);
+    CHECK(lay.r[C_STRUM_LENGTH].x == cellX(5) && lay.r[C_STRUM_LENGTH].w == cellsW(1) && lay.r[C_STRUM_LENGTH].y == lay.rowStrum);
+    CHECK(lay.r[C_STRUM_RATE].x + lay.r[C_STRUM_RATE].w + kGap == lay.r[C_SYNC].x);
     // strum-plan.md 2.5: the CLOCK readout, under FREE, fits to the display's right text edge.
     {
         const int xc = cellX(4) + kPanelTextDx + 2 * kColPitch, x1 = lay.vfd.x + lay.vfd.w - kPanelTextDx;
         for (const char* s : {"CLOCK 300.0 BPM", "CLOCK STOPPED", "CLOCK --", "CLOCK X"}) CHECK(textW(s) <= x1 - xc);
     }
-    if (inside) CHECK(lay.rowStrum == kRowStrum && kRowStrum == (gM.id == 0 ? 219 : gM.id == 1 ? 253 : 333));
-    CHECK(lay.r[C_FAMILY].x == cellX(0) && lay.r[C_FAMILY].w == cellsW(2) && lay.r[C_FAMILY].y == lay.rowFree);
-    CHECK(lay.r[C_SNAP].x == cellX(2) && lay.r[C_SNAP].w == cellsW(1) && lay.r[C_SNAP].y == lay.rowFree);
-    for (int c : {C_VOICING, C_LAYOUT, C_COLOUR, C_RANGE}) CHECK(lay.r[c].w == cellsW(2));
+    if (inside) CHECK(lay.rowStrum == kRowStrum && kRowStrum == (gM.id == 0 ? 200 : gM.id == 1 ? 231 : 304));
+    CHECK(lay.r[C_FAMILY].x == cellX(3) && lay.r[C_FAMILY].w == cellsW(2) && lay.r[C_FAMILY].y == lay.rowPlay);
+    CHECK(lay.r[C_SNAP].x == cellX(5) && lay.r[C_SNAP].w == cellsW(1) && lay.r[C_SNAP].y == lay.rowPlay);
+    for (int c : {C_COLOUR, C_RANGE, C_TARGET}) CHECK(lay.r[c].w == cellsW(2));
+    CHECK(lay.r[C_VOICING].w == cellsW(3) && lay.r[C_LAYOUT].w == cellsW(3));
+    for (int i=0; i<3; ++i) { const int id = C_BASS+i; CHECK(lay.r[id].x == cellX(3+i) && lay.r[id].y == lay.rowFree && lay.r[id].w == cellsW(1)); }
     CHECK(lay.rowTiles == lay.rowCaption + kPitch && lay.rowListTitle == lay.rowTiles + kTileH + kGap);
     CHECK(lay.list.y == lay.rowListTitle + kPitch && lay.rowActions == lay.list.y + kListH + kGap);
     CHECK(lay.rowTrail == lay.rowActions + kPitch && lay.rowMemActions == lay.rowTrail + kPitch);
     CHECK(lay.rowMem == lay.rowMemActions + kPitch);
     CHECK(lay.rowFit == lay.rowMem + kPitch && lay.foot == lay.rowFit + kPitch);
     // Labels sit flush with the left edge of the box one row below them, and fit inside it.
-    CHECK(inside ? lay.labels.empty() : lay.labels.size() == 15);
+    CHECK(inside ? lay.labels.empty() : lay.labels.size() == 14);
     for (const LayoutLabel& l : lay.labels) {
         bool found = false;
         for (const Rect& r : boxes)
@@ -324,13 +360,13 @@ static void checkGrid(bool inside, int t) {
     // Row tops match the named constants (the app's layout D, names inside) or the review's figures
     // (variant F, names above).
     if (inside) {
-        CHECK(lay.rowPorts == kRowPorts && lay.rowStatus == kRowStatus && lay.vfd.y == kVfdY && lay.rowKey == kRowKey);
+        CHECK(lay.rowPorts == kRowPorts && lay.vfd.y == kVfdY && lay.rowKey == kRowKey);
         CHECK(lay.rowPlay == kRowPlay && lay.rowMode == kRowMode && lay.rowFree == kRowFree && lay.rowCaption == kRowCaption &&
               lay.rowTiles == kTileY);
         CHECK(lay.rowListTitle == kRowListTitle && lay.list.y == kListY && lay.rowActions == kRowActions);
         CHECK(lay.rowTrail == kRowTrail);
         CHECK(lay.rowMemActions == kRowMemActions && lay.rowMem == kRowMem && lay.rowFit == kRowFit);
-        const int wantH[kMetricsCount] = {609, 705, 928};
+        const int wantH[kMetricsCount] = {590, 683, 899};
         CHECK(lay.foot == kFootY && lay.h == kH && lay.h == wantH[gM.id]);
         CHECK(lay.listRow0 == kListRow0 && lay.list.h == kListRect.h && lay.vfd.h == kVfdRect.h);
         CHECK(lay.list.y == kListRect.y && lay.vfd.y == kVfdRect.y);
@@ -338,7 +374,7 @@ static void checkGrid(bool inside, int t) {
         // Variant F at 1X: the lower rows follow one pitch apart, as in layout B.
         CHECK(lay.rowTrail == lay.rowActions + kPitch && lay.rowMemActions == lay.rowTrail + kPitch);
         CHECK(lay.rowMem == lay.rowMemActions + kPitch && lay.rowFit == lay.rowMem + kPitch && lay.foot == lay.rowFit + kPitch);
-        CHECK(lay.h == kHAbove && lay.h == 723);
+        CHECK(lay.h == kHAbove && lay.h == 704);
     } else {
         CHECK(lay.h == kHAbove && lay.h == kH + 6 * kPitch);  // six label rows: ports, key, play, mode, FREE, STRUM
     }
@@ -417,7 +453,6 @@ static void testTextGrid() {
                     if ((k.kind == Kind::Radio || k.kind == Kind::Toggle) && k.r.contains(m.x, m.y)) inGroup = true;
                 if (inGroup) continue;
                 bool ok = m.x == kTitleX                                   // exception 2
-                          || m.x == kMargin + gM.statusLamp + kLabelGap    // exception 3: status text after the lamp
                           || (m.x == kMargin + gM.listMarkDx && m.s == ">");  // exception 8: the current-row mark
                 for (int k = 0; k < 12 && !ok; ++k)
                     for (int base : {0, gM.boxTextDx, kPanelTextDx}) {
@@ -435,6 +470,30 @@ static void testTextGrid() {
 // equal space above and below, and equal space left and right; in an even-width box the spare pixel
 // goes to the right (exception 5), and where the room above and below is an odd number of pixels
 // (1.5X: 23 px controls, 10 px capitals) the spare pixel goes below.
+static void testPerformanceTickGrid() {
+    const int ids[] = {C_SNAP, C_BASS, C_LATCH, C_HUMANIZE, C_SYNC, C_STRUM};
+    for (bool light : {false, true}) for (int mode : {0, 1, 2}) for (bool on : {false, true}) {
+        View v{}; v.light=light; v.mode=mode;
+        v.snap=v.bass=v.latch=v.humanize=v.syncTempo=v.strum=on;
+        const auto cs=controls(v);
+        const int dx=(cs[C_SNAP].r.w-gM.tickTextDx-labelW("SNAP TO KEY"))/2;
+        Canvas c(kW, layout(v).h); std::vector<TextMark> marks; c.marks=&marks; render(v,c);
+        for(int id:ids) {
+            const auto& k=cs[id]; const int x=k.r.x+dx, y=k.r.y+gM.tickDy;
+            CHECK(k.alignedTick && k.kind==Kind::Toggle && k.r.w==cs[C_SNAP].r.w);
+            CHECK(dx>=2 && dx+gM.tickTextDx+labelW(k.label)<=k.r.w-gM.centrePad);
+            for(int i=0;i<gM.tickS;++i) {
+                CHECK(c.at(x+i,y)==R_LINE && c.at(x+i,y+gM.tickS-1)==R_LINE);
+                CHECK(c.at(x,y+i)==R_LINE && c.at(x+gM.tickS-1,y+i)==R_LINE);
+            }
+            bool label=false;
+            for(const auto& m:marks) if(m.s==k.label && k.r.contains(m.x,m.y)) {
+                CHECK(m.x==x+gM.tickTextDx); label=true;
+            }
+            CHECK(label);
+        }
+    }
+}
 static void testCentred() {
     for (int d = 0; d < 2; ++d)
         for (int mode : {1, 2}) {
@@ -461,10 +520,10 @@ static void testCentred() {
                 const int l = x0 - in.x, r = in.x + in.w - 1 - x1, u = y0 - in.y, dn = in.y + in.h - 1 - y1;
                 const int spare = (l + r) % 2, spareV = (u + dn) % 2;
                 if (gM.id == 0) CHECK(spareV == 0);
-                if (x1 < 0 || r != l + spare || dn != u + spareV)
+                if (x1 < 0 || (!k.alignedTick && r != l + spare) || dn != u + spareV)
                     printf("off centre: control %d (%s) l%d r%d u%d d%d\n", k.id, k.label.c_str(), l, r, u, dn);
-                CHECK(x1 >= 0 && r == l + spare && dn == u + spareV);
-                if (in.w % 2 == 0 && (x1 - x0 + 1) % 2 == 1) CHECK(r == l + 1);  // exception 5
+                CHECK(x1 >= 0 && (k.alignedTick ? l >= 0 && r >= 0 : r == l + spare) && dn == u + spareV);
+                if (!k.alignedTick && in.w % 2 == 0 && (x1 - x0 + 1) % 2 == 1) CHECK(r == l + 1);  // exception 5
             }
         }
 }
@@ -483,8 +542,11 @@ static void checkPopupCells(const Popup& p, const char* what) {
         const Control& k = p.cells[i];
         CHECK(k.id == static_cast<int>(i));
         for (char ch : k.label) CHECK(!(ch >= 'a' && ch <= 'z') || (ch == 'b' && k.label.size() == 2));
-        if (k.kind == Kind::Radio && !p.info[i].row)
+        if (k.kind == Kind::Radio && !p.info[i].row) {
+            if (!(labelW(k.label) <= k.r.w - gM.radioPad && gM.lampTextDx + labelW(k.label) <= k.r.w - 2))
+                printf("LONG RADIO: %s label=%s width=%d room=%d\n",what,k.label.c_str(),labelW(k.label),k.r.w-gM.radioPad);
             CHECK(labelW(k.label) <= k.r.w - gM.radioPad && gM.lampTextDx + labelW(k.label) <= k.r.w - 2);
+        }
         if (k.kind == Kind::Toggle) CHECK(labelW(k.label) <= k.r.w - gM.togglePad);
         if (k.kind == Kind::Button) CHECK(textW(k.label) <= k.r.w - 2 * gM.boxTextDx);
         const Rect r = k.r;
@@ -539,7 +601,7 @@ static void testPopups() {
         CHECK(e.channel == 15 && !applyExportCmd(e, EX_SAVE));
     }
     // MENU: VIEW (DARK, LIGHT, the six sizes), TOOLS (PLAY PAD, SWITCH KEY), SKETCH (WRAP AT THE ENDS, CLEAR SKETCH,
-    // EXPORT .MID, EXPORT SHEET, OPEN EXPORTS FOLDER), MIDI (the two channel drop-downs, LOAD .SCL... | SAVE .SCL), PEDALS AND KNOBS
+    // EXPORT .MID, EXPORT SHEET, OPEN EXPORTS FOLDER), MIDI (the two channel drop-downs, LOAD .SCL... | SAVE .SCL), MIDI CC
     // (CONTROL, SET TO, LEARN, CLEAR), APP (REMEMBER SETTINGS, X HIDES TO TRAY, OPEN LEIA ON STARTUP), then
     // HELP | QUIT, the closing row with no group label of its own (Q236).
     {
@@ -547,15 +609,15 @@ static void testPopups() {
         checkPopupCells(p, "MENU");
         CHECK(p.cells.size() == MC_COUNT && p.info.size() == MC_COUNT && p.panels.size() == 1);
         const char* const labels[MC_COUNT] = {"DARK", "LIGHT", "1X", "1.2X", "1.5X", "2X", "3X", "4X",
-                                              "PLAY PAD", "SWITCH KEY", "WRAP AT THE ENDS", "CLEAR SKETCH", "EXPORT SKETCH .MID",
-                                              "EXPORT SKETCH SHEET", "OPEN EXPORTS FOLDER", "KEYBOARD CHANNEL", "SEND CHANNEL",
+                                              "COLOUR-CODED CONTROLS", "PLAY PAD", "SWITCH KEY", "WRAP AT THE ENDS", "CLEAR SKETCH", "EXPORT SKETCH .MID",
+                                              "EXPORT SKETCH SHEET", "OPEN EXPORTS FOLDER", "INPUT CH", "SEND CH", "BASS CH",
                                               "CLOCK IN", "TEMPO", "TAP", "LOAD .SCL...", "SAVE .SCL", "CONTROL", "LEARN", "CLEAR", "REMEMBER SETTINGS", "X HIDES TO TRAY",
                                               "OPEN LEIA ON STARTUP", "HELP", "QUIT"};
         for (int i = 0; i < MC_COUNT; ++i)
             CHECK(p.cells[static_cast<size_t>(i)].label == labels[i] && p.info[static_cast<size_t>(i)].cmd == i);
         // Every group has its dim label and rule; SET TO is the one boxed readout.
         CHECK(p.texts.size() == 7);
-        const char* const groups[] = {"VIEW", "TOOLS", "SKETCH", "MIDI", "PEDALS AND KNOBS", "APP"};
+        const char* const groups[] = {"VIEW", "TOOLS", "SKETCH", "MIDI", "MIDI CC", "APP"};
         size_t g = 0;
         for (const PopText& t : p.texts) {
             if (t.box) {
@@ -578,13 +640,13 @@ static void testPopups() {
               p.texts.back().s == "APP");
         for (const Control& k : p.cells)
             if (k.id != MC_HELP && k.id != MC_QUIT) CHECK(k.r.y < p.cells[MC_HELP].r.y);
-        // MIDI and PEDALS AND KNOBS: the main window's drop-downs, LABEL: VALUE, half the row each.
-        for (int c : {MC_KEYS_CH, MC_SEND_CH, MC_LEARN_FOR}) {
+        // MIDI and MIDI CC: the main window's drop-downs, LABEL: VALUE, half the row each.
+        for (int c : {MC_KEYS_CH, MC_SEND_CH, MC_BASS_CH, MC_LEARN_FOR}) {
             const Control& k = p.cells[static_cast<size_t>(c)];
-            CHECK(k.kind == Kind::Picker && titleMenuDropDown(c) && k.r.w == colsW(3));
+            CHECK(k.kind == Kind::Picker && titleMenuDropDown(c) && k.r.w == colsW(c == MC_LEARN_FOR ? 3 : 2));
         }
-        CHECK(p.cells[MC_KEYS_CH].value == "1" && p.cells[MC_SEND_CH].value == "SAME" && p.cells[MC_LEARN_FOR].value == "CHORD SELECT");
-        CHECK(p.cells[MC_KEYS_CH].r.x == colX(6) && p.cells[MC_SEND_CH].r.x == colX(9) && p.cells[MC_LEARN_FOR].r.x == colX(6));
+        CHECK(p.cells[MC_KEYS_CH].value == "1" && p.cells[MC_SEND_CH].value == "SAME" && p.cells[MC_BASS_CH].value == "SAME" && p.cells[MC_LEARN_FOR].value == "CHORD SELECT");
+        CHECK(p.cells[MC_KEYS_CH].r.x == colX(6) && p.cells[MC_SEND_CH].r.x == colX(8) && p.cells[MC_BASS_CH].r.x == colX(10) && p.cells[MC_LEARN_FOR].r.x == colX(6));
         CHECK(!titleMenuDropDown(MC_LEARN) && !titleMenuDropDown(MC_QUIT) && !titleMenuDropDown(MC_PLAY_PAD));
         // MIDI (Q252): LOAD .SCL... | SAVE .SCL under TEMPO | TAP; SAVE .SCL greyed while there is no tuning table.
         {
@@ -721,10 +783,10 @@ static void testPopups() {
                     cols += (s.second + kGap) / kColPitch;
                 }
                 const bool sizes = y == p.cells[MC_ZOOM0].r.y;
-                const bool midi = y == p.cells[MC_CLOCK_IN].r.y;  // CLOCK IN 3 | TEMPO 2 | TAP 1 (M134)
-                CHECK(cols == 6 && right == colX(6) + colsW(6) && (sizes || midi || spans.size() <= 2));
-                for (const auto& s : spans) CHECK(sizes || midi || s.second == colsW(3) || s.second == colsW(6));
-                if (midi)
+                const bool channels = y == p.cells[MC_KEYS_CH].r.y; const bool midi = y == p.cells[MC_CLOCK_IN].r.y;  // CLOCK IN 3 | TEMPO 2 | TAP 1 (M134)
+                CHECK(cols == 6 && right == colX(6) + colsW(6) && (sizes || midi || channels || spans.size() <= 2));
+                for (const auto& s : spans) CHECK(channels ? s.second == colsW(2) : sizes || midi || s.second == colsW(3) || s.second == colsW(6));
+                if (channels) CHECK(spans.size() == 3); if (midi)
                     CHECK(spans.size() == 3 && spans[0].second == colsW(3) && spans[1].second == colsW(2) &&
                           spans[2].second == colsW(1));
             }
@@ -769,7 +831,7 @@ static void testPopups() {
         CHECK(p.panels[0].y == kHeadH && p.panels[0].x + p.panels[0].w == kW && p.panels[0].x == colX(6) - kMargin);
         CHECK(p.panels[0].y + p.panels[0].h == p.cells[MC_QUIT].r.y + kCtlH + kMargin);
         CHECK(p.cells[MC_QUIT].r.y > p.cells[MC_STARTUP].r.y && p.cells[MC_STARTUP].r.y > p.cells[MC_TRAY_ON_CLOSE].r.y);
-        // Every size can be picked, even one too big for the screen (the status line then says by how much).
+        // Every size can be picked, even one larger than the screen.
         const bool fits[kZoomCount] = {true, false, false, false, false, false};
         PopupMenu m = PopupMenu::flat(titleMenuPopup(v, fits));
         for (int z = 0; z < kZoomCount; ++z) CHECK(m.p.cells[static_cast<size_t>(MC_ZOOM0 + z)].enabled);
@@ -860,13 +922,17 @@ static void testPopups() {
               m.p.panels[0].w == mp.panels[0].w);
         CHECK(m.panelRows() == kPresetPanelRows && m.p.panels[0].h == presetPanelHeight(kPresetPanelRows) &&
               presetPanelRows(Rect{0, 0, 800, 8000}) == kPresetPanelRows);
-        // The action cells, half the row each.
-        const char* const acts[] = {"NAME", "SAVE PRESET", "UNDO PRESET LOAD", "DELETE PRESET"};
-        for (int k = 0; k < 4; ++k) {
+        // Approved compact geometry: only the middle action row changes.
+        const char* const acts[] = {"NAME", "SAVE PRESET", "UNDO PRESET LOAD", "DELETE PRESET", "COPY AS TEXT", "PASTE PRESET", "INIT PRESET"};
+        const int cols[] = {6,9,8,10,6,9,6}, widths[] = {3,3,2,2,3,3,2};
+        for (int k = 0; k < 7; ++k) {
             const int c = m.find(PZ_ACTS, k);
-            CHECK(c >= 0 && m.p.cells[static_cast<size_t>(c)].label == acts[k] && m.p.cells[static_cast<size_t>(c)].r.w == colsW(3) &&
-                  m.p.cells[static_cast<size_t>(c)].r.x == colX(k % 2 ? 9 : 6));
+            CHECK(c >= 0 && m.p.cells[static_cast<size_t>(c)].label == acts[k] && m.p.cells[static_cast<size_t>(c)].r.w == colsW(widths[k]) &&
+                  m.p.cells[static_cast<size_t>(c)].r.x == colX(cols[k]));
+            if(c>=0 && k!=0) CHECK(labelW(acts[k]) <= m.p.cells[static_cast<size_t>(c)].r.w-gM.centrePad);
         }
+        const int init=m.find(PZ_ACTS,6);
+        CHECK(init>=0 && m.p.cells[init].enabled && m.p.info[init].cmd==PA_INIT && isPresetAct(PA_INIT));
         CHECK(!m.p.cells[static_cast<size_t>(m.find(PZ_ACTS, 1))].enabled && !m.p.cells[static_cast<size_t>(m.find(PZ_ACTS, 2))].enabled &&
               m.p.cells[static_cast<size_t>(m.find(PZ_ACTS, 3))].enabled);  // no name, nothing to undo, a saved preset lit
         std::vector<std::string> labels;
@@ -880,7 +946,7 @@ static void testPopups() {
         const int user = m.find(PZ_GROUPS, 0), jazz = m.find(PZ_GROUPS, 1);
         CHECK(m.p.cells[static_cast<size_t>(user)].label == "USER" && m.p.cells[static_cast<size_t>(user)].value == "2" &&
               m.p.cells[static_cast<size_t>(user)].on && m.p.info[static_cast<size_t>(user)].open);
-        CHECK(m.p.cells[static_cast<size_t>(jazz)].label == "JAZZ" && m.p.cells[static_cast<size_t>(jazz)].value == "15" &&
+        CHECK(m.p.cells[static_cast<size_t>(jazz)].label == "JAZZ" && m.p.cells[static_cast<size_t>(jazz)].value == "20" &&
               !m.p.cells[static_cast<size_t>(jazz)].on);
         // It opens with the loaded preset lit and the cursor on it; the HINT line names it in full.
         const int verse = m.find(PZ_ROWS, 1);
@@ -901,12 +967,12 @@ static void testPopups() {
         labels.clear();
         for (const PopText& t : m.p.texts) labels.push_back(t.s);
         CHECK(std::count(labels.begin(), labels.end(), "PRESETS IN JAZZ") == 1 && std::count(labels.begin(), labels.end(), "MAJOR") == 1);
-        CHECK(m.p.listTotal == 15 + 7 && m.p.listShown == kPresetPanelRows && m.p.listFirst == 0 && m.p.track.h > 0);
+        CHECK(m.p.listTotal == 29 && m.p.listShown == kPresetPanelRows && m.p.listFirst == 0 && m.p.track.h > 0);
         CHECK(!m.p.cells[static_cast<size_t>(m.find(PZ_ACTS, 3))].enabled);  // nothing lit: DELETE greyed
         // Keys: Right goes to the first preset (past the MAJOR rule), Down the next, End the last, Home back.
         CHECK(m.key(PK_RIGHT) == kPopNone && m.pv.sel == 1 && m.p.cursor == m.find(PZ_ROWS, 1));
         CHECK(m.key(PK_DOWN) == kPopNone && m.pv.sel == 2);
-        CHECK(m.key(PK_END) == kPopNone && m.pv.sel == 15 + 7 - 1 && m.p.listFirst == 15 + 7 - kPresetPanelRows);
+        CHECK(m.key(PK_END) == kPopNone && m.pv.sel == 29 - 1 && m.p.listFirst == 29 - kPresetPanelRows);
         CHECK(m.key(PK_HOME) == kPopNone && m.pv.sel == 1 && m.p.listFirst == 0);  // its rule row shows too
         CHECK(m.key(PK_PGDN) == kPopNone && m.pv.sel > 1 && m.leafRow(m.pv.sel));
         CHECK(m.panelHint().find(": ") != std::string::npos && m.panelHint().find(kBuiltinPresets[0].name) == std::string::npos);
@@ -924,9 +990,9 @@ static void testPopups() {
         // A press on the scroll bar below its thumb: a page down; its release and click pick nothing (Q190).
         {
             const Rect th = listThumb(m.p);
-            CHECK(m.barPress(m.p.track.x, th.y + th.h + 1) && m.p.listFirst == 15 + 7 - kPresetPanelRows && m.pv.sel == 1);
+            CHECK(m.barPress(m.p.track.x, th.y + th.h + 1) && m.p.listFirst == std::min(static_cast<int>(kPresetPanelRows), 29 - static_cast<int>(kPresetPanelRows)) && m.pv.sel == 1);
             m.barRelease(m.p.track.x, th.y + th.h + 1);
-            CHECK(m.click(m.p.track.x, th.y + th.h + 1) == kPopNone && m.p.listFirst == 15 + 7 - kPresetPanelRows);
+            CHECK(m.click(m.p.track.x, th.y + th.h + 1) == kPopNone && m.p.listFirst == std::min(static_cast<int>(kPresetPanelRows), 29 - static_cast<int>(kPresetPanelRows)));
             m.wheel(-100);
         }
         // A click on a preset loads it and the panel stays open; Enter loads it and says to close.
@@ -935,15 +1001,24 @@ static void testPopups() {
         const int cmd2 = m.p.info[static_cast<size_t>(row2)].cmd;
         CHECK(cmd2 >= 0 && m.menu.order[static_cast<size_t>(cmd2)].builtin);
         CHECK(m.click(r2.x + r2.w - 1, r2.y + r2.h - 1) == cmd2 && !m.pickedByKey && m.pv.sel == 2);
-        CHECK(m.key(PK_DOWN) == kPopNone && m.key(PK_ENTER) == m.menu.groups[1].rows[4].leaf && m.pickedByKey);
+        CHECK(m.key(PK_DOWN) == kPopNone && m.pv.sel == 3 && m.key(PK_ENTER) == m.menu.groups[1].rows[3].leaf && m.pickedByKey);
         // Left goes back to the groups; Up from the first group to UNDO, then NAME; Right SAVE; Down DELETE.
         CHECK(m.key(PK_LEFT) == kPopNone && m.p.cursor == m.find(PZ_GROUPS, 1));
         CHECK(m.key(PK_UP) == kPopNone && m.p.cursor == m.find(PZ_GROUPS, 0));
-        CHECK(m.key(PK_UP) == kPopNone && m.p.cursor == m.find(PZ_ACTS, 2));
+        CHECK(m.key(PK_UP) == kPopNone && m.p.cursor == m.find(PZ_ACTS, 4));
+        CHECK(m.key(PK_ENTER) == PA_COPY_TEXT);
+        CHECK(m.key(PK_UP) == kPopNone && m.p.cursor == m.find(PZ_ACTS, 6));
+        CHECK(m.key(PK_ENTER) == PA_INIT);
+        CHECK(m.key(PK_RIGHT) == kPopNone && m.p.cursor == m.find(PZ_ACTS, 2));
+        CHECK(m.key(PK_LEFT) == kPopNone && m.p.cursor == m.find(PZ_ACTS, 6));
         CHECK(m.key(PK_UP) == kPopNone && m.p.cursor == m.find(PZ_ACTS, 0));
         CHECK(m.key(PK_RIGHT) == kPopNone && m.p.cursor == m.find(PZ_ACTS, 1));
         CHECK(m.key(PK_DOWN) == kPopNone && m.p.cursor == m.find(PZ_ACTS, 3));
-        CHECK(m.key(PK_DOWN) == kPopNone && m.p.cursor == m.find(PZ_ROWS, m.pv.sel));  // DELETE: down to the lit preset
+        CHECK(m.key(PK_DOWN) == kPopNone && m.p.cursor == m.find(PZ_ACTS, 5));
+        CHECK(m.key(PK_ENTER) == PA_PASTE_TEXT);
+        CHECK(m.key(PK_LEFT) == kPopNone && m.p.cursor == m.find(PZ_ACTS, 4));
+        CHECK(m.key(PK_RIGHT) == kPopNone && m.p.cursor == m.find(PZ_ACTS, 5));
+        CHECK(m.key(PK_DOWN) == kPopNone && m.p.cursor == m.find(PZ_ROWS, m.pv.sel));
         // Esc closes; so does a click outside; a click on the frame between cells does nothing.
         CHECK(m.click(m.p.panels[0].x + 1, m.p.panels[0].y + m.p.panels[0].h - 2) == kPopNone);
         CHECK(m.click(m.p.bounds().x - 1, jr.y) == kPopClose);
@@ -967,6 +1042,24 @@ static void testPopups() {
 }
 
 static void testPickerFit() {
+    {
+        const auto items=scaleMenuItems();
+        CHECK(items.size()==static_cast<unsigned>(ScaleMode::Count)+8);
+        auto m=PopupMenu::dropDown(items,scaleMenuRow(0),Rect{0,0,300,kCtlH},Rect{0,0,1024,768});
+        unsigned headings=0, entries=0;
+        for (int i=0; i<static_cast<int>(items.size()); ++i) {
+            if (listHeading(items[i])) { ++headings; CHECK(!m.usable(i) && scaleMenuModeAt(i)==-1); }
+            else { ++entries; CHECK(m.usable(i)); CHECK(scaleMenuRow(scaleMenuModeAt(i))==i); }
+        }
+        CHECK(headings==8 && entries==static_cast<unsigned>(ScaleMode::Count));
+        CHECK(scaleMenuModeAt(m.step(-1,1))==static_cast<int>(ScaleMode::Major));
+        CHECK(scaleMenuModeAt(static_cast<int>(items.size())-1)==static_cast<int>(ScaleMode::Messiaen7));
+        CHECK(scaleMenuModeAt(-1)==-1);
+        for (int i=0; i<static_cast<int>(items.size()); ++i) if(m.usable(i)) {
+            m.light(i); CHECK(m.lit==i);
+            for(const auto& info : m.p.info) CHECK(m.usable(info.cmd));
+        }
+    }
     const int pickers[] = {C_KEY,    C_SCALE,  C_LAYOUT,     C_COLOUR,    C_RANGE,       C_VOICING,
                            C_FAMILY, C_TARGET, C_STRUM_RATE, C_STRUM_DIR, C_STRUM_LENGTH};
     size_t longest = 0;
@@ -1000,13 +1093,40 @@ static void testPickerFit() {
     View v;
     std::vector<Control> cs = controls(v);
     Control range = cs[C_RANGE], target = cs[C_TARGET];
-    range.value = "In key + chromatic";
+    range.value = "In key + outside";
     target.value = "III (F#quartal)";
-    CHECK(boxText(range, true) == "Chromatic" && boxText(range, false) == "In key + chromatic");
+    CHECK(boxText(range, true) == "+ Outside" && boxText(range, false) == "In key + outside");
     CHECK(boxText(target, true) == "III" && boxText(target, false) == "III (F#quartal)");
     CHECK(std::string(boxName(cs[C_VOICING])) == "VOICING" && std::string(boxName(cs[C_COLOUR])) == "EXTENSIONS");
     const std::vector<std::string> ranges = choicesFor(C_RANGE);
-    CHECK(std::find(ranges.begin(), ranges.end(), "In key + chromatic") != ranges.end());
+    CHECK(std::find(ranges.begin(), ranges.end(), "In key + outside") != ranges.end());
+    // Scale audit 04: under SCALE Chromatic, RANGE, LEAD TO and KEYS are grey and the hint says why.
+    {
+        View ch;
+        ch.mode = 1;
+        ch.chromaticScale = true;
+        const std::vector<Control> cc = controls(ch);
+        CHECK(!cc[C_RANGE].enabled && !cc[C_TARGET].enabled && !cc[C_LAYOUT].enabled && cc[C_SCALE].enabled);
+        CHECK(greyReason(ch, C_RANGE) == "RANGE: SCALE CHROMATIC HOLDS EVERY NOTE, SO NO CHORD IS OUTSIDE IT");
+        CHECK(greyReason(ch, C_TARGET) == "LEAD TO: SCALE CHROMATIC HAS NO STEPS TO LEAD INTO");
+        CHECK(greyReason(ch, C_LAYOUT) == "KEYS: SCALE CHROMATIC USES EVERY KEY AS IT IS");
+        View major;
+        major.mode = 1;
+        const std::vector<Control> cm = controls(major);
+        CHECK(cm[C_RANGE].enabled && cm[C_TARGET].enabled && cm[C_LAYOUT].enabled);
+    }
+    // Scale audit 06: LEAD TO offers only steps whose chord can be led into (major or minor), so C major has
+    // no vii (B dim); SCALE Chromatic offers none. Choice 0 is Off; choice i is the (i-1)th offered step.
+    {
+        SmartChordSettings cmaj;
+        const std::vector<unsigned> ds = leadTargetDegrees(cmaj);
+        CHECK(ds.size() == 6 && std::find(ds.begin(), ds.end(), 6u) == ds.end());
+        CHECK(leadTargetAt(cmaj, 0) == kNoLeadTarget && leadTargetAt(cmaj, 1) == ds[0] && leadTargetAt(cmaj, 6) == ds[5]);
+        CHECK(leadTargetAt(cmaj, 7) == kNoLeadTarget);
+        SmartChordSettings chs;
+        chs.scale = ScaleMode::Chromatic;
+        CHECK(leadTargetDegrees(chs).empty() && leadTargetAt(chs, 1) == kNoLeadTarget);
+    }
     // Q221 A: LENGTH shows STEP in the box and ONE STEP in its list; the other STRUM values show whole.
     Control length = cs[C_STRUM_LENGTH], rate = cs[C_STRUM_RATE], dir = cs[C_STRUM_DIR];
     length.value = "ONE STEP";
@@ -1045,7 +1165,7 @@ static void testPickerFit() {
 // Q159 A: every drop-down value in capitals, in the box and in its list; chord and note names keep their
 // case; device names all capitals.
 static void testChoiceCaps() {
-    CHECK(choiceCaps(C_SCALE, "Major") == "MAJOR" && choiceCaps(C_RANGE, "In key + chromatic") == "IN KEY + CHROMATIC");
+    CHECK(choiceCaps(C_SCALE, "Major") == "MAJOR" && choiceCaps(C_RANGE, "In key + outside") == "IN KEY + OUTSIDE");
     CHECK(choiceCaps(C_TARGET, "Off") == "OFF" && choiceCaps(C_TARGET, "III (F#quartal)") == "III (F#quartal)");
     CHECK(choiceCaps(C_TARGET, "vi (Am7)") == "VI (Am7)" && choiceCaps(C_KEY, "Db") == "Db");
     CHECK(choiceCaps(C_INPUT, "MPK225 Port A") == "MPK225 PORT A" && choiceCaps(C_OUTPUT, "Am Synth") == "AM SYNTH");
@@ -1390,8 +1510,8 @@ static void testHelpWindow() {
         CHECK(m.key(PK_ENTER) == kPopNone && m.helpSection == H_START);
         CHECK(m.key(PK_ESC) == kPopClose);
         {
-            PopupMenu e = PopupMenu::helpWindow(H_MESSAGES, wa);
-            CHECK(e.key(PK_DOWN) == kPopNone && e.helpSection == H_MESSAGES);  // the last part stays
+            PopupMenu e = PopupMenu::helpWindow(H_KEYS, wa);
+            CHECK(e.key(PK_DOWN) == kPopNone && e.helpSection == H_KEYS);  // the last part stays
             e.key(PK_RIGHT);
             CHECK(e.key(PK_ENTER) == kPopClose);
         }
@@ -1426,6 +1546,14 @@ static void testHelpWindow() {
     std::string sketch;
     for (const HelpLine& l : helpLines(H_SKETCH, colsW(8))) sketch += l.s + " ";
     CHECK(sketch.find("Dm7 ii.") != std::string::npos && sketch.find("ADD TO SKETCH") != std::string::npos);
+    const std::string presetHelp=leiahelp::kHelpSections[H_PRESETS].text;
+    const std::string sketchHelp=leiahelp::kHelpSections[H_SKETCH].text;
+    CHECK(presetHelp.find("INIT PRESET")!=std::string::npos &&
+          presetHelp.find("PIN versus SKETCH")!=std::string::npos &&
+          presetHelp.find("pin editing is disabled")!=std::string::npos);
+    CHECK(sketchHelp.find("C4 D4 E4 F4 G4 A4 B4 C5")!=std::string::npos &&
+          sketchHelp.find("SKETCH KEYS")!=std::string::npos &&
+          sketchHelp.find("The lifted chord follows the")!=std::string::npos);
     // The readability audit (M74), at 1X, 1.2X and 1.5X on a 1024-wide screen: 60 to 75 letters to a line;
     // a paragraph's lines 1.3 to 1.5 times the letter height apart, paragraphs a row apart, two rows above a
     // heading; headings bold, nothing dim; the part names in sentence case; no word cut, the web address
@@ -1438,7 +1566,7 @@ static void testHelpWindow() {
         CHECK(10 * helpLineH() >= 13 * kFontH && 10 * helpLineH() <= 15 * kFontH);
         for (int s = 0; s < leiahelp::H_COUNT; ++s) {
             const std::string title = leiahelp::kHelpSections[s].title;
-            CHECK((title.size() > 2 && title[1] >= 'a' && title[1] <= 'z') || title.rfind("PC ", 0) == 0);
+            CHECK((title.size() > 2 && title[1] >= 'a' && title[1] <= 'z') || title.rfind("PC ", 0) == 0 || title == "MIDI CC");
             const std::vector<HelpLine> ls = helpLines(s, tw);
             for (size_t i = 0; i < ls.size(); ++i) {
                 const HelpLine& l = ls[i];
@@ -1644,20 +1772,22 @@ static void testDropDowns() {
             std::vector<std::string> items;
             for (const std::string& s : choicesFor(ctl, &r)) items.push_back(choiceCaps(ctl, s));
             const Rect a = cs[static_cast<size_t>(ctl)].r;
-            const int cur = currentChoice(ctl, r);
+            const bool grouped = ctl == C_SCALE;
+            if (grouped) items = scaleMenuItems();
+            const int cur = grouped ? scaleMenuRow(currentChoice(ctl, r)) : currentChoice(ctl, r);
             const Popup p = listPopup(items, cur, {}, a, area, 0);
-            CHECK(p.panels.size() == 1 && p.listTotal == static_cast<int>(items.size()) && p.listShown == p.listTotal);
+            CHECK(p.panels.size() == 1 && p.listTotal == static_cast<int>(items.size()) && (grouped ? p.listShown > 0 && p.listShown <= p.listTotal : p.listShown == p.listTotal));
             const Rect f = p.panels[0];
             CHECK(f.y == a.y + kCtlH - 1 && f.x >= area.x && f.x + f.w <= area.x + area.w && f.y + f.h <= area.y + area.h);
             // Q161: exactly as wide as the drop-down, same left and right edge.
             if (f.x != a.x || f.w != a.w)
                 printf("size %d: control %d list at x %d w %d, drop-down x %d w %d\n", size, ctl, f.x, f.w, a.x, a.w);
-            CHECK(f.x == a.x && f.w == a.w);
+            CHECK(grouped ? (f.w >= a.w && f.x >= area.x && f.x + f.w <= area.x + area.w) : (f.x == a.x && f.w == a.w));
             if (p.track.h > 0) CHECK(p.track.x + p.track.w <= f.x + f.w);
             int lit = 0;
             for (size_t i = 0; i < p.cells.size(); ++i) {
                 const Control& k = p.cells[i];
-                CHECK(k.r.w == f.w - 2 * kGap && k.r.x == f.x + kGap && p.info[i].row && k.enabled);
+                CHECK(k.r.w == f.w - 2 * kGap - (p.listShown < p.listTotal ? scrollBarRoom() : 0) && k.r.x == f.x + kGap && p.info[i].row && k.enabled);
                 CHECK(k.r.y >= f.y + 1 + kGap && k.r.y + kCtlH + kGap <= f.y + f.h);  // one gap inside all round
                 const int room = k.r.w - 2 * gM.boxTextDx - gM.lampTextDx;
                 if (textW(k.label) > room) printf("size %d: list row \"%s\" is cut to %d px\n", size, k.label.c_str(), room);
@@ -1678,10 +1808,10 @@ static void testDropDowns() {
         // MENU's drop-downs open the same list, flush under the cell, inside the window's right edge.
         {
             const Popup tm = titleMenuPopup(v);
-            for (int c : {MC_KEYS_CH, MC_SEND_CH, MC_LEARN_FOR}) {
+            for (int c : {MC_KEYS_CH, MC_SEND_CH, MC_BASS_CH, MC_LEARN_FOR}) {
                 const Rect a = tm.cells[static_cast<size_t>(c)].r;
                 const std::vector<std::string> items =
-                    c == MC_LEARN_FOR ? learnChoices() : channelChoices(c == MC_SEND_CH);
+                    c == MC_LEARN_FOR ? learnChoices() : channelChoices(c != MC_KEYS_CH);
                 const Popup p = listPopup(items, 0, {}, a, Rect{0, 0, kW, 4000}, 0);
                 CHECK(p.panels[0].y == a.y + kCtlH - 1 && p.panels[0].x + p.panels[0].w <= kW && p.cells.size() == items.size());
                 CHECK(p.panels[0].x == a.x && p.panels[0].w == a.w && p.cells[0].on);
@@ -2001,8 +2131,8 @@ static void testScrollBarMouse() {
         {  // A drag that takes PRESET's lit row out of view, let go, then a second drag back: the keys' cursor is on it again.
             PopupMenu m = PopupMenu::presetPanel(presetMenu({}, "Lead to vi, minor turn"), Rect{0, 0, kW, 4000});
             const int cur = m.p.cursor, f0 = m.p.listFirst, end = m.p.listTotal - m.p.listShown;
-            const Rect t = m.p.track, th0 = listThumb(m.p);
-            const int x = t.x + t.w / 2, to = f0 > end / 2 ? 0 : end, away = to == 0 ? t.y - 300 : t.y + t.h + 300;
+            const Rect presetTrack = m.p.track, th0 = listThumb(m.p);
+            const int x = presetTrack.x + presetTrack.w / 2, to = f0 > end / 2 ? 0 : end, away = to == 0 ? presetTrack.y - 300 : presetTrack.y + presetTrack.h + 300;
             CHECK(cur >= 0 && m.barPress(x, th0.y + 1));
             m.barMove(x, away);
             m.barRelease(x, away);
@@ -2146,58 +2276,49 @@ static void testFocus() {
     // Exception 13: Tab runs row by row, left to right, in the new rows: MENU first, then the ports.
     CHECK(tabNext(cs, C_MENU, false) == C_INPUT && tabNext(cs, C_OUTPUT, false) == C_NEVER_SEND &&
           tabNext(cs, C_NEVER_SEND, false) == C_KEY);
-    CHECK(tabNext(cs, C_FREE, false) == C_VOICING && tabNext(cs, C_LATCH, false) == C_COLOUR);
-    // The STRUM row comes after the FREE row: SNAP TO KEY, LENGTH, DIRECTION, RATE, SYNC, STRUM, then the tiles
-    // (M109: the switch last; M132: SYNC TO TEMPO between RATE and STRUM).
-    CHECK(tabNext(cs, C_TARGET, false) == C_FAMILY && tabNext(cs, C_FAMILY, false) == C_SNAP);
-    CHECK(tabNext(cs, C_SNAP, false) == C_STRUM_LENGTH && tabNext(cs, C_STRUM_LENGTH, false) == C_STRUM_DIR &&
-          tabNext(cs, C_STRUM_DIR, false) == C_STRUM_RATE && tabNext(cs, C_STRUM_RATE, false) == C_SYNC && tabNext(cs, C_SYNC, false) == C_STRUM &&
-          tabNext(cs, C_STRUM, false) == C_TILE0);
-    CHECK(tabNext(cs, C_STRUM_LENGTH, true) == C_SNAP);
+    // Candidate E: explicit forward/back sequence independent of numeric IDs.
+    const int eOrder[]={C_FREE,C_SKETCH_MODE,C_LAYOUT,C_FAMILY,C_SNAP,C_COLOUR,C_RANGE,C_TARGET,
+        C_VOICING,C_BASS,C_LATCH,C_HUMANIZE,C_STRUM,C_STRUM_RATE,C_SYNC,C_STRUM_DIR,C_STRUM_LENGTH,C_TILE0};
+    for(size_t i=1;i<std::size(eOrder);++i){
+        CHECK(tabNext(cs,eOrder[i-1],false)==eOrder[i]);
+        CHECK(tabNext(cs,eOrder[i],true)==eOrder[i-1]);
+    }
     // With nothing played, PIN LAST, UNDO PIN, UNPIN ALL and LAST PLAYED are greyed but still take the focus.
     CHECK(tabNext(cs, C_PANIC, false) == C_KEEP && tabNext(cs, C_CLEAR_PINS, false) == C_TRAIL0);
     CHECK(tabNext(cs, C_TRAIL0 + 4, false) == C_STORE);  // the sketch header is text: Tab passes it (Q230)
     // Arrows go to the neighbour on screen.
     CHECK(arrowNext(cs, C_OFF, 1, 0) == C_SMART);
     CHECK(arrowNext(cs, C_SMART, -1, 0) == C_OFF);
+    CHECK(arrowNext(cs, C_FREE, 1, 0) == C_SKETCH_MODE && arrowNext(cs, C_SKETCH_MODE, -1, 0) == C_FREE);
     CHECK(arrowNext(cs, C_SCALE, 1, 0) == C_OFF);
-    CHECK(arrowNext(cs, C_KEY, 0, 1) == C_VOICING && arrowNext(cs, C_VOICING, 0, 1) == C_COLOUR);
-    CHECK(arrowNext(cs, C_OFF, 0, 1) == C_LAYOUT && arrowNext(cs, C_FREE, 0, 1) == C_LATCH);
-    CHECK(arrowNext(cs, C_LATCH, 0, -1) == C_FREE && arrowNext(cs, C_LATCH, 0, 1) == C_STRUM);
-    // Exception 13: in SMART the arrows skip the greyed FREE row (Tab still stops there).
-    CHECK(arrowNext(cs, C_COLOUR, 0, 1) == C_STRUM_LENGTH);
-    {  // TARGET sits over RATE and SYNC (both one cell now): either is right
-        const int dn = arrowNext(cs, C_TARGET, 0, 1);
-        if (!(dn == C_STRUM_RATE || dn == C_SYNC)) std::printf("TARGET down -> %d\n", dn);
-        CHECK(dn == C_STRUM_RATE || dn == C_SYNC);
+    CHECK(arrowNext(cs,C_KEY,0,1)==C_LAYOUT);
+    CHECK(arrowNext(cs,C_LAYOUT,0,1)==C_COLOUR);
+    CHECK(arrowNext(cs,C_COLOUR,0,1)==C_VOICING);
+    CHECK(arrowNext(cs,C_VOICING,0,1)==C_STRUM_RATE);
+    CHECK(arrowNext(cs,C_STRUM_RATE,0,-1)==C_VOICING);
+    CHECK(arrowNext(cs,C_SYNC,0,-1)==C_VOICING);
+    CHECK(arrowNext(cs,C_STRUM_LENGTH,0,-1)==C_HUMANIZE);
+    CHECK(arrowNext(cs,C_FAMILY,0,-1)==C_FREE || arrowNext(cs,C_FAMILY,0,-1)==C_SMART || arrowNext(cs,C_FAMILY,0,-1)==C_OFF);
+    const int strumOrder[]={C_STRUM,C_STRUM_RATE,C_SYNC,C_STRUM_DIR,C_STRUM_LENGTH};
+    for(size_t i=1;i<std::size(strumOrder);++i){
+        CHECK(arrowNext(cs,strumOrder[i-1],1,0)==strumOrder[i]);
+        CHECK(arrowNext(cs,strumOrder[i],-1,0)==strumOrder[i-1]);
     }
-    {  // RANGE's centre is as far from DIRECTION's as from RATE's: either is right
-        const int dn = arrowNext(cs, C_RANGE, 0, 1), up = arrowNext(cs, C_STRUM_DIR, 0, -1);
-        CHECK(dn == C_STRUM_DIR || dn == C_STRUM_RATE);
-        CHECK(up == C_COLOUR || up == C_RANGE);
+    {
+        const int dn=arrowNext(cs,C_STRUM_RATE,0,1);
+        CHECK(dn==C_TILE0+2 || dn==C_TILE0+3);
     }
-    CHECK(arrowNext(cs, C_STRUM_LENGTH, 0, -1) == C_COLOUR);
-    {  // RATE (one cell) sits under RANGE's right half and TARGET's left edge: either is right
-        const int up = arrowNext(cs, C_STRUM_RATE, 0, -1);
-        if (!(up == C_TARGET || up == C_RANGE)) std::printf("RATE up -> %d\n", up);
-        CHECK(up == C_TARGET || up == C_RANGE);
-        CHECK(arrowNext(cs, C_SYNC, 0, -1) == C_TARGET);
-    }
-    CHECK(arrowNext(cs, C_FAMILY, 0, -1) == C_COLOUR);
-    CHECK(arrowNext(cs, C_STRUM_LENGTH, 1, 0) == C_STRUM_DIR && arrowNext(cs, C_STRUM_DIR, 1, 0) == C_STRUM_RATE &&
-          arrowNext(cs, C_STRUM_RATE, 1, 0) == C_SYNC && arrowNext(cs, C_SYNC, 1, 0) == C_STRUM &&
-          arrowNext(cs, C_STRUM, -1, 0) == C_SYNC && arrowNext(cs, C_SYNC, -1, 0) == C_STRUM_RATE);
-    {  // Down from RATE: a tile under it
-        const int dn = arrowNext(cs, C_STRUM_RATE, 0, 1);
-        CHECK(dn == C_TILE0 + 7 || dn == C_TILE0 + 8);
-    }
+    // Every upper row's vertical transition reaches the adjacent active row.
+    for(int id:{C_LAYOUT,C_FAMILY,C_SNAP}) CHECK(cs[arrowNext(cs,id,0,1)].r.y==kRowMode);
+    for(int id:{C_COLOUR,C_RANGE,C_TARGET}) CHECK(cs[arrowNext(cs,id,0,1)].r.y==kRowFree);
+    for(int id:{C_VOICING,C_BASS,C_LATCH,C_HUMANIZE}) CHECK(cs[arrowNext(cs,id,0,1)].r.y==kRowStrum);
     CHECK(arrowNext(cs, C_TARGET, -1, 0) == C_RANGE);
     CHECK(arrowNext(cs, C_TILE0 + 4, 1, 0) == C_TILE0 + 5);
     CHECK(arrowNext(cs, C_TILE0, 0, 1) == C_LIST);
     CHECK(arrowNext(cs, C_LIST, 0, 1) == C_RESET_NOTE || arrowNext(cs, C_LIST, 0, 1) == C_RESET_ALL ||
           arrowNext(cs, C_LIST, 0, 1) == C_PANIC);
     // Nothing further right on the STRUM row: the last tile, below and within 45 degrees, is next.
-    CHECK(arrowNext(cs, C_STRUM, 1, 0) == C_TILE0 + 11 && arrowNext(cs, C_TILE0 + 11, 1, 0) == C_TILE0 + 11);
+    CHECK(arrowNext(cs, C_STRUM_LENGTH, 1, 0) == C_TILE0 + 11 && arrowNext(cs, C_TILE0 + 11, 1, 0) == C_TILE0 + 11);
     // Down from RESET NOTE passes the LAST PLAYED label and the sketch header (neither takes the focus) and
     // lands on the first sketch cell under it.
     { const int dn = arrowNext(cs, C_RESET_NOTE, 0, 1); if (dn != C_MEM0) printf("down from RESET NOTE: %d\n", dn); CHECK(dn == C_MEM0); }
@@ -2220,22 +2341,19 @@ static void testFocus() {
         pv.learnTarget = 1;
         CHECK(controls(pv)[C_LEARN_FOR].kind == Kind::Picker && controls(pv)[C_LEARN_FOR].label == "PEDAL OR KNOB FOR" &&
               controls(pv)[C_LEARN_FOR].value == "PIN LAST");
-        CHECK(choicesFor(C_LEARN_FOR, nullptr).size() == 8 && choicesFor(C_LEARN_FOR, nullptr)[7] == "PAGE >");
+        CHECK(choicesFor(C_LEARN_FOR, nullptr).size() == kLearnTargets && choicesFor(C_LEARN_FOR, nullptr)[7] == "PAGE >" && choicesFor(C_LEARN_FOR, nullptr)[8] == "CHORDS ON/OFF");
     }
     {
         View fv;
         fv.mode = 2;
         const std::vector<Control> fc = controls(fv);
-        // In FREE the SMART row is greyed: Tab still stops there, the arrows skip it (Exception 13), so Up
-        // from FAMILY and SNAP goes to the play row; Right from FAMILY reaches SNAP beside it.
-        CHECK(arrowNext(fc, C_FAMILY, 1, 0) == C_SNAP && arrowNext(fc, C_SNAP, -1, 0) == C_FAMILY);
-        CHECK(arrowNext(fc, C_FAMILY, 0, -1) == C_VOICING && fc[static_cast<size_t>(arrowNext(fc, C_SNAP, 0, -1))].r.y == kRowPlay);
-        CHECK(arrowNext(fc, C_VOICING, 0, 1) == C_FAMILY && arrowNext(fc, C_FAMILY, 0, 1) == C_STRUM_LENGTH);
-        CHECK(tabNext(fc, C_LATCH, false) == C_COLOUR);  // Tab still takes the greyed row
-        // OFF leaves the SMART row as it is: Down from VOICING reaches EXTENSIONS.
-        View ov;
-        ov.mode = 0;
-        CHECK(arrowNext(controls(ov), C_VOICING, 0, 1) == C_COLOUR);
+        // FREE skips the disabled SMART row on vertical arrows; Tab still visits it.
+        CHECK(arrowNext(fc,C_FAMILY,1,0)==C_SNAP && arrowNext(fc,C_SNAP,-1,0)==C_FAMILY);
+        for(int id:{C_LAYOUT,C_FAMILY,C_SNAP}) CHECK(fc[arrowNext(fc,id,0,1)].r.y==kRowFree);
+        for(int id:{C_VOICING,C_BASS,C_LATCH,C_HUMANIZE}) CHECK(fc[arrowNext(fc,id,0,-1)].r.y==kRowPlay);
+        CHECK(tabNext(fc,C_SNAP,false)==C_COLOUR);
+        View ov;ov.mode=0;
+        CHECK(arrowNext(controls(ov),C_LAYOUT,0,1)==C_COLOUR);
     }
     // List cursor skips headers.
     ChordRouter r = appRouter();
@@ -2263,7 +2381,8 @@ static void testFocus() {
                     for (const Row& row : computeRows(q, pc, tt)) {
                         if (row.header) head = row.name;
                         else if (row.purpose == "#IV (raised fourth)" && head.rfind("Lead to", 0) != 0) {
-                            CHECK(head == "Chromatic chords");
+                            if (head != "Outside chords") printf("RAISED FOURTH: scale=%u range=%u pc=%u group=%s chord=%s\n",sc,rg,pc,head.c_str(),row.name.c_str());
+                            CHECK(head == "Outside chords");
                             ++found;
                         }
                     }
@@ -2340,7 +2459,7 @@ static void testKnobLearn() {
     CHECK(knobText(r, k) == "None" && knobShortText(r, k) == "NONE");
     // Exception 10: every short text fits the MIDI readout.
     for (const char* t : {"TURN K5", "LEARNING", "CC 127 CH 16 =127", "NONE", "OFF: PASSES", "K5 =127"})
-        CHECK(textW(t) <= colsW(4) - 8);  // the readout in MENU > MIDI > PEDALS AND KNOBS
+        CHECK(textW(t) <= colsW(4) - 8);  // the readout in MENU > MIDI > MIDI CC
     {
         Sink s;
         r.consume(cc(0, 8, 70), 0, s);
@@ -2615,8 +2734,9 @@ static void testPresets() {
     // LATCH and FREE sit under MENU: one right-hand column (Q206 A: SNAP TO KEY is in cell 2 of the FREE row).
     CHECK(cs[C_PRESET].r.x == colX(6) && cs[C_PRESET].r.w == colsW(4) && cs[C_MENU].r.x == colX(10));
     CHECK(cs[C_PRESET].r.y == cs[C_MENU].r.y && cs[C_PRESET].r.h == cs[C_MENU].r.h);
-    for (int id : {C_CLEAR_PINS, C_STRUM, C_LATCH, C_FREE})
+    for (int id : {C_CLEAR_PINS, C_STRUM_LENGTH, C_HUMANIZE, C_SNAP})
         CHECK(cs[id].r.x == cs[C_MENU].r.x && cs[id].r.w == cs[C_MENU].r.w);
+    CHECK(cs[C_SKETCH_MODE].r.x+cs[C_SKETCH_MODE].r.w == cs[C_MENU].r.x+cs[C_MENU].r.w);
     // Bug 10: Scroll Lock is never a panic key; an older settings line naming it is dropped and said so.
     {
         GuiPrefs gp;
@@ -2970,9 +3090,9 @@ static void testZoomSteps() {
         q = nextZoom(q, qhd);
         CHECK(kZoomNames[q] == std::string(name));
     }
-    // A 1024 x 768 screen (the picture may be 699 high): with the STRUM row only 1X fits, so ZOOM stays at 1X.
+    // A 1024 x 768 screen (the picture may be 699 high): the compact layout now permits 1X and 1.2X.
     auto xga = [](int z) { return zoomW(z) <= 1008 && zoomH(z) <= 699; };
-    CHECK(nextZoom(0, xga) == 0 && xga(0) && !xga(1));
+    CHECK(nextZoom(0, xga) == 1 && nextZoom(1, xga) == 0 && xga(0) && xga(1) && !xga(2));
     // Everything fits: every size is visited in order, then back to 1X.
     auto all = [](int) { return true; };
     int z = 0, steps = 0;
@@ -3032,12 +3152,17 @@ static void testFocusCues() {
 }
 
 static void testRender() {
+    std::vector<Control> renderControls;
     for (int s = 0; s < kDemoCount; ++s)
         for (int t = 0; t < 2; ++t) {
             View v;
             buildDemo(s, t == 1, v);
             Canvas c;
             render(v, c);
+            controls(v, renderControls);
+            Canvas reused(kW, layout(v).h);
+            render(v, reused, renderControls);
+            CHECK(c.px == reused.px);
             std::set<uint8_t> used(c.px.begin(), c.px.end());
             CHECK(*used.rbegin() < 16);
             CHECK(used.count(R_HEAD) && used.count(R_DISP_BG) && used.count(R_TEXT));
@@ -3090,7 +3215,7 @@ static void testRender() {
         pr.consume(0x90u | (62u << 8) | (100u << 16), 0, ns);
         View pv;
         fillFromRouter(pv, pr, 2, kl);
-        CHECK(pv.sent == noteNamesText(pr.sentNotes, pr.sentCount, pr.middleC) && pv.sent.size() >= 8);
+        CHECK(pv.sent == noteNamesText(pr.sentNotes, pr.sentCount, pr.middleC, pr.sentSpeller) && pv.sent.size() >= 8);
         Canvas pc;
         render(pv, pc);
         bool lit = false;  // some lit text right of "SENT"
@@ -3144,13 +3269,14 @@ static void testRender() {
         const int cur = currentChoice(ctl, r);
         CHECK(!ch.empty() && cur >= 0 && cur < static_cast<int>(ch.size()));
     }
-    CHECK(choicesFor(C_KEY).size() == 12 && choicesFor(C_SCALE).size() == 12);
-    // Lead-to picker: Off plus one choice per scale degree; the list gains a "Lead to" group.
+    CHECK(choicesFor(C_KEY).size() == 12 && choicesFor(C_SCALE).size() == static_cast<unsigned>(ScaleMode::Count));
+    // Lead-to picker: Off plus one choice per scale degree that can be led into (scale audit 06: not the
+    // diminished vii); the list gains a "Lead to" group.
     {
         ChordRouter t = appRouter();
         CHECK(loadIni("mode=smart\ntonic=C\nscale=major\n", t) == 0);
         const std::vector<std::string> ch = choicesFor(C_TARGET, &t);
-        CHECK(ch.size() == 8 && ch[0] == "Off" && ch[1] == "I (C)" && ch[6] == "vi (Am)" && ch[7] == "vii\xC2\xB0 (Bdim)");
+        CHECK(ch.size() == 7 && ch[0] == "Off" && ch[1] == "I (C)" && ch[6] == "vi (Am)");
         CHECK(choicesFor(C_TARGET).size() == 1 && currentChoice(C_TARGET, t) == 0);
         std::string title;
         for (uint8_t pc = 0; pc < 12; ++pc)
@@ -3183,7 +3309,7 @@ static void testRender() {
     // Contact sheet uses both palettes.
     const Canvas sheet = contactSheet();
     std::set<uint8_t> used(sheet.px.begin(), sheet.px.end());
-    CHECK(*used.rbegin() < 32 && *used.begin() < 16 && *used.rbegin() >= 16);
+    CHECK(*used.rbegin() < 2*kPaletteCount && *used.begin() < kPaletteCount && *used.rbegin() >= kPaletteCount);
 }
 
 
@@ -3207,7 +3333,7 @@ static void testBuiltinPresets() {
     }
     if (!same) printf("FAIL include/BuiltinPresets.h is out of date: run test_chords_gui --write-presets include/BuiltinPresets.h\n");
     CHECK(same);
-    CHECK(kBuiltinPresetCount == 129);  // the preset audit's library (Q213 = A), less Freygish, wide (Q224 = A),
+    CHECK(kBuiltinPresetCount == 170);  // the preset audit's library (Q213 = A), less Freygish, wide (Q224 = A),
                                         // plus the tuned Rast, Bayati and Saba (Q237 = A)
 
     std::set<std::string> names;
@@ -3310,13 +3436,13 @@ static void testPresetMenu() {
     // preset once, in panel order.
     {
         const PresetMenu m = presetMenu({}, "");
-        CHECK(m.groups.size() == 1 + 16);
+        CHECK(m.groups.size() == 1 + 23);
         CHECK(m.groups[0].label == "USER" && m.groups[0].count == 0 && m.groups[0].rows.empty());
         const char* const kGroups[] = {"Jazz",    "Planing", "Gospel",  "Bossa",  "Melancholy", "Dream pop",
                                        "Hymn & chant", "Maqam", "Klezmer", "Flamenco", "Raga", "Gamelan",
-                                       "Japan",   "Celtic",  "Highlife", "Ethiopian"};
-        const size_t kCounts[] = {15, 12, 13, 9, 15, 15, 16, 6, 3, 4, 6, 4, 3, 4, 3, 1};
-        for (size_t i = 0; i < 16 && i + 1 < m.groups.size(); ++i) {
+                                       "Japan",   "Celtic",  "Highlife", "Ethiopian", "Sacred", "Blues", "Classical", "Modal", "Pop", "Film", "West African"};
+        const size_t kCounts[] = {20, 14, 15, 9, 15, 15, 16, 6, 3, 4, 9, 4, 3, 4, 3, 6, 9, 1, 1, 6, 1, 2, 4};
+        for (size_t i = 0; i < 23 && i + 1 < m.groups.size(); ++i) {
             if (m.groups[1 + i].label != kGroups[i] || m.groups[1 + i].count != kCounts[i])
                 printf("FAIL group %zu: %s %zu\n", i, m.groups[1 + i].label.c_str(), m.groups[1 + i].count);
             CHECK(m.groups[1 + i].label == kGroups[i] && m.groups[1 + i].count == kCounts[i]);
@@ -3339,9 +3465,9 @@ static void testPresetMenu() {
         CHECK(std::count(seen.begin(), seen.end(), 1) == static_cast<std::ptrdiff_t>(kBuiltinPresetCount));
         // The big groups have a rule row for each sub-type; the small ones are plain lists.
         CHECK(groupHeadings(m.groups[1], unsorted) ==
-              (std::vector<std::string>{"Major", "Dorian", "Lydian", "Mixolydian", "Minor", "Melodic minor", "Lead-ins"}));
-        CHECK(m.groups[1].rows.size() == 15 + 7 && m.groups[1].rows[0].heading);
-        CHECK(groupHeadings(m.groups[2], unsorted).empty() && m.groups[2].rows.size() == 12);  // Planing: all FREE
+              (std::vector<std::string>{"Major", "Dorian", "Lydian", "Mixolydian", "Minor", "Melodic minor", "Lydian dominant", "Lead-ins", "Parallel chords"}));
+        CHECK(m.groups[1].rows.size() == 20 + 9 && m.groups[1].rows[0].heading);
+        CHECK(groupHeadings(m.groups[2], unsorted).size() == 2 && m.groups[2].rows.size() == 16); CHECK(std::count_if(m.groups[2].rows.begin(), m.groups[2].rows.end(), [](const PresetRow& r){return !r.heading;}) == 14); { const auto heads = groupHeadings(m.groups[2], unsorted); CHECK(std::count(heads.begin(), heads.end(), "Lydian") == 1 && std::count(heads.begin(), heads.end(), "Parallel chords") == 1); } // Planing: SMART diatonic and FREE parallel chords
         const std::vector<std::string> gospel = groupHeadings(m.groups[3], unsorted);
         CHECK(std::count(gospel.begin(), gospel.end(), "Lead-ins") == 1 && std::count(gospel.begin(), gospel.end(), "Mixolydian") == 1);
         CHECK(groupHeadings(m.groups[4], unsorted).size() == 5 && m.groups[4].rows.size() == 9 + 5);  // Bossa
@@ -3350,7 +3476,8 @@ static void testPresetMenu() {
         const std::vector<std::string> dream = groupHeadings(m.groups[6], unsorted);
         CHECK(std::count(dream.begin(), dream.end(), "Lydian") == 1 && std::count(dream.begin(), dream.end(), "Minor") == 1);
         CHECK(groupHeadings(m.groups[14], unsorted).size() == 4 && m.groups[14].rows.size() == 4 + 4);  // Celtic
-        CHECK(groupHeadings(m.groups[16], unsorted).empty() && m.groups[16].rows.size() == 1);  // Ethiopian
+        CHECK(groupHeadings(m.groups[16], unsorted).size() == 6 && m.groups[16].rows.size() == 12); // Ethiopian
+        CHECK(groupHeadings(m.groups[23], unsorted).size() == 3 && m.groups[23].rows.size() == 7); // West African
         // A settings file keeps only the preset's name (preset=), never its group, so a preset from an old
         // group (Maqam, klezmer, flamenco; Asia; Folk & dance) loads by its name into its new group.
         for (const char* n : {"Mi sheberakh (approx.)", "Kafi thaat, Sa-Pa drone", "Tizita major (approx.)", "Byzantine chromatic (approx.)"})
@@ -3464,7 +3591,70 @@ static void testSaveWithoutKey() {
     CHECK(applyPresetText(without, c) == 0 && c.map.settings().tonic == 9);
 }
 
+#include <cstdlib>
+static bool manualChordRecognitionTest() {
+    using namespace chordsgui;
+    using namespace mpk225;
+    const UseSize use(kZoomMetrics[0]);
+    ChordRouter r; r.bypass = true; r.inputChannel = 0;
+    View v{}; KnobLearn k{};
+    std::vector<uint32_t> sent, expected;
+    auto send = [&](uint32_t m) { sent.push_back(m); };
+    auto note = [&](unsigned status, unsigned n, unsigned vel) {
+        const uint32_t m = status | (n << 8) | (vel << 16);
+        expected.push_back(m); r.consume(m, 0, send);
+    };
+    auto check = [&](const std::string& want) {
+        const unsigned played = r.lastPlayedCount, emitted = r.emitted;
+        fillFromRouter(v, r, 0, k);
+        if (v.manualChord != want || sent != expected || r.lastPlayedCount != played || r.emitted != emitted) {
+            printf("Recognition: expected [%s], got [%s]\n", want.c_str(), v.manualChord.c_str());
+            return false;
+        }
+        return true;
+    };
+    if (!check("")) return false;
+    note(0x90,60,91); if (!check(memoryNoteName(60,r.middleC))) return false;
+    note(0x90,64,82); note(0x90,67,73); if (!check("C")) return false;
+    if (const char* path = std::getenv("LEIA_RECOGNITION_PREVIEW")) {
+        Canvas c(kW,layout(v).h); render(v,c);
+        if (!writeFile(path,encodePng(c,palette(v.light),16))) return false;
+    }
+    note(0x80,60,27); note(0x80,64,28); note(0x80,67,29); if (!check("")) return false;
+    note(0x90,52,91); note(0x90,55,82); note(0x90,60,73); if (!check("C/E")) return false;
+    note(0x91,61,64); if (!check("C/E")) return false;
+    note(0x81,61,35);
+    note(0x90,52,0); note(0x80,55,28); note(0x80,60,29); if (!check("")) return false;
+    for(unsigned n:{48u,62u,63u,65u,67u,70u}) note(0x90,n,90);
+    fillFromRouter(v,r,0,k);
+    if(v.manualChord.empty() || v.manualChord=="?" || sent!=expected) return false;
+    printf("Six-note recognition: %s\n",v.manualChord.c_str());
+    for(unsigned n:{48u,62u,63u,65u,67u,70u}) note(0x80,n,37);
+    if(!check("")) return false;
+    for(unsigned n=60;n<72;++n) note(0x90,n,90);
+    if(!check("?")) return false;
+    for(unsigned n=60;n<72;++n) note(0x80,n,0);
+    if(!check("")) return false;
+    note(0x90,60,80); note(0x90,72,80);
+    if(!check(memoryNoteName(60,r.middleC))) return false;
+    r.releaseSource(KeySource::Midi,0,send);
+    if(!manualChordName(r).empty()) return false;
+    r.inputChannel=ChordRouter::kAnyChannel;
+    r.consume(0x90u|(60u<<8)|(90u<<16),0,send);
+    r.consume(0x91u|(64u<<8)|(90u<<16),0,send);
+    r.consume(0x92u|(67u<<8)|(90u<<16),0,send);
+    if(manualChordName(r)!="C") return false;
+    r.setBypass(false,send);
+    fillFromRouter(v,r,0,k); if(!v.manualChord.empty()) return false;
+    r.panic(send);
+    if(!manualChordName(r).empty()) return false;
+    printf("PASS: manual chord recognition, inversions, six notes, release, channel filtering and unchanged MIDI bytes\n");
+    return true;
+}
+
 int main(int argc, char** argv) {
+    if (!manualChordRecognitionTest()) return 1;
+
     if (argc > 2 && std::string(argv[1]) == "--write-presets") {
         const presetgen::Result res = presetgen::generate();
         for (const std::string& e : res.errors) printf("generator: %s\n", e.c_str());
@@ -3488,6 +3678,7 @@ int main(int argc, char** argv) {
         testSketchAlwaysShown();
         testTextGrid();
         testCentred();
+        testPerformanceTickGrid();
         testPickerFit();
         testPlayPad();
         testDither();

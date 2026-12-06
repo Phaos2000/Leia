@@ -1,0 +1,17 @@
+{
+  "name": "leia-scales-engine",
+  "task": "M75 job 1: scales of 5-10 notes, new scales incl. Messiaen modes, 6-note chords, grouped SCALE list (.goal\\m75\\BUILD_SPEC.md)",
+  "parent": "mpk225-main",
+  "state": "blocked",
+  "owes": [
+    "Never started; registered about 5 days ago by another parent session. Outside the shared-bank task's scope. The user must decide whether to restart or drop it (asked in chat 2026-12-04; the Review tab is owned by session 478271e4)."
+  ],
+  "registered": 1795975229597,
+  "claimed": 0,
+  "session_id": "",
+  "transcript": "",
+  "reg_sid": "e0b5a1e1-8731-450d-9fb3-1fd970dc577e",
+  "updated": 1796407597326,
+  "changed_at": 1796407597325,
+  "summary": "Never started (registered ~5 days ago by mpk225-main, which is not running). User to decide: restart or drop. Asked in chat 2026-12-04."
+}

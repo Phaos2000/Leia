@@ -1,0 +1,19 @@
+{
+  "name": "leia-chord-memory-core",
+  "task": "Chord memory Stages 2-4 core logic, fit ranking, .mid export, tests (no GUI wiring)",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795905677737,
+  "claimed": 1795905696649,
+  "session_id": "e40785e4-d7e9-4762-bebb-9f6d63d154f9",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\e40785e4-d7e9-4762-bebb-9f6d63d154f9.jsonl",
+  "reg_sid": "e0b5a1e1-8731-450d-9fb3-1fd970dc577e",
+  "updated": 1795906632755,
+  "wake_when_done": true,
+  "changed_at": 1795906606908,
+  "summary": "Commit 44c0714: include\\ChordMemory.h, include\\ChordFit.h, include\\MidiFileExport.h, tests\\test_chord_memory.cpp (all pass, /W4 /WX), docs\\CHORD_MEMORY_STAGES_2_4.md with GUI wiring plan. Not pushed.",
+  "reported": true,
+  "reported_at": 1795906632755,
+  "reported_note": "Review P163"
+}

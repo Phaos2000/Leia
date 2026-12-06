@@ -25,13 +25,16 @@ enum class ChordType : uint8_t {
     Dominant13Sus4, Dominant7Flat9Sus4, Dominant7Flat9Flat13, Dominant7Flat9Sharp11,
     Dominant9Sharp5, Dominant13Sharp11, Major13, Minor11Flat5, MajorSixNineSharp11,
     Minor7Add11, MajorAdd11, MinorAdd11, Major7Sharp11,
+    MajorFlat5, MajorAdd4No5, Sus2Flat5, Sus4Flat5,
+    KennyBarronMinor11, Resonance, Dominant13Add11, SixNoteFourths,
+    SoWhat, Major6Sharp11, LauridsenAddedSecond,
     Count
 };
 
 struct ChordDefinition {
     const char* name;
     uint8_t count;
-    uint8_t semitone[5];  // compact 3-5 voice voicings, not full chord spellings
+    uint8_t semitone[6];  // compact 3-6 voice voicings, not full chord spellings
 };
 
 inline constexpr ChordDefinition kChords[] = {
@@ -97,6 +100,17 @@ inline constexpr ChordDefinition kChords[] = {
     {"add11",     4, {0, 4, 7,17, 0}},
     {"madd11",    4, {0, 3, 7,17, 0}},
     {"maj7#11",   5, {0, 4, 7,11,18}},
+    {"majb5",     3, {0, 4, 6, 0, 0}},
+    {"add4no5",   3, {0, 4, 5, 0, 0}},
+    {"sus2b5",    3, {0, 2, 6, 0, 0}},
+    {"sus4b5",    3, {0, 5, 6, 0, 0}},
+    {"m11KB",       6, {0, 7,14,15,22,29}},
+    {"6/9#11full",  6, {0, 4, 7, 9,14,18}},
+    {"13add11",     6, {0, 4,10,14,17,21}},
+    {"fourths6",    6, {0, 6,11,17,22,28}},
+    {"SoWhat",      5, {0, 5,10,15,19}},
+    {"6#11",        5, {0, 4, 7, 9,18}},
+    {"m7#5",        4, {0, 3, 8,10}},
 };
 static_assert(sizeof(kChords) / sizeof(kChords[0]) == static_cast<unsigned>(ChordType::Count),
               "ChordType and voicing table mismatch");
@@ -109,13 +123,13 @@ struct MidiEvent {
     uint8_t velocity;
 };
 
-// One key retrigger can release five previous notes and start five new notes.
+// One key retrigger can release six previous notes and start six new notes.
 struct MidiBatch {
-    MidiEvent events[10]{};
+    MidiEvent events[12]{};
     uint8_t count = 0;
 
     bool append(uint8_t status, uint8_t note, uint8_t velocity) {
-        if (count >= 10) return false;
+        if (count >= 12) return false;
         events[count++] = {status, note, velocity};
         return true;
     }
@@ -124,7 +138,7 @@ struct MidiBatch {
 class ChordEngine {
 public:
     static constexpr size_t kInputKeys = 128;
-    static constexpr size_t kVoicesPerKey = 5;
+    static constexpr size_t kVoicesPerKey = 6;
 
     void setChordType(ChordType type) {
         if (static_cast<unsigned>(type) < static_cast<unsigned>(ChordType::Count)) {
@@ -141,7 +155,7 @@ public:
         if (key >= kInputKeys) return MidiBatch{};
         if (velocity == 0) return noteOff(key);  // MIDI note-on / velocity 0 = off
         MidiBatch result;
-        release(key, result);  // safe on repeat note-on, bounded max 5 offs
+        release(key, result);  // safe on repeat note-on, bounded max 6 offs
 
         const auto& chord = kChords[static_cast<unsigned>(current_)];
         HeldKey& held = held_[key];

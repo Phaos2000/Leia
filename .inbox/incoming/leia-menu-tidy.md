@@ -1,0 +1,1 @@
+[leia-menu-tidy] [later] EXPORT panel: MIDI CHANNEL is still a -/+ stepper (outside this brief). Make it a boxed MIDI CHANNEL: 1 drop-down (list 1-16) like MENU's channels? A: yes, same widget | B: keep the stepper

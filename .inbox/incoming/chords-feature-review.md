@@ -1,0 +1,5 @@
+[chords-feature-review] Doc ready for the parent to commit: D:\000 software projects\MPK225 OpenKlave\docs\CHORDS_FEATURE_REVIEW_2026-11-21.md
+- Top 5: (1) add ~12 missing jazz types (13sus4, 7b9sus4, 7b9b13, 7b9#11, 9#5, 13#11, maj13, m11b5, 6/9#11, m7add11, add11, madd11, true maj7#11); (2) tensions-on-top rule + Drop-2 and Rootless voicing styles; (3) show the actual notes sent; (4) named presets per song; (5) leading chords aimed at a chosen target.
+- Jazz chords: core set is already covered (49 types, not 51); all missing ones fit in 5 voices. 6 voices only matters with BASS on rich chords or upper structures; if done, use a compile-time constant (firmware shares the code). Existing "maj7#11" actually holds a 9th (it is maj9#11).
+- Tuning: no .scl/.tun import. MIDI notes carry no tuning; Renoise 3.5 loads Scala .scl per instrument itself. Only useful related feature: a custom 12-note scale.
+- Question for the user: which Renoise version do you use (3.5+ has built-in Scala tuning)?

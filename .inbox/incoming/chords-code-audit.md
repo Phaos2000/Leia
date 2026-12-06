@@ -1,0 +1,5 @@
+[chords-code-audit] Done. 7 fixed, 12 proposed, 7 checked fine. Doc: D:\000 software projects\MPK225 OpenKlave\docs\CHORDS_APP_CODE_AUDIT_2026-11-21.md
+Commits (local, not pushed): 79b039d clock overflow, touchpad wheel, save at shutdown, SysEx error buffers; f115acd stuck note when keyboard unplugged in OFF; 73cb200 refresh about 4x cheaper (~2.5 ms -> ~0.6 ms, images identical); 43daad0 doc.
+Top proposals: (1) loopMIDI output dying silently while status says running -> detect send errors and reopen; (2) fast replug leaves a dead input handle -> close on MM_MIM_CLOSE then rescan; (3) minimising when the tray icon failed hides the window with no way back -> hide only if the icon exists.
+All 4 checks pass (/W4 /WX). New exe copied to D:\000 software projects\MPK225 OpenKlave\local-test\MPK225-Chords.exe. No questions.
+Update: feature-review findings handled in 9f17d69 (BASS help wording fixed; maj7#11-contains-9th noted as proposal P13, unchanged; mode=fixed already mapped to SMART on load, not a problem). Totals now 8 fixed, 13 proposed. Exe re-copied.

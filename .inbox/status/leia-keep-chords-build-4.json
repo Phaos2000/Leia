@@ -1,0 +1,14 @@
+{
+  "name": "leia-keep-chords-build-4",
+  "task": "Finish Leia keep-chords build (tests, selftest, screenshots, report, commit)",
+  "parent": "leia-keep-chords-build-3",
+  "state": "working",
+  "owes": [],
+  "registered": 1796486028067,
+  "claimed": 0,
+  "session_id": "",
+  "transcript": "",
+  "reg_sid": "ca624dad-a44f-42f8-8d7d-9a1f07c957b9",
+  "updated": 1796486034011,
+  "wake_when_done": true
+}

@@ -1,0 +1,19 @@
+{
+  "name": "leia-stage0-memory-gui",
+  "task": "MIDI port stage 0 (prefer Leia output) then chord memory GUI wiring",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795908298173,
+  "claimed": 1795908312719,
+  "session_id": "f76e6b39-a172-492e-b2d7-bf034bdaa021",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\f76e6b39-a172-492e-b2d7-bf034bdaa021.jsonl",
+  "reg_sid": "e0b5a1e1-8731-450d-9fb3-1fd970dc577e",
+  "updated": 1795910890512,
+  "wake_when_done": true,
+  "changed_at": 1795910794609,
+  "summary": "Phase A cd5206e (Leia port stage 0) and Phase B e6d64a0 (saved list in the Leia window: store, pages, hold to sound, keys 1-8, NEXT/PREVIOUS wrap, undo/redo, what fits next, .mid and sheet export, mockups, self-test step 34, docs). Test build local-test\\Leia-memory.exe. 10 UI asks in .inbox/incoming/leia-stage0-memory-gui.md",
+  "reported": true,
+  "reported_at": 1795910890511,
+  "reported_note": "Review: summary post + 10 asks"
+}

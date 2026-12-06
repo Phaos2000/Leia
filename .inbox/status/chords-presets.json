@@ -1,0 +1,18 @@
+{
+  "name": "chords-presets",
+  "task": "Presets for MPK225-Chords app",
+  "parent": "chords-jazz-build",
+  "state": "done",
+  "owes": [],
+  "registered": 1795304223187,
+  "claimed": 1795304241617,
+  "session_id": "d508aeb6-8e9e-4daa-997f-9eb5bbd706b9",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\d508aeb6-8e9e-4daa-997f-9eb5bbd706b9.jsonl",
+  "updated": 1795325923422,
+  "wake_when_done": true,
+  "summary": "Restored: was marked blocked by mistake (name reused by mpk225-main); the original task was already done (resolved: mistaken blocked mark undone)",
+  "reported": true,
+  "reported_note": "auto-closed: parent already finished",
+  "changed_at": 1795325922959,
+  "reported_at": 1795325923402
+}

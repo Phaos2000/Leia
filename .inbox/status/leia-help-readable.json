@@ -1,0 +1,18 @@
+{
+  "name": "leia-help-readable",
+  "task": "HELP window in mixed case plus a readability audit: soft, welcoming text and layout (M74)",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795971340092,
+  "claimed": 1795971352531,
+  "session_id": "b544e054-c8d9-4169-a94d-621ba4cbf8bd",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\b544e054-c8d9-4169-a94d-621ba4cbf8bd.jsonl",
+  "reg_sid": "e0b5a1e1-8731-450d-9fb3-1fd970dc577e",
+  "updated": 1795972646774,
+  "changed_at": 1795972505331,
+  "summary": "fd7cb35: HELP in sentence case, ~66 letters a line, 1.4x line spacing, bold headings, numbered steps, text rewritten, guide matched; 45/46 tests (driver needs --dll), selftest pass; local-test Leia.exe 3633454A..., previous ADE0A34D...; TRY ask in .inbox/incoming/leia-help-readable.md",
+  "reported": true,
+  "reported_at": 1795972646774,
+  "reported_note": "Review TRY of fd7cb35"
+}

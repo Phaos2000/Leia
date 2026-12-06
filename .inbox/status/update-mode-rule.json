@@ -1,0 +1,13 @@
+{
+  "name": "update-mode-rule",
+  "task": "Decode v1.02 update-mode SysEx handover and make it a tested hard rule in the replacement firmware (offline only)",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795248487788,
+  "claimed": 1795278010381,
+  "session_id": "1073b62e-6e07-4a27-8fe0-c3b16f452693",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\1073b62e-6e07-4a27-8fe0-c3b16f452693.jsonl",
+  "updated": 1795278156695,
+  "summary": "Update mode in every MPK225 build, tested, CI link guard; docs and audit updated; commit 31cc04e, not pushed; asks in .inbox/incoming/update-mode-rule.md (resolved: CI CHORD+SMART and panel update-mode tests added; docs/UPDATE_MODE_V102.md, audit sec 12 + gaps 11-12 written; full MSVC suite passed (52 builds); committed 31cc04e locally; asks file written)"
+}

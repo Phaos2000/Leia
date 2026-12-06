@@ -1,0 +1,19 @@
+{
+  "name": "leia-keep-chords-build-3",
+  "task": "Finish keep-chords build in work\\keep-chords-native: build, fix selftest/tests, screenshots, report, local commit",
+  "parent": "leia-bank-sketch-2",
+  "state": "done",
+  "owes": [],
+  "registered": 1796415453554,
+  "claimed": 0,
+  "session_id": "",
+  "transcript": "",
+  "reg_sid": "6d4be60b-e68b-4766-aba0-055ccf1913f2",
+  "updated": 1796594091335,
+  "wake_when_done": true,
+  "changed_at": 1796486451563,
+  "summary": "(resolved: not started: another thread (Build Prototype C for testing) already built C on 2026-12-05; second build would clash)",
+  "reported": true,
+  "reported_note": "auto-closed: older than 24 h",
+  "reported_at": 1796594091249
+}

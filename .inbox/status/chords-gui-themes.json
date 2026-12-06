@@ -1,0 +1,13 @@
+{
+  "name": "chords-gui-themes",
+  "task": "Resumed after usage limit: pixel GUI dark+light, chord-glyph icon, knob Learn (default K5); finish brief items [carried over, still owed: Stopped at usage limit, nothing committed. Left: include/ChordsGui.h, run gen_icon.js, tests/test_chords_gui.cpp + mockups, DESIGN.md, check_palette.js, app rewrite, .rc, CI fix, build into local-test, docs screenshots, TECH-WIKI note, commit, inbox note. Progress notes appended to .handoffs/2026-11]",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795294187877,
+  "claimed": 1795294263022,
+  "session_id": "478271e4-a0ee-4ff0-aa06-a3ed5eb96131",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\478271e4-a0ee-4ff0-aa06-a3ed5eb96131.jsonl",
+  "updated": 1795297459770,
+  "summary": "Chord-glyph icon committed dc628a1 (local): one note OFF, triad+sparkle SMART, triad FREE; tests pass. Asks in .inbox/incoming/chords-gui-themes-2.md (parent posted Q28-Q30)."
+}

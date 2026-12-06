@@ -1,0 +1,18 @@
+{
+  "name": "leia-scroll-hover",
+  "task": "M78 scroll thumb centred in its track and grip centred, every drawScrollBar list, 1X/1.2X/1.5X; M79 one hover look in every list (outline only, band only for keys/click)",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795976288592,
+  "claimed": 1795977275652,
+  "session_id": "b544e054-c8d9-4169-a94d-621ba4cbf8bd",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\b544e054-c8d9-4169-a94d-621ba4cbf8bd.jsonl",
+  "reg_sid": "e0b5a1e1-8731-450d-9fb3-1fd970dc577e",
+  "updated": 1795980058712,
+  "changed_at": 1795979449212,
+  "summary": "M85 committed a0a2f49 (HELP title and text start kPanelTextDx inside the text box, stop that inset before the scroll bar; pixel tests + self-test); deployed local-test\\Leia.exe SHA256 A2C9C71B...; TRY at top of .inbox\\incoming\\leia-scroll-hover.md",
+  "reported": true,
+  "reported_note": "superseded by leia-help-inset TRY",
+  "reported_at": 1795980058712
+}

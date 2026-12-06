@@ -192,7 +192,7 @@ inline std::vector<std::string> splitLines(const std::string& text) {
 inline std::string firstToken(const std::string& line) {
     const std::string s = trimSpaces(line);
     size_t e = 0;
-    while (e < s.size() && s[e] != ' ' && s[e] != '\t') ++e;
+    while (e < s.size() && s[e] != ' ' && s[e] != '\t' && s[e] != '!') ++e;
     return s.substr(0, e);
 }
 
@@ -237,7 +237,7 @@ inline SclResult parseScl(const std::string& text, const std::string& fileName, 
         }
         double c = 0.0;
         if (tok.find('.') != std::string::npos) {
-            if (!parseDecimal(tok, c)) return fail(n, "\"" + tok + "\" is not a number of cents.");
+            if (!parseDecimal(tok.back() == 'c' || tok.back() == 'C' ? tok.substr(0, tok.size() - 1) : tok, c)) return fail(n, "\"" + tok + "\" is not a number of cents.");
         } else if (tok.find('/') != std::string::npos) {
             const size_t slash = tok.find('/');
             const std::string a = tok.substr(0, slash), b = tok.substr(slash + 1);

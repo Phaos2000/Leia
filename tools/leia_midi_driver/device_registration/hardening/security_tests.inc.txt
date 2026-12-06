@@ -1,0 +1,93 @@
+void TestUnsafeObjects(const std::wstring& ns) {
+    const std::wstring hostile = ns + L".bad";
+    CHECK(g_setNs(hostile.c_str()) == 1);
+    SECURITY_DESCRIPTOR sd = {};
+    CHECK(InitializeSecurityDescriptor(&sd, SECURITY_DESCRIPTOR_REVISION));
+    CHECK(SetSecurityDescriptorDacl(&sd, TRUE, nullptr, FALSE)); // intentionally permissive, temporary test object
+    SECURITY_ATTRIBUTES sa = {sizeof(sa), &sd, FALSE};
+    const std::wstring mutex = L"Local\\" + hostile + L".WriteLock";
+    const std::wstring ring = L"Local\\" + hostile + L".Ring";
+    HANDLE h = CreateMutexW(&sa, FALSE, mutex.c_str());
+    CHECK(h != nullptr);
+    if (h) {
+        DWORD_PTR out=0;
+        DWORD r=OpenPort(g_mod, MODM_OPEN, &out, 0, 0, CALLBACK_NULL, 0x8880);
+        CHECK(r != MMSYSERR_NOERROR);
+        if (r == MMSYSERR_NOERROR) g_mod(0, MODM_CLOSE, out, 0, 0);
+        CloseHandle(h);
+    }
+    h=CreateFileMappingW(INVALID_HANDLE_VALUE, &sa, PAGE_READWRITE, 0, 263168, ring.c_str());
+    CHECK(h != nullptr);
+    if (h) {
+        DWORD_PTR out=0;
+        DWORD r=OpenPort(g_mod, MODM_OPEN, &out, 0, 0, CALLBACK_NULL, 0x8881);
+        CHECK(r != MMSYSERR_NOERROR);
+        if (r == MMSYSERR_NOERROR) g_mod(0, MODM_CLOSE, out, 0, 0);
+        CloseHandle(h);
+    }
+    // Correct account DACL is insufficient if the object has a low label.
+    HANDLE token=nullptr;
+    CHECK(OpenProcessToken(GetCurrentProcess(),TOKEN_QUERY,&token));
+    if(token){
+        alignas(TOKEN_USER) BYTE data[sizeof(TOKEN_USER)+SECURITY_MAX_SID_SIZE]={};
+        DWORD bytes=0;
+        const BOOL got=GetTokenInformation(token,TokenUser,data,sizeof data,&bytes);
+        CloseHandle(token);
+        CHECK(got);
+        if(got){
+            LPWSTR sid=nullptr;
+            CHECK(ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER*>(data)->User.Sid,&sid));
+            if(sid){
+                wchar_t desc[512]={};
+                const int n=swprintf_s(desc,512,L"O:%sD:P(A;;GA;;;%s)(A;;GA;;;SY)S:(ML;;NW;;;LW)",sid,sid);
+                LocalFree(sid);
+                PSECURITY_DESCRIPTOR low=nullptr;
+                CHECK(n>0 && ConvertStringSecurityDescriptorToSecurityDescriptorW(desc,SDDL_REVISION_1,&low,nullptr));
+                if(low){
+                    SECURITY_ATTRIBUTES lowSa={sizeof(lowSa),low,FALSE};
+                    h=CreateMutexW(&lowSa,FALSE,mutex.c_str());
+                    CHECK(h!=nullptr);
+                    if(h){
+                        DWORD_PTR out=0;
+                        const DWORD rc=OpenPort(g_mod,MODM_OPEN,&out,0,0,CALLBACK_NULL,0x8882);
+                        CHECK(rc!=MMSYSERR_NOERROR);
+                        if(rc==MMSYSERR_NOERROR) g_mod(0,MODM_CLOSE,out,0,0);
+                        CloseHandle(h);
+                    }
+                    LocalFree(low);
+                }
+            }
+        }
+    }
+    CHECK(g_setNs(ns.c_str()) == 1);
+}
+
+void TestCorruptSequence(const std::wstring& ns) {
+    const std::wstring damaged=ns+L".seq";
+    CHECK(g_setNs(damaged.c_str())==1);
+    DWORD_PTR out=0;
+    const DWORD opened=OpenPort(g_mod,MODM_OPEN,&out,0,0,CALLBACK_NULL,0x8890);
+    CHECK(opened==MMSYSERR_NOERROR);
+    if(opened==MMSYSERR_NOERROR){
+        const std::wstring name=L"Local\\"+damaged+L".Ring";
+        HANDLE h=OpenFileMappingW(FILE_MAP_READ|FILE_MAP_WRITE,FALSE,name.c_str());
+        CHECK(h!=nullptr);
+        if(h){
+            auto* view=static_cast<BYTE*>(MapViewOfFile(h,FILE_MAP_READ|FILE_MAP_WRITE,0,0,1024));
+            CHECK(view!=nullptr);
+            if(view){
+                auto* seq=reinterpret_cast<volatile LONG64*>(view+16);
+                const LONG64 saved=InterlockedExchange64(seq,-1);
+                CHECK(Short(out,0x00643C90)==MIDIERR_NOTREADY);
+                InterlockedExchange64(seq,(LONG64(1)<<62)-1);
+                CHECK(Short(out,0x00643C90)==MIDIERR_NOTREADY);
+                InterlockedExchange64(seq,saved);
+                CHECK(Short(out,0x00003C80)==MMSYSERR_NOERROR);
+                UnmapViewOfFile(view);
+            }
+            CloseHandle(h);
+        }
+        CHECK(g_mod(0,MODM_CLOSE,out,0,0)==MMSYSERR_NOERROR);
+    }
+    CHECK(g_setNs(ns.c_str())==1);
+}

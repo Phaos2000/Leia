@@ -1,0 +1,17 @@
+{
+  "name": "leia-bank-sketch-2",
+  "task": "Leia parent: Prototype C follow-through",
+  "parent": "",
+  "state": "owes",
+  "owes": [
+    "PAUSED by phaos 2026-12-05 17:29 UTC; no action until they say resume. Then: wait for A/B/C test results and answers (which to keep, velocity, Help owner, user-defaults, 5 parked tasks)"
+  ],
+  "registered": 1796414763279,
+  "claimed": 1796414763279,
+  "session_id": "",
+  "transcript": "",
+  "self": true,
+  "reg_sid": "6d4be60b-e68b-4766-aba0-055ccf1913f2",
+  "updated": 1796491815772,
+  "changed_at": 1796491815772
+}

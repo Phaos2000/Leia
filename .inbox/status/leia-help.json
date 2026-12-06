@@ -1,0 +1,19 @@
+{
+  "name": "leia-help",
+  "task": "MENU > HELP window and plain-language guide rewrite with loopMIDI steps (Q147 A)",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795967217357,
+  "claimed": 1795967227504,
+  "session_id": "b544e054-c8d9-4169-a94d-621ba4cbf8bd",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\b544e054-c8d9-4169-a94d-621ba4cbf8bd.jsonl",
+  "reg_sid": "e0b5a1e1-8731-450d-9fb3-1fd970dc577e",
+  "updated": 1795969631508,
+  "wake_when_done": true,
+  "changed_at": 1795969457730,
+  "summary": "Commit 7b6a5b9: MENU > HELP help window (HelpText.h), NO OUTPUT and status-line click open the cable steps, tray HELP, PC_CHORDS_GUIDE.md rewritten; 45/46 tests pass (midi_driver needs --dll), selftest 0; local-test\\Leia.exe = 067C29B9...73FC, previous kept, Leia.next.exe overwritten with the same build. One TRY ask in .inbox/incoming/leia-help.md.",
+  "reported": true,
+  "reported_at": 1795969631508,
+  "reported_note": "Review MPK225 TRY ask"
+}

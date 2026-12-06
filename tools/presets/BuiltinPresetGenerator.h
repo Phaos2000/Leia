@@ -213,8 +213,8 @@ inline std::vector<Spec> catalogue() {
         "them for the synth, and the chords only suggest the melody.";
     const char* const tGamelan =
         "Javanese gamelan, approximated: slendro and pelog are not tuned to 12 equal steps.";
-    const char* const tJapan = "Japanese pentatonic scale, approximated with open sus and fourth-stacked chords.";
-    const char* const tFlamenco = "Flamenco: the Phrygian mode with a major chord on the home note.";
+    const char* const tJapan = "Japanese pentatonic pitch set in twelve equal steps, harmonized with open chords.";
+    const char* const tFlamenco = "Flamenco: Phrygian dominant harmony in twelve equal steps.";
     const char* const tKlez = "Klezmer and synagogue prayer modes, approximated.";
     const char* const tEthiopia = "Ethiopian tizita major, approximated as a major pentatonic scale.";
     const char* const tHighlife = "West African highlife: bright major triads and sevenths.";
@@ -356,13 +356,13 @@ inline std::vector<Spec> catalogue() {
     add(kHymnChant, "Ison-like fifths (approx.)", tByz,
         "range=in-key scale=dorian colour=triads voicing=wide bass=on", {"0:5:0", "3:5:0", "5:5:0", "7:5:0", "10:5:0"});
 
-    add(kHymnChant, "Byzantine chromatic (approx.)", tByz, "scale=phrygian colour=7ths voicing=open bass=on",
+    add(kHymnChant, "Byzantine chromatic (approx.)", "Byzantine chromatic pitch set in twelve equal steps, not the complete chant practice.", "scale=phrygian-dominant colour=7ths voicing=open bass=on",
         {"0:7:0"});
 
     // 5.8 Maqam, klezmer, flamenco (one group each, Q248): on a piano they share Phrygian with a major
     // home chord.
     const char* const kNearEast = "Maqam";
-    add(kNearEast, "Hijaz (approx.)", tMaqam, "bass=on scale=phrygian colour=triads voicing=close", {"0:maj:0"});
+    add(kNearEast, "Hijaz (approx.)", "Hijaz: the corresponding twelve-tone pitch set, with chords suggesting the melodic tradition.", "bass=on scale=phrygian-dominant colour=triads voicing=close", {"0:maj:0"});
     v.back().extra = "Also: Freygish (klezmer).";  // Freygish = Hijaz on a piano; Freygish, wide cut (Q224)
     // Tuned maqam (tuning-plan.md section 6, two sources each): the neutral 3rd or 2nd is in the table.
     add(kNearEast, "Rast (approx.)", tMaqamTuned, "range=in-key bass=on scale=major colour=triads voicing=close");
@@ -380,17 +380,17 @@ inline std::vector<Spec> catalogue() {
     // Klezmer: Freygish (I major over Phrygian) is Hijaz on a piano, so Hijaz names it. The others use wide
     // triads over a low bass, with the chords each prayer mode is known for: Mi sheberakh (Ukrainian Dorian,
     // raised 4th) = II7 and II7 over its 3rd on the raised 4th, Adonai malakh = I7, Magen avot = a major V.
-    add("Klezmer", "Mi sheberakh (approx.)", tKlez, "bass=on scale=dorian colour=7ths voicing=wide",
+    add("Klezmer", "Mi sheberakh (approx.)", "Klezmer: the Ukrainian Dorian pitch set with its raised fourth.", "bass=on scale=ukrainian-dorian colour=7ths voicing=wide",
         {"2:7:0", "6:7:8"});
     add("Klezmer", "Adonai malakh (approx.)", tKlez, "bass=on scale=mixolydian colour=triads voicing=wide",
         {"0:7:0"});
     add("Klezmer", "Magen avot (approx.)", tKlez, "bass=on scale=minor colour=triads voicing=wide", {"7:maj:0"});
     add("Flamenco", "Andalusian cadence, triads", tFlamenco,
-        "scale=phrygian colour=triads voicing=close strum=on", {"0:maj:0"});
-    add("Flamenco", "Andalusian cadence, bass", tFlamenco, "scale=phrygian colour=triads voicing=open bass=on",
+        "scale=phrygian-dominant colour=triads voicing=close strum=on", {"0:maj:0"});
+    add("Flamenco", "Andalusian cadence, bass", tFlamenco, "scale=phrygian-dominant colour=triads voicing=open bass=on",
         {"0:maj:0"});
-    add("Flamenco", "Phrygian dominant 7ths", tFlamenco, "scale=phrygian colour=7ths voicing=smooth", {"0:7:0"});
-    add("Flamenco", "Flamenco 7b9, drop 2", tFlamenco, "scale=phrygian colour=9ths voicing=drop2 target=4",
+    add("Flamenco", "Phrygian dominant 7ths", tFlamenco, "scale=phrygian-dominant colour=7ths voicing=smooth", {"0:7:0"});
+    add("Flamenco", "Flamenco 7b9, drop 2", tFlamenco, "scale=phrygian-dominant colour=9ths voicing=drop2 target=4",
         {"0:7b9:0"});
 
     // 5.9 Raga, gamelan, Japan (one group each, Q248): raga thaats over a Sa-Pa drone (bass plus an open fifth on the home note), gamelan, Japan.
@@ -409,18 +409,18 @@ inline std::vector<Spec> catalogue() {
         v.back().tuningKeys = t.keys;
     }
     add("Gamelan", "Slendro-like, drop 2&4 (approx.)", tGamelan,
-        "range=in-key scale=major-pentatonic colour=triads voicing=open");
+        "range=in-key scale=slendro colour=triads voicing=open");
     add("Gamelan", "Slendro-like, white keys", tGamelan,
-        "range=in-key scale=major-pentatonic colour=triads voicing=open layout=degrees");
+        "range=in-key scale=slendro colour=triads voicing=open layout=degrees");
     add("Gamelan", "Pelog-like fifths (approx.)", tGamelan,
         "mode=free family=quartal shape=0 snap=on scale=phrygian voicing=wide");
     add("Gamelan", "Gamelan quartal shimmer", tGamelan,
         "mode=free family=quartal shape=1 snap=on scale=major-pentatonic voicing=wide");
-    add("Japan", "Japanese In (approx.)", tJapan, "range=in-key scale=phrygian colour=triads voicing=open",
-        {"0:sus4:0", "1:maj7:0", "5:sus2:0", "7:quartal:0", "8:maj7:0"});
-    add("Japan", "Hirajoshi (approx.)", tJapan, "range=in-key scale=minor colour=triads voicing=wide",
-        {"0:madd9:0", "2:quartal:0", "3:maj7:0", "7:sus4:0", "8:maj7:0"});
-    add("Japan", "Japanese Yo (approx.)", tJapan, "range=in-key scale=dorian colour=triads voicing=open",
+    add("Japan", "Japanese In (approx.)", tJapan, std::string("range=in-key scale=") + kScaleWords[static_cast<unsigned>(ScaleMode::JapaneseIn)] + " colour=triads voicing=open",
+        {"0:sus4:0", "1:maj:0", "5:sus2:0", "7:sus4b5:0", "8:add4no5:0"});
+    add("Japan", "Hirajoshi (approx.)", tJapan, std::string("range=in-key scale=") + kScaleWords[static_cast<unsigned>(ScaleMode::Hirajoshi)] + " colour=triads voicing=wide",
+        {"0:madd9:0", "2:sus4b5:0", "3:add4no5:0", "7:sus4:0", "8:maj7:0"});
+    add("Japan", "Japanese Yo (approx.)", tJapan, std::string("range=in-key scale=") + kScaleWords[static_cast<unsigned>(ScaleMode::JapaneseYo)] + " colour=triads voicing=open",
         {"0:sus4add9:0", "2:sus4:0", "5:sus2:0", "7:sus4:0", "9:quartal:0"});
 
     // 5.10 Celtic, highlife, Ethiopian (one group each, Q248).
@@ -436,6 +436,59 @@ inline std::vector<Spec> catalogue() {
         "range=in-key scale=mixolydian colour=triads voicing=close");
     add("Ethiopian", "Tizita major (approx.)", tEthiopia,
         "range=in-key scale=major-pentatonic colour=triads voicing=open bass=on", {"0:add9:0"});
+    add("Sacred", "Messiaen resonance", "Olivier Messiaen: the six-note chord of resonance, transposed intact to each key. Mode 3 provides the scale reference.", std::string("mode=free scale=messiaen-3 snap=off voicing=original family=") + kFamilyWords[static_cast<unsigned>(ChordFamilies::familyOf(ChordType::Resonance))] + " shape=" + std::to_string(ChordFamilies::indexInFamily(ChordType::Resonance)));
+    add("Sacred", "Messiaen mode 5 fourths", "Olivier Messiaen: the six-note chord in fourths, associated with mode 5.", "scale=messiaen-5 colour=lush range=anything voicing=open", {"0:fourths6:0"});
+    add("Gospel", "Gospel 7-3-6", "Gospel: half-diminished seven to dominant three to minor six. Play Bm7b5, E7, Am7 in C.", "scale=major colour=triads range=anything voicing=original bass=on", {"11:m7b5:0","4:7:0","9:m7:0"});
+    add("Gospel", "Gospel 3-6-2-5-1", "Gospel turnaround: minor three, dominant six, minor two, dominant five and major home. Play Em7, A7, Dm7, G7, Cmaj7 in C.", "scale=major colour=7ths range=anything voicing=wide bass=on", {"4:m7:0","9:7:0","2:m7:0","7:7:0","0:maj7:0"});
+    // M75 standard preset additions. Progressions are played by the user, not sequenced.
+    add("Blues", "12-bar blues", "Blues: dominant sevenths on I, IV and V. Play the twelve-bar form with these keys.", "scale=blues colour=7ths voicing=close range=anything", {"0:7:0","5:7:0","7:7:0"});
+    add("Pop", "Pop four chords", "Pop harmony: play I-V-vi-IV, vi-IV-I-V or the 1950s I-vi-IV-V progression.", "colour=triads voicing=close range=in-key", {"0:maj:0","7:maj:0","9:min:0","5:maj:0"});
+    add("Classical", "Picardy third", "Classical harmony: a minor-key palette with a major home chord for the final cadence.", "scale=minor colour=triads voicing=close range=anything", {"0:maj:0"});
+    add("Modal", "Locrian", "Locrian modal harmony, including the diminished home chord.", "scale=locrian colour=triads voicing=close range=in-key");
+    add("Modal", "Major pentatonic", "Five-note major pentatonic harmony.", "scale=major-pentatonic colour=triads voicing=close range=in-key");
+    add("Pop", "Royal Road", "Japanese pop harmony: play IVmaj7-V7-iii7-vi7.", "colour=7ths voicing=smooth range=anything", {"5:maj7:0","7:7:0","4:m7:0","9:m7:0"});
+    add("Film", "Chromatic mediants", "Film harmony: major chords on the home note and its major-third-related roots.", "colour=triads voicing=wide range=anything", {"0:maj:0","4:maj:0","8:maj:0"});
+    add("Jazz", "Coltrane changes", "Jazz harmony inspired by Coltrane: major-key centres a major third apart, approached by their dominants.", "colour=7ths voicing=smooth range=anything", {"0:maj7:0","3:7:0","8:maj7:0","11:7:0","4:maj7:0","7:7:0"});
+    add("Jazz", "Lydian dominant", "Jazz harmony with a raised fourth and minor seventh.", "scale=lydian-dominant colour=9ths voicing=drop2 range=in-key");
+    add("Modal", "Harmonic major", "Major-scale harmony coloured by the lowered sixth.", "scale=harmonic-major colour=7ths voicing=smooth range=in-key");
+    add("Modal", "Hungarian minor", "Minor-scale harmony with raised fourth and seventh.", "scale=hungarian-minor colour=7ths voicing=wide range=in-key");
+    add("Modal", "Double harmonic", "Double harmonic major, with its two augmented-second intervals.", "scale=double-harmonic colour=triads voicing=close range=in-key");
+    add("Modal", "Okinawan", "Harmony using the Okinawan five-note pitch set.", "scale=okinawan colour=triads voicing=open range=in-key");
+    add("Planing", "Whole-tone augmented planing", "Impressionist colour: parallel augmented chords on whole-tone roots.", "mode=free family=dim shape=1 snap=on scale=whole-tone voicing=close");
+    add("Sacred", "Fauxbourdon 6-3", "Renaissance-inspired fauxbourdon: first-inversion consonant triads, with an open fifth and octave on the home note.", "scale=dorian colour=triads range=anything voicing=original", {"0:5:0","2:maj:8","3:min:9","5:min:9","7:maj:8","9:maj:8","10:min:9"});
+    add("Sacred", "Allegri-style cadence", "Falsobordone-inspired minor harmony: play the minor fourth in first inversion, the major dominant, and finish on a major home chord.", "scale=minor colour=triads range=anything voicing=wide", {"0:maj:0","5:min:0","8:min:9","7:maj:0"});
+    add("Sacred", "Gorecki-inspired Aeolian", "Henryk Gorecki-inspired wide minor-key triads, with a major fourth for the closing colour.", "scale=minor colour=triads range=anything voicing=wide", {"0:min:0","2:dim:0","3:maj:0","5:maj:0","7:min:0","8:maj:0","10:maj:0"});
+    add("Raga", "Marwa thaat (approx.)", "Marwa thaat pitch set in twelve equal steps. A Western chord palette, not the melodic rules of raga Marwa.", "scale=marwa range=in-key colour=triads voicing=original", {"0:5:0"});
+    add("Raga", "Purvi thaat (approx.)", "Purvi thaat pitch set in twelve equal steps, harmonized with Western chords.", "scale=purvi range=in-key colour=triads voicing=original", {"0:5:0"});
+    add("Raga", "Todi thaat (approx.)", "Todi thaat pitch set in twelve equal steps, harmonized with Western chords.", "scale=todi range=in-key colour=triads voicing=original", {"0:5:0"});
+    add("Film", "Minor line cliche", "Minor line cliche: play the home note, major seventh, minor seventh and major sixth keys to descend beneath the minor harmony.", "scale=minor colour=9ths range=anything voicing=original", {"0:min:0","11:mMaj7:1","10:6:5","9:m7b5:0"});
+    add("Jazz", "Mu major", "Jazz-rock mu major: major triad with the added second placed beside the third. Every key plays this close four-note sonority.", std::string("mode=free scale=major snap=off voicing=close family=") + kFamilyWords[static_cast<unsigned>(ChordFamilies::familyOf(ChordType::MajorAdd9))] + " shape=" + std::to_string(ChordFamilies::indexInFamily(ChordType::MajorAdd9)));
+    add("Planing", "Diatonic Lydian planing", "Impressionist-inspired diatonic planing: root-position seventh chords move through the Lydian scale, keeping all four voices in the scale.", "scale=lydian colour=7ths range=in-key voicing=original", {"0:maj7:0","2:7:0","4:m7:0","6:m7b5:0","7:maj7:0","9:m7:0","11:m7:0"});
+    // M75 original voicing presets.
+    add("Jazz", "So What voicing", "Modal jazz: the So What chord, three stacked fourths topped by a major third.", "mode=free family=quartal shape=3 scale=dorian voicing=original");
+    add("Jazz", "Kenny Barron minor 11", "Jazz piano: the six-note Kenny Barron minor-eleventh voicing.", "scale=dorian colour=lush range=anything voicing=original", {"0:m11KB:0"});
+    add("Sacred", "Messiaen sixth and sharp fourth", "Olivier Messiaen: added sixth and raised fourth in their written registers.", "scale=lydian colour=lush range=anything voicing=original", {"0:6#11:0"});
+    add("Sacred", "Messiaen mode 2 dominants", "Olivier Messiaen: dominant flat-ninth chords on the four minor-third-related roots.", "scale=diminished-half-whole colour=lush range=anything voicing=original", {"0:7b9:0","3:7b9:0","6:7b9:0","9:7b9:0"});
+    add("Sacred", "Messiaen chord on the dominant", "Olivier Messiaen: the six-note chord on the dominant in its written register order.", "scale=major colour=lush range=anything voicing=original", {"7:13add11:0"});
+    add("Sacred", "Lauridsen added second", "Morten Lauridsen-inspired added-second sonority, with its specified four-note structure.", "scale=minor colour=7ths range=anything voicing=original", {"0:m7#5:0"});
+    // African modal palettes: chord arrangements are LEIA interpretations, not traditional harmony.
+    add("Ethiopian", "Tizita minor (approx.)", "Tizita minor pitch set in twelve equal steps; LEIA chord arrangement.", "scale=hirajoshi range=in-key colour=triads voicing=close");
+    add("Ethiopian", "Bati major (approx.)", "Bati major pitch set in twelve equal steps; LEIA chord arrangement.", "scale=okinawan range=in-key colour=triads voicing=close");
+    add("Ethiopian", "Bati minor (approx.)", "Bati minor pitch set in twelve equal steps; LEIA chord arrangement.", "scale=minor-pentatonic range=in-key colour=triads voicing=original");
+    add("Ethiopian", "Ambassel (approx.)", "Ambassel pitch set in twelve equal steps; LEIA chord arrangement.", "scale=japanese-in range=in-key colour=triads voicing=close");
+    add("Ethiopian", "Anchihoye (approx.)", "Anchihoye pitch set in twelve equal steps; LEIA chord arrangement.", "scale=anchihoye range=in-key colour=triads voicing=close");
+    struct Kora { const char* name; const char* scale; const char* keys; };
+    for (const auto& k : {
+        Kora{"Silaba", "major", "0:0,2:200,4:385,5:500,7:700,9:900,11:1085"},
+        Kora{"Hardino", "major", "0:0,2:185,4:405,5:500,7:700,9:885,11:1105"},
+        Kora{"Sauta", "lydian", "0:0,2:185,4:405,6:605,7:700,9:885,11:1105"},
+        Kora{"Tomora Mesengo", "dorian", "0:0,2:230,3:325,5:500,7:700,9:930,10:1025"}
+    }) {
+        add("West African", std::string("Kora ") + k.name, "Mande kora tuning example; LEIA chord arrangement, not traditional kora technique.",
+            std::string("scale=") + k.scale + " range=in-key colour=triads voicing=close");
+        v.back().tuningName = std::string("Kora ") + k.name + " (example)";
+        v.back().tuningKeys = k.keys;
+    }
     return v;
 }
 

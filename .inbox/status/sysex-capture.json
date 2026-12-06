@@ -1,0 +1,13 @@
+{
+  "name": "sysex-capture",
+  "task": "Listen-only --capture-sysex in the WinMM bridge + selftest, then decode user's preset 25 vs factory Generic",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795244547574,
+  "claimed": 1795244566631,
+  "session_id": "1073b62e-6e07-4a27-8fe0-c3b16f452693",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\1073b62e-6e07-4a27-8fe0-c3b16f452693.jsonl",
+  "updated": 1795245561363,
+  "summary": "Listen-only --capture-sysex + offline decoder committed (b54b5dc, b867b07, not pushed); capture proven on MIDIIN4; user dropped preset 25 backup and asked to move to firmware testing/audit (resolved: user said presets are not important; default preset needs only pads dark at rest, white when hit)"
+}

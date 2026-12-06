@@ -1,0 +1,19 @@
+{
+  "name": "leia-ux-audit",
+  "task": "User-friendliness audit of the play/keep/free-the-key chord workflow in Prototype A (B compared)",
+  "parent": "leia-bank-sketch",
+  "state": "done",
+  "owes": [],
+  "registered": 1796409298448,
+  "claimed": 1796409336280,
+  "session_id": "86e3a949-8f13-405b-aa80-7c2ee4fadcd4",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\86e3a949-8f13-405b-aa80-7c2ee4fadcd4.jsonl",
+  "reg_sid": "d284b6d0-b80b-4d40-8903-9bf933f4ec05",
+  "updated": 1796413074421,
+  "wake_when_done": true,
+  "changed_at": 1796411437519,
+  "summary": "Audit written: D:\\000 software projects\\MPK225 OpenKlave\\work\\shared-bank-native\\docs\\UX_AUDIT_KEEP_CHORDS_01.md; 3 Fable reviews folded into section 8; 10 decisions in .inbox/incoming/leia-ux-audit.md (resolved: All 3 reviewers finished; objections and resolutions folded into section 8; asks file written)",
+  "reported": true,
+  "reported_at": 1796413074421,
+  "reported_note": "chat 2026-12-04: audit D:/000 software projects/MPK225 OpenKlave/work/shared-bank-native/docs/UX_AUDIT_KEEP_CHORDS_01.md, all accepted"
+}

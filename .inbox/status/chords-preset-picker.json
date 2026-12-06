@@ -1,0 +1,19 @@
+{
+  "name": "chords-preset-picker",
+  "task": "Leia preset picker: category pop-out submenus, mouse wheel over PRESET, no-key SAVE AS",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795333851386,
+  "claimed": 1795333870244,
+  "session_id": "a7517640-abd9-4aca-9bc0-b6af6f01f71a",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave--claude-worktrees-chords-preset-picker-74ac8a\\a7517640-abd9-4aca-9bc0-b6af6f01f71a.jsonl",
+  "reg_sid": "e0b5a1e1-8731-450d-9fb3-1fd970dc577e",
+  "updated": 1795768078953,
+  "wake_when_done": true,
+  "changed_at": 1795767964375,
+  "summary": "commit c4886f3 (amended from c632dfe): PRESET pop-out picker + wheel + SAVE With/Without KEY, d144fc2 folded in; all checks pass; not pushed",
+  "reported": true,
+  "reported_note": "Review MPK225: c4886f3 all checks pass, Leia-presets.exe rebuilt",
+  "reported_at": 1795768078952
+}

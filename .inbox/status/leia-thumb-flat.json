@@ -1,0 +1,18 @@
+{
+  "name": "leia-thumb-flat",
+  "task": "Q189=A: flat scroll thumb (dark outline only), grip centred",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795980806101,
+  "claimed": 1795980806508,
+  "session_id": "b544e054-c8d9-4169-a94d-621ba4cbf8bd",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\b544e054-c8d9-4169-a94d-621ba4cbf8bd.jsonl",
+  "reg_sid": "e0b5a1e1-8731-450d-9fb3-1fd970dc577e",
+  "updated": 1795981324865,
+  "changed_at": 1795981208874,
+  "summary": "59eb3f3 flat scroll thumb (Q189 A), grip 3/5/6 px with 1 face px each side and equal rows above/below; tests 45/46, self-test 0; deployed local-test\\Leia.exe 3B74A1E6; TRY in .inbox\\incoming\\leia-thumb-flat.md",
+  "reported": true,
+  "reported_at": 1795981324864,
+  "reported_note": "Review Q190"
+}

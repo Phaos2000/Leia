@@ -1,0 +1,13 @@
+{
+  "name": "panel-input-decode",
+  "task": "Decode MPK225 encoder, Q-Link knobs and panel buttons from v1.02; write drivers + tests; wire SMART/FREE selection (offline only)",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795247998418,
+  "claimed": 1795248009636,
+  "session_id": "1073b62e-6e07-4a27-8fe0-c3b16f452693",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\1073b62e-6e07-4a27-8fe0-c3b16f452693.jsonl",
+  "updated": 1795275357148,
+  "summary": "Panel input models, tests, ARM compile and docs committed (417fd5e, a6fa0f4, 3832820); hardware asks in .inbox/incoming/panel-input-decode.md (resolved: ARM compile passed; audit, test report and TECH-WIKI docs committed in 3832820; brief moved to .handoffs/done)"
+}

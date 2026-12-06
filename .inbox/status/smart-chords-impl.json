@@ -1,0 +1,14 @@
+{
+  "name": "smart-chords-impl",
+  "task": "Implement Smart/Free chord modes per docs/SMART_CHORDS_UX_DESIGN.md",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795224886846,
+  "claimed": 1795224908340,
+  "session_id": "1073b62e-6e07-4a27-8fe0-c3b16f452693",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\1073b62e-6e07-4a27-8fe0-c3b16f452693.jsonl",
+  "updated": 1795229164580,
+  "wake_when_done": true,
+  "summary": "SMART/FREE modes, pads, learnable knobs, ini, docs; commit 65d6147 on development/v0.2-chord-pipeline, not pushed"
+}

@@ -41,7 +41,7 @@ int main() {
                         CHECK(ok);
                         if (!ok) continue;
                         ++checked;
-                        CHECK(v.count >= 3 && v.count <= 5);
+                        CHECK(v.count >= 3 && v.count <= 6);
                         for (unsigned i = 0; i < v.count; ++i) {
                             CHECK(v.notes[i] >= 36 && v.notes[i] <= 96);
                             if (i) CHECK(v.notes[i] > v.notes[i - 1]);              // strictly ascending
@@ -214,12 +214,20 @@ int main() {
                         const uint8_t bass = b ? static_cast<uint8_t>((root + kChords[t].semitone[1]) % 12u)
                                                : VoicingPlanner::kNoBass;
                         const VoicedChord& p = withPrev ? prev : VoicedChord{};
-                        VoicedChord v[6]{};
+                        VoicedChord v[kStyles]{};
                         for (unsigned st = 0; st < kStyles; ++st)
                             CHECK(VoicingPlanner::planStyled(static_cast<uint8_t>(root), static_cast<ChordType>(t), bass,
                                                              static_cast<VoicingStyle>(st), 48, p, 36, 96, v[st]));
-                        for (unsigned x = 0; x < kStyles; ++x)
-                            for (unsigned y = x + 1; y < kStyles; ++y) {
+                        const unsigned original = static_cast<unsigned>(VoicingStyle::Original);
+                        if (b) CHECK(same(v[0], v[original]));
+                        else {
+                            CHECK(v[original].count == kChords[t].count);
+                            CHECK(v[original].notes[0] % 12u == root);
+                            for (unsigned i = 0; i < v[original].count; ++i)
+                                CHECK(v[original].notes[i] == v[original].notes[0] + kChords[t].semitone[i]);
+                        }
+                        for (unsigned x = 0; x < original; ++x)
+                            for (unsigned y = x + 1; y < original; ++y) {
                                 const unsigned smooth = static_cast<unsigned>(VoicingStyle::Smooth);
                                 const unsigned rootless = static_cast<unsigned>(VoicingStyle::Rootless);
                                 if (x == smooth || y == smooth) {
@@ -241,6 +249,23 @@ int main() {
         CHECK(fourNote > 0);
         printf("voicing styles: %u four-note cases, fixed shapes all different; voice leading matched a fixed shape %u times\n",
                fourNote, smoothSame);
+    }
+
+    // ORIGINAL: every defined chord, every root and every MIDI target.
+    {
+        unsigned originalChecks = 0;
+        for (unsigned t = 0; t < kTypes; ++t)
+            for (unsigned root = 0; root < 12; ++root)
+                for (unsigned target = 0; target < 128; ++target) {
+                    VoicedChord v{};
+                    const auto& d = kChords[t];
+                    CHECK(VoicingPlanner::planStyled(root, static_cast<ChordType>(t), VoicingPlanner::kNoBass, VoicingStyle::Original, target, VoicedChord{}, 0, 127, v));
+                    CHECK(v.count == d.count && v.notes[0] % 12u == root);
+                    for (unsigned i = 0; i < v.count && i < d.count; ++i)
+                        CHECK(v.notes[i] == v.notes[0] + d.semitone[i] && v.notes[i] <= 127);
+                    ++originalChecks;
+                }
+        printf("ORIGINAL: %u exact interval cases\n", originalChecks);
     }
 
     // Invalid input and impossible ranges leave the output untouched.

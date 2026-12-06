@@ -4,6 +4,11 @@
 // pins, PIN LAST / UNDO PIN learned controls, CHORD SELECT from a switch pedal).
 #include "PcChordRouter.h"
 #include "ChordFunctionLabel.h"
+#include "MidiFileExport.h"
+#include <fstream>
+#include <iterator>
+#include <array>
+#include <cstdlib>
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -405,6 +410,12 @@ TEST_NOINLINE static void testMainEarly() {
         CHECK(noteNamesText(chord, 4, 3) == "C2 E2 Bb2 D3");
         CHECK(noteNamesText(chord, 4, 5) == "C4 E4 Bb4 D5");
         CHECK(noteNamesText(chord, 0, 4).empty());
+        {   // A spelled note keeps the octave of its letter: Cb is one step under C4, so MIDI 59 reads Cb4.
+            const NoteSpeller gb = makeSpellerOnLetter(6, 4, ScaleMode::Major);
+            CHECK(noteNameOctave(59, 4, gb) == "Cb4" && noteNameOctave(66, 4, gb) == "Gb4");
+            const NoteSpeller fs = makeSpeller(6, ScaleMode::Major);
+            CHECK(noteNameOctave(65, 4, fs) == "E#4" && noteNameOctave(60, 4, fs) == "C4");
+        }
         {   // The setting: middlec=3|4|5 in the settings file, default 4; a bad value falls back to 4.
             ChordRouter d = appRouter();
             CHECK(d.middleC == 4u && saveIni(d).find("\nmiddlec=4\n") != std::string::npos);
@@ -591,7 +602,294 @@ TEST_NOINLINE static void testMainEarly() {
     }
 }
 
+TEST_NOINLINE static void testSixNoteIntegration() {
+    struct Case { ChordType type; const char* name; uint8_t intervals[6]; };
+    const Case cases[] = {
+        {ChordType::KennyBarronMinor11, "m11KB", {0,7,14,15,22,29}},
+        {ChordType::Resonance, "6/9#11full", {0,4,7,9,14,18}},
+        {ChordType::Dominant13Add11, "13add11", {0,4,10,14,17,21}},
+        {ChordType::SixNoteFourths, "fourths6", {0,6,11,17,22,28}}
+    };
+    auto pitches = [](const Sink& s, unsigned status) { std::vector<uint8_t> out; for (auto m : s.shortMsgs) if ((m & 255u) == status) out.push_back(static_cast<uint8_t>((m >> 8) & 127u)); return out; };
+    auto mask = [](const std::vector<uint8_t>& notes) { unsigned m = 0; for (auto n : notes) m |= 1u << (n % 12u); return m; };
+    for (const auto& c : cases) {
+        printf("Six-note integration: %s\n", c.name);
+        std::vector<uint8_t> exact; for (auto n : c.intervals) exact.push_back(static_cast<uint8_t>(60 + n));
+        auto rp = newRouter(); auto& r = *rp;
+        CHECK(loadIni(std::string("mode=fixed\nchordnames=2\nchord=") + c.name + "\n", r) == 0);
+        CHECK(r.engine.chordType() == c.type);
+        r.strum = false; r.bassNote = false; Sink s;
+        r.consume(pack(0x90,60,100),1000,s);
+        CHECK(pitches(s,0x90) == exact);
+        CHECK(r.sentCount == 6 && r.lastPlayed.count == 6 && !r.lastPlayed.name.empty());
+        CHECK(r.trail.size == 1 && r.trail.newest(0).count == 6);
+        for (unsigned i = 0; i < 6; ++i) CHECK(r.trail.newest(0).notes[i] == exact[i]);
+        r.consume(pack(0x80,60,0),1100,s);
+        auto offs = pitches(s,0x80); std::sort(offs.begin(),offs.end()); CHECK(offs == exact);
+        CHECK(!r.engine.isHeld(60)); for (bool b : r.sounding) CHECK(!b);
+        r.bassNote = true; Sink fullBass;
+        r.consume(pack(0x90,60,100),1200,fullBass);
+        auto lowered = exact; lowered[0] -= 12;
+        CHECK(pitches(fullBass,0x90) == lowered);
+        r.consume(pack(0x80,60,0),1300,fullBass);
+        auto bo = pitches(fullBass,0x80); std::sort(bo.begin(),bo.end()); CHECK(bo == lowered);
+        r.bassNote = false;
+        for (auto direction : {StrumDirection::Up, StrumDirection::Down}) {
+            r.strum = true; r.strumMs = 10; r.strumDir = direction; Sink st;
+            r.consume(pack(0x90,60,100),2000,st); CHECK(pitches(st,0x90).size() == 1);
+            r.tick(2100,st); auto expected = exact; if (direction == StrumDirection::Down) std::reverse(expected.begin(),expected.end());
+            CHECK(pitches(st,0x90) == expected);
+            r.consume(pack(0x80,60,0),2200,st); auto off = pitches(st,0x80); std::sort(off.begin(),off.end()); CHECK(off == exact);
+            CHECK(!r.needsTick()); for (bool b : r.sounding) CHECK(!b);
+        }
+        auto fp = newRouter(); auto& f = *fp; f.mode = ChordPlayMode::Free; f.strum = false; f.bassNote = false;
+        f.family = ChordFamilies::familyOf(c.type); f.shape = ChordFamilies::indexInFamily(c.type);
+        CHECK(ChordFamilies::shape(f.family,f.shape) == c.type);
+        Sink fs; f.consume(pack(0x90,60,100),3000,fs); auto voiced = pitches(fs,0x90);
+        CHECK(voiced.size() == 6 && mask(voiced) == mask(exact));
+        CHECK(f.lastPlayed.count == 6 && f.trail.newest(0).count == 6);
+        f.consume(pack(0x80,60,0),3100,fs);
+        auto fo = pitches(fs,0x80); std::sort(fo.begin(),fo.end()); CHECK(fo == voiced);
+        f.pinNewest(); const auto* pin = f.pins.find(60); CHECK(pin && pin->count == 5);
+        if (pin && voiced.size() == 6) for (unsigned i = 0; i < 5; ++i) CHECK(pin->notes[i] == voiced[i]);
+        f.pins.unpin(60); f.style = VoicingStyle::Rootless; Sink rs;
+        f.consume(pack(0x90,60,100),4000,rs); auto rootless = pitches(rs,0x90);
+        CHECK(rootless.size() == 5 && mask(rootless) == (mask(exact) & ~1u));
+        f.consume(pack(0x80,60,0),4100,rs);
+        f.bassNote = true; Sink bs; f.consume(pack(0x90,60,100),5000,bs); auto bass = pitches(bs,0x90);
+        CHECK(bass.size() == 6 && mask(bass) == mask(exact));
+        if (!bass.empty()) CHECK(bass.front() % 12u == 0);
+        f.consume(pack(0x80,60,0),5100,bs); CHECK(countStatus(bs.shortMsgs,0x80) == 6);
+        for (bool b : f.sounding) CHECK(!b);
+    }
+}
+
+TEST_NOINLINE static void testSixNoteSmart() {
+    const ChordType types[] = {ChordType::KennyBarronMinor11, ChordType::Resonance, ChordType::Dominant13Add11, ChordType::SixNoteFourths};
+    const unsigned intervals[4][6] = {{0,7,14,15,22,29},{0,4,7,9,14,18},{0,4,10,14,17,21},{0,6,11,17,22,28}};
+    for (unsigned i = 0; i < 4; ++i) {
+        auto rp = newRouter(); auto& r = *rp;
+        CHECK(loadIni("mode=smart\ntonic=C\nscale=major\nrange=chromatic\nextensions=11ths-13ths\nvoicing=close\n",r) == 0);
+        ChordCandidate candidates[SmartChordMap::kMaxCandidates];
+        size_t n = 0, index = 0;
+        unsigned scale = 0;
+        for (; scale < static_cast<unsigned>(ScaleMode::Count); ++scale) {
+            (void)r.map.setScale(static_cast<ScaleMode>(scale));
+            n = SmartChordMap::build(r.map.settings(),0,candidates,SmartChordMap::kMaxCandidates);
+            index = n;
+            for (size_t k = 0; k < n; ++k) if (candidates[k].type == types[i] && candidates[k].root == 0 && candidates[k].bass == 0) { index = k; break; }
+            if (index < n) break;
+        }
+        printf("SMART scale index: %u\n",scale);
+        printf("SMART shape %u: candidate %zu/%zu\n",i,index,n);
+        CHECK(index < n); if (index == n) continue;
+        CHECK(chooseCandidate(r,0,index));
+        CHECK(r.map.choice(0).type == types[i]);
+        r.strum = false; r.bassNote = false; Sink s;
+        r.consume(pack(0x90,60,93),1000,s);
+        CHECK(countStatus(s.shortMsgs,0x90) == 6 && r.sentCount == 6 && r.lastPlayed.count == 6);
+        unsigned expected = 0, actual = 0;
+        for (auto d : intervals[i]) expected |= 1u << (d % 12u);
+        for (auto m : s.shortMsgs) if ((m & 255u) == 0x90) { actual |= 1u << (((m >> 8) & 127u) % 12u); CHECK(((m >> 16) & 127u) == 93); }
+        CHECK(actual == expected);
+        CHECK(r.trail.size == 1 && r.trail.newest(0).count == 6);
+        CHECK(!r.lastPlayed.name.empty() && r.lastPlayed.name == r.trail.newest(0).name);
+        printf("SMART name: %s\n",r.lastPlayed.name.c_str());
+        r.consume(pack(0x80,60,0),1100,s);
+        CHECK(countStatus(s.shortMsgs,0x80) == 6);
+        CHECK(!r.engine.isHeld(60)); for (bool b : r.sounding) CHECK(!b);
+        auto restored = newRouter(); CHECK(loadIni(saveIni(r),*restored) == 0);
+        CHECK(restored->map.choice(0).type == types[i]);
+        r.bassNote = true; Sink bs; r.consume(pack(0x90,60,93),2000,bs);
+        printf("BASS shape %u: %s\n",i,noteNamesText(r.sentNotes,r.sentCount,4).c_str());
+        CHECK(r.sentCount == 6 && countStatus(bs.shortMsgs,0x90) == 6);
+        r.consume(pack(0x80,60,0),2100,bs); CHECK(countStatus(bs.shortMsgs,0x80) == 6);
+        for (bool b : r.sounding) CHECK(!b);
+    }
+}
+
+TEST_NOINLINE static void testSixNoteExport() {
+    const char* names[] = {"m11KB","6/9#11full","13add11","fourths6"};
+    const unsigned intervals[4][6] = {{0,7,14,15,22,29},{0,4,7,9,14,18},{0,4,10,14,17,21},{0,6,11,17,22,28}};
+    std::vector<MemoryItem> items;
+    using Event = std::array<unsigned,4>;
+    std::vector<Event> expected;
+    for (unsigned i = 0; i < 4; ++i) {
+        auto rp = newRouter(); auto& r = *rp; Sink sink;
+        CHECK(loadIni(std::string("mode=fixed\nchordnames=2\nchord=")+names[i]+"\n",r) == 0);
+        r.strum = false; r.bassNote = false;
+        r.consume(pack(0x90,60,91+i),1000,sink);
+        CHECK(r.lastPlayed.valid() && r.lastPlayed.count == 6);
+        items.push_back(r.lastPlayed);
+        for (auto d : intervals[i]) expected.push_back({i*480,0x92,60+d,91+i});
+        for (auto d : intervals[i]) expected.push_back({i*480+360,0x82,60+d,64});
+        r.consume(pack(0x80,60,0),1100,sink);
+    }
+    for (int format = 0; format <= 1; ++format) {
+        MidiExportOptions opt; opt.format = format; opt.channel = 2; opt.stepTicks = 480; opt.gateTicks = 360;
+        auto bytes = midiFileBytes(items,opt);
+        CHECK(bytes.size() > 14); if (bytes.size() <= 14) continue;
+        if (const char* dir = std::getenv("LEIA_STEP29_EXPORT_DIR")) {
+            auto path = std::filesystem::path(dir)/("six-note-format"+std::to_string(format)+".mid");
+            std::ofstream out(path,std::ios::binary); out.write(reinterpret_cast<const char*>(bytes.data()),bytes.size()); out.close(); CHECK(out.good());
+            std::ifstream in(path,std::ios::binary); std::vector<uint8_t> readback((std::istreambuf_iterator<char>(in)),{});
+            CHECK(readback == bytes); bytes = std::move(readback);
+        }
+        std::vector<Event> events; std::vector<std::pair<unsigned,std::string>> markers;
+        auto parse = [&]() {
+            if (bytes.size() < 14 || std::string(bytes.begin(),bytes.begin()+4) != "MThd" || bytes[7] != 6 || bytes[9] != format || bytes[11] != format+1 || bytes[12] != 1 || bytes[13] != 224) return false;
+            size_t p = 14;
+            for (int track = 0; track <= format; ++track) {
+                if (bytes.size()-p < 8 || std::string(bytes.begin()+p,bytes.begin()+p+4) != "MTrk") return false;
+                size_t len = 0; for (unsigned j=4;j<8;++j) len = (len<<8)|bytes[p+j];
+                p += 8; if (len > bytes.size()-p) return false; const size_t end=p+len;
+                unsigned tick=0; bool eot=false;
+                auto vlq = [&](unsigned& v) { v=0; for (int k=0;k<4;++k) { if(p>=end) return false; unsigned b=bytes[p++]; v=(v<<7)|(b&127); if(!(b&128)) return true; } return false; };
+                while (p<end) {
+                    unsigned delta=0; if (!vlq(delta) || p>=end) return false; tick+=delta; unsigned status=bytes[p++];
+                    if (status==255) {
+                        if(p>=end) return false; unsigned type=bytes[p++], size=0; if(!vlq(size)||size>end-p) return false;
+                        if(type==6) markers.push_back({tick,std::string(bytes.begin()+p,bytes.begin()+p+size)});
+                        p+=size; if(type==47) { if(size || p!=end || tick!=1920) return false; eot=true; }
+                    } else {
+                        if ((status!=0x92 && status!=0x82) || end-p<2) return false;
+                        unsigned pitch=bytes[p++], velocity=bytes[p++]; events.push_back({tick,status,pitch,velocity});
+                    }
+                }
+                if(!eot) return false;
+            }
+            return p==bytes.size();
+        };
+        CHECK(parse()); CHECK(events==expected); CHECK(markers.size()==4);
+        for(unsigned i=0;i<markers.size() && i<4;++i) { CHECK(markers[i].first==i*480); CHECK(markers[i].second.find(names[i])!=std::string::npos); }
+        printf("Six-note MIDI format %d: %zu events, %zu markers, %zu bytes\n",format,events.size(),markers.size(),bytes.size());
+    }
+}
+
+TEST_NOINLINE static void testExtendedTargetPersistence() {
+    for (unsigned degree=8; degree<=10; ++degree) {
+        auto a=newRouter(); auto b=newRouter();
+        CHECK(loadIni("scale=messiaen-7\n",*a)==0);
+        CHECK(a->map.settings().scale==ScaleMode::Messiaen7);
+    for (const auto& pair : {std::pair<const char*,ScaleMode>{"Tizita major",ScaleMode::MajorPentatonic}, {"Tizita minor",ScaleMode::Hirajoshi}, {"Bati major",ScaleMode::Okinawan}, {"Bati minor",ScaleMode::MinorPentatonic}, {"Ambassel",ScaleMode::JapaneseIn}, {"Ambassel II",ScaleMode::JapaneseYo}, {"Anchihoye",ScaleMode::Anchihoye}}) {
+        ScaleMode mode=ScaleMode::Chromatic; CHECK(tryParseScale(pair.first,mode) && mode==pair.second);
+    }
+        const auto line=std::string("target=")+std::to_string(degree)+"\n";
+        CHECK(loadIni(line,*a)==0);
+        CHECK(a->map.settings().target==degree-1);
+        const auto saved=saveIni(*a);
+        CHECK(saved.find(line)!=std::string::npos);
+        CHECK(loadIni(saved,*b)==0 && saveIni(*b)==saved);
+        CHECK(b->map.settings().target==degree-1);
+        b->map.setScale(ScaleMode::Major);
+        CHECK(b->map.settings().target==kNoLeadTarget);
+        CHECK(saveIni(*b).find("target=off\n")!=std::string::npos);
+        CHECK(loadIni(saveIni(*b),*a)==0);
+        CHECK(loadIni(line,*a)!=0);
+    }
+    printf("Extended target persistence: degrees VIII-X checked\n");
+}
+
+
+
+
+static bool humanizationTests() {
+    ChordRouter r; r.mode = ChordPlayMode::Fixed; r.engine.setChordType(ChordType::Major); r.humanize = true;
+    std::vector<uint32_t> events; auto send = [&](uint32_t m) { events.push_back(m); };
+    auto on = [&](uint8_t n,uint8_t v,uint64_t t) { r.consume(pack(0x90,n,v),t,send); };
+    auto off = [&](uint8_t n,uint64_t t) { r.consume(pack(0x80,n,0),t,send); };
+    auto balanced = [&]() {
+        int refs[16][128]{};
+        for(uint32_t m:events) { const unsigned type=m&0xF0, c=m&15, n=(m>>8)&127, v=(m>>16)&127;
+            if(type==0x90 && v) { if(++refs[c][n]!=1) return false; }
+            else if(type==0x80 || type==0x90) { if(--refs[c][n]!=0) return false; } }
+        for(auto& channel:refs) for(int n:channel) if(n) return false; return true;
+    };
+    for(unsigned rep=0;rep<512;++rep) {
+        events.clear(); const uint8_t velocity=static_cast<uint8_t>(1+rep%127);
+        on(60,velocity,100);
+        if(events.size()!=1 || r.pending.size()!=2) return false;
+        for(const auto& q:r.pending) if(q.due<101 || q.due>106 || !q.velocity) return false;
+        r.tick(106,send); if(events.size()!=3 || !r.pending.empty()) return false;
+        int top=-1, other=0; for(uint32_t m:events) { int v=(m>>16)&127; if(((m>>8)&127)==67) top=v; else other=std::max(other,v); }
+        if(top<other || (velocity<=116 && top==other)) return false;
+        off(60,107); if(!balanced()) return false;
+    }
+    events.clear(); on(60,80,200); off(60,200); r.tick(210,send); if(!balanced() || !r.pending.empty() || events.size()!=2) return false;
+    events.clear(); on(60,80,300); on(64,80,300); off(60,300); r.tick(306,send);
+    if(!r.sounding[64] || !r.sounding[68] || !r.sounding[71]) return false;
+    off(64,307); if(!balanced()) return false;
+    events.clear(); on(60,90,400); r.panic(send); r.tick(410,send); if(!balanced() || !r.pending.empty()) return false;
+    r.strum=true; r.strumMs=20;
+    for(auto d:{StrumDirection::Up,StrumDirection::Down,StrumDirection::Alternate}) {
+        r.strumDir=d; events.clear(); on(60,90,500);
+        if(r.pending.size()!=2 || r.pending[0].due<520 || r.pending[0].due>526 || r.pending[1].due<540 || r.pending[1].due>546) return false;
+        r.tick(550,send); off(60,560); if(!balanced()) return false;
+    }
+    ChordRouter restored; if(loadIni(saveIni(r),restored)!=0 || !restored.humanize) return false;
+    r.humanize=false; events.clear(); r.strum=false; on(60,90,600);
+    if(events.size()!=3 || !r.pending.empty()) return false;
+    for(auto m:events) if(((m>>16)&127)!=90) return false;
+    off(60,601); if(!balanced()) return false;
+    printf("PASS: humanization bounds, top voice, early release, overlapping keys, panic, strum and settings\n"); return true;
+}
+
+static bool independentBassTests() {
+    ChordRouter r; r.mode=ChordPlayMode::Fixed; r.engine.setChordType(ChordType::Major); r.bassNote=true; r.bassChannel=1;
+    std::vector<uint32_t> events; auto send=[&](uint32_t m){events.push_back(m);};
+    auto note=[&](uint8_t status,uint8_t n,uint8_t v,uint64_t now){r.consume(pack(status,n,v),now,send);};
+    auto balanced=[&](){ int refs[16][128]{}; for(auto m:events){unsigned type=m&0xF0,c=m&15,n=(m>>8)&127,v=(m>>16)&127; if(type==0x90 && v){if(++refs[c][n]!=1)return false;}else if(type==0x80 || type==0x90){if(--refs[c][n]!=0)return false;}} for(auto& ch:refs)for(int x:ch)if(x)return false;return true;};
+    note(0x90,60,90,100);
+    if(events.size()!=4 || events[0]!=pack(0x91,48,90) || events[1]!=pack(0x90,60,90) || !r.bassSounding[48]) return false;
+    note(0x90,48,90,101);
+    if(!r.sounding[48] || !r.bassSounding[48]) return false;
+    note(0x80,60,0,102); if(r.bassSounding[48] || !r.sounding[48])return false;
+    note(0x80,48,0,103); if(!balanced())return false;
+    events.clear(); note(0x91,48,80,200); note(0x90,60,90,201); note(0x80,60,0,202);
+    if(events.size()!=7 || !r.outOn(1,48))return false;
+    note(0x81,48,0,203); if(!balanced())return false;
+    events.clear(); note(0x90,60,90,300); r.setBassChannel(2,send); if(!balanced() || r.bassChannel!=2)return false;
+    for(bool human:{false,true}) for(auto d:{StrumDirection::Up,StrumDirection::Down,StrumDirection::Alternate}) for(auto length:{StrumLength::Ring,StrumLength::OneStep}) {
+        r.humanize=human; r.strum=true; r.strumMs=20; r.strumDir=d; r.strumLength=length; events.clear();
+        note(0x90,60,90,400); r.tick(500,send); note(0x80,60,0,501); if(!balanced() || !r.pending.empty())return false;
+        events.clear(); note(0x90,60,90,600); r.tick(621,send); note(0x80,60,0,622); r.tick(800,send); if(!balanced() || !r.pending.empty())return false;
+    }
+    r.strum=false; r.humanize=true; events.clear(); note(0x90,60,90,900); r.tick(906,send); r.panic(send); if(!balanced() || !r.pending.empty())return false;
+    r.humanize=false; r.latch=true; events.clear(); note(0x90,60,90,1000); note(0x80,60,0,1001);
+    if(!r.bassSounding[48])return false; note(0x90,64,90,1002); r.stop(send); if(!balanced())return false;
+    ChordRouter restored; if(loadIni(saveIni(r),restored)!=0 || restored.bassChannel!=2)return false;
+    ChordRouter a,b; a.bassNote=b.bassNote=true; b.bassChannel=0; std::vector<uint32_t> left,right; auto sa=[&](uint32_t m){left.push_back(m);}; auto sb=[&](uint32_t m){right.push_back(m);};
+    for(unsigned i=0;i<128;++i){auto m=pack(0x90,static_cast<uint8_t>(i),90); a.consume(m,0,sa);b.consume(m,0,sb); m=pack(0x80,static_cast<uint8_t>(i),0);a.consume(m,1,sa);b.consume(m,1,sb);}
+    if(left!=right)return false;
+    printf("PASS: separate bass ownership, shared pitches, raw overlap, channel change, strum, humanize, latch, panic and SAME equivalence\n");return true;
+}
+
+static void testChordToggle() {
+    auto p = newRouter(); auto& r = *p; Sink s;
+    CHECK(applySetting(r, "chordtogglecc", "23,1"));
+    CHECK(saveIni(r).find("chordtogglecc=23,1") != std::string::npos);
+    r.consume(pack(0xB0,23,127),0,s); CHECK(r.bypass && s.shortMsgs.empty());
+    r.consume(pack(0xB0,23,100),1,s); CHECK(r.bypass && s.shortMsgs.empty());
+    CHECK(passesUnchanged(r,pack(0x90,61,88)));
+    r.consume(pack(0xB0,23,0),2,s); CHECK(r.bypass && s.shortMsgs.empty());
+    r.consume(pack(0xB0,23,64),3,s); CHECK(!r.bypass && s.shortMsgs.empty());
+    CHECK(passesUnchanged(r,pack(0x80,61,0)));
+    CHECK(applySetting(r,"chordtogglecc","n36,10"));
+    r.actions.releaseAll();
+    r.consume(pack(0x99,36,80),4,s); CHECK(r.bypass && s.shortMsgs.empty());
+    r.consume(pack(0x89,36,0),5,s); CHECK(r.bypass && s.shortMsgs.empty());
+    r.consume(pack(0x99,36,90),6,s); CHECK(!r.bypass && s.shortMsgs.empty());
+}
 int main() {
+    testChordToggle();
+    if(!independentBassTests()){printf("FAIL: independent bass tests\n");return 1;}
+
+    if (!humanizationTests()) { printf("FAIL: humanization tests\n"); return 1; }
+
+    testSixNoteIntegration();
+    testSixNoteSmart();
+    testExtendedTargetPersistence();
+    testSixNoteExport();
     testMainEarly();
     testMainLater();
     testTwoSources();
@@ -716,7 +1014,7 @@ TEST_NOINLINE static void testMainLater() {
         const ChordCandidate sec = cand(4, 4, ChordType::Dominant7, CandidateKind::Spice, SpiceTag::Secondary);
         CHECK(num(sec) == "V7/vi");
         CHECK(why(sec) == "secondary dominant (V of vi)");
-        CHECK(describeFunction(c, sec).group == "Chromatic");
+        CHECK(describeFunction(c, sec).group == "Outside");
         CHECK(why(cand(1, 1, ChordType::Dominant7, CandidateKind::Spice, SpiceTag::TritoneSub)) == "tritone substitute (into I)");
         CHECK(why(cand(1, 1, ChordType::Diminished7, CandidateKind::Spice, SpiceTag::Passing)) == "passing diminished (into ii)");
         CHECK(num(cand(2, 2, ChordType::Dominant7, CandidateKind::Spice, SpiceTag::Secondary)) == "V7/V");
@@ -729,11 +1027,12 @@ TEST_NOINLINE static void testMainLater() {
         CHECK(why(cand(10, 10, ChordType::Major, CandidateKind::Spice, SpiceTag::Borrowed)) == "borrowed chord (from the parallel key)");
 
         // Q208: the major chord on the raised 4th is "#IV (raised fourth)" and listed under Chromatic, from
-        // whichever list it comes; the minor or diminished chord there keeps its own group.
+        // whichever list it comes; the minor or diminished chord there keeps its own group. The group is
+        // shown as "Outside" (scale audit 04: "Chromatic" is the SCALE only).
         CHECK(num(cand(6, 6, ChordType::Major)) == "#IV");
         CHECK(why(cand(6, 6, ChordType::Major)) == "#IV (raised fourth)");
-        CHECK(describeFunction(c, cand(6, 6, ChordType::Major)).group == "Chromatic");
-        CHECK(describeFunction(c, cand(6, 10, ChordType::Major, CandidateKind::Slash)).group == "Chromatic");
+        CHECK(describeFunction(c, cand(6, 6, ChordType::Major)).group == "Outside");
+        CHECK(describeFunction(c, cand(6, 10, ChordType::Major, CandidateKind::Slash)).group == "Outside");
         CHECK(why(cand(6, 6, ChordType::Major7, CandidateKind::Spice)) == "#IV (raised fourth)");
         CHECK(describeFunction(c, cand(6, 6, ChordType::Major, CandidateKind::Other)).group == "Other");
         CHECK(listedKind(c, cand(6, 6, ChordType::Major)) == CandidateKind::Spice);
@@ -744,7 +1043,27 @@ TEST_NOINLINE static void testMainLater() {
             SmartChordSettings ly;  // C Lydian: its own chord on #4 is diminished and stays under Main
             ly.scale = ScaleMode::Lydian;
             CHECK(describeFunction(ly, cand(6, 6, ChordType::Diminished)).group == "Main");
-            CHECK(describeFunction(ly, cand(6, 6, ChordType::Major)).group == "Chromatic");
+            CHECK(describeFunction(ly, cand(6, 6, ChordType::Major)).group == "Outside");
+        }
+        {
+            // Scale audit 06, 07: C Locrian's own major chord on the flat 5th (Gb Bb Db) is bV, under Main.
+            SmartChordSettings lo;
+            lo.scale = ScaleMode::Locrian;
+            const ChordCandidate gb = cand(6, 6, ChordType::Major);
+            CHECK(describeFunction(lo, gb).numeral == "bV");
+            CHECK(describeFunction(lo, gb).purpose == "flat fifth (the scale's own 5th step)");
+            CHECK(describeFunction(lo, gb).group == "Main");
+            CHECK(listedKind(lo, gb) == CandidateKind::Root);
+            CHECK(describeFunction(lo, cand(6, 6, ChordType::Major7)).numeral == "bVmaj7");
+        }
+        {
+            // Scale audit 04: SCALE Chromatic has no steps, so no chord is "mediant" or "leading-tone chord".
+            SmartChordSettings ch;
+            ch.scale = ScaleMode::Chromatic;
+            CHECK(describeFunction(ch, cand(0, 0, ChordType::Major)).purpose == "tonic");
+            CHECK(describeFunction(ch, cand(11, 11, ChordType::Major)).purpose == "no key function (SCALE Chromatic)");
+            CHECK(describeFunction(ch, cand(4, 4, ChordType::Major)).purpose == "no key function (SCALE Chromatic)");
+            CHECK(describeFunction(ch, cand(4, 4, ChordType::Major)).numeral == "III");
         }
 
         SmartChordSettings a;  // A natural minor
@@ -755,8 +1074,19 @@ TEST_NOINLINE static void testMainLater() {
         CHECK(describeFunction(a, cand(5, 5, ChordType::Major7)).numeral == "bVImaj7");
         CHECK(describeFunction(a, cand(4, 4, ChordType::Dominant7)).numeral == "V7");
         CHECK(describeFunction(a, cand(11, 11, ChordType::Diminished)).numeral == "ii\xC2\xB0");
-        CHECK(describeFunction(a, cand(4, 4, ChordType::Dominant7, CandidateKind::Spice, SpiceTag::Secondary)).numeral
-              == "V7/i");
+        // Scale audit 06: the key's own V7 is not a secondary dominant. E7 in A natural minor reads V7, and
+        // "borrowed" because its G# is not in the scale.
+        const ChordCandidate e7 = cand(4, 4, ChordType::Dominant7, CandidateKind::Spice, SpiceTag::Secondary);
+        CHECK(describeFunction(a, e7).numeral == "V7");
+        CHECK(describeFunction(a, e7).purpose == "dominant, borrowed");
+        const ChordCandidate e7lead = cand(4, 4, ChordType::Dominant7, CandidateKind::Lead, SpiceTag::Secondary);
+        CHECK(describeFunction(a, e7lead).numeral == "V7");
+        CHECK(describeFunction(a, e7lead).purpose == "dominant, borrowed (into Am)");
+        // G7 in C major as a lead chord into C: in the scale, so plain "dominant".
+        CHECK(describeFunction(c, cand(7, 7, ChordType::Dominant7, CandidateKind::Lead, SpiceTag::Secondary)).purpose
+              == "dominant (into C)");
+        CHECK(describeFunction(c, cand(7, 7, ChordType::Dominant7, CandidateKind::Lead, SpiceTag::Secondary)).numeral
+              == "V7");
 
         // Every candidate of every list gets a numeral and a purpose.
         ChordCandidate list[SmartChordMap::kMaxCandidates];

@@ -1,0 +1,19 @@
+{
+  "name": "leia-drawer-closed-buttons",
+  "task": "Keep PREVIOUS/NEXT/UNDO LIST/REDO LIST visible with the drawer shut (Q137 A), fit-row empty text, header help length",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795920590988,
+  "claimed": 0,
+  "session_id": "",
+  "transcript": "",
+  "reg_sid": "e0b5a1e1-8731-450d-9fb3-1fd970dc577e",
+  "updated": 1795921057235,
+  "wake_when_done": true,
+  "changed_at": 1795921057136,
+  "summary": "d55b153: four buttons stay while shut, short header text, empty WHAT FITS NEXT line; tests and self-test pass; exe copied to local-test\\Leia.exe and Leia-audit.exe",
+  "reported": true,
+  "reported_at": 1795921057235,
+  "reported_note": ""
+}

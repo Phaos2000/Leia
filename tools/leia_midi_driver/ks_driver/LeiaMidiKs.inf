@@ -1,0 +1,66 @@
+; EXPERIMENTAL / BUILD-ONLY / UNSIGNED
+; Installation requires a separately approved disposable VM.
+[Version]
+Signature="$WINDOWS NT$"
+Class=MEDIA
+ClassGuid={4d36e96c-e325-11ce-bfc1-08002be10318}
+Provider=%Provider%
+DriverVer=12/02/2026,0.1.0.0
+CatalogFile=LeiaMidiKs.cat
+PnpLockdown=1
+
+[Manufacturer]
+%Provider%=Models,NTamd64.10.0...19041
+
+[Models.NTamd64.10.0...19041]
+%DeviceDesc%=LeiaInstall,ROOT\LEIAMIDIKS
+
+[LeiaInstall.NT]
+Include=ks.inf,wdmaudio.inf
+Needs=KS.Registration,WDMAUDIO.Registration
+CopyFiles=LeiaFiles
+
+[LeiaInstall.NT.Services]
+AddService=LeiaMidiKs,0x00000002,LeiaService
+
+[LeiaService]
+DisplayName=%DeviceDesc%
+ServiceType=1
+StartType=3
+ErrorControl=1
+ServiceBinary=%13%\LeiaMidiKs.sys
+
+[LeiaInstall.NT.Interfaces]
+AddInterface=%KSCATEGORY_AUDIO%,%RefName%,LeiaInterface
+AddInterface=%KSCATEGORY_RENDER%,%RefName%,LeiaInterface
+AddInterface=%KSCATEGORY_CAPTURE%,%RefName%,LeiaInterface
+
+[LeiaInterface]
+AddReg=LeiaInterface.AddReg
+
+[LeiaInterface.AddReg]
+HKR,,CLSID,0x00000000,%KsProxy%
+HKR,,FriendlyName,0x00000000,%PortName%
+
+[DestinationDirs]
+LeiaFiles=13
+
+[LeiaFiles]
+LeiaMidiKs.sys
+
+[SourceDisksNames]
+1=%DiskName%,,,
+
+[SourceDisksFiles]
+LeiaMidiKs.sys=1
+
+[Strings]
+Provider="Leia"
+DeviceDesc="Leia Virtual MIDI (Experimental)"
+PortName="Leia MIDI"
+DiskName="Leia MIDI Development Package"
+RefName="LeiaMidiKs"
+KsProxy="{17CCA71B-ECD7-11D0-B908-00A0C9223196}"
+KSCATEGORY_AUDIO="{6994AD04-93EF-11D0-A3CC-00A0C9223196}"
+KSCATEGORY_RENDER="{65E8773E-8F56-11D0-A3B9-00A0C9223196}"
+KSCATEGORY_CAPTURE="{65E8773D-8F56-11D0-A3B9-00A0C9223196}"

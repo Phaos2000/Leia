@@ -1,0 +1,14 @@
+{
+  "name": "chords-code-audit",
+  "task": "Audit PC chords app for bugs, CPU, leaks; fix small ones; write docs/CHORDS_APP_CODE_AUDIT_2026-11-21.md",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795299370640,
+  "claimed": 1795299408535,
+  "session_id": "fbefa2ee-e2a7-409c-8746-958da5fb4b14",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\fbefa2ee-e2a7-409c-8746-958da5fb4b14.jsonl",
+  "updated": 1795300352823,
+  "wake_when_done": true,
+  "summary": "7 fixed (79b039d, f115acd, 73cb200), 12 proposed in docs/CHORDS_APP_CODE_AUDIT_2026-11-21.md (43daad0); checks pass; exe copied to local-test"
+}

@@ -31,7 +31,7 @@ int main() {
         for (unsigned q=0;q<static_cast<unsigned>(ChordType::Count);++q) {
             VoicedChord next{};
             if (!VoicingPlanner::plan(root, static_cast<ChordType>(q), previous, 48, 96, next)) continue;
-            assert(next.count>=3 && next.count<=5);
+            assert(next.count>=3 && next.count<=6);
             uint16_t mask=0;
             for (unsigned j=0;j<next.count;++j) {
                 assert(next.notes[j]>=48 && next.notes[j]<=96);

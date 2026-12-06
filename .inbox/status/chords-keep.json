@@ -1,0 +1,19 @@
+{
+  "name": "chords-keep",
+  "task": "Chord memory Stage 1: Trail + Pin, CHORD SELECT MIDI learn, Close default",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795330854532,
+  "claimed": 1795330877685,
+  "session_id": "bfd77e42-6c95-4f0c-9c47-69c6ef683fa7",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave--claude-worktrees-chords-keep-stage1-b1f4fe\\bfd77e42-6c95-4f0c-9c47-69c6ef683fa7.jsonl",
+  "reg_sid": "e0b5a1e1-8731-450d-9fb3-1fd970dc577e",
+  "updated": 1795767222080,
+  "wake_when_done": true,
+  "changed_at": 1795767205345,
+  "summary": "(resolved: Stage 1 51e11a1; readout last value, OFF pass-through, relative encoders e08b098; presets keep no pins (user: leave as is))",
+  "reported": true,
+  "reported_at": 1795767222080,
+  "reported_note": "Review MPK225: readout fix merged as e08b098, Leia-readout.exe in local-test; Q74 closed"
+}

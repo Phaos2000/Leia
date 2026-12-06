@@ -1,0 +1,19 @@
+{
+  "name": "leia-resize-build",
+  "task": "Leia resize: native 1.2X/1.5X redraw, 2X/3X/4X exact, snapping drag, previews",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795896828439,
+  "claimed": 1795897040312,
+  "session_id": "ba222c7f-c960-4e6a-bc17-41bc94a317e3",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\ba222c7f-c960-4e6a-bc17-41bc94a317e3.jsonl",
+  "reg_sid": "e0b5a1e1-8731-450d-9fb3-1fd970dc577e",
+  "updated": 1795904719814,
+  "wake_when_done": true,
+  "changed_at": 1795904518110,
+  "summary": "Font redraw checked by rebuild: 1.2X capitals 6x8, 1.5X capitals 7x10 (1X shape kept), commits ba64249 and 1562f9c, 1X identical, all tests pass, exe at local-test\\Leia-resize.exe (resolved: leia-font-shapes finished and checked; commit id sent to mpk225-main)",
+  "reported": true,
+  "reported_note": "Review P153 P159",
+  "reported_at": 1795904719814
+}

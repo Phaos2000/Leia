@@ -1,0 +1,19 @@
+{
+  "name": "leia-audit-fixes",
+  "task": "Leia audit fixes build per docs/AUDIT_2026-11-28.md plus saved-list drawer and Review decisions",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795911552088,
+  "claimed": 1795912160210,
+  "session_id": "808d4805-3e2c-459e-952a-f0a7aaebcf99",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\808d4805-3e2c-459e-952a-f0a7aaebcf99.jsonl",
+  "reg_sid": "e0b5a1e1-8731-450d-9fb3-1fd970dc577e",
+  "updated": 1795920591220,
+  "wake_when_done": true,
+  "changed_at": 1795920591083,
+  "summary": "Audit fixes B1-B17, C1-C40 built and verified; reported in Review P202 (resolved: Q137 shut-drawer buttons handed to leia-drawer-closed-buttons)",
+  "reported": true,
+  "reported_at": 1795920591220,
+  "reported_note": "Review P202"
+}

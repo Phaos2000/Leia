@@ -1,0 +1,16 @@
+{
+  "name": "chords-extras",
+  "task": "Chords app: four extras Q41 Q42 middle-C Q46 (done by audit session local_553ea7da)",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795318411418,
+  "claimed": 1795319530802,
+  "session_id": "",
+  "transcript": "",
+  "updated": 1795320918220,
+  "summary": "Q41 c5cee3b, Q42 915f69d, middle-C setting b471d00, Q46 PAD CONTROLS removed d7785fa; all checks pass; exe copied to local-test; CLI selftest checks 20/24 already failing at HEAD noted",
+  "reported": true,
+  "reported_at": 1795320918219,
+  "reported_note": "Review MPK225 + chat"
+}

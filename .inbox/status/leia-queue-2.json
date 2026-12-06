@@ -1,0 +1,19 @@
+{
+  "name": "leia-queue-2",
+  "task": "SKETCH always shown + STRUM beside RATE, 6-note pin fix, VST3 plan, strum release 2",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795998237507,
+  "claimed": 0,
+  "session_id": "",
+  "transcript": "",
+  "reg_sid": "b544e054-c8d9-4169-a94d-621ba4cbf8bd",
+  "updated": 1796006888523,
+  "wake_when_done": true,
+  "changed_at": 1796006516258,
+  "summary": "Queue done: 6e81536 (Q235/Q236), 4c11787 tuning step 1, STRUM release 2 in 041063d, 59f87a5, d097be2. Build local-test\\Leia.next-d097be2.exe. Asks: .inbox\\incoming\\leia-queue-2.md. Not pushed.",
+  "reported": true,
+  "reported_at": 1796006888523,
+  "reported_note": "Review P434 and Q254 (MPK225 tab)"
+}

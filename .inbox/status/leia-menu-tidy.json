@@ -1,0 +1,19 @@
+{
+  "name": "leia-menu-tidy",
+  "task": "Leia MENU tidy, Leia-drawn drop-down lists, values in capitals",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795933076638,
+  "claimed": 1795933686130,
+  "session_id": "8dd39b81-df0e-4e75-bbe0-1addb11bbb52",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\8dd39b81-df0e-4e75-bbe0-1addb11bbb52.jsonl",
+  "reg_sid": "e0b5a1e1-8731-450d-9fb3-1fd970dc577e",
+  "updated": 1795935965673,
+  "wake_when_done": true,
+  "changed_at": 1795935748219,
+  "summary": "Committed MENU tidy (Q160 A), Leia-drawn drop-down lists (M65), capitals (Q159 A); suite 44/44 x64+x86, self-test and snapshots pass; one later ask on the EXPORT MIDI CHANNEL stepper",
+  "reported": true,
+  "reported_at": 1795935965673,
+  "reported_note": "Review MPK225 summary + EXPORT channel ask; GOAL.md ticked"
+}

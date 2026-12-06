@@ -6,6 +6,8 @@
 
 **Recommended route: PC chords.** Play SMART and FREE chords today with the stock Akai firmware: run `Leia.exe` (tray app), which reads your MIDI keyboard and sends chords to the Leia port when the Leia MIDI driver is installed (otherwise to loopMIDI), and set your music program to listen to that port. See [docs/PC_CHORDS_GUIDE.md](docs/PC_CHORDS_GUIDE.md). Firmware work is paused.
 
+The VST3 and experimental AUv2 versions use MIDI routing inside the DAW and do not use the standalone loopMIDI workflow. See the [plugin routing guide](plugin/DAW_MIDI_ROUTING.md) and [plugin-specific help](plugin/README.md).
+
 ## Working host-side modules (v0.3 milestone)
 
 - `include/ChordEngine.h`: **49 chord voicings** (triads, 6/9, 7ths, extended, altered, suspended, quartal and power chords), tracked notes and shared-note-safe releases, 1,025-byte engine.

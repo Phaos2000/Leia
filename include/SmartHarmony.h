@@ -11,6 +11,39 @@ namespace mpk225 {
 enum class ScaleMode : uint8_t {
     Major, Dorian, Phrygian, Lydian, Mixolydian, NaturalMinor, Locrian,
     HarmonicMinor, MelodicMinor, MajorPentatonic, MinorPentatonic, Chromatic,
+    LocrianNatural6,
+    IonianSharp5,
+    UkrainianDorian,
+    PhrygianDominant,
+    LydianSharp2,
+    AlteredDiminished,
+    DorianFlat2,
+    LydianAugmented,
+    LydianDominant,
+    MixolydianFlat6,
+    LocrianNatural2,
+    Altered,
+    HarmonicMajor,
+    HungarianMinor,
+    DoubleHarmonic,
+    Okinawan,
+    Blues,
+    WholeTone,
+    DiminishedHalfWhole,
+    DiminishedWholeHalf,
+    JapaneseIn,
+    JapaneseYo,
+    Hirajoshi,
+    Slendro,
+    Marwa,
+    Purvi,
+    Todi,
+    Messiaen3,
+    Messiaen4,
+    Messiaen5,
+    Messiaen6,
+    Messiaen7,
+    Anchihoye,
     Count
 };
 
@@ -28,6 +61,39 @@ inline constexpr uint16_t kScaleMasks[] = {
     0x295, // major pentatonic: 0,2,4,7,9
     0x4A9, // minor pentatonic: 0,3,5,7,10
     0xFFF, // chromatic
+    0x66B, // locrian-natural-6: 0 1 3 5 6 9 10
+    0xB35, // ionian-sharp-5: 0 2 4 5 8 9 11
+    0x6CD, // ukrainian-dorian: 0 2 3 6 7 9 10
+    0x5B3, // phrygian-dominant: 0 1 4 5 7 8 10
+    0xAD9, // lydian-sharp-2: 0 3 4 6 7 9 11
+    0x35B, // altered-diminished: 0 1 3 4 6 8 9
+    0x6AB, // dorian-flat-2: 0 1 3 5 7 9 10
+    0xB55, // lydian-augmented: 0 2 4 6 8 9 11
+    0x6D5, // lydian-dominant: 0 2 4 6 7 9 10
+    0x5B5, // mixolydian-flat-6: 0 2 4 5 7 8 10
+    0x56D, // locrian-natural-2: 0 2 3 5 6 8 10
+    0x55B, // altered: 0 1 3 4 6 8 10
+    0x9B5, // harmonic-major: 0 2 4 5 7 8 11
+    0x9CD, // hungarian-minor: 0 2 3 6 7 8 11
+    0x9B3, // double-harmonic: 0 1 4 5 7 8 11
+    0x8B1, // okinawan: 0 4 5 7 11
+    0x4E9, // blues: 0 3 5 6 7 10
+    0x555, // whole-tone: 0 2 4 6 8 10
+    0x6DB, // diminished-half-whole: 0 1 3 4 6 7 9 10
+    0xB6D, // diminished-whole-half: 0 2 3 5 6 8 9 11
+    0x1A3, // japanese-in: 0 1 5 7 8
+    0x2A5, // japanese-yo: 0 2 5 7 9
+    0x18D, // hirajoshi: 0 2 3 7 8
+    0x4A5, // slendro: 0 2 5 7 10
+    0xAD3, // marwa: 0 1 4 6 7 9 11
+    0x9D3, // purvi: 0 1 4 6 7 8 11
+    0x9CB, // todi: 0 1 3 6 7 8 11
+    0xDDD, // messiaen-3: 0 2 3 4 6 7 8 10 11
+    0x9E7, // messiaen-4: 0 1 2 5 6 7 8 11
+    0x8E3, // messiaen-5: 0 1 5 6 7 11
+    0xD75, // messiaen-6: 0 2 4 5 6 8 10 11
+    0xBEF, // messiaen-7: 0 1 2 3 5 6 7 8 9 11
+    0x263, // anchihoye: 0 1 5 6 9 (12-TET approximation)
 };
 static_assert(sizeof(kScaleMasks) / sizeof(kScaleMasks[0]) == static_cast<unsigned>(ScaleMode::Count),
               "Scale mask table mismatch");

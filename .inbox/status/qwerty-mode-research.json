@@ -1,0 +1,19 @@
+{
+  "name": "qwerty-mode-research",
+  "task": "Research+design QWERTY keyboard input mode for Leia, with reviewer subagent; doc only",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795810737160,
+  "claimed": 1795810747775,
+  "session_id": "7ae215bf-48b3-4dae-9c45-2ee30fc1d98c",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\7ae215bf-48b3-4dae-9c45-2ee30fc1d98c.jsonl",
+  "reg_sid": "e0b5a1e1-8731-450d-9fb3-1fd970dc577e",
+  "updated": 1795812061312,
+  "wake_when_done": true,
+  "changed_at": 1795812031645,
+  "summary": "docs\\QWERTY_MODE_DESIGN.md written and reviewed (18 review points folded in, section 7). Recommends play pad first, opt-in Renoise-only keyboard hook later. Wiki note midi\\WINDOWS_QWERTY_NOTE_INPUT_FOCUS_20261127.md + INDEX line. Asks Q1-Q7 in .inbox\\incoming\\qwerty-mode-research.md. Nothing committed. (resolved: Review notes section filled after reviewer subagent)",
+  "reported": true,
+  "reported_at": 1795812061312,
+  "reported_note": "Review MPK225 say + Q79-Q83"
+}

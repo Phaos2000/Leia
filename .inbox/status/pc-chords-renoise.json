@@ -1,0 +1,14 @@
+{
+  "name": "pc-chords-renoise",
+  "task": "PC-side SMART/FREE chord background program with front end + virtual MIDI port for Renoise; docs, tests, local commit",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795281843185,
+  "claimed": 1795281856181,
+  "session_id": "e8912478-e871-4403-b00e-df879ed35251",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\e8912478-e871-4403-b00e-df879ed35251.jsonl",
+  "updated": 1795283703297,
+  "wake_when_done": true,
+  "summary": "Commit fbed8db (local, not pushed): MPK225-Chords.exe tray app + SMART/FREE GUI, loopMIDI->Renoise; docs/PC_CHORDS_RENOISE.md, Improvisator ideas doc, README line; 53 tests + selftest pass; exe in local-test. Asks in .inbox/incoming/pc-chords-renoise.md; follow-up brief .handoffs/2026-11-21-1500-smart-chords-followups.md"
+}

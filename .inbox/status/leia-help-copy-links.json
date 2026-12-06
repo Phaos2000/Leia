@@ -1,0 +1,18 @@
+{
+  "name": "leia-help-copy-links",
+  "task": "M81: HELP text selectable and copyable, web links clickable (+ Copy link), loopMIDI fallback lines in HELP and guide; queued to leia-help after leia-term-rename",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795984204725,
+  "claimed": 1795985466680,
+  "session_id": "b544e054-c8d9-4169-a94d-621ba4cbf8bd",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\b544e054-c8d9-4169-a94d-621ba4cbf8bd.jsonl",
+  "reg_sid": "e0b5a1e1-8731-450d-9fb3-1fd970dc577e",
+  "updated": 1795989785639,
+  "changed_at": 1795989641845,
+  "summary": "f5cd0e6 deployed (Leia.exe 475FB429...): HELP text selects/copies, links click/copy, loopMIDI fallback (M81); #IV (raised fourth) under CHROMATIC (Q208); 30 Dream pop presets renamed by settings with old-name aliases (Q209). Asks in .inbox/incoming/leia-help-copy-links.md",
+  "reported": true,
+  "reported_at": 1795989785639,
+  "reported_note": ""
+}

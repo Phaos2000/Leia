@@ -1,0 +1,117 @@
+// Restrict the local-session transport to the Windows account which owns it.
+// Elevated and medium-integrity clients under the same account interoperate.
+// Low-integrity writes are not supported; security failures fail closed.
+class UserSid {
+public:
+    UserSid() {
+        HANDLE token = nullptr;
+        if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) return;
+        DWORD bytes = 0;
+        const BOOL ok = GetTokenInformation(token, TokenUser, data_, sizeof data_, &bytes);
+        CloseHandle(token);
+        if (ok) {
+            PSID sid = reinterpret_cast<TOKEN_USER*>(data_)->User.Sid;
+            if (IsValidSid(sid)) sid_ = sid;
+        }
+    }
+    PSID get() const { return sid_; }
+private:
+    alignas(TOKEN_USER) BYTE data_[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE] = {};
+    PSID sid_ = nullptr;
+};
+class SecAttr {
+public:
+    SecAttr() {
+        UserSid user;
+        LPWSTR sid = nullptr;
+        if (!user.get() || !ConvertSidToStringSidW(user.get(), &sid)) return;
+        wchar_t desc[512];
+        const int n = swprintf_s(desc, 512,
+            L"O:%sD:P(A;;GA;;;%s)(A;;GA;;;SY)S:(ML;;NW;;;ME)", sid, sid);
+        LocalFree(sid);
+        if (n < 0) return;
+        if (ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                desc, SDDL_REVISION_1, &sd_, nullptr)) {
+            sa_.nLength = sizeof sa_;
+            sa_.lpSecurityDescriptor = sd_;
+            sa_.bInheritHandle = FALSE;
+        }
+    }
+    ~SecAttr() { if (sd_) LocalFree(sd_); }
+    SecAttr(const SecAttr&) = delete;
+    SecAttr& operator=(const SecAttr&) = delete;
+    SECURITY_ATTRIBUTES* get() { return sd_ ? &sa_ : nullptr; }
+private:
+    SECURITY_ATTRIBUTES sa_ = {};
+    PSECURITY_DESCRIPTOR sd_ = nullptr;
+};
+bool VerifyObject(HANDLE h) {
+    UserSid user;
+    if (!user.get()) return false;
+    PSID owner = nullptr;
+    PACL acl = nullptr, label = nullptr;
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    const DWORD err = GetSecurityInfo(h, SE_KERNEL_OBJECT,
+        OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION,
+        &owner, nullptr, &acl, &label, &sd);
+    alignas(DWORD) BYTE system[SECURITY_MAX_SID_SIZE] = {};
+    DWORD size = sizeof system;
+    bool ok = err == ERROR_SUCCESS && owner && EqualSid(owner, user.get()) &&
+        acl && IsValidAcl(acl) && CreateWellKnownSid(WinLocalSystemSid, nullptr, system, &size);
+    if (ok) {
+        for (DWORD i = 0; i < acl->AceCount; ++i) {
+            void* raw = nullptr;
+            if (!GetAce(acl, i, &raw)) { ok = false; break; }
+            const ACE_HEADER* header = static_cast<const ACE_HEADER*>(raw);
+            if (header->AceType != ACCESS_ALLOWED_ACE_TYPE) { ok = false; break; }
+            const auto* ace = static_cast<ACCESS_ALLOWED_ACE*>(raw);
+            PSID sid = const_cast<DWORD*>(&ace->SidStart);
+            if (!IsValidSid(sid) || (!EqualSid(sid, user.get()) && !EqualSid(sid, system))) {
+                ok = false; break;
+            }
+        }
+    }
+    // Reject pre-created objects whose DACL looks right but permits writes
+    // from low-integrity processes through a weakened mandatory label.
+    if (ok) {
+        ok = label && IsValidAcl(label) && label->AceCount == 1;
+        void* raw = nullptr;
+        if (ok) ok = GetAce(label, 0, &raw) != FALSE;
+        if (ok) {
+            auto* ace = static_cast<SYSTEM_MANDATORY_LABEL_ACE*>(raw);
+            ok = ace->Header.AceType == SYSTEM_MANDATORY_LABEL_ACE_TYPE &&
+                (ace->Mask & SYSTEM_MANDATORY_LABEL_NO_WRITE_UP) != 0 &&
+                IsWellKnownSid(&ace->SidStart, WinMediumLabelSid);
+        }
+    }
+    if (sd) LocalFree(sd);
+    return ok;
+}
+HANDLE Checked(HANDLE h) {
+    if (h && !VerifyObject(h)) { CloseHandle(h); return nullptr; }
+    return h;
+}
+HANDLE OpenOrCreateMutex(const wchar_t* name) {
+    const DWORD access = SYNCHRONIZE | MUTEX_MODIFY_STATE | READ_CONTROL;
+    HANDLE h = OpenMutexW(access, FALSE, name);
+    if (h) return Checked(h);
+    SecAttr sa;
+    if (!sa.get()) return nullptr;
+    return Checked(CreateMutexExW(sa.get(), name, 0, access));
+}
+HANDLE OpenOrCreateMapping(const wchar_t* name) {
+    const DWORD access = FILE_MAP_READ | FILE_MAP_WRITE | READ_CONTROL;
+    HANDLE h = OpenFileMappingW(access, FALSE, name);
+    if (h) return Checked(h);
+    SecAttr sa;
+    if (!sa.get()) return nullptr;
+    return Checked(CreateFileMappingW(INVALID_HANDLE_VALUE, sa.get(), PAGE_READWRITE, 0, kRingBytes, name));
+}
+HANDLE CreateReaderEvent(const wchar_t* name) {
+    const DWORD access = SYNCHRONIZE | EVENT_MODIFY_STATE | READ_CONTROL;
+    SecAttr sa;
+    if (!sa.get()) return nullptr;
+    return Checked(CreateEventExW(sa.get(), name, 0, access));
+}
+
+// ---------------------------------------------------------------------------

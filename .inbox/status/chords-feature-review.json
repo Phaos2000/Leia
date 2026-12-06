@@ -1,0 +1,14 @@
+{
+  "name": "chords-feature-review",
+  "task": "Feature review: chord vocabulary/jazz, voicings, tuning verdict, Harmony Improvisator follow-ups; write docs/CHORDS_FEATURE_REVIEW_2026-11-21.md",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795299370847,
+  "claimed": 1795299408917,
+  "session_id": "c8ca1904-0b3f-46f2-b2b0-14318561db90",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\c8ca1904-0b3f-46f2-b2b0-14318561db90.jsonl",
+  "updated": 1795299750698,
+  "wake_when_done": true,
+  "summary": "Feature review written to docs/CHORDS_FEATURE_REVIEW_2026-11-21.md (uncommitted, for parent to commit); inbox note .inbox/incoming/chords-feature-review.md"
+}

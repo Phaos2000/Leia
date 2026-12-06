@@ -1,0 +1,19 @@
+{
+  "name": "play-keys-build",
+  "task": "Build PC-keyboard play pad (QWERTY Step 1), host-neutral",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795893171628,
+  "claimed": 1795893252120,
+  "session_id": "c447a3dc-e5a3-4b2c-a4d8-e886d2628ee1",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\c447a3dc-e5a3-4b2c-a4d8-e886d2628ee1.jsonl",
+  "reg_sid": "e0b5a1e1-8731-450d-9fb3-1fd970dc577e",
+  "updated": 1795896770929,
+  "wake_when_done": true,
+  "changed_at": 1795896665246,
+  "summary": "Play pad (MENU > PLAY PAD) built: focus-only PC keys, aligned key-help table, self-test step 33, docs and mockups; commits b2fe301 e8b5f57 ab6a77b 93e7669 565b6e4; exe at local-test\\Leia-keys.exe; 2 later asks in .inbox\\incoming\\play-keys-build.md",
+  "reported": true,
+  "reported_at": 1795896770929,
+  "reported_note": "Review MPK225"
+}

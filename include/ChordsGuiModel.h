@@ -31,6 +31,8 @@ struct Row {
     std::string name, numeral, purpose, tag;
     int value = -1;  // SMART: list index; FREE: family * 64 + shape; header: -1
     bool current = false;
+    std::string tones;
+    bool isDefault = false;
 };
 
 inline std::string shortNumeral(const std::string& numeral) {
@@ -38,26 +40,29 @@ inline std::string shortNumeral(const std::string& numeral) {
     return comma == std::string::npos ? numeral : numeral.substr(0, comma);
 }
 
+// A pitch class spelled in the router's key (E major: G#, not Ab).
+inline std::string pcName(const ChordRouter& r, unsigned pc) { return r.keySpeller().text(pc).c_str(); }
+
 // Chord that note `pc` plays in the current mode.
 inline Tile computeTile(ChordRouter& r, uint8_t pc) {
     Tile t;
     const SmartChordSettings& s = r.map.settings();
     t.inScale = ((SmartChordMap::scaleMask(s) >> pc) & 1u) != 0;
-    std::string note = kTonicNames[pc];
+    std::string note = pcName(r, pc);
     char name[48] = "";
     if (r.mode == ChordPlayMode::Free) {
         const uint8_t root = static_cast<uint8_t>(r.freeKey(static_cast<uint8_t>(60u + pc)) % 12u);
         const ChordType type = ChordFamilies::shape(r.family, r.shape);
-        formatChordName(name, sizeof(name), root, type, root);
+        formatChordName(name, sizeof(name), root, type, root, r.keySpeller());
         t.numeral = function_detail::chordNumeral(s, root, type);
-        if (root != pc) note += std::string(" > ") + kTonicNames[root];
+        if (root != pc) note += std::string(" > ") + pcName(r, root);
     } else {
         SmartChordMap::Selection sel;
         if (r.map.select(pc, sel)) {
-            formatChordName(name, sizeof(name), sel.chord.root, sel.chord.type, sel.chord.bass);
+            formatCandidateName(name, sizeof(name), s.tonic, s.scale, sel.chord);
             t.numeral = shortNumeral(describeFunction(s, sel.chord).numeral);
             t.custom = sel.custom;
-            if (sel.key != pc) note += std::string(" > ") + kTonicNames[sel.key];
+            if (sel.key != pc) note += std::string(" > ") + pcName(r, sel.key);
         } else {
             std::snprintf(name, sizeof(name), "-");
         }
@@ -67,16 +72,34 @@ inline Tile computeTile(ChordRouter& r, uint8_t pc) {
     return t;
 }
 
-// The list of chords note `pc` can play, grouped, with the one now playing marked.
+// Pitch classes from Leia's actual compact chord definition, in bass-first order.
+// Keep the chord's enharmonic spelling; octave doubling is shown in the live
+// output, not repeated in the pitch-class list.
+inline std::string chordToneText(uint8_t root, uint8_t bass, ChordType type, const NoteSpeller& sp) {
+    std::string out;
+    uint16_t seen=0;
+    auto add=[&](unsigned p){
+        p%=12;
+        if(seen&(1u<<p))return;
+        seen|=static_cast<uint16_t>(1u<<p);
+        if(!out.empty())out+=' ';
+        out+=sp.text(p).c_str();
+    };
+    if(bass!=root)add(bass);
+    const auto& def=kChords[static_cast<unsigned>(type)];
+    for(unsigned i=0;i<def.count;++i)add(root+def.semitone[i]);
+    return out;
+}
+// The list of chords note `pc` can play, grouped, with its configured choice marked.
 inline std::vector<Row> computeRows(ChordRouter& r, uint8_t pc, std::string& title) {
     std::vector<Row> rows;
     const SmartChordSettings& s = r.map.settings();
-    const std::string note = kTonicNames[pc];
+    const std::string note = pcName(r, pc);
     char name[48];
     if (r.mode == ChordPlayMode::Free) {
         const uint8_t root = static_cast<uint8_t>(r.freeKey(static_cast<uint8_t>(60u + pc)) % 12u);
         title = "FREE: every key plays the shape picked here, built on its own note (shown on " +
-                std::string(kTonicNames[root]) + "). Click a shape to use it.";
+                pcName(r, root) + "). Click a shape to use it.";
         for (unsigned f = 0; f < static_cast<unsigned>(ChordFamily::Count); ++f) {
             Row h;
             h.header = true;
@@ -86,12 +109,13 @@ inline std::vector<Row> computeRows(ChordRouter& r, uint8_t pc, std::string& tit
             for (unsigned i = 0; i < n; ++i) {
                 const ChordType type = ChordFamilies::shape(static_cast<ChordFamily>(f), i);
                 Row row;
-                formatChordName(name, sizeof(name), root, type, root);
+                formatChordName(name, sizeof(name), root, type, root, r.keySpeller());
                 row.name = name;
+                row.tones = chordToneText(root,root,type,chordSpeller(r.keySpeller(),r.keySpeller().of(root),type));
                 row.numeral = function_detail::chordNumeral(s, root, type);
                 row.value = static_cast<int>(f * 64u + i);
                 row.current = static_cast<unsigned>(r.family) == f && r.shape == i;
-                if (row.current) row.tag = "playing";
+                if (row.current) row.tag = r.bypass ? "configured" : "playing";
                 rows.push_back(row);
             }
         }
@@ -106,24 +130,26 @@ inline std::vector<Row> computeRows(ChordRouter& r, uint8_t pc, std::string& tit
     const std::vector<ChordCandidate> list(r.map.list(), r.map.list() + n);
     const size_t def = SmartChordMap::defaultIndex(s, sel.key, list.data(), n);
     std::string t = "Chords for " + note;
-    if (sel.key != pc) t += std::string(" (outside the scale, so it plays ") + kTonicNames[sel.key] + "'s list)";
-    t += ": click one to make it " + note + "'s chord.";
+    if (sel.key != pc) t += std::string(" (outside the scale, so it plays ") + pcName(r, sel.key) + "'s list)";
+    t += r.mode == ChordPlayMode::Sketch && !r.bypass ? ": choose or drag a chord into SKETCH." : ": click one to make it " + note + "'s chord.";
     title = t;
     static const CandidateKind kOrder[] = {CandidateKind::Root, CandidateKind::Slash, CandidateKind::Lead,
                                            CandidateKind::Spice, CandidateKind::Other};
     static const char* const kHeaders[] = {"Main: chords built on this note",
                                            "Bass: other chords with this note in the bass", "",
-                                           "Chromatic chords", "Other: outside the key"};
+                                           "Outside chords", "Other: outside the key"};
     auto addRow = [&](size_t i, const ChordFunctionText& f) {
         Row row;
-        formatChordName(name, sizeof(name), list[i].root, list[i].type, list[i].bass);
+        formatCandidateName(name, sizeof(name), s.tonic, s.scale, list[i]);
         row.name = name;
         row.numeral = f.numeral;
         row.purpose = f.purpose;
         row.value = static_cast<int>(i);
+        row.tones = chordToneText(list[i].root,list[i].bass,list[i].type,candidateSpeller(r.keySpeller(),s.scale,list[i]));
+        row.isDefault = i == def;
         row.current = i == sel.index;
-        if (row.current && i == def) row.tag = "playing (default)";
-        else if (row.current) row.tag = "playing";
+        if (row.current && i == def) row.tag = r.bypass ? "configured (default)" : r.mode == ChordPlayMode::Sketch ? "selected (default)" : "playing (default)";
+        else if (row.current) row.tag = r.bypass ? "configured" : r.mode == ChordPlayMode::Sketch ? "selected" : "playing";
         else if (i == def) row.tag = "default";
         rows.push_back(row);
     };
@@ -188,15 +214,15 @@ inline bool applyRow(ChordRouter& r, uint8_t pc, const Row& row) {
     std::string kept;
     for (unsigned key = 0; key < 128; ++key)
         if (r.pins.pinned(static_cast<uint8_t>(key)) && r.targetKey(static_cast<uint8_t>(key)) % 12u == pc) kept += (kept.empty() ? "" : ", ") + r.keyName(static_cast<uint8_t>(key));
-    r.note(std::string(kTonicNames[pc]) + " now plays " + row.name + (kept.empty() ? "" : " (pinned, unchanged: " + kept + ")"));
+    r.note(pcName(r, pc) + " now plays " + row.name + (kept.empty() ? "" : " (pinned, unchanged: " + kept + ")"));
     return true;
 }
 
 // 0 = OFF, 1 = SMART, 2 = FREE (also the icon index).
-inline int modeIndex(const ChordRouter& r) { return r.bypass ? 0 : r.mode == ChordPlayMode::Free ? 2 : 1; }
+inline int modeIndex(const ChordRouter& r) { return r.bypass ? 0 : r.mode == ChordPlayMode::Sketch ? 3 : r.mode == ChordPlayMode::Free ? 2 : 1; }
 
 inline const char* modeText(const ChordRouter& r) {
-    static const char* const kNames[] = {"OFF", "SMART", "FREE"};
+    static const char* const kNames[] = {"OFF", "SMART", "FREE", "SKETCH"};
     return kNames[modeIndex(r)];
 }
 
@@ -206,11 +232,11 @@ inline std::string modeReadout(const ChordRouter& r) {
     if (modeIndex(r) != 1) return s;
     std::string scale = kScaleLongNames[static_cast<unsigned>(r.map.settings().scale)];
     for (char& ch : scale) if (ch >= 'a' && ch <= 'z') ch = static_cast<char>(ch - 'a' + 'A');
-    return s + " " + kTonicNames[r.map.settings().tonic] + " " + scale;  // the tonic keeps its case: Bb, not BB
+    return s + " " + pcName(r, r.map.settings().tonic) + " " + scale;  // the tonic keeps its case: Bb, not BB
 }
 
 inline std::string trayTip(const ChordRouter& r, bool inputOk, bool outputOk) {
-    std::string t = std::string("Leia: ") + modeText(r) + ", " + kTonicNames[r.map.settings().tonic] + " " +
+    std::string t = std::string("Leia: ") + modeText(r) + ", " + pcName(r, r.map.settings().tonic) + " " +
                     kScaleLongNames[static_cast<unsigned>(r.map.settings().scale)];
     if (!inputOk) t += " (keyboard not connected)";
     else if (!outputOk) t += " (output port missing)";
@@ -376,7 +402,7 @@ inline bool learnHasControl(const ChordRouter& r, const KnobLearn& k) {
 // The same two texts for the chosen target: "CHORD SELECT: K5 (CC 16, ch 1), last value 100" for the
 // FOCUS line, the short form ("CC 64 CH 1 =127", "LEARNING", "NONE", "OFF: PASSES") for the readout.
 // The last value shows the control arriving. In OFF every control passes through to the output,
-// the learned ones too, and both texts say so.
+// except CHORDS ON/OFF, which remains active; both texts distinguish it.
 inline std::string learnText(const ChordRouter& r, const KnobLearn& k) {
     const std::string t = learnTargetName(k.target);
     std::string s = k.target == LearnTarget::ChordSelect
@@ -385,7 +411,9 @@ inline std::string learnText(const ChordRouter& r, const KnobLearn& k) {
                                       : r.actions.of(k.target).text());
     if (learnHasControl(r, k)) {
         const int seen = r.learnedSeen[static_cast<int>(k.target)];
-        if (r.bypass) s += ". Chords are OFF, so this control goes straight to the output";
+        if (r.bypass) s += k.target == LearnTarget::ChordToggle
+            ? ". Chords are OFF; this control still toggles chords"
+            : ". Chords are OFF, so this control goes straight to the output";
         else if (seen >= 0) s += ", last value " + std::to_string(seen);
     }
     return t + ": " + s;
@@ -401,7 +429,7 @@ inline std::string learnShortText(const ChordRouter& r, const KnobLearn& k) {
     }
     if (learnHasControl(r, k)) {
         const int seen = r.learnedSeen[static_cast<int>(k.target)];
-        if (r.bypass) return "OFF: PASSES";
+        if (r.bypass) return k.target == LearnTarget::ChordToggle ? "OFF: TOGGLES" : "OFF: PASSES";
         if (seen >= 0) s += " =" + std::to_string(seen);
     }
     return s;

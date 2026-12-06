@@ -1,0 +1,18 @@
+{
+  "name": "leia-term-rename",
+  "task": "Rename non-standard Leia words to standard music terms (Q191, Q195-Q203, M92-M94), HELP/guide/docs, OPEN = drop-2-and-4, dream pop presets",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795983094766,
+  "claimed": 1795984417387,
+  "session_id": "e0b5a1e1-8731-450d-9fb3-1fd970dc577e",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\e0b5a1e1-8731-450d-9fb3-1fd970dc577e.jsonl",
+  "reg_sid": "e0b5a1e1-8731-450d-9fb3-1fd970dc577e",
+  "updated": 1795986965757,
+  "changed_at": 1795986742549,
+  "summary": "de99d7e: standard words + Q206 A FREE row; deployed local-test\\Leia.exe 1C957998; TRY note .inbox\\incoming\\leia-term-rename.md (resolved: Q206 A applied: FREE row, window one row taller; commit de99d7e deployed, Leia.exe 1C957998)",
+  "reported": true,
+  "reported_at": 1795986965757,
+  "reported_note": "Review TRY ask + #IV name ask + held-items note"
+}

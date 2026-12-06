@@ -35,6 +35,18 @@ for (const f of files) {
   const name = path.basename(f).toLowerCase();
   const theme = name.includes("-dark") ? "dark" : name.includes("-light") ? "light" : "both";
   const allowed = new Set(theme === "both" ? [...pal.dark, ...pal.light] : pal[theme]);
+  // Live app views can enable the optional colour-coded controls and pin accents.
+  // Keep ordinary mockup checks limited to the original 16-role palette.
+  if (/^(?:chords-live|sketch-(?:drag|lift)-[0-2])-(dark|light)\.png$/.test(name)) {
+    const src = fs.readFileSync(path.join(root, "include", "ChordsGui.h"), "utf8");
+    const key = theme === "dark" ? "dark" : "lit";
+    const match = src.match(new RegExp("const uint32_t " + key + "\\[\\]\\s*=\\s*\\{([^}]*)\\}"));
+    if (!match) throw new Error("Extended live palette not found: " + key);
+    const extra = [...match[1].matchAll(/0x([0-9a-fA-F]{6})/g)].map(m => parseInt(m[1], 16));
+    const count = src.match(/kPaletteCount\s*=\s*(\d+)/);
+    if (!count || extra.length !== Number(count[1]) - 16) throw new Error("Extended palette count mismatch");
+    for (const value of extra) allowed.add(value);
+  }
   const { w, h, rgba } = readPng(fs.readFileSync(f));
   const stray = new Map();
   const used = new Set();

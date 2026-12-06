@@ -1,0 +1,19 @@
+{
+  "name": "leia-strum-r1",
+  "task": "Build STRUM release 1 per .goal\\strum-plan.md sections 1.1-1.12, one commit, deploy, TRY note",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795992931659,
+  "claimed": 0,
+  "session_id": "",
+  "transcript": "",
+  "reg_sid": "b544e054-c8d9-4169-a94d-621ba4cbf8bd",
+  "updated": 1795997099085,
+  "wake_when_done": true,
+  "changed_at": 1795996900120,
+  "summary": "STRUM release 1 built, commit eab5e10, deployed to local-test\\Leia.exe (old build Leia.previous-dbbabd9.exe); 47/48 tests pass (test_leia_midi_driver as before); TRY note and 6-note-pin ask in .inbox\\incoming\\leia-strum-r1.md",
+  "reported": true,
+  "reported_at": 1795997099085,
+  "reported_note": ""
+}

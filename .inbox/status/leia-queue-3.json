@@ -1,0 +1,16 @@
+{
+  "name": "leia-queue-3",
+  "task": "Layout pictures, preset groups (16), tuning switch removal",
+  "parent": "",
+  "state": "done",
+  "owes": [],
+  "registered": 1796006928657,
+  "claimed": 1796006928657,
+  "session_id": "",
+  "transcript": "",
+  "self": true,
+  "reg_sid": "b544e054-c8d9-4169-a94d-621ba4cbf8bd",
+  "updated": 1796008193886,
+  "changed_at": 1796008193886,
+  "summary": "Layout pictures A-D (user still to choose, D recommended); preset groups f4284cb; tuning switch removed 811b59b. Asks in .inbox/incoming/leia-queue-3.md"
+}

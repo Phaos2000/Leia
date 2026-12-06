@@ -1,16 +1,17 @@
 // MidiLearn.h - the MIDI controls the user teaches the chord app, besides the keys.
 //
-// Eight jobs can be learned, CHORD SELECT from any knob, slider, lever, wheel or pedal that sends a
-// control change (CC), the seven buttons from a CC or from a key or pad (note on):
+// Nine jobs can be learned, CHORD SELECT from any knob, slider, lever, wheel or pedal that sends a
+// control change (CC), the eight buttons from a CC or from a key or pad (note on):
 //   CHORD SELECT  steps the last key's chord through its list (the old "chord knob")
 //   PIN LAST      pins the newest chord in the Trail to its key (ChordPins.h); keepcc= in the settings
 //   UNDO PIN      undoes the last pin change on the newest chord's key
 //   STORE         saves what was played last at the end of the saved list (the window's STORE)
 //   NEXT, PREVIOUS  play the saved chord after / before the current one
 //   PAGE <, PAGE >  show the saved list's page before / after the one in view
+//   CHORDS ON/OFF  toggles generation, including while OFF
 // Learn takes the next CC that moves (or, for a button, the next key or pad pressed). A learned control
 // is used by the app and never passed on to the output (except in OFF, where everything passes
-// unchanged). CC 120-127 are channel-mode messages (all notes off and the like) and cannot be learned.
+// unchanged except the CHORDS ON/OFF toggle). CC 120-127 are channel-mode messages (all notes off and the like) and cannot be learned.
 // The app sends CC = 0 once for a CC it has just learned, so a pedal that was down when it was taken
 // does not leave the receiving program's sustain (or whatever that CC does there) on.
 //
@@ -34,7 +35,7 @@
 #include <cstdint>
 #include <string>
 
-enum class LearnTarget : uint8_t { ChordSelect, KeepLast, UndoPin, Store, Next, Previous, PageLeft, PageRight, Count };
+enum class LearnTarget : uint8_t { ChordSelect, KeepLast, UndoPin, Store, Next, Previous, PageLeft, PageRight, ChordToggle, Count };
 inline constexpr int kLearnTargets = static_cast<int>(LearnTarget::Count);
 inline constexpr int kLearnButtons = kLearnTargets - 1;  // all but CHORD SELECT
 
@@ -48,6 +49,7 @@ inline const char* learnTargetName(LearnTarget t) {
         case LearnTarget::Previous: return "PLAY PREVIOUS";
         case LearnTarget::PageLeft: return "PAGE <";
         case LearnTarget::PageRight: return "PAGE >";
+        case LearnTarget::ChordToggle: return "CHORDS ON/OFF";
         default: return "";
     }
 }
@@ -61,6 +63,7 @@ inline const char* learnTargetKey(LearnTarget t) {
         case LearnTarget::Previous: return "prevcc";
         case LearnTarget::PageLeft: return "pageleftcc";
         case LearnTarget::PageRight: return "pagerightcc";
+        case LearnTarget::ChordToggle: return "chordtogglecc";
         default: return "";
     }
 }
@@ -142,10 +145,10 @@ struct SwitchPedal {
     void reset() { onlyEnds = true; down = false; }
 };
 
-// The seven buttons, as learned. PIN LAST and UNDO PIN run in the router; the other five are the saved
+// The eight buttons, as learned. PIN LAST and UNDO PIN run in the router; the other five are the saved
 // list's, which the app runs (ChordRouter::takeListPresses).
 struct MidiActions {
-    MomentaryCc keep, undo, store, next, prev, pageLeft, pageRight;
+    MomentaryCc keep, undo, store, next, prev, pageLeft, pageRight, chordToggle;
     MomentaryCc& button(LearnTarget t) {
         switch (t) {
             case LearnTarget::UndoPin: return undo;
@@ -154,6 +157,7 @@ struct MidiActions {
             case LearnTarget::Previous: return prev;
             case LearnTarget::PageLeft: return pageLeft;
             case LearnTarget::PageRight: return pageRight;
+            case LearnTarget::ChordToggle: return chordToggle;
             default: return keep;
         }
     }

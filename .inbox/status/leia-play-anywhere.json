@@ -1,0 +1,19 @@
+{
+  "name": "leia-play-anywhere",
+  "task": "Play anywhere: WH_KEYBOARD_LL hook for the two note rows, Scroll Lock toggle, thin strip, tray state, tests",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795937457497,
+  "claimed": 1795937563479,
+  "session_id": "7db83636-8ec1-49c9-9da2-114aab8f1289",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\7db83636-8ec1-49c9-9da2-114aab8f1289.jsonl",
+  "reg_sid": "e0b5a1e1-8731-450d-9fb3-1fd970dc577e",
+  "updated": 1795940273018,
+  "wake_when_done": true,
+  "changed_at": 1795940124303,
+  "summary": "PLAY ANYWHERE built (commit d6da6e3): hook only while on, Scroll Lock/F8/F9 toggle with lamp, strip/hide pad, tray state, note-offs on off/lost hook/lock/sleep/quit; tests + selftest 36 pass; local-test\\Leia.exe updated (previous kept, hash verified). Ask: live try.",
+  "reported": true,
+  "reported_at": 1795940273018,
+  "reported_note": "Review MPK225 P280 + Q164 (live try)"
+}

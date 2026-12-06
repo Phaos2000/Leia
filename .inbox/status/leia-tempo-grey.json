@@ -1,0 +1,18 @@
+{
+  "name": "leia-tempo-grey",
+  "task": "Grey TEMPO and TAP in MENU > MIDI whenever CLOCK IN is a port (M136)",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1796010925835,
+  "claimed": 0,
+  "session_id": "",
+  "transcript": "",
+  "reg_sid": "b544e054-c8d9-4169-a94d-621ba4cbf8bd",
+  "updated": 1796011579391,
+  "changed_at": 1796011561161,
+  "summary": "TEMPO and TAP greyed whenever CLOCK IN is a port; DESIGN.md rule stated; commit b5913f4, not pushed",
+  "reported": true,
+  "reported_at": 1796011579391,
+  "reported_note": "D:\\000 software projects\\MPK225 OpenKlave\\.inbox\\incoming\\leia-tempo-grey.md"
+}

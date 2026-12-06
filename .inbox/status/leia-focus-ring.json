@@ -1,0 +1,18 @@
+{
+  "name": "leia-focus-ring",
+  "task": "M102: focus ring and list cursor only after a focus key (Windows rule), all windows",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795991235402,
+  "claimed": 0,
+  "session_id": "",
+  "transcript": "",
+  "reg_sid": "b544e054-c8d9-4169-a94d-621ba4cbf8bd",
+  "updated": 1795991381520,
+  "changed_at": 1795991246659,
+  "summary": "commit 579f7a0, deployed local-test\\Leia.exe, TRY note .inbox\\incoming\\leia-focus-ring.md",
+  "reported": true,
+  "reported_at": 1795991381520,
+  "reported_note": ""
+}

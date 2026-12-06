@@ -1,0 +1,19 @@
+{
+  "name": "leia-layout-b-build",
+  "task": "Leia lower panel layout B, SKETCH names, size fixes, 11 bugs",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795927097564,
+  "claimed": 1795927108348,
+  "session_id": "2a87d6e3-80ec-4466-8aa3-78095e007ed7",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\2a87d6e3-80ec-4466-8aa3-78095e007ed7.jsonl",
+  "reg_sid": "e0b5a1e1-8731-450d-9fb3-1fd970dc577e",
+  "updated": 1795932718517,
+  "wake_when_done": true,
+  "changed_at": 1795932503276,
+  "summary": "Layout B PRESETS IN TITLE built and committed fa84272 on development/v0.2-chord-pipeline (not pushed): title-bar PRESET drop-down, sketch names, size fixes, bugs 1-11, polish 1-8/10-12; x64+x86 all 7 tests, selftest and snapshots pass; 96 mockups regenerated and checked; guide words updated. Notes in .inbox/incoming/leia-layout-b-build.md.",
+  "reported": true,
+  "reported_at": 1795932718517,
+  "reported_note": "Review: layout B summary posted 2026-11-29"
+}

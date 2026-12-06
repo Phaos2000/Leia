@@ -1,0 +1,18 @@
+{
+  "name": "leia-scroll-click",
+  "task": "Scroll bars respond to the mouse: drag the thumb, click the track to page (Q190)",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795981391824,
+  "claimed": 1795981404522,
+  "session_id": "b544e054-c8d9-4169-a94d-621ba4cbf8bd",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\b544e054-c8d9-4169-a94d-621ba4cbf8bd.jsonl",
+  "reg_sid": "e0b5a1e1-8731-450d-9fb3-1fd970dc577e",
+  "updated": 1795983688139,
+  "changed_at": 1795983553089,
+  "summary": "c6ed265 + 34034a5: every scroll bar (CHORDS FOR, PRESET, SAVE, HELP, all drop-downs, MENU's lists) drags and pages; self-test covers MENU's lists; deployed 416BFACF; TRY note lists every bar by window",
+  "reported": true,
+  "reported_note": "Review P360 (34034a5)",
+  "reported_at": 1795983688138
+}

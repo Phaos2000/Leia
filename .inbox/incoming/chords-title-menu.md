@@ -1,0 +1,3 @@
+[chords-title-menu] Commits 1456f4a and 567562c on development/v0.2-chord-pipeline (not pushed). Build to try: D:\000 software projects\MPK225 OpenKlave\local-test\Leia-menu.exe. MENU = THEME, ZOOM, separator, Remember settings (ticked), Stay in tray when closed (unticked); HIDE removed.
+
+Open question (a choice already made, change it if wanted): with Remember settings unticked, the settings file keeps the settings as they were when it was unticked (only the two option lines change), so ticking it again later does not bring back anything you changed while it was off. Alternative: wipe the file down to the two option lines when unticked.

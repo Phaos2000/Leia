@@ -1,0 +1,18 @@
+{
+  "name": "leia-preset-audit",
+  "task": "Audit every SCALE and built-in preset for redundancy, usefulness, musical quality and sources; propose keep/merge/cut/fill and group balance for user approval (M95, Q204, M96, Q205)",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795983230692,
+  "claimed": 0,
+  "session_id": "",
+  "transcript": "",
+  "reg_sid": "e0b5a1e1-8731-450d-9fb3-1fd970dc577e",
+  "updated": 1795990421670,
+  "changed_at": 1795990388651,
+  "summary": "Audit report .goal\\preset-audit.md: 253 -> 127 presets in 10 groups of 8-15, old words renamed, 10 missed repeats, held-out 6 not added, M97 no song with two sources; awaiting user approval (ask in .inbox\\incoming\\leia-preset-audit.md)",
+  "reported": true,
+  "reported_at": 1795990421670,
+  "reported_note": "Review Q213/Q214"
+}

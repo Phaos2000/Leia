@@ -8,10 +8,10 @@
 namespace mpk225 {
 
 // New styles go before Count only: saved settings and the firmware store the number.
-enum class VoicingStyle : uint8_t { Close, Open, Wide, Smooth, Drop2, Rootless, Count };
+enum class VoicingStyle : uint8_t { Close, Open, Wide, Smooth, Drop2, Rootless, Original, Count };
 
 struct VoicedChord {
-    uint8_t notes[5]{};     // ascending MIDI note numbers
+    uint8_t notes[6]{};     // ascending MIDI note numbers
     uint8_t count = 0;
     uint8_t inversion = 0;  // number of lowest chord tones raised an octave
     uint16_t movement = 0;  // minimized semitone/voice-edit cost
@@ -23,7 +23,7 @@ class VoicingPlanner {
     // Monotonic voice matching avoids voice crossings. Each unmatched voice
     // costs 12 semitones. This is a specific, testable voicing heuristic.
     static uint16_t movementCost(const VoicedChord& previous, const VoicedChord& next) {
-        uint16_t dp[6][6]{};
+        uint16_t dp[7][7]{};
         for (unsigned i=0; i<=previous.count; ++i) dp[i][0] = static_cast<uint16_t>(i*12);
         for (unsigned j=0; j<=next.count; ++j) dp[0][j] = static_cast<uint16_t>(j*12);
         for (unsigned i=1; i<=previous.count; ++i)
@@ -47,7 +47,7 @@ public:
                      uint8_t lowest, uint8_t highest, VoicedChord& output) {
         if (rootPitchClass >= 12 ||
             static_cast<unsigned>(type) >= static_cast<unsigned>(ChordType::Count) ||
-            previous.count > 5 || lowest >= highest || highest > 127) return false;
+            previous.count > 6 || lowest >= highest || highest > 127) return false;
         for (unsigned i=0; i<previous.count; ++i) {
             if (previous.notes[i] > 127 || (i && previous.notes[i] <= previous.notes[i-1]))
                 return false;
@@ -66,7 +66,7 @@ public:
                 for (unsigned i=0; i<v.count; ++i) {
                     const unsigned midi = base + definition.semitone[i] + (i<inv ? 12u : 0u);
                     if (midi < lowest || midi > highest || midi > 127) { within=false; break; }
-                    // Insert into ascending list, at most five elements.
+                    // Insert into ascending list, at most six elements.
                     unsigned j=i;
                     while (j>0 && v.notes[j-1]>midi) { v.notes[j]=v.notes[j-1]; --j; }
                     v.notes[j]=static_cast<uint8_t>(midi);
@@ -128,6 +128,30 @@ public:
     // whole voicing fits [lowest, highest]. Output is unchanged on failure.
     static constexpr uint8_t kNoBass = 0xFF;
 
+    // Preserve the written intervals, moving the entire chord by octaves only.
+    static bool planWritten(uint8_t root, ChordType type, uint8_t target,
+                            uint8_t lowest, uint8_t highest, VoicedChord& out) {
+        if (root >= 12 || static_cast<unsigned>(type) >= static_cast<unsigned>(ChordType::Count)
+            || target > 127 || lowest >= highest || highest > 127) return false;
+        const auto& d = kChords[static_cast<unsigned>(type)];
+        if (!d.count || d.count > 6 || d.semitone[0] != 0) return false;
+        for (unsigned i=1; i<d.count; ++i)
+            if (d.semitone[i] <= d.semitone[i-1]) return false;
+        unsigned bestDistance=256;
+        VoicedChord best{};
+        for (unsigned b=root; b<=127; b+=12) {
+            if (b < lowest || b+d.semitone[d.count-1] > highest) continue;
+            const unsigned distance=absDiff(b,target);
+            if (distance >= bestDistance) continue;
+            bestDistance=distance;
+            best.count=d.count;
+            for (unsigned i=0; i<d.count; ++i) best.notes[i]=static_cast<uint8_t>(b+d.semitone[i]);
+        }
+        if (!best.count) return false;
+        out=best;
+        return true;
+    }
+
     static bool planStyled(uint8_t rootPitchClass, ChordType type, uint8_t bassPc, VoicingStyle style,
                            uint8_t bassTarget, const VoicedChord& previous,
                            uint8_t lowest, uint8_t highest, VoicedChord& output) {
@@ -137,10 +161,21 @@ public:
         if (rootPitchClass >= 12 ||
             static_cast<unsigned>(type) >= static_cast<unsigned>(ChordType::Count) ||
             (bassPc != kNoBass && bassPc >= 12) || bassTarget > 127 ||
-            previous.count > 5 || lowest >= highest || highest > 127) return false;
+            previous.count > 6 || lowest >= highest || highest > 127) return false;
         for (unsigned i=0; i<previous.count; ++i)
             if (previous.notes[i] > 127 || (i && previous.notes[i] <= previous.notes[i-1])) return false;
         const uint8_t bass = bassPc == kNoBass ? rootPitchClass : bassPc;
+        if (style == VoicingStyle::Original) {
+            if (bass == rootPitchClass) {
+                VoicedChord written{};
+                if (!planWritten(rootPitchClass,type,bassTarget,lowest,highest,written)) return false;
+                written.movement = previous.count ? movementCost(previous,written) : 0;
+                output = written;
+                return true;
+            }
+            // A slash chord must keep its requested bass. Use the existing close inversion.
+            style = VoicingStyle::Close;
+        }
         if (style == VoicingStyle::Rootless) {
             const int r = planRootless(rootPitchClass, type, bassPc, bassTarget, previous, lowest, highest, output);
             if (r >= 0) return r == 1;
@@ -149,8 +184,8 @@ public:
 
         // Upper pitch classes (distinct, chord order) without the bass tone.
         const auto& def = kChords[static_cast<unsigned>(type)];
-        uint8_t upper[5]{};
-        uint8_t semis[5]{};
+        uint8_t upper[6]{};
+        uint8_t semis[6]{};
         unsigned n = 0;
         bool bassIsChordTone = false;
         for (unsigned i=0; i<def.count; ++i) {
@@ -163,8 +198,8 @@ public:
             semis[n] = def.semitone[i];
             ++n;
         }
-        if (!bassIsChordTone && n == 5) {   // 5 tones + foreign bass: drop the fifth, else the top
-            unsigned drop = 4;
+        if (!bassIsChordTone && (n == 6 || (n == 5 && def.count <= 5))) {   // 5 tones + foreign bass: drop the fifth, else the top
+            unsigned drop = n - 1;
             for (unsigned j=0; j<n; ++j) if (semis[j] == 7) { drop = j; break; }
             for (unsigned j=drop; j+1<n; ++j) { upper[j] = upper[j+1]; semis[j] = semis[j+1]; }
             --n;
@@ -172,23 +207,33 @@ public:
         uint16_t tensions = 0;                   // pitch classes of the 9ths, 11ths and 13ths
         for (unsigned j=0; j<n; ++j) if (semis[j] >= 12) tensions = static_cast<uint16_t>(tensions | (1u << upper[j]));
 
-        bool found = false;
-        unsigned bestDistance = 0xFFFFu;
-        VoicedChord best{};
-        for (unsigned b = bass; b <= 127; b += 12) {
-            if (b < lowest || b > highest) continue;
+        // Nearest valid bass wins; ties go lower, as in the ascending scan.
+        // Try candidates in exactly that priority order and stop at success.
+        const int first = bass + (lowest > bass ? ((lowest - bass + 11) / 12) * 12 : 0);
+        if (first > highest) return false;
+        const int last = first + ((highest - first) / 12) * 12;
+        int down = first - 12;
+        if (bassTarget >= first) {
+            down = first + ((bassTarget - first) / 12) * 12;
+            if (down > last) down = last;
+        }
+        int up = down + 12;
+        while (down >= first || up <= last) {
+            int b;
+            if (down >= first && (up > last || bassTarget - down <= up - bassTarget)) {
+                b = down;
+                down -= 12;
+            } else {
+                b = up;
+                up += 12;
+            }
             VoicedChord v{};
-            if (!arrange(static_cast<uint8_t>(b), upper, n, tensions, style, previous, lowest, highest, v)) continue;
-            const unsigned distance = absDiff(b, bassTarget);
-            if (!found || distance < bestDistance) {
-                found = true;
-                bestDistance = distance;
-                best = v;
+            if (arrange(static_cast<uint8_t>(b), upper, n, tensions, style, previous, lowest, highest, v)) {
+                output = v;
+                return true;
             }
         }
-        if (!found) return false;
-        output = best;
-        return true;
+        return false;
     }
 
 private:
@@ -220,7 +265,7 @@ private:
             while (j > 0 && notes[j-1] > bass + 12u) { notes[j] = notes[j-1]; --j; }
             notes[j] = bass + 12u;
         }
-        if (count > 5) return false;
+        if (count > 6) return false;
         for (unsigned i=0; i<count; ++i) {
             if (notes[i] < lowest || notes[i] > highest || notes[i] > 127) return false;
             if (i && notes[i] <= notes[i-1]) return false;
@@ -322,7 +367,7 @@ private:
                     chosen = true;
                 }
                 if (!chosen) { work[0] = close[1]; work[1] = close[0] + 12u; work[2] = close[2] + 12u; }
-            } else if (n == 4) {
+            } else if (n == 4 || n == 5) {
                 // Four upper notes: every rotation of the close shape at three
                 // octaves, the 2nd and 4th notes from the top dropped an octave.
                 bool found = false;
@@ -335,9 +380,9 @@ private:
                             while (j > 0 && shape[j-1] > note) { shape[j] = shape[j-1]; --j; }
                             shape[j] = note;
                         }
-                        if (shape[0] < 12u || shape[0] - 12u <= bass) continue;
-                        shape[0] -= 12u;
-                        shape[2] -= 12u;
+                        if (shape[n-4] < 12u || shape[n-4] - 12u <= bass) continue;
+                        shape[n-4] -= 12u;
+                        shape[n-2] -= 12u;
                         VoicedChord v{};
                         if (!finish(bass, shape, n, lowest, highest, v)) continue;
                         const unsigned score = lowTensions(bass, shape, n, tensions) * 1000u +
@@ -399,7 +444,7 @@ private:
         unsigned keys[5]{};                       // sort key: slot * 32 + semitone
         unsigned tensionMask = 0;
         unsigned m = 0;
-        for (unsigned i=0; i<def.count && m<4; ++i) {
+        for (unsigned i=0; i<def.count && m<(def.count == 6 ? 5u : 4u); ++i) {
             unsigned s = def.semitone[i];
             if (s == 7 && thirteenFor5) s = 21;
             const uint8_t pc = static_cast<uint8_t>((root + s) % 12u);

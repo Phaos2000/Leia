@@ -1,0 +1,19 @@
+{
+  "name": "leia-keep-chords-build",
+  "task": "Build accepted keep-a-chord workflow (core) as Prototype C from f613d3f",
+  "parent": "leia-bank-sketch",
+  "state": "done",
+  "owes": [],
+  "registered": 1796411604816,
+  "claimed": 1796411615350,
+  "session_id": "fde739fd-4965-43dd-afbe-046c4a2b8e97",
+  "transcript": "C:\\Users\\Admin tempt\\.claude\\projects\\D--000-software-projects-MPK225-OpenKlave\\fde739fd-4965-43dd-afbe-046c4a2b8e97.jsonl",
+  "reg_sid": "d284b6d0-b80b-4d40-8903-9bf933f4ec05",
+  "updated": 1796413074624,
+  "wake_when_done": true,
+  "changed_at": 1796412979600,
+  "summary": "Part 1 done (KeepChords.h, six-note assignments, tests; TEMP moved to worktree .tmp; C: audit). Part 2 registered as leia-keep-chords-build-2, brief in .handoffs; parent must start it (child sessions cannot start sessions)",
+  "reported": true,
+  "reported_at": 1796413074624,
+  "reported_note": "chat 2026-12-04: part 1 logic done, uncommitted in work/keep-chords-native"
+}

@@ -1,0 +1,18 @@
+{
+  "name": "leia-preset-apply",
+  "task": "Apply .goal\\preset-audit.md sections 2-6 (253->127 presets, 10 groups, renames, repeat rule, aliases, PRESET_LIBRARY.md)",
+  "parent": "mpk225-main",
+  "state": "done",
+  "owes": [],
+  "registered": 1795991235530,
+  "claimed": 0,
+  "session_id": "",
+  "transcript": "",
+  "reg_sid": "b544e054-c8d9-4169-a94d-621ba4cbf8bd",
+  "updated": 1795993123254,
+  "changed_at": 1795992930924,
+  "summary": "Preset audit built in dbbabd9: 127 presets in 10 groups, rule 3, renames, old names load nearest kept preset, doc and BUILD_SPEC notes; deployed to local-test",
+  "reported": true,
+  "reported_at": 1795993123253,
+  "reported_note": "Review MPK225 TRY ask + preset ask"
+}

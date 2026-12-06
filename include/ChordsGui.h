@@ -1,4 +1,4 @@
-// Leia window, drawn pixel by pixel on a 720 x 609 canvas at 1X of 16 palette colours (no Windows code).
+// Leia window, drawn pixel by pixel on a 720 x 590 canvas at 1X of 16 palette colours (no Windows code).
 // The Windows app (tools/leia_app_win.cpp) fills a View from the router, renders it here and
 // copies the canvas to the window pixel for pixel at the ZOOM size (kZoomNames: 1X to 4X). tests/test_chords_gui.cpp renders the same View on the host and
 // writes the PNG mockups. Design notes: design/chords-gui/DESIGN.md.
@@ -19,6 +19,7 @@
 #include "ChordsGuiFont.h"
 #include "ChordsGuiIcon.h"
 #include "ChordsGuiModel.h"
+#include "DeliveredOutput.h"
 #include "MidiFileExport.h"
 #include "PlayAnywhere.h"
 #include "QwertyKeys.h"
@@ -128,25 +129,25 @@ inline constexpr Metrics finishMetrics(Metrics m) {
     m.row0 = m.headH + 1 + m.gap;
     auto row = [&](int k) { return m.row0 + k * m.pitch; };
     m.rowPorts = row(0);
-    m.rowStatus = row(1);
-    m.vfdY = row(2);
+    m.rowStatus = -1;
+    m.vfdY = row(1);
     m.vfdH = 4 * m.pitch - m.gap;
-    m.rowKey = row(6);
-    m.rowPlay = row(7);
-    m.rowMode = row(8);
-    m.rowFree = row(9);         // Q206 A: the FREE row, FAMILY and SNAP TO KEY
-    m.rowStrum = row(10);       // strum-plan.md 1.9, M109: LENGTH, DIRECTION, RATE, STRUM
-    m.rowCaption = row(11);
-    m.tileY = row(12);
-    m.rowListTitle = row(15);
-    m.listY = row(16);
+    m.rowKey = row(5);
+    m.rowPlay = row(6);
+    m.rowMode = row(7);
+    m.rowFree = row(8);         // Q206 A: the FREE row, FAMILY and SNAP TO KEY
+    m.rowStrum = row(9);       // strum-plan.md 1.9, M109: LENGTH, DIRECTION, RATE, STRUM
+    m.rowCaption = row(10);
+    m.tileY = row(11);
+    m.rowListTitle = row(14);
+    m.listY = row(15);
     m.listH = 8 * m.pitch - m.gap;
-    m.rowActions = row(24);
-    m.rowTrail = row(25);       // LAST PLAYED: and the last five chords
-    m.rowMemActions = row(26);  // the sketch header and its buttons
-    m.rowMem = row(27);         // the sketch cells
-    m.rowFit = row(28);         // FITS NEXT:
-    m.footY = row(29);
+    m.rowActions = row(23);
+    m.rowTrail = row(24);       // LAST PLAYED: and the last five chords
+    m.rowMemActions = row(25);  // the sketch header and its buttons
+    m.rowMem = row(26);         // the sketch cells
+    m.rowFit = row(27);         // FITS NEXT:
+    m.footY = row(28);
     m.footValueX = m.margin + m.colPitch;
     m.H = m.footY + (kFootLines - 1) * m.footPitch + m.fontH + m.margin;
     m.HAbove = m.H + 6 * m.pitch;  // six label rows: ports, key, play, mode, FREE, STRUM
@@ -167,7 +168,7 @@ inline constexpr Metrics finishMetrics(Metrics m) {
     return m;
 }
 
-// 1X: the original grid. Column k starts at x 8 + 59k, rows at 29 + 19k; canvas 720 x 609.
+// 1X: the original grid. Column k starts at x 8 + 59k, rows at 29 + 19k; canvas 720 x 590.
 inline constexpr Metrics metrics1x() {
     Metrics m;
     m.id = 0, m.name = "1X", m.font = &kFont5x9;
@@ -191,7 +192,7 @@ inline constexpr Metrics metrics1x() {
     return finishMetrics(m);
 }
 // 1.2X: redrawn, not stretched. The 6 x 10 font keeps the 1X letter shape (capitals 6 wide and 8 tall
-// against 5 and 7, 7 px a letter); column k starts at x 10 + 69k, rows at 33 + 22k; canvas 844 x 705.
+// against 5 and 7, 7 px a letter); column k starts at x 10 + 69k, rows at 33 + 22k; canvas 844 x 683.
 // Rules that carry over from 1X: a lamp is the capital height less 2 and centred on the capitals; a tick
 // box is the capital height plus 2; the status lamp is the capital height; a value starts one whole letter
 // step after its "NAME:". A control is 18 px and its 8 px capitals have 5 px above and 5 below.
@@ -218,7 +219,7 @@ inline constexpr Metrics metrics12x() {
     return finishMetrics(m);
 }
 // 1.5X: redrawn, not stretched. The 7 x 13 font keeps the 1X letter shape (capitals 7 wide and 10 tall,
-// 9 px a letter); column k starts at x 13 + 89k, rows at 43 + 29k; canvas 1088 x 928. Every 1X number
+// 9 px a letter); column k starts at x 13 + 89k, rows at 43 + 29k; canvas 1088 x 899. Every 1X number
 // times one and a half, to the nearest pixel that keeps the grid. A control is 23 px, an odd number, so
 // its 10 px capitals have 6 px above and 7 below (a spare pixel always goes below the text).
 inline constexpr Metrics metrics15x() {
@@ -284,13 +285,13 @@ static_assert(gridOk(kMetrics[2]), "1.5X grid");
 // chords, two foot lines) made every size three row pitches and one foot line shorter than layout D.
 // Q206 A (the long names VOICING, EXTENSIONS and RANGE in two-cell pickers) added the FREE row: one pitch taller.
 // STRUM release 1 (strum-plan.md 1.9) added the STRUM row: one pitch taller again (two with names above).
-static_assert(kMetrics[1].H == 705 && kMetrics[1].HAbove == 837 && kMetrics[1].padW == 448 && kMetrics[1].padH == 347,
+static_assert(kMetrics[1].H == 683 && kMetrics[1].HAbove == 815 && kMetrics[1].padW == 448 && kMetrics[1].padH == 347,
               "1.2X: canvas heights");
-static_assert(kMetrics[2].H == 928 && kMetrics[2].HAbove == 1102 && kMetrics[2].padW == 548 && kMetrics[2].padH == 454,
+static_assert(kMetrics[2].H == 899 && kMetrics[2].HAbove == 1073 && kMetrics[2].padW == 548 && kMetrics[2].padH == 454,
               "1.5X: canvas heights");
-static_assert(kMetrics[0].H == 609 && kMetrics[0].HAbove == 723 && kMetrics[0].padW == 372 && kMetrics[0].padH == 298,
+static_assert(kMetrics[0].H == 590 && kMetrics[0].HAbove == 704 && kMetrics[0].padW == 372 && kMetrics[0].padH == 298,
               "1X window heights of the app's layout and variant F, and the play pad");
-static_assert(kMetrics[0].rowStrum == 219 && kMetrics[1].rowStrum == 253 && kMetrics[2].rowStrum == 333,
+static_assert(kMetrics[0].rowStrum == 200 && kMetrics[1].rowStrum == 231 && kMetrics[2].rowStrum == 304,
               "the STRUM row's top at each size");
 // Exception 5: one- and two-cell boxes are 114 and 232 px, even widths, while text is always odd, so
 // centred text cannot be exactly centred. The rule: the spare pixel goes to the right of the text
@@ -371,7 +372,19 @@ inline constexpr uint32_t kPaletteLight[16] = {
     0x141414, 0xb4b0a4, 0xc9c4b6, 0xeae6da, 0x7a766a, 0x18181a, 0x45423b, 0x24306a,
     0xf2eee2, 0xa8b86a, 0x98a85e, 0x3c4621, 0x1c2410, 0xb44817, 0x287933, 0xb82418,
 };
-inline const uint32_t* palette(bool light) { return light ? kPaletteLight : kPaletteDark; }
+// Candidate C: original 16 roles remain unchanged.
+inline constexpr unsigned kPaletteCount=33;
+inline constexpr uint8_t R_SKETCH_PICKER=31, R_PIN_ACCENT=32;
+inline constexpr auto makePalette(bool light) {
+    std::array<uint32_t,kPaletteCount> p{};
+    for(unsigned i=0;i<16;++i)p[i]=light?kPaletteLight[i]:kPaletteDark[i];
+    const uint32_t dark[]={0x203F51,0x2B4050,0x172B3B,0x4A381F,0x4D3A25,0x281C10,0x315343,0x45654F,0x1C3025,0x673431,0x81504A,0x391B1A,0x493651,0x5F4A68,0x2B2032,0x2C4036,0xC0A3D8};
+    const uint32_t lit[]={0x91B6CB,0xB8D2E3,0x5E859A,0xD5B67E,0xE7CEA0,0x987842,0x9CBFAE,0xC5DBCA,0x658C78,0xD79A93,0xEAC1B9,0x9D5E57,0xB6A3C7,0xDACBE5,0x847194,0xC5DBCA,0x533366};
+    for(unsigned i=16;i<kPaletteCount;++i)p[i]=light?lit[i-16]:dark[i-16];
+    return p;
+}
+inline constexpr auto kFullDark=makePalette(false), kFullLight=makePalette(true);
+inline const uint32_t* palette(bool light) { return light ? kFullLight.data() : kFullDark.data(); }
 
 // ---- canvas --------------------------------------------------------------------------------------
 
@@ -446,6 +459,7 @@ inline int glyphFor(uint32_t cp) {
 
 inline std::vector<int> glyphs(const std::string& s) {
     std::vector<int> g;
+    g.reserve(s.size());  // UTF-8 bytes are an upper bound; avoid repeated growth while decoding text.
     size_t i = 0;
     while (i < s.size()) {
         const unsigned char c = static_cast<unsigned char>(s[i]);
@@ -491,17 +505,76 @@ inline void drawGlyph(Canvas& c, int x, int y, int code, uint8_t col, int scale 
     if (code < kFontFirst || code > kFontLast) code = '?';
     const FontData& f = *gM.font;
     const uint8_t* rows = f.rows + (code - kFontFirst) * f.h;
+    // The common 1x glyph is entirely inside the canvas: clip once, write pixels directly.
+    if (scale == 1 && x >= 0 && y >= 0 && x <= c.w - f.w && y <= c.h - f.h) {
+
+        for (int r = 0; r < f.h; ++r) {
+            uint8_t* row = c.px.data() + static_cast<size_t>(y + r) * c.w + x;
+            const unsigned mask = rows[r];
+            for (int b = 0; b < f.w; ++b)
+                if (mask & ((1u << (f.w - 1)) >> b)) row[b] = col;
+
+        }
+        return;
+    }
     for (int r = 0; r < f.h; ++r)
         for (int b = 0; b < f.w; ++b)
             if (rows[r] & ((1 << (f.w - 1)) >> b)) c.fill(Rect{x + b * scale, y + r * scale, scale, scale}, col);
 }
 
+// Most GUI strings are short. Decode them into caller-local storage so painting does not
+// allocate and grow a vector for each label. Keep the vector fallback for unusually long text.
+inline bool glyphsInto(const std::string& s, int* out, size_t capacity, size_t& count) {
+    count = 0;
+    size_t i = 0;
+    while (i < s.size()) {
+        if (count == capacity) return false;
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        uint32_t cp = '?';
+        size_t n = 1;
+        if (c < 0x80) cp = c;
+        else if ((c & 0xE0) == 0xC0) { cp = c & 0x1Fu; n = 2; }
+        else if ((c & 0xF0) == 0xE0) { cp = c & 0x0Fu; n = 3; }
+        else if ((c & 0xF8) == 0xF0) { cp = c & 0x07u; n = 4; }
+        for (size_t k = 1; k < n; ++k) {
+            if (i + k >= s.size() || (static_cast<unsigned char>(s[i + k]) & 0xC0) != 0x80) { cp = '?'; n = k; break; }
+            cp = (cp << 6) | (static_cast<unsigned char>(s[i + k]) & 0x3Fu);
+        }
+        i += n;
+        out[count++] = glyphFor(cp);
+    }
+    return true;
+}
+inline size_t fittedGlyphCount(size_t count, int maxW, int scale, bool& ellipsis) {
+    ellipsis = false;
+    if (maxW < 0 || glyphsW(count, scale) <= maxW) return count;
+    while (count > 0 && glyphsW(count + 3, scale) > maxW) --count;
+    if (glyphsW(count + 3, scale) <= maxW) { ellipsis = true; return count + 3; }
+    return count;
+}
+
 // Returns the width drawn.
 inline int drawText(Canvas& c, int x, int y, const std::string& s, uint8_t col, int maxW = -1, int scale = 1) {
-    const std::vector<int> g = fitGlyphs(glyphs(s), maxW, scale);
+    std::array<int, 256> glyphBuffer;
+    size_t count = 0;
+    if (!glyphsInto(s, glyphBuffer.data(), glyphBuffer.size(), count)) {
+        const std::vector<int> g = fitGlyphs(glyphs(s), maxW, scale);
+        c.mark(x, y, s, false);
+        for (size_t i = 0; i < g.size(); ++i) drawGlyph(c, x + static_cast<int>(i) * kFontAdvance * scale, y, g[i], col, scale);
+        return glyphsW(g.size(), scale);
+    }
+    bool ellipsis = false;
+    const size_t shown = fittedGlyphCount(count, maxW, scale, ellipsis);
+    if (ellipsis) for (size_t i = shown - 3; i < shown; ++i) glyphBuffer[i] = '.';
     c.mark(x, y, s, false);
-    for (size_t i = 0; i < g.size(); ++i) drawGlyph(c, x + static_cast<int>(i) * kFontAdvance * scale, y, g[i], col, scale);
-    return glyphsW(g.size(), scale);
+    for (size_t i = 0; i < shown; ++i) drawGlyph(c, x + static_cast<int>(i) * kFontAdvance * scale, y, glyphBuffer[i], col, scale);
+    return glyphsW(shown, scale);
+}
+inline int drawTextColon(Canvas& c, int x, int y, const std::string& s, uint8_t col) {
+    if (c.marks) return drawText(c, x, y, s + ":", col);
+    const int width = drawText(c, x, y, s, col);
+    drawGlyph(c, x + width + (s.empty() ? 0 : kFontSpace()), y, glyphFor(':'), col);
+    return width + kFontAdvance - (s.empty() ? kFontSpace() : 0);
 }
 // A font of even width has no middle column, so its letters with a centre stem (I, T, Y, 1 and the like)
 // are the odd-width letter drawn in the first w - 1 columns, and the last column stays empty. That empty
@@ -517,30 +590,63 @@ inline int spareColumn(int code) {
 inline int spareColumn(const std::vector<int>& g) { return g.empty() ? 0 : spareColumn(g.back()); }
 // The width a label is centred by.
 inline int labelW(const std::string& s) {
-    const std::vector<int> g = glyphs(s);
-    return glyphsW(g.size()) - spareColumn(g);
+    std::array<int, 256> g;
+    size_t count = 0;
+    if (!glyphsInto(s, g.data(), g.size(), count)) {
+        const std::vector<int> fallback = glyphs(s);
+        return glyphsW(fallback.size()) - spareColumn(fallback);
+    }
+    return glyphsW(count) - (count ? spareColumn(g[count - 1]) : 0);
 }
 
 // Exception 5: in an even-width box the spare pixel goes to the right of the text (the left gap rounds down).
 // Returns the x of the first letter.
 inline int drawCentred(Canvas& c, Rect r, int y, const std::string& s, uint8_t col) {
-    const std::vector<int> g = fitGlyphs(glyphs(s), r.w - gM.centrePad);
-    const int x = r.x + (r.w - (glyphsW(g.size()) - spareColumn(g))) / 2;
+    std::array<int, 256> glyphBuffer;
+    size_t count = 0;
+    if (!glyphsInto(s, glyphBuffer.data(), glyphBuffer.size(), count)) {
+        const std::vector<int> g = fitGlyphs(glyphs(s), r.w - gM.centrePad);
+        const int x = r.x + (r.w - (glyphsW(g.size()) - spareColumn(g))) / 2;
+        c.mark(x, y, s, true);
+        for (size_t i = 0; i < g.size(); ++i) drawGlyph(c, x + static_cast<int>(i) * kFontAdvance, y, g[i], col);
+        return x;
+    }
+    bool ellipsis = false;
+    const size_t shown = fittedGlyphCount(count, r.w - gM.centrePad, 1, ellipsis);
+    if (ellipsis) for (size_t i = shown - 3; i < shown; ++i) glyphBuffer[i] = '.';
+    const int x = r.x + (r.w - (glyphsW(shown) - (shown ? spareColumn(glyphBuffer[shown - 1]) : 0))) / 2;
     c.mark(x, y, s, true);
-    for (size_t i = 0; i < g.size(); ++i) drawGlyph(c, x + static_cast<int>(i) * kFontAdvance, y, g[i], col);
+    for (size_t i = 0; i < shown; ++i) drawGlyph(c, x + static_cast<int>(i) * kFontAdvance, y, glyphBuffer[i], col);
     return x;
 }
 
 // Like drawCentred, but text one glyph too long for the box is drawn with the letters 1 px closer
 // (tile chord names such as "C#maj9#11" fit a 55 px tile that way). Still too long: cut with "...".
 inline int squeezedW(size_t n) { return n ? static_cast<int>(n) * (kFontAdvance - gM.squeeze) - kFontSpace() : 0; }
+inline std::string compactTileChordName(const std::string& s) {
+    std::string out=s;
+    const size_t at=out.find("6/9#11full");
+    if (at!=std::string::npos) out.replace(at,10,"6/9#11+");
+    return out;
+}
 inline int drawCentredSqueezed(Canvas& c, Rect r, int y, const std::string& s, uint8_t col) {
-    const std::vector<int> all = glyphs(s);
-    if (glyphsW(all.size()) <= r.w - gM.centrePad || squeezedW(all.size()) > r.w - gM.centrePad)
-        return drawCentred(c, r, y, s, col);
-    const int x = r.x + (r.w - (squeezedW(all.size()) - spareColumn(all))) / 2;
-    c.mark(x, y, s, true);
-    for (size_t i = 0; i < all.size(); ++i) drawGlyph(c, x + static_cast<int>(i) * (kFontAdvance - gM.squeeze), y, all[i], col);
+    const std::string shown=compactTileChordName(s);
+    std::array<int, 256> glyphBuffer;
+    size_t count = 0;
+    if (!glyphsInto(shown, glyphBuffer.data(), glyphBuffer.size(), count)) {
+        const std::vector<int> all = glyphs(shown);
+        if (glyphsW(all.size()) <= r.w - gM.centrePad || squeezedW(all.size()) > r.w - gM.centrePad)
+            return drawCentred(c, r, y, shown, col);
+        const int x = r.x + (r.w - (squeezedW(all.size()) - spareColumn(all))) / 2;
+        c.mark(x, y, shown, true);
+        for (size_t i = 0; i < all.size(); ++i) drawGlyph(c, x + static_cast<int>(i) * (kFontAdvance - gM.squeeze), y, all[i], col);
+        return x;
+    }
+    if (glyphsW(count) <= r.w - gM.centrePad || squeezedW(count) > r.w - gM.centrePad)
+        return drawCentred(c, r, y, shown, col);
+    const int x = r.x + (r.w - (squeezedW(count) - (count ? spareColumn(glyphBuffer[count - 1]) : 0))) / 2;
+    c.mark(x, y, shown, true);
+    for (size_t i = 0; i < count; ++i) drawGlyph(c, x + static_cast<int>(i) * (kFontAdvance - gM.squeeze), y, glyphBuffer[i], col);
     return x;
 }
 
@@ -551,8 +657,19 @@ inline int drawCentredSqueezed(Canvas& c, Rect r, int y, const std::string& s, u
 // dy is the 1 px press offset of the label; the lamp stays put, as on a radio.
 inline void drawButtonLabel(Canvas& c, Rect r, int dy, const std::string& s, uint8_t col, bool on, bool squeeze) {
     const int y = r.y + kTextDy + dy;
-    const std::vector<int> g = glyphs(s);
-    const int w = squeeze && glyphsW(g.size()) > r.w - gM.lampTextDx - gM.centrePad ? squeezedW(g.size()) : glyphsW(g.size());
+    std::array<int, 256> glyphBuffer;
+    size_t count = 0;
+    if (!glyphsInto(s, glyphBuffer.data(), glyphBuffer.size(), count)) {
+        const std::vector<int> g = glyphs(s);
+        count = g.size();
+        const int w = squeeze && glyphsW(count) > r.w - gM.lampTextDx - gM.centrePad ? squeezedW(count) : glyphsW(count);
+        const bool lamp = on && w <= r.w - gM.lampTextDx - gM.centrePad;
+        const Rect t = lamp ? Rect{r.x + gM.lampTextDx + dy, r.y, r.w - gM.lampTextDx, r.h} : Rect{r.x + dy, r.y, r.w, r.h};
+        const int x = squeeze ? drawCentredSqueezed(c, t, y, s, col) : drawCentred(c, t, y, s, col);
+        if (lamp) c.fill(Rect{x - dy - gM.lampTextDx, r.y + gM.lampDy, gM.lampS, gM.lampS}, R_ACCENT);
+        return;
+    }
+    const int w = squeeze && glyphsW(count) > r.w - gM.lampTextDx - gM.centrePad ? squeezedW(count) : glyphsW(count);
     const bool lamp = on && w <= r.w - gM.lampTextDx - gM.centrePad;
     const Rect t = lamp ? Rect{r.x + gM.lampTextDx + dy, r.y, r.w - gM.lampTextDx, r.h} : Rect{r.x + dy, r.y, r.w, r.h};
     const int x = squeeze ? drawCentredSqueezed(c, t, y, s, col) : drawCentred(c, t, y, s, col);
@@ -570,7 +687,12 @@ inline std::string upper(std::string s) {
 inline bool chordWord(const std::string& w) {
     if (w.empty() || w[0] < 'A' || w[0] > 'G') return false;
     size_t i = 1;
-    if (i < w.size() && (w[i] == '#' || w[i] == 'b')) ++i;
+    // A spelled note may carry one sharp or flat, a double flat "bb" or a double sharp "x" (E#, Cb, Fx).
+    auto accidental = [&w](size_t& k) {
+        if (k < w.size() && w[k] == 'x') { ++k; return; }
+        for (int n = 0; n < 2 && k < w.size() && (w[k] == '#' || w[k] == 'b'); ++n) ++k;
+    };
+    accidental(i);
     static const char* const kMarks[] = {"maj", "min", "dim", "aug", "sus", "add", "alt", "quartal", "m"};
     while (i < w.size()) {
         const char ch = w[i];
@@ -578,7 +700,7 @@ inline bool chordWord(const std::string& w) {
             ch == ',') { ++i; continue; }
         if (ch == '/' && i + 1 < w.size() && w[i + 1] >= 'A' && w[i + 1] <= 'G') {
             i += 2;
-            if (i < w.size() && (w[i] == '#' || w[i] == 'b')) ++i;
+            accidental(i);
             continue;
         }
         bool took = false;
@@ -615,10 +737,28 @@ inline std::string capsKeepChords(const std::string& s) {
 // 36 px tall). Every dot of every cell is drawn, unlit ones in DISP_OFF, like a real dot-matrix tube.
 inline const int& kDotCell = gM.dotCell;
 inline void drawDots(Canvas& c, int x, int y, const std::string& s, int cells) {
-    const std::vector<int> g = fitGlyphs(glyphs(s), glyphsW(static_cast<size_t>(cells)));
+    std::array<int, 256> glyphBuffer;
+    size_t count = 0;
+    if (!glyphsInto(s, glyphBuffer.data(), glyphBuffer.size(), count)) {
+        const std::vector<int> g = fitGlyphs(glyphs(s), glyphsW(static_cast<size_t>(cells)));
+        c.mark(x, y, s, false);
+        for (int i = 0; i < cells; ++i) {
+            const int code = i < static_cast<int>(g.size()) ? g[static_cast<size_t>(i)] : ' ';
+            const FontData& f = *gM.dotFont;
+            const uint8_t* rows = f.rows + (code - kFontFirst) * f.h;
+            for (int r = 0; r < f.h; ++r)
+                for (int b = 0; b < f.w; ++b)
+                    c.fill(Rect{x + i * kDotCell + b * gM.dotPX, y + r * gM.dotPY, gM.dotW, gM.dotH},
+                           (rows[r] & ((1 << (f.w - 1)) >> b)) ? R_DISP_ON : R_DISP_OFF);
+        }
+        return;
+    }
+    bool ellipsis = false;
+    const size_t shown = fittedGlyphCount(count, glyphsW(static_cast<size_t>(cells)), 1, ellipsis);
+    if (ellipsis) for (size_t i = shown - 3; i < shown; ++i) glyphBuffer[i] = '.';
     c.mark(x, y, s, false);
     for (int i = 0; i < cells; ++i) {
-        const int code = i < static_cast<int>(g.size()) ? g[static_cast<size_t>(i)] : ' ';
+        const int code = i < static_cast<int>(shown) ? glyphBuffer[static_cast<size_t>(i)] : ' ';
         const FontData& f = *gM.dotFont;
         const uint8_t* rows = f.rows + (code - kFontFirst) * f.h;
         for (int r = 0; r < f.h; ++r)
@@ -659,23 +799,23 @@ inline void drawIcon(Canvas& c, int x, int y, int mode, int size, int scale = 1,
 // so MENU (the title bar) comes first, LEAD TO ends the SMART row, FAMILY and SNAP TO KEY are in the FREE row
 // under it (Q206 A), and the STRUM row (LENGTH, DIRECTION, RATE, STRUM; M109) comes under that (strum-plan.md 1.9).
 // Up and Down skip a row that the mode greys out (the FREE row in SMART, the SMART row in FREE).
-// Layout B: the presets sit in the title bar and the pedal-or-knob row in MENU > MIDI > PEDALS AND KNOBS.
+// Layout B: the presets sit in the title bar and the pedal-or-knob row in MENU > MIDI > MIDI CC.
 // Their controls stay here, hidden (visible = false: never drawn on the canvas), so the drop-down and the
 // panel act through the same ids.
 enum Ctl : int {
     C_LOGO, C_PRESET, C_MENU,                                    // title bar: logo, PRESET: <NAME>, MENU
     C_PRESET_NAME, C_SAVE, C_DELETE,                             // in the PRESET drop-down only
     C_INPUT, C_OUTPUT, C_NEVER_SEND,                             // ports
-    C_KEY, C_SCALE, C_OFF, C_SMART, C_FREE,                      // key row
-    C_VOICING, C_LAYOUT, C_BASS, C_LATCH,                        // play row
+    C_KEY, C_SCALE, C_OFF, C_SMART, C_FREE, C_SKETCH_MODE,                      // key row
+    C_VOICING, C_LAYOUT,                        // play row
     C_COLOUR, C_RANGE, C_TARGET,                                 // SMART row (cell 5 empty, Exception 21)
-    C_FAMILY, C_SNAP,                                            // FREE row (cells 3-5 empty, Exception 22)
+    C_FAMILY, C_SNAP, C_BASS, C_LATCH, C_HUMANIZE,                                            // FREE row (cells 3-5 empty, Exception 22)
     C_STRUM_LENGTH, C_STRUM_DIR, C_STRUM_RATE, C_SYNC, C_STRUM,  // STRUM row (M109: the switch beside RATE;
                                                                  // C_SYNC: SYNC TO TEMPO, M132, interim place)
     C_TILE0, C_LIST = C_TILE0 + 12,                              // tiles, chord list
     C_RESET_NOTE, C_RESET_ALL, C_PANIC, C_KEEP, C_UNDO, C_CLEAR_PINS,  // actions
     C_TRAIL0, C_LEARN_FOR = C_TRAIL0 + 5,                        // LAST PLAYED; what LEARN / CLEAR act on
-    C_LEARN, C_CLEAR,                                            // MENU > MIDI > PEDALS AND KNOBS only
+    C_LEARN, C_CLEAR,                                            // MENU > MIDI > MIDI CC only
     C_SKETCH,                                                    // the sketch header: where it stands (text, not a box)
     C_STORE, C_MEM_PREV, C_MEM_NEXT, C_MEM_UNDO,                 // ADD TO SKETCH, PLAY PREVIOUS, PLAY NEXT, UNDO
     C_MEM_LEFT, C_MEM0, C_MEM_RIGHT = C_MEM0 + 8, C_MEM_REDO,    // PAGE <, eight cells, PAGE >, REDO SKETCH
@@ -684,7 +824,7 @@ enum Ctl : int {
 inline constexpr int kTrailCells = 5;  // LAST PLAYED: the last five chords, cells 1-5
 inline constexpr int kMemCells = 8;    // one row of the sketch; PAGE < and PAGE > page through the rest
 inline constexpr int kFitCells = 5;    // FITS NEXT: the best five by rankNext, cells 1-5
-// Controls that live off the canvas: in the PRESET drop-down or the PEDALS AND KNOBS panel.
+// Controls that live off the canvas: in the PRESET drop-down or the MIDI CC panel.
 inline constexpr bool offCanvas(int id) {
     return id == C_PRESET_NAME || id == C_SAVE || id == C_DELETE || id == C_LEARN_FOR || id == C_LEARN || id == C_CLEAR;
 }
@@ -697,14 +837,14 @@ struct Control {
     std::string label, value;
     bool enabled = true, on = false, focusable = true;
     bool visible = true;  // false: off the canvas; never drawn, hit or focused
+    bool alignedTick = false; // performance grid: common checkbox and label anchors
 };
 
 // ZOOM sizes, smallest first. Every size shows the picture pixel for pixel, never smoothed or stretched.
 // 1X, 1.2X and 1.5X are each drawn in their own numbers (kZoomMetrics: which of kMetrics), one canvas pixel
 // to one screen pixel; 2X, 3X and 4X copy each pixel of the 1X drawing to a 2x2, 3x3 or 4x4 block of the
 // screen (kZoomMult: screen pixels per canvas pixel). Exception 12: from 2X up the window is taller than a
-// 1080p screen less its taskbar. Every size can always be picked: one that overflows the work area says by
-// how many pixels on the status line, and the title bar stays on screen.
+// 1080p screen less its taskbar. Every size can always be picked without a warning, and the title bar stays on screen.
 // kZoomScale10: the size in tenths of 1X, used to read an old in-between word (1.1, 1.3) as the nearest size.
 inline constexpr int kZoomCount = 6;
 inline constexpr const char* kZoomNames[kZoomCount] = {"1X", "1.2X", "1.5X", "2X", "3X", "4X"};
@@ -765,7 +905,10 @@ inline int nextZoom(int z, Fits fits) {
 
 // Everything the window shows. The app fills it from the router (fillFromRouter) plus its own port state.
 struct View {
+    bool manualIsNote = false;
+    std::string manualChord;  // OFF: the notes actually held on the keyboard channel
     bool light = false;
+    bool controlColours = false;
     int zoom = kZoomDefault;  // index into kZoomNames
     bool remember = true;      // MENU > Remember settings: load the settings file at start, save it on close
     bool trayOnClose = false;  // MENU > X HIDES TO TRAY: the close button hides to the tray
@@ -773,7 +916,7 @@ struct View {
     bool anywhere = false;     // the play pad's KEYS: ALL WINDOWS: the note rows play in every window (PlayAnywhere.h)
     int anywhereKey = 0;       // MENU > SWITCH KEY: index into mpk225::kAnywhereToggles
     bool startup = false;      // MENU > OPEN LEIA ON STARTUP: Leia starts in the tray when Windows starts
-    int keysChannel = 0, sendChannel = 16;  // MENU > MIDI: 0-15 = channel 1-16; 16 = ANY / SAME
+    int keysChannel = 0, sendChannel = 16, bassChannel = 16;  // MENU > MIDI: 0-15 = channel 1-16; 16 = ANY / SAME
     // The router holds a tuning table (a tuned preset or a loaded .scl), so MENU > MIDI > SAVE .SCL is not greyed.
     bool tuningAny = false;
     // MENU > MIDI > CLOCK IN (the port name or NONE) and TEMPO ("120 BPM"; the clock's tempo while it runs).
@@ -786,13 +929,22 @@ struct View {
     std::string input, output, status;
     bool statusOk = true, inOk = true, outOk = true;
     std::string tonic, scale, layout, layoutShort, colour, range, voicing, family, target;
-    bool snap = false, bass = false, latch = false, strum = false;
+    std::string keyText;  // the home note as the scale spells it (C# major reads Db), for the KEY readout
+    bool chromaticScale = false;  // SCALE Chromatic: RANGE, LEAD TO and KEYS change nothing, so they are grey
+    bool snap = false, bass = false, latch = false, strum = false, humanize = false;
     // The STRUM row's values as their lists say them: "VELOCITY" or "20 MS", "UP: LOW TO HIGH", "ONE STEP".
     std::string strumRate = "VELOCITY", strumDir = "UP: LOW TO HIGH", strumLength = "RING";
     Tile tiles[12];
+    // Derived music labels depend only on these semantic settings, not on
+    // held notes, output activity, the trail or the timer's refresh rate.
+    std::array<unsigned,22> harmonyKey{};
+    bool harmonyKeyValid = false;
+    int harmonyRowsPc = -1;
     int selKey = 0, tonicPc = 0;
     bool held[12]{};
     bool playing = false;
+    bool outputPitchesKnown = false;
+    std::vector<std::string> outputPitches;
     std::string sent;  // notes of the last chord sent, when it came from the chosen note: "C3 E3 G3"
     std::string listTitle;
     std::vector<Row> rows;
@@ -806,6 +958,7 @@ struct View {
     std::string trail[kTrailCells], trailFull[kTrailCells];
     bool trailSet[kTrailCells]{}, trailOn[kTrailCells]{};
     std::string pinned;      // "PINNED: C4 Am7, G3 Em" or "NO KEY IS PINNED"
+    bool tilePinLabel[12]{}; // name matches the pin on the exact last-played key
     bool tilePinned[12]{};   // the key last played on this tile's note is pinned (exactly that key)
     std::string tilePins[12];  // this note's pinned keys, for the HINT line: "PINNED: C4 Am7, C5 G"
     bool canKeep = false, canUndo = false, anyPinned = false, clearPinsArmed = false;
@@ -826,9 +979,10 @@ struct View {
     // HINT text, filled, the current item), the header's readout of where the sketch stands, what the
     // buttons can do, MENU > SKETCH: WRAP AT THE ENDS, and the FITS NEXT cells (text, HINT text, filled).
     std::string mem[kMemCells], memFull[kMemCells], memState;
+    std::string sketchKeyRange, sketchKeySequence, sketchSound = "--", sketchStatus;
     bool memSet[kMemCells]{}, memOn[kMemCells]{};
     bool memCanLeft = false, memCanRight = false, memCanStore = false, memCanStep = false, memCanUndo = false,
-         memCanRedo = false, memWrap = true, memAny = false;
+         memCanRedo = false, memWrap = true, memAny = false, memAtCapacity = false;
     std::string fit[kFitCells], fitFull[kFitCells];
     bool fitSet[kFitCells]{};
     MemoryItem fitItem[kFitCells]{};  // what a FITS NEXT cell plays (and ADD TO SKETCH then adds)
@@ -846,6 +1000,11 @@ struct View {
     // moves or uses the focus is pressed (Tab, the arrows, Enter, Space ...). A click moves the focus but
     // hides them until the next such key; the window starts with them hidden.
     bool focusCues = false;
+    bool sketchDragging = false;
+    int sketchDrop = -1;
+    std::string sketchDragHint, sketchDragLabel;
+    int sketchDragX = 0, sketchDragY = 0;
+    int sketchLiftCell = -1; // visual vacancy only; the memory list is unchanged until drop
 };
 
 inline const Rect& kVfdRect = gM.vfdRect;    // the app's layout D (variant F moves both down)
@@ -912,7 +1071,7 @@ inline Layout buildLayout(bool inside) {
     g.r[C_OUTPUT] = cellRect(2, 2, g.rowPorts);
     // Exception 6: NEVER SEND TO THE INPUT KEYBOARD is the only two-cell tick box (its label needs both).
     g.r[C_NEVER_SEND] = cellRect(4, 2, g.rowPorts);
-    row(g.rowStatus);
+    g.rowStatus = -1; // no separate status row
     int y = 0;
     row(y);
     k += 3;  // the display is four rows tall
@@ -924,20 +1083,21 @@ inline Layout buildLayout(bool inside) {
     row(g.rowKey);
     g.r[C_KEY] = cellRect(0, 1, g.rowKey);
     g.r[C_SCALE] = cellRect(1, 2, g.rowKey);
-    g.r[C_OFF] = cellRect(3, 1, g.rowKey);
-    g.r[C_SMART] = cellRect(4, 1, g.rowKey);
-    g.r[C_FREE] = cellRect(5, 1, g.rowKey);
+    // Four equal radios within the existing six-column mode region.
+    const int modeX=cellX(3), modeW=cellsW(3), radioW=modeW-3*kGap;
+    for(int i=0;i<4;++i) {
+        const int x=modeX+(radioW*i)/4+i*kGap;
+        g.r[C_OFF+i]=Rect{x,g.rowKey,(radioW*(i+1))/4-(radioW*i)/4,kCtlH};
+    }
     // Q206 A: the pickers with long names (VOICING, EXTENSIONS, RANGE) are two cells, so the play row and the
     // SMART row each hold two two-cell pickers and two one-cell boxes, and FREE's two controls get their own row.
     labelRow();
-    label(0, "VOICING");
-    label(2, "KEYS");
-    label(4, "PLAY");
+    label(0, "KEYS");
+    label(3, "FAMILY");
     row(g.rowPlay);
-    g.r[C_VOICING] = cellRect(0, 2, g.rowPlay);
-    g.r[C_LAYOUT] = cellRect(2, 2, g.rowPlay);
-    g.r[C_BASS] = cellRect(4, 1, g.rowPlay);
-    g.r[C_LATCH] = cellRect(5, 1, g.rowPlay);
+    g.r[C_LAYOUT] = cellRect(0, 3, g.rowPlay);
+    g.r[C_FAMILY] = cellRect(3, 2, g.rowPlay);
+    g.r[C_SNAP] = cellRect(5, 1, g.rowPlay);
     labelRow();
     label(0, "EXTENSIONS");
     label(2, "RANGE");
@@ -945,26 +1105,28 @@ inline Layout buildLayout(bool inside) {
     row(g.rowMode);
     g.r[C_COLOUR] = cellRect(0, 2, g.rowMode);
     g.r[C_RANGE] = cellRect(2, 2, g.rowMode);
-    g.r[C_TARGET] = cellRect(4, 1, g.rowMode);  // Exception 21: cell 5 stays empty
+    g.r[C_TARGET] = cellRect(4, 2, g.rowMode);
     labelRow();
-    label(0, "FAMILY");
+    label(0, "VOICING");
     row(g.rowFree);
-    g.r[C_FAMILY] = cellRect(0, 2, g.rowFree);
-    g.r[C_SNAP] = cellRect(2, 1, g.rowFree);  // Exception 22: cells 3-5 stay empty
+    g.r[C_VOICING] = cellRect(0, 3, g.rowFree);
+    g.r[C_BASS] = cellRect(3, 1, g.rowFree);
+    g.r[C_LATCH] = cellRect(4, 1, g.rowFree);
+    g.r[C_HUMANIZE] = cellRect(5, 1, g.rowFree);
     // strum-plan.md 1.9: every strum control in one row. M109: the switch ends the row beside RATE, the way
     // BASS and LATCH end the play row; STRUM stays in cell 5 under LATCH. M132: SYNC TO TEMPO (C_SYNC, the
     // switch that picks RATE's unit) sits in cell 4 for now, RATE down to one cell. INTERIM PLACE: it moves
     // when the sections layout (proposals r2, Y recommended) is decided.
     labelRow();
-    label(0, "LENGTH");
-    label(1, "DIRECTION");
-    label(3, "RATE");
+    label(1, "RATE");
+    label(3, "DIRECTION");
+    label(5, "LENGTH");
     row(g.rowStrum);
-    g.r[C_STRUM_LENGTH] = cellRect(0, 1, g.rowStrum);
-    g.r[C_STRUM_DIR] = cellRect(1, 2, g.rowStrum);
-    g.r[C_STRUM_RATE] = cellRect(3, 1, g.rowStrum);
-    g.r[C_SYNC] = cellRect(4, 1, g.rowStrum);
-    g.r[C_STRUM] = cellRect(5, 1, g.rowStrum);
+    g.r[C_STRUM] = cellRect(0, 1, g.rowStrum);
+    g.r[C_STRUM_RATE] = cellRect(1, 1, g.rowStrum);
+    g.r[C_SYNC] = cellRect(2, 1, g.rowStrum);
+    g.r[C_STRUM_DIR] = cellRect(3, 2, g.rowStrum);
+    g.r[C_STRUM_LENGTH] = cellRect(5, 1, g.rowStrum);
     row(g.rowCaption);
     row(g.rowTiles);
     k += 2;  // the tiles are three rows tall
@@ -1021,8 +1183,20 @@ inline const Layout& layout(const View& v) { return layout(v.labelsInside); }
 // The window height for a view (one height at each size: the sketch is always shown).
 inline int viewH(const View& v) { return layout(v).h; }
 
-inline std::vector<Control> controls(const View& v) {
-    std::vector<Control> cs(C_COUNT);
+inline void controls(const View& v, std::vector<Control>& cs) {
+    if (cs.size() != C_COUNT) cs.resize(C_COUNT);
+    for (Control& c : cs) {
+        c.id = C_LOGO;
+        c.kind = Kind::Button;
+        c.r = Rect{};
+        c.label.clear();
+        c.value.clear();
+        c.enabled = true;
+        c.on = false;
+        c.focusable = true;
+        c.visible = true;
+        c.alignedTick = false;
+    }
     const Layout& lay = layout(v);
     auto put = [&](int id, Kind k, const std::string& label) -> Control& {
         Control& c = cs[static_cast<size_t>(id)];
@@ -1032,7 +1206,7 @@ inline std::vector<Control> controls(const View& v) {
         c.label = label;
         return c;
     };
-    const bool free = v.mode == 2;
+    const bool free = v.mode == 2, sketch = v.mode == 3;
     put(C_LOGO, Kind::Logo, "").focusable = false;
     put(C_MENU, Kind::Button, "MENU");
     put(C_INPUT, Kind::Picker, "KEYBOARD IN").value = v.input;
@@ -1041,15 +1215,20 @@ inline std::vector<Control> controls(const View& v) {
     put(C_OFF, Kind::Radio, "OFF").on = v.mode == 0;
     put(C_SMART, Kind::Radio, "SMART").on = v.mode == 1;
     put(C_FREE, Kind::Radio, "FREE").on = v.mode == 2;
+    put(C_SKETCH_MODE, Kind::Radio, "SKETCH").on = v.mode == 3;
     put(C_KEY, Kind::Picker, "KEY").value = v.tonic;
     put(C_SCALE, Kind::Picker, "SCALE").value = v.scale;
-    put(C_LAYOUT, Kind::Picker, "KEYS").value = v.layout;
+    // Scale audit 04: under SCALE Chromatic every chord is in the scale (RANGE adds nothing), no step has a
+    // chord to lead into (LEAD TO offers only Off), and WHITE KEYS plays the keys as they are (KEYS).
+    Control& keys = put(C_LAYOUT, Kind::Picker, sketch ? "SKETCH KEYS" : "KEYS");
+    keys.value = sketch ? v.sketchKeyRange : v.layout;
+    keys.enabled = sketch || !v.chromaticScale;
     Control& colour = put(C_COLOUR, Kind::Picker, "EXTENSIONS");
     colour.value = v.colour;
     colour.enabled = !free;
     Control& range = put(C_RANGE, Kind::Picker, "RANGE");
     range.value = v.range;
-    range.enabled = !free;
+    range.enabled = !free && !v.chromaticScale;
     put(C_VOICING, Kind::Picker, "VOICING").value = v.voicing;
     Control& family = put(C_FAMILY, Kind::Picker, "FAMILY");
     family.value = v.family;
@@ -1061,36 +1240,44 @@ inline std::vector<Control> controls(const View& v) {
     put(C_LIST, Kind::List, "");
     put(C_RESET_NOTE, Kind::Button, "RESET NOTE");
     put(C_RESET_ALL, Kind::Button, "RESET ALL");
-    put(C_PANIC, Kind::Button, "ALL NOTES OFF");
+    put(C_PANIC, Kind::Button, "PANIC");
     // Exception 11: LEAD TO is a one-cell picker; its box shows the numeral only (Exception 14).
     Control& target = put(C_TARGET, Kind::Picker, "LEAD TO");
     target.value = v.target;
-    target.enabled = !free;
+    target.enabled = !free && !v.chromaticScale;
     put(C_KEEP, Kind::Button, "PIN LAST").enabled = v.canKeep;
     // Bug 8: UNDO PIN only undoes pins; UNDO PRESET LOAD is the first item of the PRESET drop-down.
     put(C_UNDO, Kind::Button, "UNDO PIN").enabled = v.canUndo;
     Control& clearPins = put(C_CLEAR_PINS, Kind::Button, v.clearPinsArmed ? "CONFIRM UNPIN" : "UNPIN ALL");
-    clearPins.enabled = v.anyPinned;
-    clearPins.on = v.clearPinsArmed && v.anyPinned;
+    clearPins.enabled = v.anyPinned && !sketch;
+    clearPins.on = v.clearPinsArmed && v.anyPinned && !sketch;
     // LAST PLAYED: the first empty cell says what fills the row.
     for (int i = 0; i < kTrailCells; ++i) {
         const bool firstEmpty = !v.trailSet[i] && (i == 0 || v.trailSet[i - 1]);
         Control& t = put(C_TRAIL0 + i, Kind::Button, firstEmpty && v.trail[i].empty() ? std::string("PLAY A CHORD") : v.trail[i]);
         t.enabled = v.trailSet[i];
-        t.on = v.trailOn[i];
+        t.on = !sketch && v.trailOn[i];
     }
-    // The pedal-or-knob row lives in MENU > MIDI > PEDALS AND KNOBS; the preset name, SAVE PRESET and
+    // The pedal-or-knob row lives in MENU > MIDI > MIDI CC; the preset name, SAVE PRESET and
     // DELETE PRESET in the PRESET drop-down. Their controls stay (the app acts on them) but are off the canvas.
     put(C_LEARN_FOR, Kind::Picker, "PEDAL OR KNOB FOR").value = learnTargetName(static_cast<LearnTarget>(v.learnTarget));
     put(C_LEARN, Kind::Button, "LEARN").on = v.learning;
     put(C_CLEAR, Kind::Button, "CLEAR");
     put(C_BASS, Kind::Toggle, "BASS").on = v.bass;
     put(C_LATCH, Kind::Toggle, "LATCH").on = v.latch;
+    put(C_HUMANIZE, Kind::Toggle, "HUMANIZE").on = v.humanize;
     put(C_STRUM_LENGTH, Kind::Picker, "LENGTH").value = v.strumLength;
     put(C_STRUM_DIR, Kind::Picker, "DIRECTION").value = v.strumDir;
     put(C_STRUM_RATE, Kind::Picker, "RATE").value = v.strumRate;
     put(C_SYNC, Kind::Toggle, "SYNC").on = v.syncTempo;  // SYNC TO TEMPO, in one cell for now (M132)
     put(C_STRUM, Kind::Toggle, "STRUM").on = v.strum;
+    if (sketch) {
+        for (int id : {C_BASS, C_LATCH, C_HUMANIZE, C_SYNC, C_STRUM, C_STRUM_RATE, C_STRUM_DIR, C_STRUM_LENGTH}) {
+            cs[id].enabled = false;
+            cs[id].on = false;
+        }
+    }
+    for (int id : {C_SNAP, C_BASS, C_LATCH, C_HUMANIZE, C_SYNC, C_STRUM}) cs[id].alignedTick = true;
     put(C_PRESET, Kind::Picker, "PRESET").value = v.preset.empty() ? std::string("NONE") : v.preset;
     put(C_PRESET_NAME, Kind::Edit, "NAME").value = v.presetName;
     put(C_SAVE, Kind::Button, v.presetExists ? "REPLACE PRESET" : "SAVE PRESET").enabled = v.presetNameOk;
@@ -1117,13 +1304,17 @@ inline std::vector<Control> controls(const View& v) {
         Control& c = cs[static_cast<size_t>(id)];
         if (offCanvas(id)) c.visible = c.focusable = false;
     }
+}
+inline std::vector<Control> controls(const View& v) {
+    std::vector<Control> cs;
+    controls(v, cs);
     return cs;
 }
 
 // Item 2: a greyed control still takes the focus, and the hint line says why it is grey.
 inline std::string greyReason(int id) {
     if (id >= C_TRAIL0 && id < C_TRAIL0 + kTrailCells) return "LAST PLAYED: PLAY A CHORD FIRST";
-    if (id >= C_MEM0 && id < C_MEM0 + kMemCells) return "SKETCH: THIS CELL IS EMPTY. ADD TO SKETCH FILLS THE NEXT ONE";
+    if (id >= C_MEM0 && id < C_MEM0 + kMemCells) return "SKETCH: EMPTY CELL. DRAG A CHORD OR NOTE HERE";
     if (id >= C_FIT0 && id < C_FIT0 + kFitCells) return "FITS NEXT: PLAY A CHORD FIRST";
     switch (id) {
         case C_COLOUR: return "EXTENSIONS: SMART MODE ONLY";
@@ -1144,72 +1335,86 @@ inline std::string greyReason(int id) {
         default: return "GREYED OUT";
     }
 }
+// The same, knowing the view: under SCALE Chromatic (outside FREE) RANGE, LEAD TO and KEYS say why.
+inline std::string greyReason(const View& v, int id) {
+    if (v.chromaticScale && v.mode != 2) {
+        if (id == C_RANGE) return "RANGE: SCALE CHROMATIC HOLDS EVERY NOTE, SO NO CHORD IS OUTSIDE IT";
+        if (id == C_TARGET) return "LEAD TO: SCALE CHROMATIC HAS NO STEPS TO LEAD INTO";
+    }
+    if (id == C_STORE && v.memAtCapacity) return "SKETCH FULL (9999 ITEMS): REMOVE A CELL FIRST"; if (v.mode == 3 && !v.memAny && id == C_STORE) return "DRAG A CHORD TILE INTO A CELL, OR CHOOSE SMART AND PLAY A NOTE";
+    if (v.mode == 3 && (id == C_KEEP || id == C_UNDO || id == C_CLEAR_PINS)) return "PIN EDITING: RETURN TO SMART OR FREE. YOUR PINS ARE KEPT.";
+    if (v.mode == 3 && (id == C_BASS || id == C_LATCH || id == C_HUMANIZE || id == C_SYNC || id == C_STRUM || id == C_STRUM_RATE || id == C_STRUM_DIR || id == C_STRUM_LENGTH)) return "SKETCH PLAYS STORED PITCHES DIRECTLY; GENERATION OPTIONS ARE KEPT FOR SMART AND FREE";
+    if (v.chromaticScale && id == C_LAYOUT && v.mode != 3) return "KEYS: SCALE CHROMATIC USES EVERY KEY AS IT IS";
+    if (id >= C_FIT0 && id < C_FIT0 + kFitCells) return v.fitEmpty.empty() ? "FITS NEXT: NO SUGGESTION IN THIS CELL" : v.fitEmpty; return greyReason(id);
+}
 
 // MENU opens a pop-up Leia draws itself: PopupMenuGui.h titleMenuPopup.
 
 // One-line help for each control (the HINT line, 107 characters at most, for the control under the
 // mouse, else the one with the focus; tests/test_chords_gui.cpp checks the length).
 inline const char* controlHelp(int id) {
-    if (id >= C_TILE0 && id < C_TILE0 + 12) return "Note tile: shows its chord; click or Enter to list its chords below";
+    if (id >= C_TILE0 && id < C_TILE0 + 12) return "Click for chords; drag into SKETCH (single note in OFF)";
     if (id >= C_TRAIL0 && id < C_TRAIL0 + kTrailCells)
-        return "Click to pin this chord to its exact key; click a pinned one to unpin it";
+        return "Click to pin or unpin this chord; drag it into SKETCH";
     if (id >= C_MEM0 && id < C_MEM0 + kMemCells) {
         static const char* const kCell[kMemCells] = {
-            "Hold to play it, or press key 1. Right-click to insert, replace, move or delete",
-            "Hold to play it, or press key 2. Right-click to insert, replace, move or delete",
-            "Hold to play it, or press key 3. Right-click to insert, replace, move or delete",
-            "Hold to play it, or press key 4. Right-click to insert, replace, move or delete",
-            "Hold to play it, or press key 5. Right-click to insert, replace, move or delete",
-            "Hold to play it, or press key 6. Right-click to insert, replace, move or delete",
-            "Hold to play it, or press key 7. Right-click to insert, replace, move or delete",
-            "Hold to play it, or press key 8. Right-click to insert, replace, move or delete"};
+            "Hold/key 1: play. Drag: move/remove. Right-click: edit",
+            "Hold/key 2: play. Drag: move/remove. Right-click: edit",
+            "Hold/key 3: play. Drag: move/remove. Right-click: edit",
+            "Hold/key 4: play. Drag: move/remove. Right-click: edit",
+            "Hold/key 5: play. Drag: move/remove. Right-click: edit",
+            "Hold/key 6: play. Drag: move/remove. Right-click: edit",
+            "Hold/key 7: play. Drag: move/remove. Right-click: edit",
+            "Hold/key 8: play. Drag: move/remove. Right-click: edit"};
         return kCell[id - C_MEM0];
     }
     if (id >= C_FIT0 && id < C_FIT0 + kFitCells)
-        return "Hold to hear this chord; it fits after the current one. ADD TO SKETCH then adds it";
+        return "Hold: hear; drag to SKETCH";
     switch (id) {
         case C_SKETCH: return "Where the sketch stands: the chord chosen, how many, the page; keys 1-8 play the page shown";
         case C_MEM_LEFT: return "Show the eight sketch chords before these";
         case C_MEM_RIGHT: return "Show the eight sketch chords after these";
-        case C_STORE: return "Add what you played last, exactly (a chord or one note), to the end of the sketch (also Insert)";
+        case C_STORE: return "Add the last chord or note, including a full strum, to SKETCH (also Insert)";
         case C_MEM_PREV: return "Play the sketch chord before the current one (MENU > SKETCH: WRAP AT THE ENDS)";
         case C_MEM_NEXT: return "Play the sketch chord after the current one (MENU > SKETCH: WRAP AT THE ENDS)";
-        case C_MEM_UNDO: return "Undo the last change to the sketch (also Ctrl+Z in the sketch)";
-        case C_MEM_REDO: return "Redo the sketch change undone (also Ctrl+Y in the sketch)";
-        case C_MENU: return "HELP; VIEW: theme, size; TOOLS: play pad; SKETCH; MIDI: channels, pedals, knobs; APP: settings, quit";
-        case C_INPUT: return "The keyboard to read (MIDI input)";
-        case C_OUTPUT: return "Where chords go: the Leia port when installed, else a virtual MIDI cable";
-        case C_NEVER_SEND: return "Refuse any output named like the keyboard in, so chords never go back into it";
-        case C_OFF: return "OFF: every key and control passes through unchanged";
-        case C_SMART: return "SMART: each note plays a chord that fits the key and scale";
-        case C_FREE: return "FREE: every key plays the same chord shape on its own note";
+        case C_MEM_UNDO: return "Undo the last edit to the sketch (also Ctrl+Z)";
+        case C_MEM_REDO: return "Redo the sketch edit undone (also Ctrl+Y)";
+        case C_MENU: return "HELP; VIEW; SKETCH; MIDI (standalone also TOOLS: play pad, MIDI CC: learn, APP: settings)";
+        case C_INPUT: return "MIDI input source";
+        case C_OUTPUT: return "MIDI output destination for your instrument or music program";
+        case C_NEVER_SEND: return "Standalone only: block MIDI output with the same name as KEYBOARD IN";
+        case C_OFF: return "OFF: play original pitches without chord generation; the chord toggle stays available";
+        case C_SMART: return "SMART: chords from KEY and SCALE; RANGE and LEAD TO can add outside chords";
+        case C_FREE: return "FREE: each unpinned key plays the chosen shape from its played or mapped note";
+        case C_SKETCH_MODE: return "SKETCH: eight white MIDI keys play the eight visible sketch cells";
         case C_KEY: return "Home note of the key";
         case C_SCALE: return "Scale the SMART chords come from";
-        case C_LAYOUT: return "All keys play their own note, or the white keys play the scale";
+        case C_LAYOUT: return "ALL KEYS: normal mapping; WHITE KEYS: play scale notes in order";
         case C_COLOUR: return "How rich SMART chords are: triads, 7ths, 9ths, or 11ths and 13ths";
-        case C_RANGE: return "Which chords SMART offers: in key, in key plus chromatic chords, or anything";
+        case C_RANGE: return "Which chords SMART offers: in key, in key plus outside chords, or anything";
         case C_VOICING: return "How the chord notes are spread";
         case C_FAMILY: return "FREE: the family of chord shapes";
-        case C_SNAP: return "FREE: move notes outside the key onto the nearest key note";
-        case C_LIST: return "Chords for the chosen note: Up/Down to move, Enter to choose";
-        case C_RESET_NOTE: return "The chosen note plays its default chord again";
-        case C_RESET_ALL: return "Every note plays its default chord again";
-        case C_PANIC: return "Stop every sounding note";
+        case C_SNAP: return "FREE: snap the played note to the scale; other chord notes may be outside";
+        case C_LIST: return "Choose a chord: Up/Down to move, Enter to choose";
+        case C_RESET_NOTE: return "Restore the default chord choice, or the first shape in FREE";
+        case C_RESET_ALL: return "Restore all default chord choices, or the first Major shape in FREE";
+        case C_PANIC: return "Release Leia's notes, cancel queued notes, clear sustain and latch";
         case C_TARGET: return "SMART: add chords that lead into this chord of the key to each note's list";
-        case C_KEEP: return "Pin the newest chord to its exact key: that key then always plays exactly it";
+        case C_KEEP: return "Pin up to five pitches from the newest chord to its exact MIDI key";
         case C_UNDO: return "Undo the last pin change on the newest chord's key";
         case C_CLEAR_PINS: return "Unpin every key: press once, then CONFIRM UNPIN. Esc cancels";
-        case C_LEARN_FOR: return "MENU > PEDALS AND KNOBS > CONTROL: the job LEARN and CLEAR set up";
-        case C_LEARN: return "Press, then move any knob, slider, lever or pedal; Esc or LEARN again cancels";
+        case C_LEARN_FOR: return "MENU > MIDI CC > CONTROL: the job LEARN and CLEAR set up";
+        case C_LEARN: return "Press, then send a MIDI CC or eligible note; CANCEL stops learning";
         case C_CLEAR: return "Forget the control: it reaches the output again";
-        case C_BASS: return "Add the lowest chord note again, an octave lower";
-        case C_LATCH: return "Chords keep sounding after you let go, until the next one";
-        case C_STRUM: return "Play chord notes one after another, as RATE, DIRECTION and LENGTH say";
-        case C_STRUM_RATE: return "Time between the strummed notes: a note value with SYNC on, else milliseconds";
-        case C_SYNC: return "SYNC TO TEMPO: RATE as a note value at the clock's tempo or TEMPO's (MENU > MIDI)";
-        case C_STRUM_DIR: return "Which note plays first; ALTERNATE flips every chord";
-        case C_STRUM_LENGTH: return "RING: notes sound until you let go; ONE STEP: each note stops when the next starts";
-        case C_PRESET: return "Opens the presets: pick a group, click a preset to load it. Mouse wheel here: the next or previous preset";
+        case C_BASS: return "Add or lower a bass note below the chord when possible";
+        case C_LATCH: return "Latch released chords; turn off to release them (held keys remain)";
+        case C_HUMANIZE: return "Vary generated chord timing and velocity; emphasize the top note";
+        case C_STRUM: return "Play chord notes in sequence; switching on or off cancels waiting notes";
+        case C_STRUM_RATE: return "Strum gap: SYNC on: note value; off: ms or VELOCITY";
+        case C_SYNC: return "SYNC TO TEMPO: RATE as a note value at the current tempo";
+        case C_STRUM_DIR: return "Which note plays first; ALTERNATE flips for each new chord";
+        case C_STRUM_LENGTH: return "RING: hold notes; ONE STEP: end the previous note unless shared";
+        case C_PRESET: return "Click to open the preset library; scroll to browse presets";
         case C_PRESET_NAME: return "The PRESET panel's NAME: type a preset name; Enter saves it, Backspace deletes a letter";
         case C_SAVE: return "Save the chord setup under the name in NAME, with its KEY or without; asks before saving over a preset";
         case C_DELETE: return "Delete the saved preset lit in the PRESET panel: press once, then CONFIRM DELETE";
@@ -1221,13 +1426,16 @@ inline const char* controlHelp(int id) {
 // include/HelpText.h, parts TRAY ICON and PC KEYBOARD KEYS.
 // Exception 14: in the app's layout a picker shows "NAME: value" in one or two cells, so three values have
 // a short form in the box; their menus keep the full text. EXTENSIONS "11ths & 13ths" shows "11/13", RANGE
-// "In key + chromatic" shows "Chromatic", LEAD TO shows only the numeral ("III" for "III (F#quartal)"), and
+// "In key + outside" shows "+ Outside", LEAD TO shows only the numeral ("III" for "III (F#quartal)"), and
 // LENGTH "ONE STEP" shows "STEP" (Q221 A: short forms in the boxes, full words in the lists).
 // tests/test_chords_gui.cpp testPickerFit checks every value of every picker over all keys and scales.
 inline const char* boxName(const Control& k) { return k.label.c_str(); }
 inline std::string boxText(const Control& k, bool inside) {
+    if (k.id == C_SCALE && k.value == "Ukrainian Dorian (Dorian sharp 4)") return "Ukrainian Dorian";
+    if (k.id == C_SCALE && k.value == "Diminished, half-whole (Messiaen 2)") return "Dim. half-whole";
+    if (k.id == C_SCALE && k.value == "Whole tone (Messiaen 1)") return "Whole tone";
     if (!inside) return k.value;
-    if (k.id == C_RANGE && k.value == "In key + chromatic") return "Chromatic";
+    if (k.id == C_RANGE && k.value == "In key + outside") return "+ Outside";
     if (k.id == C_STRUM_LENGTH && k.value == "ONE STEP") return "STEP";
     if (k.id == C_TARGET) {
         const size_t p = k.value.find(" (");
@@ -1257,6 +1465,59 @@ inline void drawBevel(Canvas& c, Rect r, bool pressed, bool enabled) {
     c.vline(in.x + in.w - 1, in.y + 1, in.h - 1, lo);
 }
 
+inline Rect sketchLiftRect(const View& v, const Layout& lay) {
+    const int shadow = std::max(2, kGap / 2);
+    const int w = std::min(kW - 2 * kMargin - shadow,
+                           std::max(kTileW, labelW(v.sketchDragLabel) + 2 * kGap + gM.centrePad));
+    const int h = kCtlH;
+    const int x = std::clamp(v.sketchDragX - w / 2, kMargin, kW - kMargin - w - shadow);
+    // Keep the pointer and destination visible beneath the floating cell.
+    int y = v.sketchDragY - h - h / 2 - kGap - shadow;
+    if (y < kMargin) y = v.sketchDragY + kGap;
+    y = std::clamp(y, kMargin, lay.h - kMargin - h - shadow);
+    return Rect{x, y, w, h};
+}
+inline void drawSketchLift(Canvas& c, const View& v, const Layout& lay) {
+    if (!v.sketchDragging || v.sketchDragLabel.empty()) return;
+    const Rect r = sketchLiftRect(v, lay);
+    const int shadow = std::max(2, kGap / 2);
+    c.fill(Rect{r.x + shadow, r.y + shadow, r.w, r.h}, R_LINE);
+    drawBevel(c, r, false, true);
+    c.frame(r, R_ACCENT);
+    drawButtonLabel(c, r, 0, v.sketchDragLabel, R_TEXT, false, false);
+}
+
+inline int controlColourGroup(const View& v,int id) {
+    switch(id){
+        case C_KEY: case C_SCALE: case C_VOICING: case C_COLOUR: case C_RANGE: case C_TARGET:
+        case C_FAMILY: case C_RESET_NOTE: case C_RESET_ALL: return 0;
+        case C_LAYOUT: return v.mode==3?2:0;
+        case C_SNAP: case C_BASS: return 0;
+        case C_LATCH: case C_HUMANIZE: case C_STRUM_LENGTH:
+        case C_STRUM_DIR: case C_STRUM_RATE: case C_SYNC: case C_STRUM: return 1;
+        case C_STORE: case C_MEM_PREV: case C_MEM_NEXT: case C_MEM_UNDO:
+        case C_MEM_LEFT: case C_MEM_RIGHT: case C_MEM_REDO: return 2;
+        case C_PANIC: return 3;
+        case C_KEEP: case C_UNDO: case C_CLEAR_PINS: return 4;
+    }
+    if(id>=C_MEM0&&id<C_MEM0+kMemCells)return 2;
+    if(id>=C_FIT0&&id<C_FIT0+kFitCells)return 0;
+    return -1;
+}
+inline void tintControl(Canvas& c,const Control& k,const View& v){
+    if(!v.controlColours||!k.enabled||!k.visible)return;
+    const int group=controlColourGroup(v,k.id);
+    const bool pin=v.mode!=0&&v.mode!=3&&k.id>=C_TRAIL0&&k.id<C_TRAIL0+kTrailCells&&v.trailOn[k.id-C_TRAIL0];
+    if(group<0&&!pin)return;
+    const Rect r=k.r;
+    for(int y=r.y+1;y<r.y+r.h-1;++y)for(int x=r.x+1;x<r.x+r.w-1;++x){
+        const uint8_t a=c.at(x,y);
+        if(pin&&(a==R_TEXT||a==R_ACCENT)){c.set(x,y,R_PIN_ACCENT);continue;}
+        if(group<0)continue;
+        const int slot=a==R_FACE?0:a==R_FACE_HI?1:a==R_FACE_LO?2:-1;
+        if(slot>=0)c.set(x,y,static_cast<uint8_t>(group==2&&k.kind==Kind::Picker&&slot==1?R_SKETCH_PICKER:16+3*group+slot));
+    }
+}
 inline void drawControl(Canvas& c, const Control& k, const View& v) {
     if (k.id == C_SKETCH) {
         // Exception 18: the sketch header is dim text where a picker's text starts, like LAST PLAYED: and
@@ -1289,14 +1550,16 @@ inline void drawControl(Canvas& c, const Control& k, const View& v) {
         }
         case Kind::Toggle: {
             drawBevel(c, k.r, pressed, k.enabled);
-            // The 9 x 9 box, a 3 px gap and the label are centred together; the box has 3 px above and below.
-            const int gx = k.r.x + (k.r.w - (gM.tickTextDx + labelW(k.label))) / 2;
+            // Standalone toggles centre their own contents; performance-grid toggles share the
+            // anchor of the widest label, so every checkbox and label starts on the same vertical grid.
+            const int width = labelW(k.alignedTick ? "SNAP TO KEY" : k.label);
+            const int gx = k.r.x + (k.r.w - (gM.tickTextDx + width)) / 2;
             const Rect box{gx, k.r.y + gM.tickDy, gM.tickS, gM.tickS};
             c.fill(box, R_DISP_BG);
             c.frame(box, R_LINE);
             // Exception: the check mark is 4 rows tall in a 7-row box, so it has 1 row above and 2 below.
             if (k.on) drawGlyph(c, box.x + gM.checkDx, box.y + gM.checkDy, kGlyphCheck, k.enabled ? R_DISP_ON : R_DISP_MID);
-            drawText(c, gx + gM.tickTextDx + dy, k.r.y + kTextDy + dy, k.label, text, k.r.w - gM.togglePad);
+            drawText(c, gx + gM.tickTextDx + (k.alignedTick ? 0 : dy), k.r.y + kTextDy + dy, k.label, text, k.r.x + k.r.w - gM.centrePad - gx - gM.tickTextDx - (k.alignedTick ? 0 : dy));
             break;
         }
         case Kind::Picker: {
@@ -1312,7 +1575,7 @@ inline void drawControl(Canvas& c, const Control& k, const View& v) {
             drawGlyph(c, arrow.x + gM.arrowDx + dy, k.r.y + kTextDy + dy, kGlyphDown, text);
             // The app's layout: the name, dimmed, then the value on the character grid after "NAME: ".
             const int pre = v.labelsInside
-                                ? drawText(c, k.r.x + gM.boxTextDx, k.r.y + kTextDy, std::string(boxName(k)) + ":", R_TEXT_DIM) + gM.nameGap
+                                ? drawTextColon(c, k.r.x + gM.boxTextDx, k.r.y + kTextDy, boxName(k), R_TEXT_DIM) + gM.nameGap
                                 : 0;
             drawText(c, k.r.x + gM.boxTextDx + pre, k.r.y + kTextDy, choiceCaps(k.id, boxText(k, v.labelsInside)), text,
                      k.r.w - gM.pickerPad - pre);
@@ -1324,7 +1587,7 @@ inline void drawControl(Canvas& c, const Control& k, const View& v) {
             c.fill(in, R_FACE_HI);
             c.hline(in.x, in.y, in.w, R_FACE_LO);
             const bool typing = v.focus == k.id;
-            const int pre = v.labelsInside ? drawText(c, k.r.x + gM.boxTextDx, k.r.y + kTextDy, k.label + ":", R_TEXT_DIM) + gM.nameGap : 0;
+            const int pre = v.labelsInside ? drawTextColon(c, k.r.x + gM.boxTextDx, k.r.y + kTextDy, k.label, R_TEXT_DIM) + gM.nameGap : 0;
             const int tx = k.r.x + gM.boxTextDx + pre;
             if (k.value.empty() && !typing) {
                 drawText(c, tx, k.r.y + kTextDy, "type a name", R_TEXT_DIM, k.r.w - gM.editPad - pre);
@@ -1343,6 +1606,7 @@ inline void drawControl(Canvas& c, const Control& k, const View& v) {
         }
         default: break;
     }
+    tintControl(c,k,v);
 }
 
 inline void drawTile(Canvas& c, const Control& k, const View& v) {
@@ -1375,13 +1639,14 @@ inline void drawTile(Canvas& c, const Control& k, const View& v) {
     // width is even and it sits half a pixel left of centre.
     const int ty = k.r.y + gM.tileY0, tp = gM.tileLinePitch;
     drawCentred(c, k.r, ty, head, note);
+    if(v.controlColours&&v.mode!=0&&v.mode!=3&&v.tilePinned[pc]&&v.tilePinLabel[pc])chord=R_PIN_ACCENT;
     drawCentredSqueezed(c, k.r, ty + tp, t.chord, chord);
     drawCentred(c, k.r, ty + 2 * tp, t.numeral, numeral);
     const Rect led{k.r.x + (k.r.w - gM.tLampW) / 2, k.r.y + k.r.h - gM.tLampUp, gM.tLampW, gM.tLampH};
     if (v.held[pc]) c.fill(led, R_ACCENT);
     else c.frame(Rect{led.x, led.y, led.w, led.h}, sel ? R_DISP_OFF : R_FACE_LO);
     // Exception 15: a key whose chord is pinned gets a 3 x 3 ACCENT square 3 px right of the lamp.
-    if (v.tilePinned[pc]) c.fill(Rect{led.x + led.w + gM.pinGap, led.y, gM.pinS, gM.pinS}, R_ACCENT);
+    if (v.tilePinned[pc]) c.fill(Rect{led.x + led.w + gM.pinGap, led.y, gM.pinS, gM.pinS}, v.controlColours&&v.mode!=0&&v.mode!=3?R_PIN_ACCENT:R_ACCENT);
 }
 
 // One scroll bar for every list (CHORDS FOR, the PRESET panel, the drop-down lists, HELP). Every list keeps
@@ -1519,13 +1784,32 @@ inline void drawList(Canvas& c, const View& v, const Layout& lay) {
         drawText(c, xName, y + td, row.name, col, cellsW(1));
         drawText(c, xNum, y + td, row.numeral, col, cellsW(1));
         drawText(c, xUse, y + td, row.purpose, col, cellsW(2));
-        drawText(c, xTag, y + td, row.tag, col, r.x + rowW - xTag);
+        drawText(c, xTag, y + td, row.tones + (row.isDefault ? "  DEFAULT" : ""), col, r.x + rowW - xTag);
     }
     if (n == 0) drawText(c, xName, lay.listRow0 + td, "(NOTHING TO CHOOSE HERE)", R_DISP_MID);
     const Rect track = scrollTrack(r);
     drawScrollBar(c, track, scrollThumb(track, n, kListRows, v.listTop));
 }
 
+inline void setOutputPitches(View& v,const leia::PitchSet& pitches,bool known,const ChordRouter& r) {
+    v.outputPitchesKnown=known;
+    v.outputPitches.clear();
+    if(known)for(unsigned n=0;n<128;++n)
+        if(pitches.has(n))v.outputPitches.push_back(r.keyName(static_cast<uint8_t>(n)));
+}
+inline std::string outputPitchLabel(const View& v,int width) {
+    if(!v.outOk||!v.outputPitchesKnown)return "OUT: ?";
+    if(v.outputPitches.empty())return "OUT: --";
+    std::string label="OUT:";
+    for(size_t i=0;i<v.outputPitches.size();++i){
+        const auto next=label+" "+v.outputPitches[i];
+        const auto left=v.outputPitches.size()-i-1;
+        const auto suffix=left?" +"+std::to_string(left):std::string();
+        if(textW(next+suffix)>width)return label+" +"+std::to_string(v.outputPitches.size()-i);
+        label=next;
+    }
+    return label;
+}
 inline void drawVfd(Canvas& c, const View& v, const Layout& lay) {
     const Rect r = lay.vfd;
     c.frame(r, R_LINE);
@@ -1540,9 +1824,13 @@ inline void drawVfd(Canvas& c, const View& v, const Layout& lay) {
     const int xr = cellX(4) + kPanelTextDx, xv = xr + kColPitch, pitch = gM.readPitch, sx = cellX(2) + kPanelTextDx;
     const Tile& t = v.tiles[v.selKey];
     if (v.mode == 0) {
-        drawText(c, x0, yTop, "CHORDS OFF", R_DISP_MID);
-        drawDots(c, x0, yDots, "--", gM.dotCells);
+        drawText(c, x0, yTop, v.manualChord.empty() ? "CHORDS OFF" : v.manualIsNote ? "DETECTED NOTE" : v.manualChord == "?" ? "UNRECOGNIZED CHORD" : "DETECTED CHORD", R_DISP_MID);
+        drawDots(c, x0, yDots, v.manualChord.empty() ? std::string("--") : v.manualChord, gM.dotCells);
         drawText(c, x0, yBottom, "OFF: KEYS PASS THROUGH UNCHANGED", R_DISP_MID);
+    } else if(v.mode==3) {
+        drawText(c,x0,yTop,v.sketchStatus.empty() ? v.memState : v.sketchStatus,R_DISP_MID,xr-x0-kPanelTextDx);
+        drawDots(c,x0,yDots,v.sketchSound,gM.dotCells);
+        drawText(c,x0,yBottom,v.sketchKeySequence+" = CELLS 1-8",R_DISP_MID,xr-x0-kPanelTextDx);
     } else {
         std::string line = "NOTE " + t.note;
         if (v.held[v.selKey]) line += "  PLAYING";
@@ -1558,17 +1846,13 @@ inline void drawVfd(Canvas& c, const View& v, const Layout& lay) {
         drawText(c, x0, yBottom, fn, R_DISP_MID, xr - kPanelTextDx - x0);
     }
     // Right-hand readout. Lamps are 5 x 5, 1 px below the text top, so they centre on the capitals.
-    static const char* const kModes[3] = {"OFF", "SMART", "FREE"};
-    for (int i = 0; i < 3; ++i) {
-        const bool on = v.mode == i;
-        const int mx = xr + i * kColPitch;
-        c.fill(Rect{mx, yTop + gM.modeLampDy, gM.modeLamp, gM.modeLamp}, on ? R_DISP_ON : R_DISP_OFF);
-        drawText(c, mx + gM.modeTextDx, yTop, kModes[i], on ? R_DISP_ON : R_DISP_MID);
-    }
+    static const char* const modes[]={"OFF","SMART","FREE","SKETCH"};
+    drawText(c,xr,yTop,"MODE",R_DISP_MID);
+    drawText(c,xv,yTop,modes[v.mode],R_DISP_ON,x1-xv);
     drawText(c, xr, yTop + pitch, "KEY", R_DISP_MID);
-    drawText(c, xv, yTop + pitch, v.tonic + " " + upper(v.scale), R_DISP_ON, x1 - xv);
+    drawText(c, xv, yTop + pitch, (v.keyText.empty() ? v.tonic : v.keyText) + " " + upper(v.scale), R_DISP_ON, x1 - xv);
     drawText(c, xr, yTop + 2 * pitch, "KEYS", R_DISP_MID);
-    drawText(c, xv, yTop + 2 * pitch, v.layoutShort, R_DISP_ON, x1 - xv);
+    drawText(c, xv, yTop + 2 * pitch, v.mode==3 ? v.sketchKeyRange+" WHITE KEYS" : v.layoutShort, R_DISP_ON, x1 - xv);
     drawText(c, xr, yTop + 3 * pitch, "IN", R_DISP_MID);
     drawGlyph(c, xr + gM.inCheckDx, yTop + 3 * pitch, v.inOk ? kGlyphCheck : 'X', v.inOk ? R_DISP_ON : R_DISP_MID);
     drawText(c, xv, yTop + 3 * pitch, "OUT", R_DISP_MID);
@@ -1577,8 +1861,10 @@ inline void drawVfd(Canvas& c, const View& v, const Layout& lay) {
     if (!v.clockText.empty())
         drawText(c, xr + 2 * kColPitch, yTop + 3 * pitch, v.clockText, v.clockRunning ? R_DISP_ON : R_DISP_MID,
                  x1 - (xr + 2 * kColPitch));
-    c.fill(Rect{xr, yBottom + gM.modeLampDy, gM.modeLamp, gM.modeLamp}, v.playing ? R_DISP_ON : R_DISP_OFF);
-    drawText(c, xr + gM.modeTextDx, yBottom, "PLAYING", v.playing ? R_DISP_ON : R_DISP_MID);
+    const bool active=v.outOk&&v.outputPitchesKnown&&!v.outputPitches.empty();
+    c.fill(Rect{xr, yBottom + gM.modeLampDy, gM.modeLamp, gM.modeLamp}, active?R_DISP_ON:R_DISP_OFF);
+    const int available=x1-(xr+gM.modeTextDx);
+    drawText(c,xr+gM.modeTextDx,yBottom,outputPitchLabel(v,available),active?R_DISP_ON:R_DISP_MID,available);
 }
 
 // Item 8: the focus ring is a solid 2 px line in the TEXT colour, so the accent only ever means "on".
@@ -1591,15 +1877,20 @@ inline void drawFocus(Canvas& c, Rect r) {
 // The HINT line: the control under the mouse, else the one with the focus (bug 6, item 3). A greyed control
 // says why it is grey (item 2); a chord cell starts with its chord. Chord names keep their case (item 5).
 inline std::string hintText(const View& v, const std::vector<Control>& cs) {
+    if (v.sketchDragging) return v.sketchDragHint;
     if (!v.popupHint.empty()) return upper(v.popupHint);  // the open PRESET panel's lit row
     int id = v.hover;
     if (id < 0 || id >= C_COUNT || !cs[static_cast<size_t>(id)].visible || !cs[static_cast<size_t>(id)].focusable) id = v.focus;
     if (id < 0 || id >= C_COUNT) return std::string();
     const Control& k = cs[static_cast<size_t>(id)];
-    if (!k.enabled && k.kind != Kind::Tile && k.kind != Kind::List && k.kind != Kind::Logo) return greyReason(id);
+    if (v.status == "HOST MIDI ROUTING" && (id == C_INPUT || id == C_OUTPUT || id == C_NEVER_SEND)) return "MIDI ROUTING IS MANAGED BY THE HOST";
+    if (!k.enabled && k.kind != Kind::Tile && k.kind != Kind::List && k.kind != Kind::Logo) return greyReason(v, id);
     std::string help = upper(controlHelp(id));
+    if (k.kind == Kind::Picker && id != C_PRESET && id != C_INPUT && id != C_OUTPUT) help = "SCROLL TO CHANGE; CLICK TO OPEN. " + help;
+    if (v.mode == 3 && id == C_LAYOUT) help = "CHOOSE THE FIRST OF EIGHT WHITE MIDI KEYS THAT PLAY THE VISIBLE SKETCH";
+    if (v.mode == 3 && id >= C_TRAIL0 && id < C_TRAIL0 + kTrailCells) help = v.status == "HOST MIDI ROUTING" ? "LEAVE SKETCH TO EDIT PINS" : "LEAVE SKETCH TO EDIT PINS; DRAG INTO SKETCH";
     if (id >= C_TILE0 && id < C_TILE0 + 12 && !v.tilePins[id - C_TILE0].empty()) help = v.tilePins[id - C_TILE0] + ".  " + help;
-    if (id == C_CLEAR_PINS || id == C_UNDO) help = v.pinned + ".  " + help;
+    if (id == C_CLEAR_PINS || id == C_UNDO) help += ".  " + v.pinned;
     if (id >= C_TRAIL0 && id < C_TRAIL0 + kTrailCells && v.trailSet[id - C_TRAIL0])
         help = v.trailFull[id - C_TRAIL0] + ".  " + help;
     else if (id >= C_MEM0 && id < C_MEM0 + kMemCells && v.memSet[id - C_MEM0])
@@ -1609,31 +1900,35 @@ inline std::string hintText(const View& v, const std::vector<Control>& cs) {
     return help;
 }
 
-inline void render(const View& v, Canvas& c) {
+inline void render(const View& v, Canvas& c, const std::vector<Control>& cs) {
     c.fill(Rect{0, 0, c.w, c.h}, R_FACE);
     const Layout& lay = layout(v);
     // Title bar: the 16 px icon has 4 px above and below; the 14 px tall title capitals have 5.
     c.fill(Rect{0, 0, kW, kHeadH}, R_HEAD);
     c.hline(0, kHeadH, kW, R_LINE);
-    drawIcon(c, kMargin, gM.iconY, v.mode, gM.titleIcon);
+    drawIcon(c, kMargin, gM.iconY, v.mode == 3 ? 1 : v.mode, gM.titleIcon);
     drawText(c, kTitleX, gM.titleY, kTitle, R_HEAD_TEXT, -1, gM.titleScale);
-    const std::vector<Control> cs = controls(v);
     // Names, flush with the left edge of the box below them (none in variant D).
-    for (const LayoutLabel& l : lay.labels) drawText(c, l.x, l.y, l.text, R_TEXT_DIM);
-    // Status line. Exception 3: the tick or cross (item 11: not colour alone) sits on column 0, a cap height
-    // tall, and the text follows it after a label gap (x 21), not on a column.
-    const Rect led{kMargin, lay.rowStatus + kTextDy, gM.statusLamp, gM.statusLamp};
-    drawGlyph(c, led.x, led.y, v.statusOk ? kGlyphCheck : 'X', v.statusOk ? R_OK : R_ERR);
-    drawText(c, led.x + led.w + kLabelGap, lay.rowStatus + kTextDy, v.status, R_TEXT,
-             kContentW - led.w - kLabelGap);
+    for (const LayoutLabel& l : lay.labels) drawText(c, l.x, l.y, v.mode==3 && std::string(l.text)=="KEYS" ? "SKETCH KEYS" : l.text, R_TEXT_DIM);
     drawVfd(c, v, lay);
     for (const Control& k : cs) {
         if (!k.visible) continue;
         if (k.kind == Kind::Tile) drawTile(c, k, v);
         else if (k.kind != Kind::List && k.kind != Kind::Logo) drawControl(c, k, v);
     }
+    // Leave a recessed vacancy where a saved cell was lifted, without changing
+    // hit testing, MIDI ownership, the list, or the actual drop index.
+    if (v.sketchDragging && v.sketchLiftCell >= 0 && v.sketchLiftCell < kMemCells) {
+        const Rect a = lay.r[C_MEM0 + v.sketchLiftCell];
+        drawBevel(c, a, true, false);
+    }
+    if (v.sketchDragging && v.sketchDrop >= 0 && v.sketchDrop < kMemCells) {
+        const Rect a = lay.r[C_MEM0 + v.sketchDrop];
+        c.frame(a, R_ACCENT);
+        c.frame(inset(a, 1), R_ACCENT);
+    }
     drawText(c, kMargin, lay.rowCaption + kTextDy,
-             "CHORD ON EACH NOTE  (\xE2\x96\xB2 = HOME NOTE, * = YOUR CHOICE, DOTTED = OUTSIDE THE SCALE)", R_TEXT_DIM,
+             v.mode==0 ? "CHORD CONFIGURATION: OFF - MIDI KEYS PLAY ORIGINAL PITCHES" : v.mode==3 ? "CHORD PALETTE: DRAG CHORDS INTO SKETCH; MIDI KEYS PLAY THE SKETCH" : "CHORD ON EACH NOTE  (\xE2\x96\xB2 = HOME NOTE, * = YOUR CHOICE, DOTTED = OUTSIDE THE SCALE)", R_TEXT_DIM,
              kContentW);
     drawText(c, kMargin, lay.rowListTitle + kTextDy, v.listTitle, R_TEXT, kContentW);
     drawList(c, v, lay);
@@ -1650,13 +1945,19 @@ inline void render(const View& v, Canvas& c) {
         drawText(c, cellX(1) + gM.boxTextDx, lay.rowFit + kTextDy, v.fitEmpty, R_TEXT_DIM, cellsW(5) - 2 * gM.boxTextDx);
     // Exception 4: LATEST and HINT on a 12 px pitch, the last line kMargin from the bottom edge.
     // Names on column 0, values on column 1.
-    drawText(c, kMargin, lay.foot, "LATEST", R_TEXT_DIM);
-    drawText(c, kFootValueX, lay.foot, v.lastLine, R_TEXT, kW - kMargin - kFootValueX);
+    drawText(c, kMargin, lay.foot, "LATEST", v.statusOk ? R_TEXT_DIM : R_ERR);
+    drawText(c, kFootValueX, lay.foot, v.statusOk ? v.lastLine : v.status, v.statusOk ? R_TEXT : R_ERR, kW - kMargin - kFootValueX);
     drawText(c, kMargin, lay.foot + kFootPitch, "HINT", R_TEXT_DIM);
-    drawText(c, kFootValueX, lay.foot + kFootPitch, hintText(v, cs), R_TEXT_DIM, kW - kMargin - kFootValueX);
+    drawText(c, kFootValueX, lay.foot + kFootPitch, (v.statusOk || v.sketchDragging) ? hintText(v, cs) : std::string("CLICK LATEST FOR CONNECTION HELP"), R_TEXT_DIM, kW - kMargin - kFootValueX);
     if (v.focusCues && v.focus >= 0 && v.focus < C_COUNT && cs[static_cast<size_t>(v.focus)].focusable &&
         cs[static_cast<size_t>(v.focus)].visible)
         drawFocus(c, cs[static_cast<size_t>(v.focus)].r);
+    // Topmost paint pass: the lifted cell follows the pointer over every panel.
+    drawSketchLift(c, v, lay);
+}
+inline void render(const View& v, Canvas& c) {
+    const std::vector<Control> cs = controls(v);
+    render(v, c, cs);
 }
 // ---- hit testing and keyboard focus ---------------------------------------------------------------
 inline int hitTest(const std::vector<Control>& cs, int x, int y) {
@@ -1677,12 +1978,17 @@ inline int listRowAt(const View& v, int x, int y) {
 inline bool canFocus(const Control& c) { return c.focusable && c.visible; }
 
 inline int tabNext(const std::vector<Control>& cs, int cur, bool back) {
-    const int n = static_cast<int>(cs.size());
-    for (int step = 1; step <= n; ++step) {
-        const int i = ((cur + (back ? -step : step)) % n + n) % n;
-        if (canFocus(cs[static_cast<size_t>(i)])) return i;
-    }
-    return cur;
+    std::vector<int> order;
+    for (const auto& c : cs) if (canFocus(c)) order.push_back(c.id);
+    if (order.empty()) return cur;
+    std::sort(order.begin(), order.end(), [&](int a, int b) {
+        const Rect x=cs[a].r, y=cs[b].r;
+        return x.y!=y.y ? x.y<y.y : x.x!=y.x ? x.x<y.x : a<b;
+    });
+    const auto it=std::find(order.begin(),order.end(),cur);
+    if (it==order.end()) return back?order.back():order.front();
+    const int n=static_cast<int>(order.size()), i=static_cast<int>(it-order.begin());
+    return order[(i+(back?n-1:1))%n];
 }
 // Arrow keys: the nearest control in that direction (centre to centre along the arrow) plus twice the
 // sideways gap between the two controls' edges; controls more than 45 degrees off the arrow are skipped.
@@ -1771,6 +2077,18 @@ inline std::string targetChoiceText(const SmartChordSettings& s, unsigned degree
     if (pc > 11) return std::string();
     return function_detail::targetNumeral(s, pc) + " (" + function_detail::targetChordName(s, pc) + ")";
 }
+// The degrees LEAD TO offers, in order: only steps whose own triad is major or minor (scale audit 06).
+inline std::vector<unsigned> leadTargetDegrees(const SmartChordSettings& s) {
+    std::vector<unsigned> out;
+    for (unsigned d = 0; d < kMaxLeadTarget; ++d)
+        if (SmartChordMap::leadTargetOffered(s, d)) out.push_back(d);
+    return out;
+}
+// LEAD TO choice i (0 = Off) as the degree it stands for.
+inline uint8_t leadTargetAt(const SmartChordSettings& s, int i) {
+    const std::vector<unsigned> ds = leadTargetDegrees(s);
+    return i <= 0 || i > static_cast<int>(ds.size()) ? kNoLeadTarget : static_cast<uint8_t>(ds[static_cast<size_t>(i - 1)]);
+}
 // The STRUM row's list words (strum-plan.md 1.1-1.3). Each DIRECTION says which pitch goes first.
 inline constexpr const char* kStrumDirectionNames[] = {"UP: LOW TO HIGH", "DOWN: HIGH TO LOW", "ALTERNATE"};
 inline constexpr const char* kStrumLengthNames[] = {"RING", "ONE STEP"};
@@ -1799,7 +2117,13 @@ inline std::vector<std::string> choicesFor(int ctl, const ChordRouter* r = nullp
     switch (ctl) {
         case C_KEY: add(kTonicNames, 12); break;
         case C_SCALE: add(kScaleLongNames, static_cast<unsigned>(ScaleMode::Count)); break;
-        case C_LAYOUT: add(kLayoutNames, static_cast<unsigned>(KeyLayout::Count)); break;
+        case C_LAYOUT:
+            if (r && !r->bypass && r->mode == ChordPlayMode::Sketch) {
+                for (unsigned k : ChordRouter::sketchStarts())
+                    out.push_back(noteNameOctave(static_cast<uint8_t>(k), r->middleC) + " - " +
+                                  noteNameOctave(static_cast<uint8_t>(k + 12), r->middleC));
+            } else add(kLayoutNames, static_cast<unsigned>(KeyLayout::Count));
+            break;
         case C_COLOUR: add(kColourNames, static_cast<unsigned>(ChordColour::Count)); break;
         case C_RANGE: add(kRangeNames, static_cast<unsigned>(ChordRange::Count)); break;
         case C_VOICING: add(kVoicingNames, static_cast<unsigned>(VoicingStyle::Count)); break;
@@ -1807,11 +2131,7 @@ inline std::vector<std::string> choicesFor(int ctl, const ChordRouter* r = nullp
         case C_TARGET:
             out.push_back("Off");
             if (r)
-                for (unsigned d = 0; d < kMaxLeadTarget; ++d) {
-                    const std::string t = targetChoiceText(r->map.settings(), d);
-                    if (t.empty()) break;
-                    out.push_back(t);
-                }
+                for (unsigned d : leadTargetDegrees(r->map.settings())) out.push_back(targetChoiceText(r->map.settings(), d));
             break;
         case C_LEARN_FOR:
             for (int t = 0; t < kLearnTargets; ++t) out.push_back(learnTargetName(static_cast<LearnTarget>(t)));
@@ -1836,14 +2156,23 @@ inline int currentChoice(int ctl, const ChordRouter& r) {
     switch (ctl) {
         case C_KEY: return s.tonic;
         case C_SCALE: return static_cast<int>(s.scale);
-        case C_LAYOUT: return static_cast<int>(r.layout);
+        case C_LAYOUT:
+            if (!r.bypass && r.mode == ChordPlayMode::Sketch) {
+                const auto keys = ChordRouter::sketchStarts();
+                const auto it = std::find(keys.begin(), keys.end(), r.sketchStart);
+                return it == keys.end() ? -1 : static_cast<int>(it - keys.begin());
+            }
+            return static_cast<int>(r.layout);
         case C_COLOUR: return static_cast<int>(s.colour);
         case C_RANGE: return static_cast<int>(s.range);
         case C_VOICING: return static_cast<int>(r.style);
         case C_FAMILY: return static_cast<int>(r.family);
         case C_TARGET: {
             if (s.target == kNoLeadTarget) return 0;
-            return targetChoiceText(s, s.target).empty() ? -1 : s.target + 1;
+            const std::vector<unsigned> ds = leadTargetDegrees(s);
+            for (size_t i = 0; i < ds.size(); ++i)
+                if (ds[i] == s.target) return static_cast<int>(i) + 1;
+            return -1;
         }
         case C_STRUM_RATE:
             return r.noteValuesShown() ? static_cast<int>(r.strumRate < kNoteValueCount ? r.strumRate : kNoteValueDefault)
@@ -1912,13 +2241,41 @@ inline std::string clockStatusText(const ChordRouter& r, int64_t nowUs, bool por
 }
 
 // ---- router -> view --------------------------------------------------------------------------------
+inline std::string manualChordName(const ChordRouter& r, bool* isNote = nullptr) {
+    if (isNote) *isNote = false;
+    if (!r.bypass) return {};
+    uint8_t notes[128]{};
+    unsigned count = 0;
+    for (unsigned n = 0; n < 128; ++n)
+        if (r.rawKeyDown(n)) notes[count++] = static_cast<uint8_t>(n);
+    if (!count) return {};
+    if (count == 1) { if (isNote) *isNote = true; return memoryNoteName(notes[0], r.middleC); }
+    const uint16_t mask = pitchClassMask(notes, static_cast<uint8_t>(count));
+    if (!(mask & (mask - 1u))) { if (isNote) *isNote = true; return memoryNoteName(notes[0], r.middleC); }
+    const auto id = identifyChord(notes, static_cast<uint8_t>(count));
+    if (!id.found) return "?";
+    char name[48]{};
+    mpk225::formatChordName(name, sizeof(name), id.root, id.type, id.bass);
+    return name;
+}
 inline void fillFromRouter(View& v, ChordRouter& r, int selKey, const KnobLearn& k) {
     v.protectInput = r.protectInput;
     const SmartChordSettings& s = r.map.settings();
     v.mode = modeIndex(r);
+    v.sketchKeyRange = noteNameOctave(static_cast<uint8_t>(r.sketchStart), r.middleC) + "-" +
+                       noteNameOctave(static_cast<uint8_t>(r.sketchStart + 12), r.middleC);
+    v.sketchKeySequence.clear();
+    for (unsigned n = r.sketchStart; n <= r.sketchStart + 12; ++n)
+        if (ChordRouter::whiteSketchKey(n))
+            v.sketchKeySequence += (v.sketchKeySequence.empty() ? "" : " ") + noteNameOctave(static_cast<uint8_t>(n), r.middleC);
+    v.sketchSound = "--";
+    v.sketchStatus.clear();
+    v.manualChord = manualChordName(r, &v.manualIsNote);
     v.tonicPc = s.tonic;
-    v.tonic = kTonicNames[s.tonic];
+    v.tonic = kTonicNames[s.tonic];  // the KEY picker's own list word
+    v.keyText = r.keySpeller().text(static_cast<uint8_t>(s.tonic)).c_str();
     v.scale = kScaleLongNames[static_cast<unsigned>(s.scale)];
+    v.chromaticScale = s.scale == ScaleMode::Chromatic;
     v.layout = kLayoutNames[static_cast<unsigned>(r.layout)];
     v.layoutShort = kLayoutShort[static_cast<unsigned>(r.layout)];
     v.colour = kColourNames[static_cast<unsigned>(s.colour)];
@@ -1930,31 +2287,52 @@ inline void fillFromRouter(View& v, ChordRouter& r, int selKey, const KnobLearn&
     v.snap = r.snap;
     v.bass = r.bassNote;
     v.latch = r.latch;
+    v.humanize = r.humanize;
+    v.bassChannel = r.bassChannel;
     v.strum = r.strum;
     v.strumRate = r.noteValuesShown() ? kNoteValues[r.strumRate < kNoteValueCount ? r.strumRate : kNoteValueDefault].box
                                       : strumRateName(r.strumMs);
     v.strumDir = kStrumDirectionNames[static_cast<unsigned>(r.strumDir)];
     v.strumLength = kStrumLengthNames[static_cast<unsigned>(r.strumLength)];
     v.selKey = selKey % 12;
-    for (uint8_t pc = 0; pc < 12; ++pc) {
-        v.tiles[pc] = computeTile(r, pc);
-        v.held[pc] = false;
+    std::array<unsigned,22> harmonyKey{
+        s.tonic, unsigned(s.scale), unsigned(s.colour), unsigned(s.range), s.target,
+        unsigned(r.mode), unsigned(r.bypass), unsigned(r.snap), unsigned(r.family), unsigned(r.shape)
+    };
+    for (uint8_t d = 0; d < 12; ++d) {
+        const auto choice = r.map.choice(d);
+        harmonyKey[10 + d] = choice.custom ? 1u + 12u * unsigned(choice.type) + choice.rootOffset : 0u;
     }
+    const bool harmonyChanged = !v.harmonyKeyValid || v.harmonyKey != harmonyKey;
+    if (harmonyChanged) {
+        v.harmonyKey = harmonyKey;
+        v.harmonyKeyValid = true;
+        for (uint8_t pc = 0; pc < 12; ++pc) v.tiles[pc] = computeTile(r, pc);
+    }
+    for (bool& held : v.held) held = false;
     v.playing = false;
     for (unsigned n = 0; n < 128; ++n) {
         const bool down = r.bypass ? r.rawKeyDown(static_cast<unsigned>(n)) : r.engine.isHeld(static_cast<uint8_t>(n));
-        if (down && !r.bypass) v.held[r.targetKey(static_cast<uint8_t>(n)) % 12u] = true;
-        if (down || r.sounding[n]) v.playing = true;
+        if (down && !r.bypass && v.mode != 3) v.held[r.targetKey(static_cast<uint8_t>(n)) % 12u] = true;
+        if (down || r.sounding[n] || r.bassSounding[n]) v.playing = true;
     }
     v.sent.clear();
     if (!r.bypass && r.sentCount && r.sentKey >= 0 &&
         static_cast<int>(r.targetKey(static_cast<uint8_t>(r.sentKey)) % 12) == v.selKey)
-        v.sent = noteNamesText(r.sentNotes, r.sentCount, r.middleC);
-    v.rows = computeRows(r, static_cast<uint8_t>(v.selKey), v.listTitle);
-    v.listTitle = capsKeepChords(v.listTitle);  // capitals, chord and note names as they are (item 5)
-    for (Row& row : v.rows) {
-        row.purpose = capsKeepChords(row.purpose);  // chord names keep their case (Q154)
-        row.tag = upper(row.tag);
+        v.sent = noteNamesText(r.sentNotes, r.sentCount, r.middleC, r.sentSpeller);
+    if (harmonyChanged || v.harmonyRowsPc != v.selKey) {
+        v.rows = computeRows(r, static_cast<uint8_t>(v.selKey), v.listTitle);
+        v.listTitle = capsKeepChords(v.listTitle);  // capitals, chord and note names as they are (item 5)
+        for (Row& row : v.rows) {
+            row.purpose = capsKeepChords(row.purpose);  // chord names keep their case (Q154)
+            row.tag = upper(row.tag);
+        }
+        v.harmonyRowsPc = v.selKey;
+    } else if (r.mode != ChordPlayMode::Free) {
+        // Retain computeRows' documented last-list side effect even when the
+        // rendered text and choice markers are already current.
+        SmartChordMap::Selection selection;
+        r.map.select(static_cast<uint8_t>(v.selKey), selection);
     }
     const int n = static_cast<int>(v.rows.size());
     if (v.listCursor < 0 || v.listCursor >= n || v.rows[static_cast<size_t>(v.listCursor)].header) {
@@ -1981,12 +2359,13 @@ inline void fillFromRouter(View& v, ChordRouter& r, int selKey, const KnobLearn&
         if (!v.trailSet[i]) continue;
         const TrailEntry& e = r.trail.newest(i);
         v.trail[i] = (r.keyName(e.key) + " " + e.name).substr(0, 17);
-        v.trailFull[i] = r.keyName(e.key) + " PLAYS " + e.name + ": " + noteNamesText(e.notes, e.count, r.middleC);
+        v.trailFull[i] = r.keyName(e.key) + " PLAYS " + e.name + ": " + noteNamesText(e.notes, e.count, r.middleC, e.spell);
         v.trailOn[i] = r.pins.holds(e.key, e.notes, e.count);
     }
     // Bug 1: a pin belongs to one exact key, not to a note name. A tile shows the pin mark only when the key
     // last played on its note is pinned (C4 pinned, C3 played: no mark); its HINT names the pinned keys.
     for (bool& b : v.tilePinned) b = false;
+    for (bool& b : v.tilePinLabel) b = false;
     for (std::string& pins : v.tilePins) pins.clear();
     bool seen[12] = {};
     for (unsigned i = 0; i < static_cast<unsigned>(r.trail.size); ++i) {
@@ -1994,7 +2373,10 @@ inline void fillFromRouter(View& v, ChordRouter& r, int selKey, const KnobLearn&
         const unsigned pc = r.targetKey(key) % 12u;
         if (seen[pc]) continue;
         seen[pc] = true;
-        v.tilePinned[pc] = r.pins.pinned(key);
+        const auto* pin=r.pins.find(key);
+        v.tilePinned[pc] = pin!=nullptr;
+        const auto& tile=v.tiles[pc];
+        v.tilePinLabel[pc]=pin&&!pin->name.empty()&&tile.chord==pin->name+(tile.custom?" *":"");
     }
     std::string pinned;
     for (unsigned key = 0; key < 128; ++key) {
@@ -2006,9 +2388,9 @@ inline void fillFromRouter(View& v, ChordRouter& r, int selKey, const KnobLearn&
     }
     v.anyPinned = !pinned.empty();
     v.pinned = v.anyPinned ? pinned : std::string("NO KEY IS PINNED");
-    v.canKeep = !r.trail.empty();
-    v.canUndo = !r.trail.empty() && r.pins.canUndo[r.trail.newest(0).key & 0x7Fu];
-    if (!v.anyPinned) v.clearPinsArmed = false;
+    v.canKeep = v.mode != 3 && !r.trail.empty();
+    v.canUndo = v.mode != 3 && !r.trail.empty() && r.pins.canUndo[r.trail.newest(0).key & 0x7Fu];
+    if (!v.anyPinned || v.mode == 3) v.clearPinsArmed = false;
 }
 
 // ---- chord memory -> view ---------------------------------------------------------------------------
@@ -2021,7 +2403,7 @@ inline void fillMemory(View& v, const ChordMemory& m, const ChordRouter& r) {
         const int i = m.cellIndex(c);
         const MemoryItem* it = m.at(i);
         v.memSet[c] = it != nullptr;
-        v.memOn[c] = it && i == m.cursor();
+        v.memOn[c] = it && (v.mode == 3 ? r.sketchCellPlaying(i, *it) || (r.auditionCount && r.lastHeard && i == m.cursor() && r.lastPlayed == *it) : i == m.cursor());
         v.mem[c].clear();
         v.memFull[c].clear();
         if (!it) continue;
@@ -2029,6 +2411,11 @@ inline void fillMemory(View& v, const ChordMemory& m, const ChordRouter& r) {
         v.mem[c] = label;  // drawn squeezed, then cut with "..." (never a shorter, different name)
         v.memFull[c] = std::to_string(i + 1) + " OF " + std::to_string(m.size()) + ", " + label + ": " +
                        noteNamesText(it->notes, it->count, middleC);
+        if (v.mode == 3) {
+            for (unsigned key = r.sketchStart; key <= r.sketchStart + 12; ++key)
+                if (r.sketchCell(key) == c)
+                    v.memFull[c] = "MIDI " + noteNameOctave(static_cast<uint8_t>(key), middleC) + ": " + v.memFull[c];
+        }
     }
     v.memAny = !m.empty();
     v.memWrap = m.wrap();
@@ -2037,14 +2424,30 @@ inline void fillMemory(View& v, const ChordMemory& m, const ChordRouter& r) {
     const std::string pages =
         m.pageCount() > 1 ? ", PAGE " + std::to_string(m.page() + 1) + "/" + std::to_string(m.pageCount()) : "";
     if (m.empty())
-        v.memState = "SKETCH EMPTY: PLAY, THEN ADD";
+        v.memState = v.mode == 3 ? "SKETCH EMPTY: DRAG IN A CHORD" : "SKETCH EMPTY: PLAY, THEN ADD";
     else if (m.cursor() < 0) v.memState = "SKETCH: " + std::to_string(m.size()) + (m.size() == 1 ? " CHORD" : " CHORDS") + pages;
     else
         v.memState = "SKETCH " + std::to_string(m.cursor() + 1) + "/" + std::to_string(m.size()) + ": " +
                      itemLabel(*m.at(m.cursor()), middleC) + pages;
+    if (v.mode == 3) {
+        const auto* h = r.latestSketchHold();
+        if (r.auditionCount && r.lastHeard && r.lastPlayed.valid()) {
+            v.sketchSound = itemLabel(r.lastPlayed, middleC);
+            v.sketchStatus = "AUDITIONING";
+        } else if (h) {
+            v.sketchSound = itemLabel(h->item, middleC);
+            const auto* current = m.at(h->index);
+            v.sketchStatus = "PLAYING MIDI " + noteNameOctave(static_cast<uint8_t>(h - r.sketchHolds), middleC);
+            if (current && *current == h->item)
+                v.sketchStatus += " / PAGE " + std::to_string(h->index / kMemCells + 1) + " CELL " + std::to_string(h->index % kMemCells + 1);
+        } else {
+            v.sketchSound = "--";
+            v.sketchStatus = "PAGE " + std::to_string(m.page()+1) + "/" + std::to_string(m.pageCount()) + (r.sketchSustain ? " / SUSTAIN DOWN" : " / READY");
+        }
+    }
     v.memCanLeft = m.page() > 0;
     v.memCanRight = m.page() + 1 < m.pageCount();
-    v.memCanStore = r.lastPlayedCount > 0 && r.lastPlayed.valid() && m.size() < ChordMemory::kMaxItems;
+    v.memAtCapacity = m.size() >= ChordMemory::kMaxItems; v.memCanStore = r.lastPlayedCount > 0 && r.lastPlayed.valid() && m.size() < ChordMemory::kMaxItems;
     v.memCanStep = !m.empty();
     v.memCanUndo = m.canUndo();
     v.memCanRedo = m.canRedo();
@@ -2227,6 +2630,7 @@ inline bool parseExportIni(const std::string& value, ExportPrefs& e) {
 struct GuiPrefs {
     ExportPrefs exportPrefs;
     bool light = false, themeSet = false;
+    bool controlColours = true;
     int zoom = kZoomDefault;
     bool zoomSet = false;  // a zoom= line was read: a size the player picked
     bool knobWaitSet = false;
@@ -2301,6 +2705,8 @@ inline std::string splitGuiIni(const std::string& text, GuiPrefs& p, KnobLearn& 
             p.remember = value != "off" && value != "0";
         } else if (key == "trayclose") {
             p.trayOnClose = value == "on" || value == "1";
+        } else if (key == "controlcolours") {
+            p.controlColours = value != "off" && value != "0";
         } else if (key == "theme") {
             p.light = value == "light";
             p.themeSet = value == "light" || value == "dark";
@@ -2336,10 +2742,11 @@ inline void finishKnobLoad(const ChordRouter& r, KnobLearn& k, const GuiPrefs& p
     if (r.controls.knobs[0] < 0) k.name.clear();
     k.learning = false;
 }
-inline std::string guiIni(bool light, int zoom, const KnobLearn& k, const std::string& preset = std::string()) {
+inline std::string guiIni(bool light, int zoom, const KnobLearn& k, const std::string& preset = std::string(), bool controlColours=true) {
     std::string o = std::string("# Window: theme=dark|light, zoom=") + kZoomWordList +
                     "; CHORD SELECT name, whether it still waits for K5; last preset\n";
     o += std::string("theme=") + (light ? "light" : "dark") + "\n";
+    o += std::string("controlcolours=")+(controlColours?"on":"off")+"\n";
     if (zoom >= 0) o += std::string("zoom=") + kZoomWords[zoomIndex(zoom)] + "\n";  // -1: never picked, not written
     o += "knobname=" + k.name + "\n";
     o += std::string("knobwait=") + (k.awaitK5 ? "1" : "0") + "\n";
@@ -2514,7 +2921,7 @@ inline bool writeFile(const std::string& path, const std::vector<uint8_t>& bytes
 inline bool writeViewPng(const std::string& path, const View& v) {
     Canvas c(kW, layout(v).h);
     render(v, c);
-    return writeFile(path, encodePng(c, palette(v.light), 16));
+    return writeFile(path, encodePng(c, palette(v.light), kPaletteCount));
 }
 
 // ---- demo states (mockups, --snapshot, tests) ------------------------------------------------------
@@ -2526,7 +2933,7 @@ inline constexpr const char* kDemoStates[kDemoCount] = {"smart-list", "free",   
                                                         "disconnected", "learning", "presets", "keep",  "memory"};
 inline constexpr const char* kDemoTitles[kDemoCount] = {
     "SMART, chord list for A", "FREE, minor shapes", "OFF: everything passes through", "Keyboard focus in the chord list",
-    "A note playing",          "Keyboard disconnected", "Pedal learning (MENU > MIDI > PEDALS AND KNOBS)",
+    "A note playing",          "Keyboard disconnected", "Pedal learning (MENU > MIDI > MIDI CC)",
     "Preset loaded: PRESET in the title bar", "Last chords, two keys pinned, PIN LAST on CC 64",
     "Eleven sketch chords on two pages, chord 3 held, fits next"};
 
@@ -2558,7 +2965,7 @@ inline void buildDemo(int state, bool light, View& v) {
             v.statusOk = false;
             v.status = "KEYBOARD IN MISSING: USB MIDI KEYBOARD NOT FOUND. PLUG IT IN, OR PICK ANOTHER IN KEYBOARD IN";
             break;
-        case 6: knobStartLearn(k); v.focus = C_MENU; break;  // the readout is in MENU > MIDI > PEDALS AND KNOBS
+        case 6: knobStartLearn(k); v.focus = C_MENU; break;  // the readout is in MENU > MIDI > MIDI CC
         case 8: {
             // Six chords played one after another, then the newest and the third newest pinned.
             static const uint8_t kKeys[6] = {57, 60, 62, 64, 67, 69};
@@ -2612,8 +3019,8 @@ inline void blit(Canvas& dst, const Canvas& src, int x, int y, uint8_t offset) {
 // Every demo state in both themes side by side, then the icon at 16, 32, 64 and 256 px.
 // Indices 0-15 are the dark palette, 16-31 the light one (contactPalette()).
 inline std::vector<uint32_t> contactPalette() {
-    std::vector<uint32_t> p(kPaletteDark, kPaletteDark + 16);
-    p.insert(p.end(), kPaletteLight, kPaletteLight + 16);
+    std::vector<uint32_t> p(kFullDark.begin(),kFullDark.end());
+    p.insert(p.end(),kFullLight.begin(),kFullLight.end());
     return p;
 }
 inline Canvas contactSheet() {
@@ -2630,13 +3037,13 @@ inline Canvas contactSheet() {
             render(v, c);
             const int x = pad + t * (kW + pad);
             drawText(sheet, x, y, std::string(kDemoStates[s]) + (t ? "-light: " : "-dark: ") + kDemoTitles[s], R_TEXT_DIM);
-            blit(sheet, c, x, y + label, static_cast<uint8_t>(t * 16));
+            blit(sheet, c, x, y + label, static_cast<uint8_t>(t * kPaletteCount));
         }
         y += cellH;
     }
     static const char* const kModes[3] = {"OFF", "SMART", "FREE"};
     for (int t = 0; t < 2; ++t) {
-        const uint8_t off = static_cast<uint8_t>(t * 16);
+        const uint8_t off = static_cast<uint8_t>(t * kPaletteCount);
         sheet.fill(Rect{0, y, W, iconH}, static_cast<uint8_t>(R_BG + off));
         drawText(sheet, pad, y + 2, t ? "ICON ON THE LIGHT THEME: 16, 32, 64, 256 PX" : "ICON ON THE DARK THEME: 16, 32, 64, 256 PX",
                  static_cast<uint8_t>(R_TEXT + off));
@@ -2683,7 +3090,7 @@ inline bool writeMockups(const std::string& dir, std::string& error, int size = 
     if (size) return true;
     const std::vector<uint32_t> pal = contactPalette();
     const std::string path = dir + "/chords-contact-sheet.png";
-    if (!writeFile(path, encodePng(contactSheet(), pal.data(), 32))) { error = "could not write " + path; return false; }
+    if (!writeFile(path, encodePng(contactSheet(), pal.data(), static_cast<int>(pal.size())))) { error = "could not write " + path; return false; }
     return true;
 }
 
@@ -2716,7 +3123,7 @@ inline bool writeReviewImages(const std::string& dir, std::string& error) {
             drawGridOverlay(c, lay);
             const std::string path =
                 dir + "/chords-overlay-" + (d ? "D" : "F") + (t ? "-light.png" : "-dark.png");
-            if (!writeFile(path, encodePng(c, palette(v.light), 16))) { error = "could not write " + path; return false; }
+            if (!writeFile(path, encodePng(c, palette(v.light), kPaletteCount))) { error = "could not write " + path; return false; }
         }
     for (int s = 0; s < kDemoCount; ++s)
         for (int t = 0; t < 2; ++t) {

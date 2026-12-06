@@ -73,9 +73,9 @@ struct AnywhereVerdict {
 
 inline int anywhereIndex(uint8_t scan, bool extended) { return (scan & 0x7F) | (extended ? 0x80 : 0); }
 
-// A key the hook may keep: a note-row key or numpad - / + (the octave).
+// A key the hook may keep: a note-row key, numpad - / + (octave), or F10 (chords on/off).
 inline bool anywhereCandidate(uint8_t vkey, uint8_t scan, bool extended) {
-    return QwertyKeys::offsetOf(scan, extended) >= 0 || vkey == vk::kSubtract || vkey == vk::kAdd;
+    return QwertyKeys::offsetOf(scan, extended) >= 0 || vkey == vk::kSubtract || vkey == vk::kAdd || vkey == vk::kF10;
 }
 
 struct PlayAnywhere {
